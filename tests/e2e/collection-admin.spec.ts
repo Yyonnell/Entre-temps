@@ -39,6 +39,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await editor.getByText('Informations avancées').click();
     await editor.locator('#ax-fruite').selectOption('3');
     await editor.locator('#ax-fume').selectOption('0');
+    await editor.getByLabel(/Publier sur la carte/).check();
     await shot(page, 'admin-saisie');
     await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await expect(page.getByRole('status')).toContainText(`« ${NAME} » est enregistrée`);
@@ -132,6 +133,7 @@ test.describe('Collection de Lionel sur téléphone (1b-B)', () => {
     await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
     const row = rows.filter({ hasText: name });
     await expect(row).toHaveCount(1);
+    await expect(row).not.toContainText('Sur la carte'); // fiche incomplète : jamais publiée automatiquement
 
     // Modification : le degré est ajouté ensuite.
     await row.getByLabel(`Actions pour ${name}`).click();
