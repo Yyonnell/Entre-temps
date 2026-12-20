@@ -15,7 +15,7 @@ class ReferenceDataSeeder extends Seeder
     {
         $categories = [
             'Whisky', 'Rhum', 'Gin', 'Cognac', 'Armagnac', 'Calvados', 'Eaux-de-vie',
-            'Tequila', 'Mezcal', 'Vodka', 'Autres spiritueux', 'Liqueurs',
+            'Tequila', 'Mezcal', 'Vodka', 'Autres spiritueux', 'Liqueurs', 'Vermouths et apéritifs',
         ];
         foreach ($categories as $i => $name) {
             Category::query()->updateOrCreate(['slug' => Str::slug($name)], ['name' => $name, 'sort_order' => $i]);

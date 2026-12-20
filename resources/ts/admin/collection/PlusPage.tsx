@@ -71,6 +71,22 @@ export function PlusPage() {
         </button>
       </section>
 
+      <section className="plus-block" aria-labelledby="sauvegarde-lien">
+        <h2 id="sauvegarde-lien">Sauvegarde</h2>
+        <p className="muted">Export complet chiffré de la collection (fiches, photos, notes), à garder hors de l’hébergement ; restauration contrôlée.</p>
+        <a className="btn" href="/gestion/sauvegarde" onClick={(e) => (e.preventDefault(), navigate('/gestion/sauvegarde'))}>
+          Ouvrir la sauvegarde
+        </a>
+      </section>
+
+      <section className="plus-block" aria-labelledby="imports-lien">
+        <h2 id="imports-lien">Imports</h2>
+        <p className="muted">Reprendre des fiches préparées par ChatGPT : revue, validation des visuels, application groupée, annulation.</p>
+        <a className="btn" href="/gestion/imports" onClick={(e) => (e.preventDefault(), navigate('/gestion/imports'))}>
+          Ouvrir les imports
+        </a>
+      </section>
+
       <section className="plus-block" aria-labelledby="acces-lien">
         <h2 id="acces-lien">Accès et QR</h2>
         <p className="muted">Liens privés de la carte, QR à imprimer, révocation.</p>

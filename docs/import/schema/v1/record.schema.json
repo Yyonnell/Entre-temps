@@ -1,0 +1,414 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://entre-temps.invalid/import/v1/record.schema.json",
+  "title": "Fiche bouteille d'un dossier d'import L'Entre-Temps (ETIF v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": { "^x_[a-z0-9_]+$": {} },
+  "required": ["record_id", "format_version", "preparation_status", "prepared_at", "prepared_by", "identity", "collection", "sources", "media"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "record_id": { "$ref": "#/$defs/recordId" },
+    "format_version": { "type": "string", "pattern": "^1\\.[0-9]+\\.[0-9]+$" },
+    "preparation_status": {
+      "enum": ["draft", "ready"],
+      "description": "draft : fiche en cours, importable seulement en aperçu. ready : le préparateur la considère complète pour revue par Lionel."
+    },
+    "prepared_at": { "type": "string", "format": "date-time" },
+    "prepared_by": { "$ref": "#/$defs/producer" },
+
+    "identification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "confidence"],
+      "properties": {
+        "method": { "enum": ["photo", "nom", "code_barres", "manuel"] },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "barcode": { "type": "string", "pattern": "^[0-9]{8,14}$" },
+        "alternatives": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label"],
+            "properties": {
+              "label": { "type": "string", "minLength": 1, "maxLength": 200 },
+              "reason": { "type": "string", "maxLength": 500 }
+            }
+          }
+        },
+        "notes": { "type": "string", "maxLength": 1000 }
+      }
+    },
+
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["category", "name"],
+      "properties": {
+        "category": { "enum": ["whisky", "rhum", "gin", "cognac", "armagnac", "calvados", "eaux-de-vie", "tequila", "mezcal", "vodka", "autres-spiritueux", "liqueurs", "vermouths-et-aperitifs"], "description": "calvados et eaux-de-vie depuis 1.1 ; vermouths-et-aperitifs (vins aromatisés, apéritifs à base de vin) depuis 1.2." },
+        "subcategory": { "type": "string", "maxLength": 80, "description": "Libre, p. ex. « Single malt », « Rhum agricole »." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Nom affiché sur la carte." },
+        "brand": { "type": "string", "maxLength": 120 },
+        "expression": { "type": "string", "maxLength": 160 },
+        "producer": { "type": "string", "maxLength": 160 },
+        "distillery": { "type": "string", "maxLength": 160 },
+        "bottler": { "type": "string", "maxLength": 160 },
+        "bottler_type": { "enum": ["officiel", "independant", "inconnu"] },
+        "country_code": { "type": "string", "pattern": "^[A-Z]{2}$", "description": "ISO 3166-1 alpha-2." },
+        "region": { "type": "string", "maxLength": 120 },
+        "abv": { "type": "number", "minimum": 0, "maximum": 99.9, "multipleOf": 0.1 },
+        "age_years": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "age_statement": { "type": "string", "maxLength": 80, "description": "Mention telle qu'imprimée, p. ex. « 12 ans », « XO », « NAS »." },
+        "vintage": { "type": "integer", "minimum": 1800, "maximum": 2100 },
+        "bottled_year": { "type": "integer", "minimum": 1800, "maximum": 2100 },
+        "edition": { "type": "string", "maxLength": 160 },
+        "batch": { "type": "string", "maxLength": 80 },
+        "cask": { "type": "string", "maxLength": 200 },
+        "volume_ml": { "type": "integer", "minimum": 20, "maximum": 6000 },
+        "type_details": { "$ref": "#/$defs/typeDetails" }
+      }
+    },
+
+    "collection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": { "enum": ["available", "finished"], "description": "Aucune quantité ni niveau de remplissage." },
+        "publish_on_validation": { "type": "boolean", "default": true, "description": "Proposition : publier sur la carte dès validation par Lionel (seulement si status = available)." }
+      }
+    },
+
+    "tasting": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "description": { "type": "string", "maxLength": 1200 },
+        "character": { "type": "string", "maxLength": 200, "description": "Quelques mots-clés de caractère pour la carte." },
+        "nose": { "type": "string", "maxLength": 800 },
+        "palate": { "type": "string", "maxLength": 800 },
+        "finish": { "type": "string", "maxLength": 800 }
+      }
+    },
+
+    "aromas": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "families": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 8,
+          "items": { "enum": ["fruite", "boise", "gourmand", "epice", "fume", "floral", "vegetal", "mineral"] }
+        },
+        "tags": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[^A-Z]*$" }
+        }
+      }
+    },
+
+    "axes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fruite": { "$ref": "#/$defs/axisValue" },
+        "boise": { "$ref": "#/$defs/axisValue" },
+        "douceur": { "$ref": "#/$defs/axisValue" },
+        "epices": { "$ref": "#/$defs/axisValue" },
+        "fume": { "$ref": "#/$defs/axisValue" },
+        "intensite": { "$ref": "#/$defs/axisValue" },
+        "complexite": { "$ref": "#/$defs/axisValue" },
+        "fraicheur": { "$ref": "#/$defs/axisValue" }
+      }
+    },
+
+    "story": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "source_ids", "confidence"],
+      "properties": {
+        "title": { "type": "string", "maxLength": 120 },
+        "text": { "type": "string", "minLength": 40, "maxLength": 900, "description": "2 à 4 phrases, vérifiables. Validation par Lionel obligatoire." },
+        "source_ids": { "$ref": "#/$defs/sourceIdsRequired" },
+        "confidence": { "$ref": "#/$defs/confidence" }
+      }
+    },
+
+    "external_ratings": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["score", "scale_max", "reviewer", "source_id"],
+        "properties": {
+          "score": { "type": "number", "minimum": 0 },
+          "scale_max": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 },
+          "reviewer": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "publication": { "type": "string", "maxLength": 120 },
+          "rated_on": { "type": "string", "format": "date" },
+          "source_id": { "$ref": "#/$defs/sourceId" }
+        }
+      }
+    },
+
+    "private": {
+      "type": "object",
+      "description": "Données personnelles de Lionel. Jamais exposées aux invités ni versionnées dans Git. Depuis 1.1, uniquement dans un dossier de notes (package_kind = notes), plus dans une fiche de catalogue.",
+      "additionalProperties": false,
+      "properties": {
+        "acquisitions": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "acquired_on": { "type": "string", "format": "date" },
+              "acquired_on_precision": { "enum": ["jour", "mois", "annee"] },
+              "price_chf": { "type": "number", "minimum": 0, "maximum": 99999999.99, "multipleOf": 0.01 },
+              "supplier": { "type": "string", "maxLength": 160 },
+              "comment": { "type": "string", "maxLength": 2000 }
+            }
+          }
+        },
+        "ratings": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rated_on"],
+            "properties": {
+              "rated_on": { "type": "string", "format": "date" },
+              "score_100": { "type": "integer", "minimum": 0, "maximum": 100 },
+              "detail_20": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "nez": { "$ref": "#/$defs/score20" },
+                  "bouche": { "$ref": "#/$defs/score20" },
+                  "finale": { "$ref": "#/$defs/score20" },
+                  "equilibre": { "$ref": "#/$defs/score20" },
+                  "plaisir": { "$ref": "#/$defs/score20" }
+                }
+              },
+              "value_for_money": { "type": "integer", "minimum": 1, "maximum": 5, "description": "Obsolète depuis 1.1 (échelle 1 à 5, convertie ×2 à l'import). Utiliser value_for_money_10." },
+              "value_for_money_10": { "type": "integer", "minimum": 0, "maximum": 10, "description": "Rapport qualité-prix sur 10 (1.1)." },
+              "comment": { "type": "string", "maxLength": 4000 }
+            }
+          }
+        },
+        "market_price_chf": { "type": "number", "minimum": 0, "maximum": 99999999.99, "multipleOf": 0.01, "description": "1.1 : une estimation représentative du prix du marché suisse, réservée à l'administration, distincte du prix payé. Sans date ni source." },
+        "favorite": { "type": "boolean" },
+        "repurchase_intent": { "enum": ["oui", "peut_etre", "non"] },
+        "notes": { "type": "string", "maxLength": 4000 }
+      }
+    },
+
+    "provenance": {
+      "type": "object",
+      "description": "Origine et fiabilité par champ. Clé = chemin du champ, p. ex. identity.abv, tasting.nose.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^(identity\\.(category|subcategory|name|brand|expression|producer|distillery|bottler|bottler_type|country_code|region|abv|age_years|age_statement|vintage|bottled_year|edition|batch|cask|volume_ml)|identity\\.type_details\\.[a-z_]+|tasting\\.(description|character|nose|palate|finish)|aromas\\.(families|tags))$": {
+          "$ref": "#/$defs/fieldProvenance"
+        }
+      }
+    },
+
+    "sources": {
+      "type": "array",
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type", "title"],
+        "properties": {
+          "id": { "$ref": "#/$defs/sourceId" },
+          "type": { "enum": ["officielle", "specialisee", "marchand", "base_de_donnees", "etiquette", "lionel", "autre"] },
+          "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+          "url": { "type": "string", "format": "uri", "pattern": "^https?://" },
+          "publisher": { "type": "string", "maxLength": 160 },
+          "language": { "type": "string", "pattern": "^[a-z]{2}$" },
+          "retrieved_at": { "type": "string", "format": "date" },
+          "excerpt": { "type": "string", "maxLength": 300, "description": "Court extrait (pas de reproduction longue)." },
+          "notes": { "type": "string", "maxLength": 500 }
+        }
+      }
+    },
+
+    "media": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "file", "kind", "sha256", "mime", "origin"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^m[0-9]{1,2}$" },
+          "file": { "type": "string", "pattern": "^media/[a-z0-9][a-z0-9-]{2,63}/[a-z0-9][a-z0-9._-]{0,99}\\.(jpg|jpeg|png|webp|heic)$" },
+          "kind": { "enum": ["original", "harmonized", "label", "back_label"] },
+          "primary": { "type": "boolean", "description": "Visuel principal proposé (un seul harmonized primary par fiche)." },
+          "sha256": { "$ref": "#/$defs/sha256" },
+          "mime": { "enum": ["image/jpeg", "image/png", "image/webp", "image/heic"] },
+          "bytes": { "type": "integer", "minimum": 1, "maximum": 52428800 },
+          "width": { "type": "integer", "minimum": 1, "maximum": 20000 },
+          "height": { "type": "integer", "minimum": 1, "maximum": 20000 },
+          "origin": { "enum": ["photo_lionel", "source_externe", "derive"] },
+          "rights": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "holder": { "type": "string", "maxLength": 160 },
+              "license": { "type": "string", "maxLength": 160 },
+              "source_id": { "$ref": "#/$defs/sourceId" },
+              "notes": { "type": "string", "maxLength": 500 }
+            }
+          },
+          "derived_from": { "type": "string", "pattern": "^m[0-9]{1,2}$" },
+          "processing": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["method"],
+            "properties": {
+              "method": { "enum": ["segmentation_composite", "generative_edit", "retouche_manuelle", "aucun"] },
+              "tool": { "type": "string", "maxLength": 120 },
+              "template": { "type": "string", "maxLength": 80, "description": "Gabarit visuel, p. ex. et-harmonise-v1 (4:5, fond anthracite, halo ambré)." },
+              "checks": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "label_text_preserved": { "type": "boolean" },
+                  "shape_and_proportions_preserved": { "type": "boolean" },
+                  "liquid_color_preserved": { "type": "boolean" },
+                  "no_invented_elements": { "type": "boolean" },
+                  "not_cropped_or_stretched": { "type": "boolean" }
+                }
+              },
+              "notes": { "type": "string", "maxLength": 1000 }
+            }
+          },
+          "captured_at": { "type": "string", "format": "date-time" },
+          "notes": { "type": "string", "maxLength": 500 }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "kind": { "const": "harmonized" } } },
+            "then": { "required": ["derived_from", "processing"], "properties": { "origin": { "const": "derive" } } }
+          },
+          {
+            "if": { "properties": { "origin": { "const": "source_externe" } } },
+            "then": { "required": ["rights"], "properties": { "rights": { "type": "object", "required": ["source_id"] } } }
+          }
+        ]
+      }
+    },
+
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "missing_fields": { "type": "array", "uniqueItems": true, "items": { "type": "string", "maxLength": 60 } },
+        "warnings": { "type": "array", "items": { "type": "string", "maxLength": 300 } },
+        "notes_for_lionel": { "type": "string", "maxLength": 2000 }
+      }
+    }
+  },
+
+  "$defs": {
+    "recordId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,63}$" },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "sourceId": { "type": "string", "pattern": "^s[0-9]{1,2}$" },
+    "sourceIds": { "type": "array", "uniqueItems": true, "maxItems": 10, "items": { "$ref": "#/$defs/sourceId" } },
+    "sourceIdsRequired": { "type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 10, "items": { "$ref": "#/$defs/sourceId" } },
+    "confidence": { "enum": ["haute", "moyenne", "faible"] },
+    "certainty": {
+      "enum": ["unknown", "estimated", "sourced"],
+      "description": "verified_by_owner n'est jamais importé : il est posé par Lionel dans l'application."
+    },
+    "score20": { "type": "number", "minimum": 0, "maximum": 20, "multipleOf": 0.5 },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool"],
+      "properties": {
+        "tool": { "enum": ["chatgpt", "claude", "manuel", "application", "autre"] },
+        "model": { "type": "string", "maxLength": 80 },
+        "operator": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 1000 }
+      }
+    },
+    "fieldProvenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["certainty", "confidence"],
+      "properties": {
+        "certainty": { "$ref": "#/$defs/certainty" },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "source_ids": { "$ref": "#/$defs/sourceIds" },
+        "note": { "type": "string", "maxLength": 300 }
+      },
+      "if": { "properties": { "certainty": { "const": "sourced" } } },
+      "then": { "required": ["source_ids"], "properties": { "source_ids": { "$ref": "#/$defs/sourceIdsRequired" } } }
+    },
+    "typeDetails": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "1.1 : caractéristiques propres au type. Chaque clé n'est admise que pour les catégories indiquées (contrôle du validateur). Clé absente = inconnu.",
+      "properties": {
+        "whisky_style": { "enum": ["single_malt", "blended_malt", "blend", "single_grain", "bourbon", "rye", "other"], "description": "whisky" },
+        "peat_level": { "enum": ["none", "light", "medium", "heavy"], "description": "whisky. Tourbé ≠ fumé : la fumée se décrit par l'axe fume." },
+        "cask_strength": { "type": "boolean", "description": "whisky" },
+        "non_chill_filtered": { "type": "boolean", "description": "whisky" },
+        "natural_colour": { "type": "boolean", "description": "whisky" },
+        "still_type": { "enum": ["pot", "column", "mixed"], "description": "whisky, rhum, armagnac (column = alambic armagnacais, pot = double distillation)" },
+        "raw_material": { "enum": ["molasses", "cane_juice", "cane_honey", "cane_syrup"], "description": "rhum" },
+        "added_sugar": { "enum": ["none", "added"], "description": "rhum. Douceur perçue ≠ sucre ajouté." },
+        "gin_style": { "enum": ["london_dry", "distilled", "compound", "old_tom", "navy_strength", "other"], "description": "gin" },
+        "botanicals": { "type": "array", "maxItems": 30, "items": { "type": "string", "minLength": 1, "maxLength": 80 }, "description": "gin, vermouths-et-aperitifs" },
+        "tequila_class": { "enum": ["blanco", "joven", "reposado", "anejo", "extra_anejo", "cristalino"], "description": "tequila" },
+        "mezcal_category": { "enum": ["mezcal", "artesanal", "ancestral"], "description": "mezcal" },
+        "agave_species": { "type": "array", "maxItems": 10, "items": { "type": "string", "minLength": 1, "maxLength": 80 }, "description": "tequila, mezcal" },
+        "agave_cooking": { "enum": ["earth_pit", "masonry_oven", "autoclave", "diffuser"], "description": "tequila, mezcal" },
+        "additive_free": { "type": "boolean", "description": "tequila" },
+        "cru": { "enum": ["grande_champagne", "petite_champagne", "fine_champagne", "borderies", "fins_bois", "bons_bois", "bois_ordinaires"], "description": "cognac" },
+        "appellation": { "enum": ["bas_armagnac", "tenareze", "haut_armagnac", "armagnac", "calvados", "pays_d_auge", "domfrontais"], "description": "armagnac (4 premières valeurs), calvados (3 dernières)" },
+        "fruit": { "type": "string", "minLength": 1, "maxLength": 120, "description": "eaux-de-vie" },
+        "base_material": { "type": "string", "minLength": 1, "maxLength": 120, "description": "vodka" },
+        "base_spirit": { "type": "string", "minLength": 1, "maxLength": 120, "description": "liqueurs" },
+        "vermouth_style": { "enum": ["rosso", "bianco", "extra_dry", "rose", "ambre", "quinquina", "americano", "bitter", "other"], "description": "vermouths-et-aperitifs (1.2)" },
+        "base_wine": { "type": "string", "minLength": 1, "maxLength": 120, "description": "vermouths-et-aperitifs (1.2) : vin de base (cépage, région)" },
+        "bitterness": { "enum": ["none", "light", "marked", "intense"], "description": "vermouths-et-aperitifs (1.2) : amertume" },
+        "sweetness": { "enum": ["dry", "off_dry", "medium", "sweet"], "description": "vermouths-et-aperitifs (1.2) : douceur perçue (≠ sucre ajouté)" }
+      }
+    },
+    "axisValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "certainty", "confidence"],
+      "properties": {
+        "value": { "type": ["integer", "null"], "minimum": 0, "maximum": 5, "description": "1.1 : 0 = absent, 1 = très léger … 5 = intense ; null = inconnu. En 1.0, 0 n'existe pas et 1 signifie « très faible ou absent »." },
+        "certainty": { "$ref": "#/$defs/certainty" },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "source_ids": { "$ref": "#/$defs/sourceIds" },
+        "note": { "type": "string", "maxLength": 300 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "value": { "type": "null" } } },
+          "then": { "properties": { "certainty": { "const": "unknown" } } }
+        },
+        {
+          "if": { "properties": { "certainty": { "const": "sourced" } } },
+          "then": { "required": ["source_ids"], "properties": { "source_ids": { "$ref": "#/$defs/sourceIdsRequired" } } }
+        }
+      ]
+    }
+  }
+}

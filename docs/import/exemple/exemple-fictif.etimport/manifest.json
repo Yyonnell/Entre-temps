@@ -1,0 +1,28 @@
+{
+  "$schema": "../../schema/v1/manifest.schema.json",
+  "format": "entre-temps-import",
+  "format_version": "1.1.0",
+  "package_id": "6f1c2b8e-4a3d-4c1e-9b7a-2d5e8f0a1c34",
+  "title": "Exemple fictif — 2 fiches",
+  "description": "Dossier d’exemple du format ETIF v1. Toutes les données sont fictives.",
+  "created_at": "2026-12-20T10:30:00+01:00",
+  "updated_at": "2026-12-20T10:30:00+01:00",
+  "producer": {
+    "tool": "claude",
+    "model": "claude-opus-5-5",
+    "notes": "Exemple entièrement fictif, pour illustrer le format."
+  },
+  "contains_private_data": false,
+  "records": [
+    {
+      "record_id": "val-ombre-reserve-12",
+      "file": "records/val-ombre-reserve-12.json",
+      "sha256": "a8da5c41318cbd61ae3ab62eb403524712904b16e0a8a0434b9c7d3932456cf8"
+    },
+    {
+      "record_id": "rhum-anse-claire-vieux",
+      "file": "records/rhum-anse-claire-vieux.json",
+      "sha256": "2b3b584b8d42954048135abc2e7e767acec0d7331682d2f05169831e445582f9"
+    }
+  ]
+}

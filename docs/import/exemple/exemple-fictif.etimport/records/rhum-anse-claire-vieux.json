@@ -1,0 +1,70 @@
+{
+  "$schema": "../../../schema/v1/record.schema.json",
+  "record_id": "rhum-anse-claire-vieux",
+  "format_version": "1.0.0",
+  "preparation_status": "draft",
+  "prepared_at": "2026-12-20T10:30:00+01:00",
+  "prepared_by": {
+    "tool": "claude",
+    "model": "claude-opus-5-5",
+    "notes": "Exemple entièrement fictif, pour illustrer le format."
+  },
+  "identification": {
+    "method": "photo",
+    "confidence": "faible",
+    "alternatives": [
+      {
+        "label": "Anse Claire Vieux 8 ans"
+      },
+      {
+        "label": "Anse Claire Hors d’Âge"
+      }
+    ],
+    "notes": "Âge illisible sur la photo ; nouvelle photo demandée."
+  },
+  "identity": {
+    "category": "rhum",
+    "subcategory": "Rhum agricole",
+    "name": "Anse Claire Vieux",
+    "brand": "Anse Claire",
+    "country_code": "MQ",
+    "volume_ml": 700
+  },
+  "collection": {
+    "status": "available",
+    "publish_on_validation": false
+  },
+  "aromas": {
+    "families": [
+      "fruite",
+      "epice"
+    ],
+    "tags": []
+  },
+  "sources": [],
+  "media": [
+    {
+      "id": "m1",
+      "file": "media/rhum-anse-claire-vieux/original-1.jpg",
+      "kind": "original",
+      "mime": "image/jpeg",
+      "origin": "photo_lionel",
+      "sha256": "dd2dbb62a2ce93eab1049c273cba48fae3e0a102f5012ab6ee5ec479da8e96aa",
+      "bytes": 24823,
+      "width": 511,
+      "height": 488
+    }
+  ],
+  "quality": {
+    "missing_fields": [
+      "identity.abv",
+      "identity.age_statement",
+      "tasting",
+      "axes",
+      "media.harmonized"
+    ],
+    "warnings": [
+      "Identification incertaine : deux expressions possibles."
+    ]
+  }
+}

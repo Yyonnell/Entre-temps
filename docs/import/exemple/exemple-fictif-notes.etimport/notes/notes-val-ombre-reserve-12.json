@@ -1,0 +1,43 @@
+{
+  "record_id": "notes-val-ombre-reserve-12",
+  "format_version": "1.1.0",
+  "prepared_at": "2026-12-20T15:30:00+01:00",
+  "prepared_by": {
+    "tool": "chatgpt",
+    "operator": "Lionel (fictif)"
+  },
+  "target": {
+    "catalogue_record_id": "val-ombre-reserve-12",
+    "expected_name": "Val d'Ombre Réserve 12 ans",
+    "expected_category": "whisky"
+  },
+  "private": {
+    "acquisitions": [
+      {
+        "acquired_on": "2024-11-01",
+        "acquired_on_precision": "mois",
+        "price_chf": 89,
+        "supplier": "Caviste fictif",
+        "comment": "Exemple fictif."
+      }
+    ],
+    "ratings": [
+      {
+        "rated_on": "2025-01-12",
+        "score_100": 86,
+        "detail_20": {
+          "nez": 17,
+          "bouche": 17.5,
+          "finale": 17,
+          "equilibre": 17.5,
+          "plaisir": 17
+        },
+        "value_for_money_10": 8,
+        "comment": "Exemple fictif de commentaire."
+      }
+    ],
+    "favorite": true,
+    "repurchase_intent": "peut_etre",
+    "market_price_chf": 82.0
+  }
+}

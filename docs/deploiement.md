@@ -95,6 +95,14 @@ Les essais réels sur le serveur TEST Infomaniak restent à faire dès que l’h
 - **Incident réel** : `php artisan app:restore-db <fichier> --live`. Une confirmation explicite est demandée, et une sauvegarde de l'état actuel est prise avant la restauration. Ensuite : `php artisan app:smoke`.
 - **Fichiers** (`shared/storage`, photos privées) : ils sont couverts par la sauvegarde quotidienne Infomaniak, avec une archive manuelle avant chaque publication (`tar -czf backups/<date>-storage.tar.gz -C shared storage`). Le premier essai de restauration sur TEST inclut leur extraction dans un dossier temporaire et la vérification de quelques fichiers.
 
+- **Export complet chiffré (base + photos + manifeste, 1b-D)** : Plus › Sauvegarde, ou `php artisan app:export` (mot de passe demandé deux fois). Télécharger l'archive et la garder hors de l'hébergement, mot de passe noté à part.
+- **Essai de restauration d'un export (obligatoire sur TEST avant toute saisie réelle)** : base d'essai migrée à neuf, dossier de fichiers vide, puis
+  ```
+  DB_DATABASE=<base_essai> php artisan migrate --force
+  php artisan app:restore-export <export.zip> --into=<base_essai> --files-dir=<dossier_vide>
+  ```
+  `<dossier_vide>` : hors du stockage de l'application, sans lien symbolique. Toutes les tables doivent être « identique ». Nouvelle installation : `php artisan migrate --force`, `php artisan app:restore-export <export.zip>` (refusé si la base contient déjà des bouteilles), puis `app:create-admin`, passkeys et liens invités.
+
 Essai local du 20.12.2026 : sauvegarde de la base de démonstration (23 tables), restauration dans `entretemps_restauration`, comparaison des 23 tables identique. Une empreinte falsifiée est refusée, de même qu'une base d'essai égale à la base courante.
 
 ## Clés d'accès (passkeys) par environnement
