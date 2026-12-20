@@ -19,4 +19,5 @@
 10. **Sources conservées** : à la modification d'une fiche, les sources sont mises à jour sur place par leur identifiant ; seules les sources retirées sont supprimées. Les liens avec les avis externes et la provenance des champs sont ainsi préservés. Un identifiant de source d'une autre bouteille est ignoré.
 11. **Axes** : seul un axe dont la valeur ou la certitude change est réécrit ; les autres gardent leur certitude. Un axe absent de la requête n'est plus supprimé ; seul un axe explicitement vidé l'est.
 12. **Histoire** : toute modification du titre ou du texte retire la validation. La case restée cochée ne suffit pas : il faut une revalidation explicite (`story_revalidated`), proposée par une case distincte qui n'apparaît qu'après la modification.
-13. **Téléphone** : parcours ajout avec photo, modification et évaluation testé sur iPhone et Android, sans débordement horizontal.
+13. **Téléphone** : parcours ajout avec photo, modification et évaluation testé sur iPhone et Android, sans débordement horizontal. Saisie rapide possible (photo, catégorie, nom), à compléter plus tard.
+14. **Pas de publication automatique** : une nouvelle fiche saisie à la main est créée non publiée ; Lionel coche « Publier » une fois la fiche complète.

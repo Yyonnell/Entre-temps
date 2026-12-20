@@ -50,7 +50,7 @@ export function emptyForm(category = 'whisky'): BottleForm {
     story_text: null,
     story_validated: false,
     story_revalidated: false,
-    published: true,
+    published: false, // saisie rapide : jamais publiée automatiquement
     type_details: {},
     families: [],
     tags: [],
@@ -267,7 +267,7 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
           {text('description', 'Description courte', { max: 2000, area: true })}
           <label className="check">
             <input type="checkbox" checked={form.published} onChange={(e) => set('published', e.target.checked)} />
-            Publier sur la carte (si disponible)
+            Publier sur la carte (si disponible) : à cocher une fois la fiche complète
           </label>
         </fieldset>
 
