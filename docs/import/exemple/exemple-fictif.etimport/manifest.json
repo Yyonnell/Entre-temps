@@ -1,7 +1,7 @@
 {
   "$schema": "../../schema/v1/manifest.schema.json",
   "format": "entre-temps-import",
-  "format_version": "1.0.0",
+  "format_version": "1.1.0",
   "package_id": "6f1c2b8e-4a3d-4c1e-9b7a-2d5e8f0a1c34",
   "title": "Exemple fictif — 2 fiches",
   "description": "Dossier d’exemple du format ETIF v1. Toutes les données sont fictives.",
@@ -17,7 +17,7 @@
     {
       "record_id": "val-ombre-reserve-12",
       "file": "records/val-ombre-reserve-12.json",
-      "sha256": "3cc6035e25e7f60b127ceb8560026a6a38c814a42c0772ba79a69e0678c165a0"
+      "sha256": "88e2e46c553c1359229d4d66f9f6b1bd725b57ea8c5c62c0b8932ce31752d8fd"
     },
     {
       "record_id": "rhum-anse-claire-vieux",

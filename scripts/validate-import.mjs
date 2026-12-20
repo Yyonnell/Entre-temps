@@ -25,6 +25,17 @@ const loadSchema = (f) => JSON.parse(readFileSync(join(schemaDir, f), 'utf8'));
 const validateManifest = ajv.compile(loadSchema('manifest.schema.json'));
 const validateRecord = ajv.compile(loadSchema('record.schema.json'));
 
+// Versions mineures lues par cet outil (et par l'application) : 1.0 et 1.1.
+const SUPPORTED_MINOR = 1;
+// ETIF 1.1 : catégories admises pour chaque caractéristique de type (miroir de App\Support\CategoryFields).
+const TYPE_DETAIL_CATEGORIES = {
+    whisky_style: ['whisky'], peat_level: ['whisky'], cask_strength: ['whisky'], non_chill_filtered: ['whisky'], natural_colour: ['whisky'],
+    still_type: ['whisky', 'rhum', 'armagnac'], raw_material: ['rhum'], added_sugar: ['rhum'],
+    gin_style: ['gin'], botanicals: ['gin'],
+    tequila_class: ['tequila'], mezcal_category: ['mezcal'], agave_species: ['tequila', 'mezcal'], agave_cooking: ['tequila', 'mezcal'], additive_free: ['tequila'],
+    cru: ['cognac'], appellation: ['armagnac', 'calvados'], fruit: ['eaux-de-vie'], base_material: ['vodka'], base_spirit: ['liqueurs'],
+};
+
 const errors = [];
 const warnings = [];
 const err = (where, msg) => errors.push(`${where} : ${msg}`);
@@ -105,6 +116,28 @@ for (const entry of manifest.records ?? []) {
     rec.media.forEach((m) => m.rights?.source_id && refs.push([`media.${m.id}.rights`, m.rights.source_id]));
     refs.forEach(([field, id]) => sourceIds.has(id) || err(where, `${field} cite une source inconnue (${id})`));
     sourceIds.forEach((id) => refs.some(([, r]) => r === id) || warn(where, `source ${id} jamais citée`));
+
+    // ETIF 1.1 : versions lues, caractéristiques par type, valeurs propres à 1.1.
+    const minor = Number(rec.format_version.split('.')[1]);
+    if (minor > SUPPORTED_MINOR) err(where, `version ${rec.format_version} plus récente que celles lues (1.0 à 1.${SUPPORTED_MINOR})`);
+    if (minor < 1) {
+        if (['calvados', 'eaux-de-vie'].includes(rec.identity.category)) err(where, `catégorie ${rec.identity.category} réservée à ETIF 1.1`);
+        if (rec.identity.type_details) err(where, 'identity.type_details réservé à ETIF 1.1');
+        Object.entries(rec.axes ?? {}).forEach(([k, v]) => v.value === 0 && err(where, `axes.${k} : la valeur 0 (absent) est réservée à ETIF 1.1`));
+        (rec.private?.ratings ?? []).forEach((r, i) => r.value_for_money_10 != null && err(where, `private.ratings[${i}].value_for_money_10 réservé à ETIF 1.1`));
+    }
+    for (const key of Object.keys(rec.identity.type_details ?? {})) {
+        const allowed = TYPE_DETAIL_CATEGORIES[key] ?? [];
+        if (!allowed.includes(rec.identity.category)) err(where, `identity.type_details.${key} n'est pas admis pour la catégorie ${rec.identity.category}`);
+    }
+    const app = rec.identity.type_details?.appellation;
+    if (app && !(rec.identity.category === 'calvados' ? ['calvados', 'pays_d_auge', 'domfrontais'] : ['bas_armagnac', 'tenareze', 'haut_armagnac', 'armagnac']).includes(app))
+        err(where, `appellation ${app} incohérente avec la catégorie ${rec.identity.category}`);
+    if (rec.identity.type_details?.still_type === 'mixed' && rec.identity.category === 'armagnac') err(where, 'still_type mixed non admis pour l’armagnac');
+    (rec.private?.ratings ?? []).forEach((r, i) => {
+        if (r.value_for_money != null) warn(where, `private.ratings[${i}].value_for_money (1 à 5) est obsolète : préférer value_for_money_10`);
+        if (r.value_for_money != null && r.value_for_money_10 != null) err(where, `private.ratings[${i}] : ne donner qu'une seule des deux notes qualité-prix`);
+    });
 
     // Règles métier
     (rec.external_ratings ?? []).forEach((r, i) => r.score > r.scale_max && err(where, `external_ratings[${i}] : note supérieure à l'échelle`));

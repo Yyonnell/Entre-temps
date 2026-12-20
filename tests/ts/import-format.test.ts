@@ -42,14 +42,18 @@ afterEach(() => {
   dirs = [];
 });
 
-describe('format d’import ETIF v1', () => {
+describe('format d’import ETIF v1 (1.0 et 1.1)', () => {
   it('accepte le dossier d’exemple', () => {
     expect(run(example)).toMatchObject({ code: 0 });
   });
 
   it.each<[string, (j: Json) => void, RegExp]>([
     ['verified_by_owner interdit à l’import', (j) => (j.axes.fruite.certainty = 'verified_by_owner'), /axes\/fruite\/certainty/],
-    ['valeur d’axe 0 (inconnu ≠ nul)', (j) => (j.axes.boise.value = 0), /axes\/boise\/value/],
+    ['valeur d’axe négative', (j) => (j.axes.boise.value = -1), /axes\/boise\/value/],
+    ['caractéristique d’un autre type', (j) => (j.identity.type_details.botanicals = ['Genièvre']), /type_details\.botanicals n'est pas admis pour la catégorie whisky/],
+    ['valeur de caractéristique inconnue', (j) => (j.identity.type_details.peat_level = 'volcanique'), /type_details\/peat_level/],
+    ['version mineure non lue', (j) => (j.format_version = '1.2.0'), /plus récente que celles lues/],
+    ['deux notes qualité-prix', (j) => (j.private.ratings[0].value_for_money = 4), /une seule des deux notes qualité-prix/],
     ['valeur nulle mais certitude affirmée', (j) => (j.axes.complexite.certainty = 'estimated'), /axes\/complexite\/certainty/],
     ['sourced sans source', (j) => delete j.axes.fruite.source_ids, /axes\/fruite/],
     ['anecdote sans source', (j) => (j.story.source_ids = []), /story\/source_ids/],
@@ -63,6 +67,47 @@ describe('format d’import ETIF v1', () => {
     const r = run(dir);
     expect(r.code).toBe(1);
     expect(r.out).toMatch(expected);
+  });
+
+  it('ETIF 1.1 : 0 = absent accepté, mais réservé aux fiches 1.1', () => {
+    const dir = copy();
+    edit(dir, r1, (j) => (j.axes.boise.value = 0));
+    expect(run(dir)).toMatchObject({ code: 0 });
+    edit(dir, r1, (j) => (j.format_version = '1.0.0'));
+    const r = run(dir);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/axes\.boise : la valeur 0 \(absent\) est réservée à ETIF 1\.1/);
+    expect(r.out).toMatch(/type_details réservé à ETIF 1\.1/);
+  });
+
+  it('ETIF 1.1 : catégories Calvados et Eaux-de-vie, appellation cohérente', () => {
+    const dir = copy();
+    edit(dir, r1, (j) => {
+      j.identity.category = 'calvados';
+      j.identity.type_details = { appellation: 'pays_d_auge' };
+    });
+    expect(run(dir).out).not.toMatch(/appellation|catégorie/);
+    edit(dir, r1, (j) => (j.identity.type_details = { appellation: 'bas_armagnac' }));
+    expect(run(dir).out).toMatch(/appellation bas_armagnac incohérente avec la catégorie calvados/);
+  });
+
+  it('une fiche 1.0 reste valide dans un dossier 1.1', () => {
+    const m = JSON.parse(readFileSync(join(example, 'manifest.json'), 'utf8')) as Json;
+    const old = JSON.parse(readFileSync(join(example, 'records/rhum-anse-claire-vieux.json'), 'utf8')) as Json;
+    expect(m.format_version).toBe('1.1.0');
+    expect(old.format_version).toBe('1.0.0');
+    expect(run(example)).toMatchObject({ code: 0 });
+  });
+
+  it('signale la note qualité-prix sur 5 comme obsolète', () => {
+    const dir = copy();
+    edit(dir, r1, (j) => {
+      delete j.private.ratings[0].value_for_money_10;
+      j.private.ratings[0].value_for_money = 4;
+    });
+    const r = run(dir);
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/value_for_money \(1 à 5\) est obsolète/);
   });
 
   it('détecte une image modifiée (SHA-256)', () => {

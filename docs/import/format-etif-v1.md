@@ -1,7 +1,7 @@
-# L'Entre-Temps : format d'import ETIF v1.0.0 et import groupé
+# L'Entre-Temps : format d'import ETIF v1.1.0 et import groupé
 
 **Destinataires :** Lionel et ChatGPT (préparation des fiches), Claude (implémentation)
-**Version du format :** 1.0.0, 20.12.2026
+**Version du format :** 1.1.0, 20.12.2026 (1.0.0 du même jour reste lue ; nouveautés au § 9.1)
 **Statut :** proposition de Claude, à revoir par ChatGPT et à valider par Lionel
 **Fichiers de référence dans le dépôt :** `docs/import/schema/v1/*.schema.json`, `docs/import/exemple/exemple-fictif.etimport/`, `scripts/validate-import.mjs`
 
@@ -86,7 +86,7 @@ Les clés commençant par `x_` sont libres (extensions) et ignorées par l'appli
 
 | Champ | Type | Remarque |
 |---|---|---|
-| `category` | **obligatoire**, liste fermée | `whisky`, `rhum`, `gin`, `cognac`, `armagnac`, `tequila`, `mezcal`, `vodka`, `autres-spiritueux`, `liqueurs`. |
+| `category` | **obligatoire**, liste fermée | `whisky`, `rhum`, `gin`, `cognac`, `armagnac`, `calvados`, `eaux-de-vie`, `tequila`, `mezcal`, `vodka`, `autres-spiritueux`, `liqueurs`. `calvados` et `eaux-de-vie` depuis 1.1. |
 | `name` | **obligatoire** | Nom affiché sur la carte. |
 | `subcategory` | texte | Libre, par exemple « Single malt » ou « Rhum agricole ». |
 | `brand`, `expression`, `producer`, `distillery`, `bottler` | texte | |
@@ -99,6 +99,25 @@ Les clés commençant par `x_` sont libres (extensions) et ignorées par l'appli
 | `vintage`, `bottled_year` | entier | Millésime de distillation, année de mise en bouteille. |
 | `edition`, `batch`, `cask` | texte | Édition, lot, fût ou finition. |
 | `volume_ml` | entier | Contenance (format), et non une quantité restante. |
+| `type_details` | objet (1.1) | Caractéristiques propres au type, voir le tableau ci-dessous. Une clé absente signifie « inconnu ». |
+
+**`type_details` (1.1).** Chaque clé n'est admise que pour sa catégorie (le validateur refuse les autres) :
+
+| Catégorie | Clés et valeurs |
+|---|---|
+| whisky | `whisky_style` (`single_malt`, `blended_malt`, `blend`, `single_grain`, `bourbon`, `rye`, `other`) ; `peat_level` (`none`, `light`, `medium`, `heavy`) ; `cask_strength`, `non_chill_filtered`, `natural_colour` (oui/non) ; `still_type` (`pot`, `column`, `mixed`) |
+| rhum | `raw_material` (`molasses`, `cane_juice`, `cane_honey`, `cane_syrup`) ; `still_type` ; `added_sugar` (`none`, `added`) |
+| gin | `gin_style` (`london_dry`, `distilled`, `compound`, `old_tom`, `navy_strength`, `other`) ; `botanicals` (liste) |
+| tequila | `tequila_class` (`blanco`, `joven`, `reposado`, `anejo`, `extra_anejo`, `cristalino`) ; `agave_species` (liste) ; `agave_cooking` (`earth_pit`, `masonry_oven`, `autoclave`, `diffuser`) ; `additive_free` (oui/non) |
+| mezcal | `mezcal_category` (`mezcal`, `artesanal`, `ancestral`) ; `agave_species` ; `agave_cooking` |
+| cognac | `cru` (`grande_champagne`, `petite_champagne`, `fine_champagne`, `borderies`, `fins_bois`, `bons_bois`, `bois_ordinaires`) |
+| armagnac | `appellation` (`bas_armagnac`, `tenareze`, `haut_armagnac`, `armagnac`) ; `still_type` (`column` = alambic armagnacais, `pot` = double distillation) |
+| calvados | `appellation` (`calvados`, `pays_d_auge`, `domfrontais`) |
+| eaux-de-vie | `fruit` (texte) |
+| vodka | `base_material` (texte) |
+| liqueurs | `base_spirit` (texte) |
+
+**Tourbé ≠ fumé.** La tourbe se décrit par `peat_level` (whisky) ; la fumée perçue par l'axe `fume`. Un mezcal fumé n'est pas tourbé. **Douceur ≠ sucre.** Le sucre ajouté se décrit par `added_sugar` ; la douceur perçue par l'axe `douceur`. Chaque caractéristique peut avoir sa provenance : `identity.type_details.peat_level`, etc.
 
 Aucun champ de quantité, de niveau de remplissage ni d'emplacement physique n'existe, ni n'est accepté.
 
@@ -117,11 +136,11 @@ Aucun champ de quantité, de niveau de remplissage ni d'emplacement physique n'e
 
 ### 4.7 `axes` : profil gustatif (8 axes)
 
-Clés : `fruite`, `boise`, `douceur` (douceur perçue), `epices`, `fume` (fumé ou tourbé), `intensite`, `complexite`, `fraicheur` (fraîcheur ou végétal). Chaque axe est un objet :
+Clés : `fruite`, `boise`, `douceur` (douceur perçue, pas le sucre ajouté), `epices`, `fume` (fumée perçue, pas la tourbe), `intensite`, `complexite`, `fraicheur` (fraîcheur ou végétal). Chaque axe est un objet :
 
 | Champ | Règle |
 |---|---|
-| `value` | Entier de **1** (très faible ou absent) à **5** (très marqué), ou **`null`** si inconnu. **Jamais 0** : un profil inconnu n'est pas un profil nul. |
+| `value` | **1.1 :** entier de **0** (absent) à **5** (intense), ou **`null`** si inconnu. Absent (0), faible (1) et inconnu (`null`) sont trois informations différentes. **1.0 :** de 1 (très faible ou absent) à 5, 0 refusé. |
 | `certainty` | `unknown`, `estimated` ou `sourced`. `null` impose `unknown`. `sourced` impose au moins une source. |
 | `confidence` | `haute`, `moyenne` ou `faible`. |
 | `source_ids`, `note` | Sources citées, courte justification. |
@@ -141,7 +160,7 @@ Chaque entrée comporte `score`, `scale_max` (échelle d'origine, par exemple 10
 Ce bloc est **facultatif** et n'est jamais exposé aux invités.
 
 - `acquisitions[]` : `acquired_on`, `acquired_on_precision` (`jour`, `mois`, `annee` ; une date approximative s'écrit au 1er du mois ou au 1er janvier), `price_chf`, `supplier`, `comment`.
-- `ratings[]` : évaluations datées, avec `rated_on` (obligatoire), `score_100`, `detail_20` (`nez`, `bouche`, `finale`, `equilibre`, `plaisir`, chacun noté sur 20 par pas de 0,5), `value_for_money` (de 1 à 5) et `comment`. L'outil signale un écart entre la somme du détail et la note sur 100.
+- `ratings[]` : évaluations datées, avec `rated_on` (obligatoire), `score_100`, `detail_20` (`nez`, `bouche`, `finale`, `equilibre`, `plaisir`, chacun noté sur 20 par pas de 0,5), `value_for_money_10` (rapport qualité-prix sur 10, 1.1) et `comment`. L'ancien `value_for_money` (de 1 à 5) reste lu, converti en multipliant par 2, et signalé comme obsolète ; une évaluation ne peut pas contenir les deux. L'outil signale un écart entre la somme du détail et la note sur 100.
 - `favorite` (booléen), `repurchase_intent` (`oui`, `peut_etre`, `non`), `notes`.
 
 ChatGPT ne doit **jamais déduire** une note, un prix ou un avis de Lionel. Ces champs ne sont remplis qu'à partir de ce que Lionel a lui-même fourni.
@@ -263,6 +282,17 @@ Un champ rempli sans entrée de provenance est considéré comme `estimated`, de
 - Les schémas publiés ne sont jamais modifiés après coup. Toute évolution donne une nouvelle version.
 - Le format évolue avec le modèle de données : un nouveau champ en base n'entre dans ETIF que par une version mineure documentée.
 
+### 9.1 Version 1.1.0 (modèle de fiche de la mission 1b-A)
+
+| Ajout | Détail |
+|---|---|
+| Catégories | `calvados`, `eaux-de-vie` |
+| `identity.type_details` | Caractéristiques propres au type (§ 4.3), contrôlées par catégorie |
+| Axes : valeur 0 | 0 = absent ; 1 = très léger ; `null` = inconnu |
+| `private.ratings[].value_for_money_10` | Rapport qualité-prix sur 10 (décision du plan 1b) ; l'ancien champ sur 5 devient obsolète |
+
+Compatibilité : une fiche 1.0 reste valide dans un dossier 1.1, mais ne peut pas utiliser ces ajouts (le validateur le signale). L'application et le validateur lisent 1.0 et 1.1 ; une version 1.2 ou plus est refusée. À l'import d'une fiche 1.0, la valeur d'axe 1 est conservée telle quelle (« très léger ») : elle n'est jamais convertie en « absent ».
+
 ---
 
 ## 10. Validation hors application
@@ -372,7 +402,7 @@ Tests prévus : dossier d'exemple valide ; chaque règle bloquante (un cas par r
 2. **ChatGPT :** son outil d'image produit-il un détourage fidèle (`segmentation_composite`) ou une image régénérée (`generative_edit`) ? La réponse détermine le niveau de contrôle demandé à Lionel.
 3. **Lionel :** préférez-vous des dossiers mélangeant catalogue et notes personnelles, ou deux dossiers séparés (recommandé) ?
 4. **Lionel :** durée de conservation de l'annulation (90 jours proposés).
-5. **ChatGPT et Lionel :** liste des catégories : faut-il ajouter une catégorie, par exemple Calvados ou Eau-de-vie ? Ce serait une version 1.1. En attendant, utiliser `autres-spiritueux` avec `subcategory`.
+5. ~~Catégories Calvados et Eau-de-vie~~ : **décidé** (plan 1b validé), ajoutées en 1.1.
 
 ---
 

@@ -22,3 +22,7 @@ Les quelque 80 bouteilles sont préparées hors de l'application par ChatGPT : f
 Le modèle de données reçoit, par migrations additives au lot 1c, les tables de sources, de provenance par champ, d'avis externes et d'import. Toute évolution du modèle exposée à l'import passe par une version mineure d'ETIF.
 
 Spécification complète : `docs/import/format-etif-v1.md`.
+
+## Mise à jour 1.1.0 (20.12.2026)
+
+Après vérification du modèle de fiche de la mission 1b-A : catégories Calvados et Eaux-de-vie, caractéristiques propres au type (`identity.type_details`, miroir de `App\Support\CategoryFields`), valeur d'axe 0 = absent, rapport qualité-prix sur 10. Compatible avec 1.0 (détail au § 9.1 de `docs/import/format-etif-v1.md`).

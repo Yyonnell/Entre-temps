@@ -47,7 +47,7 @@
       "additionalProperties": false,
       "required": ["category", "name"],
       "properties": {
-        "category": { "enum": ["whisky", "rhum", "gin", "cognac", "armagnac", "tequila", "mezcal", "vodka", "autres-spiritueux", "liqueurs"] },
+        "category": { "enum": ["whisky", "rhum", "gin", "cognac", "armagnac", "calvados", "eaux-de-vie", "tequila", "mezcal", "vodka", "autres-spiritueux", "liqueurs"], "description": "calvados et eaux-de-vie depuis 1.1." },
         "subcategory": { "type": "string", "maxLength": 80, "description": "Libre, p. ex. « Single malt », « Rhum agricole »." },
         "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Nom affiché sur la carte." },
         "brand": { "type": "string", "maxLength": 120 },
@@ -66,7 +66,8 @@
         "edition": { "type": "string", "maxLength": 160 },
         "batch": { "type": "string", "maxLength": 80 },
         "cask": { "type": "string", "maxLength": 200 },
-        "volume_ml": { "type": "integer", "minimum": 20, "maximum": 6000 }
+        "volume_ml": { "type": "integer", "minimum": 20, "maximum": 6000 },
+        "type_details": { "$ref": "#/$defs/typeDetails" }
       }
     },
 
@@ -197,7 +198,8 @@
                   "plaisir": { "$ref": "#/$defs/score20" }
                 }
               },
-              "value_for_money": { "type": "integer", "minimum": 1, "maximum": 5 },
+              "value_for_money": { "type": "integer", "minimum": 1, "maximum": 5, "description": "Obsolète depuis 1.1 (échelle 1 à 5, convertie ×2 à l'import). Utiliser value_for_money_10." },
+              "value_for_money_10": { "type": "integer", "minimum": 0, "maximum": 10, "description": "Rapport qualité-prix sur 10 (1.1)." },
               "comment": { "type": "string", "maxLength": 4000 }
             }
           }
@@ -213,7 +215,7 @@
       "description": "Origine et fiabilité par champ. Clé = chemin du champ, p. ex. identity.abv, tasting.nose.",
       "additionalProperties": false,
       "patternProperties": {
-        "^(identity\\.(category|subcategory|name|brand|expression|producer|distillery|bottler|bottler_type|country_code|region|abv|age_years|age_statement|vintage|bottled_year|edition|batch|cask|volume_ml)|tasting\\.(description|character|nose|palate|finish)|aromas\\.(families|tags))$": {
+        "^(identity\\.(category|subcategory|name|brand|expression|producer|distillery|bottler|bottler_type|country_code|region|abv|age_years|age_statement|vintage|bottled_year|edition|batch|cask|volume_ml)|identity\\.type_details\\.[a-z_]+|tasting\\.(description|character|nose|palate|finish)|aromas\\.(families|tags))$": {
           "$ref": "#/$defs/fieldProvenance"
         }
       }
@@ -354,12 +356,39 @@
       "if": { "properties": { "certainty": { "const": "sourced" } } },
       "then": { "required": ["source_ids"], "properties": { "source_ids": { "$ref": "#/$defs/sourceIdsRequired" } } }
     },
+    "typeDetails": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "1.1 : caractéristiques propres au type. Chaque clé n'est admise que pour les catégories indiquées (contrôle du validateur). Clé absente = inconnu.",
+      "properties": {
+        "whisky_style": { "enum": ["single_malt", "blended_malt", "blend", "single_grain", "bourbon", "rye", "other"], "description": "whisky" },
+        "peat_level": { "enum": ["none", "light", "medium", "heavy"], "description": "whisky. Tourbé ≠ fumé : la fumée se décrit par l'axe fume." },
+        "cask_strength": { "type": "boolean", "description": "whisky" },
+        "non_chill_filtered": { "type": "boolean", "description": "whisky" },
+        "natural_colour": { "type": "boolean", "description": "whisky" },
+        "still_type": { "enum": ["pot", "column", "mixed"], "description": "whisky, rhum, armagnac (column = alambic armagnacais, pot = double distillation)" },
+        "raw_material": { "enum": ["molasses", "cane_juice", "cane_honey", "cane_syrup"], "description": "rhum" },
+        "added_sugar": { "enum": ["none", "added"], "description": "rhum. Douceur perçue ≠ sucre ajouté." },
+        "gin_style": { "enum": ["london_dry", "distilled", "compound", "old_tom", "navy_strength", "other"], "description": "gin" },
+        "botanicals": { "type": "array", "maxItems": 30, "items": { "type": "string", "minLength": 1, "maxLength": 80 }, "description": "gin" },
+        "tequila_class": { "enum": ["blanco", "joven", "reposado", "anejo", "extra_anejo", "cristalino"], "description": "tequila" },
+        "mezcal_category": { "enum": ["mezcal", "artesanal", "ancestral"], "description": "mezcal" },
+        "agave_species": { "type": "array", "maxItems": 10, "items": { "type": "string", "minLength": 1, "maxLength": 80 }, "description": "tequila, mezcal" },
+        "agave_cooking": { "enum": ["earth_pit", "masonry_oven", "autoclave", "diffuser"], "description": "tequila, mezcal" },
+        "additive_free": { "type": "boolean", "description": "tequila" },
+        "cru": { "enum": ["grande_champagne", "petite_champagne", "fine_champagne", "borderies", "fins_bois", "bons_bois", "bois_ordinaires"], "description": "cognac" },
+        "appellation": { "enum": ["bas_armagnac", "tenareze", "haut_armagnac", "armagnac", "calvados", "pays_d_auge", "domfrontais"], "description": "armagnac (4 premières valeurs), calvados (3 dernières)" },
+        "fruit": { "type": "string", "minLength": 1, "maxLength": 120, "description": "eaux-de-vie" },
+        "base_material": { "type": "string", "minLength": 1, "maxLength": 120, "description": "vodka" },
+        "base_spirit": { "type": "string", "minLength": 1, "maxLength": 120, "description": "liqueurs" }
+      }
+    },
     "axisValue": {
       "type": "object",
       "additionalProperties": false,
       "required": ["value", "certainty", "confidence"],
       "properties": {
-        "value": { "type": ["integer", "null"], "minimum": 1, "maximum": 5, "description": "1 = très faible/absent … 5 = très marqué ; null = inconnu (jamais 0)." },
+        "value": { "type": ["integer", "null"], "minimum": 0, "maximum": 5, "description": "1.1 : 0 = absent, 1 = très léger … 5 = intense ; null = inconnu. En 1.0, 0 n'existe pas et 1 signifie « très faible ou absent »." },
         "certainty": { "$ref": "#/$defs/certainty" },
         "confidence": { "$ref": "#/$defs/confidence" },
         "source_ids": { "$ref": "#/$defs/sourceIds" },

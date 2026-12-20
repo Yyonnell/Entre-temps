@@ -1,7 +1,7 @@
 {
   "$schema": "../../../schema/v1/record.schema.json",
   "record_id": "val-ombre-reserve-12",
-  "format_version": "1.0.0",
+  "format_version": "1.1.0",
   "preparation_status": "ready",
   "prepared_at": "2026-12-20T10:30:00+01:00",
   "prepared_by": {
@@ -36,7 +36,12 @@
     "age_statement": "12 ans",
     "batch": "Batch 7",
     "cask": "Fûts de chêne ex-bourbon, finition fût de vin de paille",
-    "volume_ml": 700
+    "volume_ml": 700,
+    "type_details": {
+      "whisky_style": "single_malt",
+      "peat_level": "none",
+      "non_chill_filtered": true
+    }
   },
   "collection": {
     "status": "available",
@@ -88,7 +93,7 @@
       "confidence": "moyenne"
     },
     "fume": {
-      "value": 1,
+      "value": 0,
       "certainty": "sourced",
       "confidence": "haute",
       "source_ids": [
@@ -152,7 +157,7 @@
           "equilibre": 17.5,
           "plaisir": 17
         },
-        "value_for_money": 4,
+        "value_for_money_10": 8,
         "comment": "Exemple fictif de commentaire."
       }
     ],
