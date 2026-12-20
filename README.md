@@ -54,6 +54,8 @@ npx playwright test              # bout en bout (base entretemps_e2e, Chrome ins
 | `php artisan admin:create <email>` | Crée l’unique administrateur, TOTP obligatoire |
 | `php artisan admin:reset-2fa` | Remplace le TOTP (téléphone perdu), ferme toutes les sessions |
 | `php artisan admin:password` | Mot de passe oublié : le remplace (console uniquement), ferme toutes les sessions |
+| `php artisan admin:passkeys:list` | Liste les clés d’accès (passkeys) de l’administrateur |
+| `php artisan admin:passkeys:revoke-all` | Supprime toutes les clés d’accès et ferme toutes les sessions (appareil perdu ou volé) |
 | `php artisan app:deploy-check …` | Garde-fou de déploiement (environnement, URL, base, chemin, clé) |
 | `php artisan app:backup-db <fichier.sql.gz>` | Sauvegarde vérifiée de la base (0600, empreinte SHA-256) |
 | `php artisan app:restore-db <fichier> --into=<base> --compare` | Essai de restauration dans une base distincte (`--live` : incident réel) |
