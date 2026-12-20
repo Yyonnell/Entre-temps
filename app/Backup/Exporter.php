@@ -1,0 +1,224 @@
+<?php
+
+namespace App\Backup;
+
+use App\Import\ImportSafety;
+use Illuminate\Database\Connection;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+use Symfony\Component\Finder\Finder;
+use ZipArchive;
+
+/**
+ * Export complet et chiffré (sous-lot 1b-D) : base (un fichier JSON par table), photos
+ * et dossiers d'import, tableur lisible, manifeste d'empreintes SHA-256.
+ *
+ * - Archive ZIP chiffrée en AES-256 par un mot de passe choisi par Lionel (ouvrable aussi
+ *   avec 7-Zip ou Keka) ; seul LISEZMOI.txt reste lisible sans mot de passe.
+ * - Ni secret, ni session, ni jeton d'accès (ExportFormat::EXCLUDED).
+ * - Lecture cohérente (une transaction), jamais pendant l'application d'un import.
+ * - L'archive est relue et chaque fichier contrôlé contre le manifeste avant d'être proposée.
+ */
+class Exporter
+{
+    public const MIN_PASSWORD = 12;
+
+    private Connection $db;
+
+    private string $root;
+
+    public function __construct(?Connection $db = null, ?string $privateRoot = null)
+    {
+        $this->db = $db ?? DB::connection();
+        $this->root = rtrim($privateRoot ?? storage_path('app/private'), '/');
+    }
+
+    public static function directory(): string
+    {
+        return storage_path('app/private/exports');
+    }
+
+    /** @return array{path: string, sha256: string, bytes: int, tables: int, rows: int, files: int, missing: list<string>} */
+    public function create(string $password, ?string $directory = null): array
+    {
+        if (mb_strlen($password) < self::MIN_PASSWORD) {
+            throw new RuntimeException('Le mot de passe de l’export doit compter au moins '.self::MIN_PASSWORD.' caractères.');
+        }
+        $directory = rtrim($directory ?? self::directory(), '/');
+        if (! is_dir($directory) && ! mkdir($directory, 0700, true)) {
+            throw new RuntimeException('Dossier des exports impossible à créer.');
+        }
+
+        $got = (int) ($this->db->selectOne('SELECT GET_LOCK(?, 0) AS ok', [ImportSafety::LOCK])->ok ?? 0);
+        if ($got !== 1) {
+            throw new RuntimeException('Un import est en cours d’application ou d’annulation : réessayer dans un instant.');
+        }
+
+        $previousUmask = umask(0077);
+        $path = $directory.'/entretemps-export-'.now()->format('Ymd-His').'.zip';
+        for ($i = 2; file_exists($path); $i++) {
+            $path = $directory.'/entretemps-export-'.now()->format('Ymd-His')."-{$i}.zip";
+        }
+
+        try {
+            $result = $this->write($path, $password);
+            $this->verify($path, $password);
+        } catch (\Throwable $e) {
+            @unlink($path);
+            throw $e;
+        } finally {
+            umask($previousUmask);
+            $this->db->selectOne('SELECT RELEASE_LOCK(?) AS ok', [ImportSafety::LOCK]);
+        }
+
+        chmod($path, 0600);
+        $sha = (string) hash_file('sha256', $path);
+        file_put_contents($path.'.sha256', $sha.'  '.basename($path)."\n");
+        chmod($path.'.sha256', 0600);
+
+        return ['path' => $path, 'sha256' => $sha, 'bytes' => (int) filesize($path)] + $result;
+    }
+
+    /** @return array{tables: int, rows: int, files: int, missing: list<string>} */
+    private function write(string $path, string $password): array
+    {
+        $zip = new ZipArchive;
+        if ($zip->open($path, ZipArchive::CREATE | ZipArchive::EXCL) !== true) {
+            throw new RuntimeException('Archive d’export impossible à créer.');
+        }
+
+        $dump = new TableDump($this->db, $this->root);
+        $add = function (string $name, string $content, bool $compress = true) use ($zip, $password): void {
+            $zip->addFromString($name, $content);
+            $this->protect($zip, $name, $password, $compress);
+        };
+
+        $manifest = [
+            'format' => ExportFormat::FORMAT,
+            'version' => ExportFormat::VERSION,
+            'created_at' => now()->toIso8601String(),
+            'migrations' => $this->db->table('migrations')->orderBy('id')->pluck('migration')->all(),
+            'tables' => [],
+            'files' => [],
+            'missing_files' => [],
+            'excluded' => ExportFormat::EXCLUDED,
+        ];
+        $rows = 0;
+
+        // Une seule transaction de lecture : toutes les tables reflètent le même instant.
+        $own = $this->db->transactionLevel() === 0;
+        if ($own) {
+            $this->db->beginTransaction();
+        }
+        try {
+            foreach ($dump->exportedTables() as $table) {
+                $json = $dump->json($table);
+                $count = count(json_decode($json, true, 512, JSON_THROW_ON_ERROR));
+                $rows += $count;
+                $add("base/{$table}.json", $json);
+                $manifest['tables'][$table] = ['rows' => $count, 'sha256' => hash('sha256', $json), 'columns' => $dump->columns($table)];
+            }
+            $add('tableur/collection.csv', (new CollectionCsv($this->db))->build());
+            $files = $this->files();
+        } finally {
+            if ($own) {
+                $this->db->rollBack();
+            }
+        }
+
+        foreach ($files as $relative) {
+            $absolute = $this->root.'/'.$relative;
+            if (! is_file($absolute)) {
+                $manifest['missing_files'][] = $relative;
+
+                continue;
+            }
+            $zip->addFile($absolute, 'fichiers/'.$relative);
+            $this->protect($zip, 'fichiers/'.$relative, $password, ! preg_match('/\.(jpe?g|png|webp|avif|heic|gif|zip)$/i', $relative));
+            $manifest['files'][] = ['path' => $relative, 'sha256' => (string) hash_file('sha256', $absolute), 'bytes' => (int) filesize($absolute)];
+        }
+
+        $add('manifeste.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n");
+        $zip->addFromString('LISEZMOI.txt', self::readme());
+
+        if (! $zip->close()) {
+            throw new RuntimeException('Écriture de l’archive d’export échouée.');
+        }
+
+        return ['tables' => count($manifest['tables']), 'rows' => $rows, 'files' => count($manifest['files']), 'missing' => $manifest['missing_files']];
+    }
+
+    private function protect(ZipArchive $zip, string $name, string $password, bool $compress): void
+    {
+        if (! $zip->setEncryptionName($name, ZipArchive::EM_AES_256, $password)) {
+            throw new RuntimeException('Chiffrement AES-256 indisponible : export annulé.');
+        }
+        $zip->setCompressionName($name, $compress ? ZipArchive::CM_DEFLATE : ZipArchive::CM_STORE);
+    }
+
+    /**
+     * Photos référencées par la base et dossiers des lots d'import. Les sauvegardes SQL et
+     * les exports précédents ne sont jamais repris.
+     *
+     * @return list<string> chemins relatifs au disque privé
+     */
+    private function files(): array
+    {
+        $paths = $this->db->table('media')->orderBy('path')->distinct()->pluck('path')
+            ->map(fn ($p) => ltrim((string) $p, '/'))
+            ->filter(fn (string $p) => $p !== '' && ! str_contains($p, '..'))
+            ->all();
+
+        $imports = $this->root.'/'.ExportFormat::IMPORT_DIR;
+        if (is_dir($imports)) {
+            foreach ((new Finder)->files()->in($imports)->ignoreDotFiles(false)->sortByName() as $file) {
+                if (! $file->isLink()) {
+                    $paths[] = ExportFormat::IMPORT_DIR.'/'.str_replace('\\', '/', $file->getRelativePathname());
+                }
+            }
+        }
+
+        $paths = array_values(array_unique($paths));
+        sort($paths);
+
+        return $paths;
+    }
+
+    /** Relit l'archive avec le mot de passe et contrôle chaque fichier contre le manifeste. */
+    public function verify(string $path, string $password): void
+    {
+        $reader = new ExportReader($path, $password);
+        try {
+            $reader->checkAll();
+        } finally {
+            $reader->close();
+        }
+    }
+
+    public static function readme(): string
+    {
+        return <<<'TXT'
+            L'Entre-Temps — export complet de la collection
+            ================================================
+
+            Contenu (chiffré en AES-256 par le mot de passe choisi lors de l'export) :
+            - manifeste.json : version, liste des tables et des fichiers avec leurs empreintes SHA-256 ;
+            - base/*.json : une table par fichier (données de la collection, notes, évaluations,
+              sources, historique des imports, journal) ;
+            - fichiers/ : photos et visuels, dossiers des lots d'import ;
+            - tableur/collection.csv : vue lisible dans un tableur (séparateur « ; »).
+
+            Ne contient jamais : mot de passe ni secret TOTP du compte, passkeys, sessions,
+            liens ou QR codes d'accès des invités.
+
+            Ouvrir sans l'application : 7-Zip (Windows), Keka (macOS) ou `7z x` (Linux), avec le
+            mot de passe de l'export. L'utilitaire d'archive intégré de macOS ne gère pas l'AES-256.
+
+            Restaurer dans une installation neuve (base migrée, sans bouteilles) :
+              php artisan app:restore-export <fichier.zip>
+            puis recréer le compte (php artisan app:create-admin), ses passkeys et les liens invités.
+            Gardez une copie hors de l'hébergement et le mot de passe à part : sans lui, l'export est
+            illisible.
+            TXT;
+    }
+}

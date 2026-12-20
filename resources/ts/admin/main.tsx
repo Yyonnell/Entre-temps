@@ -5,6 +5,7 @@ import { AccessPage } from './AccessPage';
 import { CollectionPage } from './collection/CollectionPage';
 import { PlusPage } from './collection/PlusPage';
 import { ImportsPage } from './imports/ImportsPage';
+import { SauvegardePage } from './sauvegarde/SauvegardePage';
 import { navigate, usePath } from './router';
 
 const UUID = /^\/gestion\/imports\/([0-9a-f-]{36})$/i;
@@ -14,7 +15,7 @@ const importLot = (path: string) => UUID.exec(path)?.[1] ?? null;
 function App({ logoutUrl }: { logoutUrl: string }) {
   const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
   const path = usePath();
-  const section = path.startsWith('/gestion/plus') || path.startsWith('/gestion/acces') || path.startsWith('/gestion/imports') ? 'plus' : 'collection';
+  const section = ['/gestion/plus', '/gestion/acces', '/gestion/imports', '/gestion/sauvegarde'].some((p) => path.startsWith(p)) ? 'plus' : 'collection';
 
   const link = (to: string, label: string, active: boolean) => (
     <a
@@ -45,14 +46,14 @@ function App({ logoutUrl }: { logoutUrl: string }) {
       <main className="admin-wrap">
         {path.startsWith('/gestion/imports') ? (
           <ImportsPage lot={importLot(path)} />
-        ) : path.startsWith('/gestion/acces') ? (
+        ) : path.startsWith('/gestion/acces') || path.startsWith('/gestion/sauvegarde') ? (
           <>
             <p>
               <a href="/gestion/plus" onClick={(e) => (e.preventDefault(), navigate('/gestion/plus'))}>
                 ← Plus
               </a>
             </p>
-            <AccessPage />
+            {path.startsWith('/gestion/acces') ? <AccessPage /> : <SauvegardePage />}
           </>
         ) : section === 'plus' ? (
           <PlusPage />
