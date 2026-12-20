@@ -52,9 +52,11 @@ interface Props {
   onClose: () => void;
   /** Gestion seulement : sections privées ajoutées en bas de la même fiche. Jamais utilisé par la carte. */
   extra?: ReactNode;
+  /** Comparateur (1b-C) : « Comparer » ou « Retour à la comparaison ». */
+  compare?: { label: string; onClick: () => void };
 }
 
-export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, extra }: Props) {
+export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, extra, compare }: Props) {
   const [zoom, setZoom] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -193,6 +195,11 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
                 <p className="fiche-description">
                   {b.description} <Estimated certainty={b.certainty.description} />
                 </p>
+              )}
+              {compare && (
+                <button type="button" className="btn btn-pill fiche-compare" onClick={compare.onClick}>
+                  {compare.label}
+                </button>
               )}
             </div>
           </div>
