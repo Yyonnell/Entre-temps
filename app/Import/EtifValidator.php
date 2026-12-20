@@ -4,6 +4,7 @@ namespace App\Import;
 
 use App\Support\CategoryFields;
 use Opis\JsonSchema\Errors\ErrorFormatter;
+use Opis\JsonSchema\Helper;
 use Opis\JsonSchema\Validator;
 
 /**
@@ -53,6 +54,11 @@ final class EtifValidator
      */
     public function validate(string $dir): array
     {
+        // multipleOf : même tolérance que le validateur Node (Ajv multipleOfPrecision 9),
+        // et même résultat que l'extension bcmath soit présente ou non.
+        Helper::$useBCMath = false;
+        Helper::$numberScale = 9;
+
         $this->errors = $this->warnings = $this->records = [];
         $manifest = $this->readJson($dir.'/manifest.json');
         if ($manifest === null) {
