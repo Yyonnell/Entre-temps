@@ -43,17 +43,26 @@ test.describe('Revue des imports (1c-2)', () => {
     // Comparaison côte à côte : photo d'origine et visuel harmonisé, agrandissement.
     console.log('étape 1', test.info().project.name);
     await list.getByRole('button', { name: "Val d'Ombre Réserve 12 ans" }).click();
+    console.log('1.1', test.info().project.name);
     const panel = page.locator('article.import-item');
     await expect(panel.getByRole('img', { name: 'Photo d’origine' })).toBeVisible();
+    console.log('1.2', test.info().project.name);
     const harmonized = panel.getByRole('img', { name: 'Visuel harmonisé' });
     await harmonized.scrollIntoViewIfNeeded();
+    console.log('1.3', test.info().project.name);
     await expect(harmonized).toBeVisible();
+    console.log('1.4', test.info().project.name);
     await expect.poll(() => harmonized.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+    console.log('1.5', test.info().project.name);
     await shot(page, isMobile ? 'import-revue-mobile' : 'import-revue');
+    console.log('1.6', test.info().project.name);
     await panel.getByRole('button', { name: 'Visuel harmonisé : agrandir' }).click();
+    console.log('1.7', test.info().project.name);
     const lightbox = page.getByRole('dialog', { name: 'Visuel harmonisé' });
     await lightbox.getByRole('button', { name: 'Agrandir (petits caractères)' }).click();
+    console.log('1.8', test.info().project.name);
     await lightbox.getByRole('button', { name: 'Fermer' }).click();
+    console.log('1.9', test.info().project.name);
     await expect(lightbox).toBeHidden();
 
     // Pas de défilement horizontal sur téléphone.
