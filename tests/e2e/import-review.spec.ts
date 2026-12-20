@@ -27,7 +27,8 @@ async function openImports(browser: Browser, baseURL: string): Promise<Page> {
 }
 
 async function shot(page: Page, name: string) {
-  await page.waitForFunction(() => Array.from(document.images).every((i) => i.complete));
+  // WebKit ne charge pas une image « lazy » hors de l'écran : on n'attend que les images chargées ou visibles.
+  await page.waitForFunction(() => Array.from(document.images).every((i) => i.complete || i.loading === 'lazy'));
   await page.screenshot({ path: `storage/e2e-results/${name}.png`, fullPage: true });
 }
 
@@ -43,7 +44,10 @@ test.describe('Revue des imports (1c-2)', () => {
     await list.getByRole('button', { name: "Val d'Ombre Réserve 12 ans" }).click();
     const panel = page.locator('article.import-item');
     await expect(panel.getByRole('img', { name: 'Photo d’origine' })).toBeVisible();
-    await expect(panel.getByRole('img', { name: 'Visuel harmonisé' })).toBeVisible();
+    const harmonized = panel.getByRole('img', { name: 'Visuel harmonisé' });
+    await harmonized.scrollIntoViewIfNeeded();
+    await expect(harmonized).toBeVisible();
+    await expect.poll(() => harmonized.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
     await shot(page, isMobile ? 'import-revue-mobile' : 'import-revue');
     await panel.getByRole('button', { name: 'Visuel harmonisé : agrandir' }).click();
     const lightbox = page.getByRole('dialog', { name: 'Visuel harmonisé' });
