@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const manifest = JSON.parse(readFileSync('public/build/manifest.json', 'utf8'));
 const entry = 'resources/ts/guest/main.tsx';
-const forbidden = ['/gestion', 'card-links', 'AccessPage', 'Révoquer', 'Renouveler', 'Se déconnecter', 'qr.svg', 'repurchase', 'price', 'supplier'];
+const forbidden = ['/gestion', 'card-links', 'AccessPage', 'Révoquer', 'Renouveler', 'Se déconnecter', 'qr.svg', 'repurchase', 'price', 'supplier', 'passkeys', 'SecurityPage', 'clé d’accès'];
 
 const seen = new Set();
 const files = [];
