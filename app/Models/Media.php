@@ -15,6 +15,7 @@ class Media extends Model
     {
         return [
             'guest_visible' => 'boolean',
+            'is_primary' => 'boolean',
             'is_demo' => 'boolean',
         ];
     }
