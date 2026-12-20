@@ -47,7 +47,7 @@
       "additionalProperties": false,
       "required": ["category", "name"],
       "properties": {
-        "category": { "enum": ["whisky", "rhum", "gin", "cognac", "armagnac", "calvados", "eaux-de-vie", "tequila", "mezcal", "vodka", "autres-spiritueux", "liqueurs"], "description": "calvados et eaux-de-vie depuis 1.1." },
+        "category": { "enum": ["whisky", "rhum", "gin", "cognac", "armagnac", "calvados", "eaux-de-vie", "tequila", "mezcal", "vodka", "autres-spiritueux", "liqueurs", "vermouths-et-aperitifs"], "description": "calvados et eaux-de-vie depuis 1.1 ; vermouths-et-aperitifs (vins aromatisés, apéritifs à base de vin) depuis 1.2." },
         "subcategory": { "type": "string", "maxLength": 80, "description": "Libre, p. ex. « Single malt », « Rhum agricole »." },
         "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Nom affiché sur la carte." },
         "brand": { "type": "string", "maxLength": 120 },

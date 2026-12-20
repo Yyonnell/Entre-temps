@@ -1,7 +1,7 @@
-# L'Entre-Temps : format d'import ETIF v1.1.0 et import groupé
+# L'Entre-Temps : format d'import ETIF v1.2.0 et import groupé
 
 **Destinataires :** Lionel et ChatGPT (préparation des fiches), Claude (implémentation)
-**Version du format :** 1.1.0, 20.12.2026 (1.0.0 du même jour reste lue ; nouveautés au § 9.1)
+**Version du format :** 1.2.0, 20.12.2026 (1.0.0 et 1.1.0 restent lues ; nouveautés aux § 9.1 et 9.2)
 **Statut :** proposition de Claude, à revoir par ChatGPT et à valider par Lionel
 **Fichiers de référence dans le dépôt :** `docs/import/schema/v1/*.schema.json`, `docs/import/exemple/exemple-fictif.etimport/`, `scripts/validate-import.mjs`
 
@@ -91,7 +91,7 @@ Les clés commençant par `x_` sont libres (extensions) et ignorées par l'appli
 
 | Champ | Type | Remarque |
 |---|---|---|
-| `category` | **obligatoire**, liste fermée | `whisky`, `rhum`, `gin`, `cognac`, `armagnac`, `calvados`, `eaux-de-vie`, `tequila`, `mezcal`, `vodka`, `autres-spiritueux`, `liqueurs`. `calvados` et `eaux-de-vie` depuis 1.1. |
+| `category` | **obligatoire**, liste fermée | `whisky`, `rhum`, `gin`, `cognac`, `armagnac`, `calvados`, `eaux-de-vie`, `tequila`, `mezcal`, `vodka`, `autres-spiritueux`, `liqueurs`, `vermouths-et-aperitifs`. `calvados` et `eaux-de-vie` depuis 1.1 ; `vermouths-et-aperitifs` (vermouths et autres apéritifs à base de vin) depuis 1.2. |
 | `name` | **obligatoire** | Nom affiché sur la carte. |
 | `subcategory` | texte | Libre, par exemple « Single malt » ou « Rhum agricole ». |
 | `brand`, `expression`, `producer`, `distillery`, `bottler` | texte | |
@@ -318,7 +318,15 @@ Un champ rempli sans entrée de provenance est considéré comme `estimated`, de
 | Dossiers `catalogue` / `notes` (`package_kind`) | Données personnelles uniquement dans un dossier de notes rattaché (§ 4.13) |
 | Visuels ChatGPT | Déclarés `generative_edit`, validation visuelle individuelle |
 
-Compatibilité : une fiche 1.0 reste valide dans un dossier 1.1, mais ne peut pas utiliser ces ajouts (le validateur le signale). L'application et le validateur lisent 1.0 et 1.1 ; une version 1.2 ou plus est refusée. À l'import d'une fiche 1.0, la valeur d'axe 1 est conservée telle quelle (« très léger ») : elle n'est jamais convertie en « absent ».
+Compatibilité : une fiche 1.0 reste valide dans un dossier 1.1, mais ne peut pas utiliser ces ajouts (le validateur le signale). À l'import d'une fiche 1.0, la valeur d'axe 1 est conservée telle quelle (« très léger ») : elle n'est jamais convertie en « absent ».
+
+### 9.2 Version 1.2.0 (revue ChatGPT du 20.12.2026)
+
+| Ajout | Détail |
+|---|---|
+| Catégorie `vermouths-et-aperitifs` | « Vermouths et apéritifs » : vermouths et apéritifs à base de vin (un vermouth est un vin aromatisé, pas un spiritueux distillé). Aucune caractéristique par type pour l'instant. |
+
+Compatibilité : une fiche 1.0 ou 1.1 reste valide dans un dossier 1.2 ; seule une fiche déclarée 1.2 peut utiliser cette catégorie (le validateur le signale). L'application et le validateur lisent 1.0 à 1.2 ; une version 1.3 ou plus est refusée.
 
 ---
 
@@ -340,7 +348,7 @@ Le script vérifie :
 - les références aux sources et aux médias d'origine ;
 - l'unicité du visuel principal ;
 - la cohérence de la déclaration de données privées et la séparation catalogue / notes ;
-- les caractéristiques par type et les valeurs propres à 1.1 ;
+- les caractéristiques par type et les valeurs propres à 1.1 et 1.2 ;
 - pour un dossier de notes : bouteille visée unique et contrôle de rattachement ;
 - les doublons internes au dossier, par identité normalisée ou image identique.
 
