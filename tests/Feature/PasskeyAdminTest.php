@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Gestion\PasskeyController;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Support\PasskeyCeremony;
 use App\Support\RecentAuth;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -193,6 +195,83 @@ class PasskeyAdminTest extends TestCase
         $this->assertGuest();
 
         $this->assertGreaterThanOrEqual(3, AuditLog::query()->where('action', 'auth.passkey_failed')->count());
+    }
+
+    public function test_challenge_expires_on_the_server_after_two_minutes(): void
+    {
+        $admin = $this->makeAdmin();
+        $device = $this->registerPasskey($admin);
+        $this->logoutLocally();
+
+        $options = $this->getJson('/gestion/passkeys/login/options')->json('options');
+        $this->travel(PasskeyCeremony::TTL_SECONDS + 1)->seconds();
+
+        $this->postJson('/gestion/passkeys/login', ['credential' => $device->get($options)])->assertUnprocessable();
+        $this->assertGuest();
+    }
+
+    public function test_challenge_is_consumed_once_even_by_concurrent_requests(): void
+    {
+        $admin = $this->makeAdmin();
+        $device = $this->registerPasskey($admin);
+        $this->logoutLocally();
+
+        $options = $this->getJson('/gestion/passkeys/login/options')->json('options');
+        // Deux requêtes simultanées ont lu la même session avant que l'une ne la modifie.
+        $stored = session('gestion.passkey.login');
+
+        $this->postJson('/gestion/passkeys/login', ['credential' => $device->get($options)])->assertOk();
+        $this->logoutLocally();
+
+        $this->withSession(['gestion.passkey.login' => $stored])
+            ->postJson('/gestion/passkeys/login', ['credential' => $device->get($options)])
+            ->assertUnprocessable();
+        $this->assertGuest();
+    }
+
+    public function test_registration_challenge_is_also_single_use_across_concurrent_requests(): void
+    {
+        $admin = $this->makeAdmin();
+        $this->actingAs($admin)->withSession([RecentAuth::CONFIRMED => time(), RecentAuth::STRONG => time()]);
+        $options = $this->postJson('/gestion/api/passkeys/options')->json('options');
+        $stored = session('gestion.passkey.registration');
+
+        $this->postJson('/gestion/api/passkeys', ['name' => 'A', 'credential' => $this->authenticator()->create($options)])->assertCreated();
+        $this->withSession(['gestion.passkey.registration' => $stored])
+            ->postJson('/gestion/api/passkeys', ['name' => 'B', 'credential' => $this->authenticator()->create($options)])
+            ->assertUnprocessable();
+
+        $this->assertSame(1, Passkey::query()->count());
+    }
+
+    public function test_ten_passkey_limit_is_checked_at_final_registration(): void
+    {
+        $admin = $this->makeAdmin();
+        for ($i = 1; $i <= PasskeyController::MAX_PASSKEYS - 1; $i++) {
+            $this->insertDummyPasskey($admin, "Clé {$i}");
+        }
+
+        $this->actingAs($admin)->withSession([RecentAuth::CONFIRMED => time(), RecentAuth::STRONG => time()]);
+        $options = $this->postJson('/gestion/api/passkeys/options')->assertOk()->json('options');
+
+        // Une autre inscription s'est terminée entre-temps (requête concurrente) : la 10e clé existe.
+        $this->insertDummyPasskey($admin, 'Clé concurrente');
+
+        $this->postJson('/gestion/api/passkeys', ['name' => 'Onzième', 'credential' => $this->authenticator()->create($options)])
+            ->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->assertSame(PasskeyController::MAX_PASSKEYS, Passkey::query()->count());
+
+        // Au maximum, même la demande d'options est refusée.
+        $this->postJson('/gestion/api/passkeys/options')->assertUnprocessable();
+    }
+
+    private function insertDummyPasskey(User $admin, string $name): void
+    {
+        $admin->passkeys()->create([
+            'name' => $name,
+            'credential_id' => SoftAuthenticator::b64url(random_bytes(32)),
+            'credential' => ['fictif' => true],
+        ]);
     }
 
     public function test_a_test_passkey_is_refused_on_another_domain(): void

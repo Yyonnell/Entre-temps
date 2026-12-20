@@ -9,6 +9,7 @@ use App\Support\AdminSessions;
 use App\Support\PasskeyCeremony;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Laravel\Passkeys\Actions\GenerateRegistrationOptions;
 use Laravel\Passkeys\Actions\StorePasskey;
@@ -37,9 +38,7 @@ class PasskeyController extends Controller
     {
         $user = $this->user($request);
 
-        if ($user->passkeys()->count() >= self::MAX_PASSKEYS) {
-            throw ValidationException::withMessages(['name' => 'Nombre maximal de clés atteint ('.self::MAX_PASSKEYS.'). Supprimez-en une d’abord.']);
-        }
+        $this->ensureBelowLimit($user);
 
         return response()->json(['options' => PasskeyCeremony::remember($request, 'registration', $generate($user))]);
     }
@@ -52,7 +51,14 @@ class PasskeyController extends Controller
         $options = PasskeyCeremony::pull($request, 'registration', PublicKeyCredentialCreationOptions::class);
 
         try {
-            $passkey = $store($user, trim($data['name']), $credential, $options);
+            // Limite vérifiée à l'enregistrement définitif, sous verrou de la ligne
+            // administrateur : deux inscriptions simultanées ne peuvent pas dépasser 10 clés.
+            $passkey = DB::transaction(function () use ($user, $store, $data, $credential, $options) {
+                User::query()->whereKey($user->getKey())->lockForUpdate()->first();
+                $this->ensureBelowLimit($user);
+
+                return $store($user, trim($data['name']), $credential, $options);
+            });
         } catch (InvalidPasskeyException) {
             AuditLog::record('passkey.register_failed', $user);
 
@@ -86,6 +92,13 @@ class PasskeyController extends Controller
         AuditLog::record('auth.other_sessions_closed', $user, ['closed_sessions' => $closed]);
 
         return response()->json(['closedSessions' => $closed]);
+    }
+
+    private function ensureBelowLimit(User $user): void
+    {
+        if ($user->passkeys()->count() >= self::MAX_PASSKEYS) {
+            throw ValidationException::withMessages(['name' => 'Nombre maximal de clés atteint ('.self::MAX_PASSKEYS.'). Supprimez-en une d’abord.']);
+        }
     }
 
     /** @return array<string, mixed> */

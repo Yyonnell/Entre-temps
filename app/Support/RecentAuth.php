@@ -22,10 +22,10 @@ class RecentAuth
 
     public static function markConfirmed(Request $request, bool $strong): void
     {
-        $request->session()->put(self::CONFIRMED, time());
+        $request->session()->put(self::CONFIRMED, now()->getTimestamp());
 
         if ($strong) {
-            $request->session()->put(self::STRONG, time());
+            $request->session()->put(self::STRONG, now()->getTimestamp());
         }
     }
 
@@ -33,6 +33,6 @@ class RecentAuth
     {
         $at = (int) $request->session()->get(self::STRONG, 0);
 
-        return $at > 0 && time() - $at <= (int) config('auth.password_timeout', 600);
+        return $at > 0 && now()->getTimestamp() - $at <= (int) config('auth.password_timeout', 600);
     }
 }
