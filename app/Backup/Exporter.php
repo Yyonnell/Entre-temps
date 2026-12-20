@@ -240,7 +240,7 @@ class Exporter
 
             Restaurer dans une installation neuve (base migrée, sans bouteilles) :
               php artisan app:restore-export <fichier.zip>
-            puis recréer le compte (php artisan app:create-admin), ses passkeys et les liens invités.
+            puis recréer le compte (php artisan admin:create <email>), ses passkeys et les liens invités.
             Gardez une copie hors de l'hébergement et le mot de passe à part : sans lui, l'export est
             illisible.
             TXT;

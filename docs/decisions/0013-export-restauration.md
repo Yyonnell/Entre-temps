@@ -8,7 +8,7 @@
 4. **Cohérence** : lecture dans une seule transaction ; refus pendant l'application ou l'annulation d'un import (même verrou). L'archive est relue avec le mot de passe et chaque table et fichier contrôlés avant d'être proposée.
 5. **Accès** : Plus › Sauvegarde et les routes `gestion/api/exports` exigent l'administrateur, le TOTP et une confirmation récente ; création, téléchargement et suppression sont journalisés. Seuls les noms au format exact des exports sont servis. Console : `app:export`, mot de passe saisi deux fois ou fichier 0600 (`--password-file`), jamais en argument.
 6. **Restauration** (`app:restore-export`) : uniquement dans une installation neuve (aucune bouteille, photo, évaluation, achat ni lot d'import), schéma au moins aussi récent que l'export. Tout est contrôlé avant écriture (mot de passe, format, migrations, empreintes, fichiers existants jamais écrasés) ; tables remplacées dans une transaction, fichiers copiés puis retirés en cas d'échec ; empreinte de chaque table recalculée après coup (R12). Les chemins des lots d'import sont réécrits pour le nouvel emplacement. Essai : `--into=<base> --files-dir=<dossier>`.
-7. **Après restauration** : recréer le compte (`app:create-admin`), les passkeys et les liens invités. La copie hors hébergement reste faite par Lionel.
+7. **Après restauration** : recréer le compte (`admin:create <email>`), les passkeys et les liens invités. La copie hors hébergement reste faite par Lionel.
 
 ## Corrections après revue ChatGPT
 

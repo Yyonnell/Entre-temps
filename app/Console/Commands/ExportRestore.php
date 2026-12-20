@@ -81,7 +81,7 @@ class ExportRestore extends Command
         foreach ($r['missing'] as $missing) {
             $this->warn("Fichier absent dès l’export : {$missing}");
         }
-        $this->line('Ensuite : compte administrateur (app:create-admin), passkeys et liens invités sont à recréer.');
+        $this->line('Ensuite : compte administrateur (admin:create <email>), passkeys et liens invités sont à recréer.');
 
         return self::SUCCESS;
     }
