@@ -41,37 +41,27 @@ test.describe('Revue des imports (1c-2)', () => {
     await expect(list.getByRole('heading', { name: /À vérifier/ })).toBeVisible();
 
     // Comparaison côte à côte : photo d'origine et visuel harmonisé, agrandissement.
-    console.log('étape 1', test.info().project.name);
     await list.getByRole('button', { name: "Val d'Ombre Réserve 12 ans" }).click();
-    console.log('1.1', test.info().project.name);
     const panel = page.locator('article.import-item');
     await expect(panel.getByRole('img', { name: 'Photo d’origine' })).toBeVisible();
-    console.log('1.2', test.info().project.name);
     const harmonized = panel.getByRole('img', { name: 'Visuel harmonisé' });
     await harmonized.scrollIntoViewIfNeeded();
-    console.log('1.3', test.info().project.name);
     await expect(harmonized).toBeVisible();
-    console.log('1.4', test.info().project.name);
     await expect.poll(() => harmonized.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
-    console.log('1.5', test.info().project.name);
     await shot(page, isMobile ? 'import-revue-mobile' : 'import-revue');
-    console.log('1.6', test.info().project.name);
     await panel.getByRole('button', { name: 'Visuel harmonisé : agrandir' }).click();
-    console.log('1.7', test.info().project.name);
     const lightbox = page.getByRole('dialog', { name: 'Visuel harmonisé' });
     await lightbox.getByRole('button', { name: 'Agrandir (petits caractères)' }).click();
-    console.log('1.8', test.info().project.name);
+    // Après agrandissement, « Fermer » reste à l'écran (régression trouvée sur iPhone).
+    await expect(lightbox.getByRole('button', { name: 'Fermer' })).toBeInViewport();
     await lightbox.getByRole('button', { name: 'Fermer' }).click();
-    console.log('1.9', test.info().project.name);
     await expect(lightbox).toBeHidden();
 
     // Pas de défilement horizontal sur téléphone.
-    console.log('étape 2', test.info().project.name);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
 
     // Brouillon corrigé directement : la fiche est recontrôlée et devient applicable.
-    console.log('étape 3', test.info().project.name);
     await list.getByRole('button', { name: /Anse Claire/ }).click();
     await expect(panel.getByText('brouillon de préparation')).toBeVisible();
     await panel.getByLabel('Lot').fill('Lot E2E');
@@ -80,7 +70,6 @@ test.describe('Revue des imports (1c-2)', () => {
     await panel.getByLabel(/Inclure cette fiche/).check();
 
     // Navigation rapide entre les fiches.
-    console.log('étape 4', test.info().project.name);
     await panel.getByRole('heading', { level: 2 }).click();
     await page.keyboard.press('ArrowRight');
     await expect(panel.getByRole('heading', { level: 2 })).toHaveText("Val d'Ombre Réserve 12 ans");
@@ -88,7 +77,6 @@ test.describe('Revue des imports (1c-2)', () => {
     await expect(panel.getByRole('heading', { level: 2 })).toHaveText('Anse Claire Vieux');
 
     // Récapitulatif, puis application groupée (sans publication pour ne pas toucher la carte des autres tests).
-    console.log('étape 5', test.info().project.name);
     await page.getByRole('button', { name: 'Vérifier et appliquer…' }).click();
     const recap = page.getByRole('dialog', { name: 'Récapitulatif avant application' });
     await expect(recap).toContainText('2 nouvelle(s) bouteille(s)');
@@ -99,7 +87,6 @@ test.describe('Revue des imports (1c-2)', () => {
     await expect(list.getByRole('heading', { name: /Traitées/ })).toBeVisible();
 
     // Aperçu avant annulation, puis annulation complète.
-    console.log('étape 6', test.info().project.name);
     await page.getByRole('button', { name: 'Annuler cet import…' }).click();
     const revert = page.getByRole('dialog', { name: 'Annuler cet import ?' });
     await expect(revert).toContainText('Bouteilles retirées');

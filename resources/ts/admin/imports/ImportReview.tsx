@@ -520,11 +520,11 @@ function Zoomable({ media, label }: { media: ItemMedia; label: string }) {
       </button>
       <figcaption className="muted">{label}</figcaption>
       {open && (
-        <div className="lightbox" role="dialog" aria-modal="true" aria-label={label} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
-          <div className={zoom ? 'lightbox-scroll zoomed' : 'lightbox-scroll'}>
+        <div className="import-lightbox" role="dialog" aria-modal="true" aria-label={label} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
+          <div className={zoom ? 'import-lightbox-scroll zoomed' : 'import-lightbox-scroll'}>
             <img src={media.url} alt={label} onClick={() => setZoom((z) => !z)} />
           </div>
-          <div className="lightbox-bar">
+          <div className="import-lightbox-bar">
             <button className="btn" type="button" onClick={() => setZoom((z) => !z)}>
               {zoom ? 'Vue entière' : 'Agrandir (petits caractères)'}
             </button>
