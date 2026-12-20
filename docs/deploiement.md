@@ -4,23 +4,80 @@
 
 - **TEST uniquement** dans la mission 1a. PRODUCTION : documentée, jamais exécutée sans l’accord explicite de Lionel.
 - L’artefact est construit en CI (`deploy/build-artifact.sh`) : code, `vendor` sans dépendances de développement, assets compilés. Ni `.env`, ni `storage`.
-- Structure sur le serveur : `releases/<date>/`, `shared/.env`, `shared/storage/`, lien `current` (racine web = `current/public`).
-- Migrations **additives** seulement (expand/contract) : revenir au code précédent ne demande pas d’annuler le schéma.
+- Structure sur le serveur : `releases/<date>/`, `shared/.env`, `shared/storage/`, `backups/`, lien `current` (racine web = `current/public`).
+- Migrations **additives** seulement (expand/contract), contrôlées en CI (`scripts/check-migrations-additive.sh`) : revenir au code précédent ne demande pas d’annuler le schéma. La compatibilité du code N-1 avec le schéma N est testée en CI (`scripts/check-n-minus-1.sh`).
 
 ## Première installation sur TEST (manuelle, une fois)
 
 1. Créer le site `test.<domaine>` dans le Manager, PHP 8.5, racine `…/current/public`, certificat Let’s Encrypt.
-2. Créer la base MariaDB TEST et son utilisateur.
-3. En SSH : créer `shared/.env` à partir de `.env.example` avec `APP_ENV=test`, `APP_DEBUG=false`, `SESSION_SECURE_COOKIE=true`, `APP_URL=https://test.<domaine>`, les accès à la base, puis `php artisan key:generate` après le premier déploiement.
-4. Déployer : `DEPLOY_HOST=… DEPLOY_PATH=… deploy/deploy-test.sh build/entre-temps-<version>.tar.gz`.
-5. `php artisan db:seed --class=DemoSeeder --force` (données fictives), `php artisan admin:create <email>`.
+2. Créer la base MariaDB TEST (son nom doit contenir `test`) et son utilisateur.
+3. En SSH, dans le dossier de déploiement :
+   - créer le marqueur de cible : `echo test > .entre-temps-cible`. Les scripts refusent tout dossier sans ce marqueur, ce qui empêche un déploiement TEST de viser par erreur un autre dossier ;
+   - créer `shared/.env` à partir de `.env.example` : `APP_ENV=test`, `APP_DEBUG=false`, `SESSION_SECURE_COOKIE=true`, `APP_URL=https://test.<domaine>`, accès à la base ;
+   - puis `chmod 600 shared/.env`.
+4. **Clé APP_KEY** : elle est générée **une seule fois, avant le premier déploiement**, directement sur le serveur :
+   `echo "APP_KEY=base64:$(openssl rand -base64 32)" >> shared/.env`
+   - Elle ne quitte jamais le serveur et ne doit jamais être régénérée : elle chiffre les sessions et la copie des jetons de QR.
+   - Les scripts refusent de déployer si elle est absente ou mal formée.
+   - La mise en cache de la configuration (`config:cache`) n’a lieu qu’**après** la vérification `app:deploy-check`. La clé est donc lue depuis `shared/.env` au moment de la mise en cache.
+   - Une copie hors ligne de la clé est conservée par Lionel avec les sauvegardes.
+5. Déployer (§ suivant), puis `php artisan db:seed --class=DemoSeeder --force` (données fictives) et `php artisan admin:create <email>` depuis `current/`.
 6. Prototype WebCron : générer un mot de passe de 32 caractères, le mettre dans `CRON_PROBE_USER` / `CRON_PROBE_PASSWORD`, créer une tâche WebCron toutes les 15 min vers `https://test.<domaine>/internal/cron` avec ces identifiants ; après 24 h, `php artisan cron:report`.
+
+## Déployer sur TEST
+
+```
+DEPLOY_HOST=… DEPLOY_PATH=… EXPECT_APP_URL=https://test.<domaine> EXPECT_DB_DATABASE=<base_test> \
+  deploy/deploy-test.sh build/entre-temps-<version>.tar.gz
+```
+
+Les étapes se succèdent dans cet ordre. Au moindre échec, le script s’arrête **avant** toute migration ou bascule, et la version partiellement installée est supprimée.
+
+1. **Contrôles locaux :** cible `test`, URL commençant par `https://test.`, nom de base contenant `test`, chemin absolu.
+2. **Intégrité de l’artefact :** son empreinte SHA-256 est vérifiée après le transfert.
+3. **Marqueur de cible :** `.entre-temps-cible` doit contenir `test`. `shared/.env` doit exister avec les droits 600 et une `APP_KEY` valide.
+4. **`php artisan app:deploy-check`**, depuis la nouvelle version et avec la configuration réelle :
+   - `APP_ENV`, `APP_URL` et la base **effectivement connectée** (`SELECT DATABASE()`) correspondent aux valeurs attendues ;
+   - le code se trouve sous `DEPLOY_PATH/releases/` ;
+   - `APP_DEBUG` est désactivé, la clé est valide et Argon2id est disponible.
+5. **Sauvegarde** de la base, vérifiée par `php artisan app:backup-db` :
+   - les identifiants passent par un fichier d’options temporaire aux droits 0600, supprimé ensuite, et jamais par la ligne de commande ;
+   - la sauvegarde est compressée, avec les droits 0600, dans `backups/` (droits 0700), accompagnée de son empreinte `.sha256` ;
+   - son intégrité est contrôlée (gzip valide, fin du dump présente) ;
+   - les 10 dernières sauvegardes sont conservées.
+6. Migrations additives, puis mise en cache de la configuration, des routes et des vues.
+7. **Bascule atomique** du lien `current`, puis contrôle de `/up` et `php artisan app:smoke` (lecture de chaque table et des routes principales). Si ce contrôle échoue, le script **revient automatiquement** à la version précédente.
+8. La version n’est inscrite dans `releases/BONNES` qu’après ce contrôle. Toutes les opérations sont journalisées dans `deploiements.log`. Sont conservées : les 5 versions les plus récentes, la version active et les 2 dernières bonnes versions.
 
 ## Retour arrière
 
-`deploy/rollback-test.sh` remet le lien `current` sur la version précédente (5 versions conservées). Le schéma n’est pas modifié.
+```
+DEPLOY_HOST=… DEPLOY_PATH=… EXPECT_APP_URL=… EXPECT_DB_DATABASE=… deploy/rollback-test.sh [version]
+```
 
-En cas d’incident de données : restaurer la sauvegarde prise juste avant la publication (sauvegarde quotidienne Infomaniak, 7 jours, ou export manuel `mysqldump` + archive de `shared/storage`). Les écritures faites depuis cette sauvegarde sont perdues : la fenêtre est notée dans la PR de publication.
+- **Cible :** la dernière version de `releases/BONNES` différente de la version active, c’est-à-dire une version qui a déjà passé les contrôles après déploiement. Ce n’est jamais simplement « le dossier le plus récent ». Une version explicitement demandée doit figurer dans cette liste.
+- **Garde-fous :** les mêmes que pour le déploiement (marqueur, `.env`, `app:deploy-check` exécuté depuis la version cible), suivis d’une **sauvegarde vérifiée** avant la bascule.
+- **Contrôle après bascule :** `/up` et `app:smoke`. En cas d’échec, la version d’origine est remise en place.
+- **Schéma :** il n’est pas modifié. La compatibilité du code N-1 avec le schéma N est vérifiée à chaque PR.
+
+En cas d’incident de données, restaurer la sauvegarde prise juste avant la publication (`backups/<version>-avant-migration.sql.gz`, après contrôle de son `.sha256`) ou la sauvegarde quotidienne Infomaniak (7 jours), avec l’archive de `shared/storage`. Les écritures faites depuis cette sauvegarde sont perdues : la fenêtre est notée dans la PR de publication.
+
+## Essais réalisés (simulation locale, 20.12.2026)
+
+Les scripts ont été exécutés contre un faux serveur local : `ssh` et `scp` remplacés par des commandes locales, avec une vraie base MariaDB et un vrai artefact. Résultats :
+
+| Scénario | Résultat |
+|---|---|
+| Premier déploiement | Sauvegarde, migrations, bascule, contrôle : OK. Version inscrite comme bonne. |
+| Base attendue différente de la base réellement connectée | Arrêt avant migration, version abandonnée, version active inchangée. |
+| URL ne visant pas TEST | Refus avant toute connexion. |
+| Marqueur de cible absent | Refus. |
+| `shared/.env` lisible par tous (644) | Refus. |
+| Déploiement dont le contrôle après bascule échoue | Retour automatique à la version précédente, version non inscrite comme bonne. |
+| Retour arrière sans argument | Retour à la dernière bonne version, sauvegarde préalable, contrôle OK. |
+| Retour vers une version jamais validée | Refus. |
+
+Les essais réels sur le serveur TEST Infomaniak restent à faire dès que l’hébergement est disponible.
 
 ## Avant toute publication
 

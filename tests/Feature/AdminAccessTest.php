@@ -121,7 +121,7 @@ class AdminAccessTest extends TestCase
         $this->actingAs($user)
             ->withSession(['auth.password_confirmed_at' => time()])
             ->deleteJson('/gestion/user/two-factor-authentication')
-            ->assertForbidden();
+            ->assertStatus(404);
 
         $this->assertTrue($user->fresh()->hasConfirmedTwoFactor());
     }

@@ -9,6 +9,6 @@ export function extractAccessToken(hash: string): string | null {
   const raw = hash.startsWith('#') ? hash.slice(1) : hash;
   if (!raw) return null;
   const token = new URLSearchParams(raw).get(FRAGMENT_KEY);
-  if (!token || !/^[A-Za-z0-9_-]{32,128}$/.test(token)) return null;
+  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   return token;
 }

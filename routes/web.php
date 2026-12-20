@@ -28,16 +28,22 @@ Route::get('media/{media}', [MediaController::class, 'show'])->name('media.show'
 /*
 | Administration (Lionel). Connexion Fortify sous /gestion, TOTP obligatoire.
 */
+require __DIR__.'/gestion-auth.php';
+
 Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(function () {
     Route::get('/{page?}', AdminPageController::class)
         ->where('page', 'acces')
+        ->middleware('no-store')
         ->name('gestion');
 
     Route::prefix('api')->middleware('no-store')->group(function () {
         Route::get('card-links', [CardLinkController::class, 'index']);
-        Route::post('card-links', [CardLinkController::class, 'store']);
-        Route::post('card-links/{link}/revoke', [CardLinkController::class, 'revoke']);
-        Route::post('card-links/{link}/renew', [CardLinkController::class, 'renew']);
-        Route::get('card-links/{link}/qr.svg', [CardLinkController::class, 'qr']);
+        // Actions sensibles : confirmation récente (mot de passe + TOTP) exigée.
+        Route::middleware('password.confirm')->group(function () {
+            Route::post('card-links', [CardLinkController::class, 'store']);
+            Route::post('card-links/{link}/revoke', [CardLinkController::class, 'revoke']);
+            Route::post('card-links/{link}/renew', [CardLinkController::class, 'renew']);
+            Route::get('card-links/{link}/qr.svg', [CardLinkController::class, 'qr']);
+        });
     });
 });

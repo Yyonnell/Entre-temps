@@ -1,47 +1,68 @@
 #!/usr/bin/env bash
-# Déploie un artefact sur le serveur TEST (Infomaniak) en « releases » + lien « current ».
+# Déploie un artefact sur le serveur TEST (Infomaniak) : « releases » + lien « current ».
 #
 # Variables requises (jamais dans le dépôt) :
-#   DEPLOY_HOST   ex. compte@ssh.infomaniak.ch (à confirmer sur l'offre réelle)
-#   DEPLOY_PATH   ex. /srv/client/sites/test.exemple.ch (dossier parent du site)
+#   DEPLOY_HOST         ex. compte@ssh.infomaniak.ch
+#   DEPLOY_PATH         dossier parent du site sur le serveur (contient releases/, shared/, current)
+#   EXPECT_APP_URL      URL attendue de TEST, ex. https://test.exemple.ch
+#   EXPECT_DB_DATABASE  nom attendu de la base TEST (doit contenir « test »)
 # Usage : deploy/deploy-test.sh build/entre-temps-<version>.tar.gz
 #
-# Structure distante :
-#   $DEPLOY_PATH/shared/.env        configuration TEST (créée à la main, une seule fois)
-#   $DEPLOY_PATH/shared/storage/    fichiers privés, journaux, sessions
-#   $DEPLOY_PATH/releases/<date>/   versions successives (5 conservées)
-#   $DEPLOY_PATH/current -> releases/<date>   racine web : current/public
+# Garde-fous, dans l'ordre ; le moindre échec arrête tout AVANT migration ou bascule :
+#   1. cible locale = test, URL https://test.…, base « …test… » ;
+#   2. empreinte SHA-256 de l'artefact vérifiée après transfert ;
+#   3. marqueur $DEPLOY_PATH/.entre-temps-cible contenant exactement « test » ;
+#   4. shared/.env présent (droits 600) avec une APP_KEY valide ;
+#   5. php artisan app:deploy-check : APP_ENV, APP_URL, base réellement connectée, chemin ;
+#   6. sauvegarde vérifiée de la base (app:backup-db) ;
+#   7. migrations additives, mise en cache, bascule atomique ;
+#   8. contrôle /up et app:smoke ; en cas d'échec, retour automatique à la version précédente.
+# Une version n'est inscrite dans releases/BONNES qu'après ces contrôles réussis :
+# le retour arrière ne cible que ces versions.
 set -euo pipefail
+source "$(dirname "$0")/lib-test.sh"
 
 ARTIFACT="${1:?Chemin de l artefact requis}"
-: "${DEPLOY_HOST:?DEPLOY_HOST manquant}"
-: "${DEPLOY_PATH:?DEPLOY_PATH manquant}"
+[[ -f "$ARTIFACT" ]] || die "Artefact introuvable : $ARTIFACT"
+check_local_target
+SHA="$(sha256sum "$ARTIFACT" | cut -d' ' -f1)"
 RELEASE="$(date +%Y%m%d%H%M%S)"
 
-if [[ "${APP_TARGET:-test}" != "test" ]]; then
-  echo "Ce script ne déploie que sur TEST." >&2
+scp -q "$ARTIFACT" "$DEPLOY_HOST:$DEPLOY_PATH/incoming.tar.gz"
+
+remote "$RELEASE" "$SHA" <<'REMOTE'
+RELEASE="$5"; SHA="$6"; DIR="$BASE/releases/$RELEASE"
+check_remote_target
+
+echo "$SHA  $BASE/incoming.tar.gz" | sha256sum -c --quiet || die "Empreinte de l'artefact incorrecte."
+mkdir -p "$DIR" "$BASE/shared/storage"/{app/private,framework/{cache,sessions,views},logs}
+tar -xzf "$BASE/incoming.tar.gz" -C "$DIR" && rm -f "$BASE/incoming.tar.gz"
+ln -sfn "$BASE/shared/.env" "$DIR/.env"
+rm -rf "$DIR/storage" && ln -sfn "$BASE/shared/storage" "$DIR/storage"
+trap 'echo "Échec : version $RELEASE abandonnée, version active inchangée."; rm -rf "$DIR"' ERR
+
+cd "$DIR"
+deploy_check
+php artisan app:backup-db "$BASE/backups/$RELEASE-avant-migration.sql.gz"
+php artisan migrate --force
+php artisan config:cache && php artisan route:cache && php artisan view:cache
+trap - ERR
+
+PREVIOUS="$(readlink -f "$BASE/current" 2>/dev/null || true)"
+switch_to "$DIR"
+if ! health_check; then
+  echo "Contrôle après bascule en échec." >&2
+  if [[ -n "$PREVIOUS" && -d "$PREVIOUS" ]]; then
+    switch_to "$PREVIOUS"
+    echo "Retour automatique à $(basename "$PREVIOUS")." >&2
+  fi
+  journal "déploiement $RELEASE échoué au contrôle, retour à $(basename "${PREVIOUS:-aucune}")"
   exit 1
 fi
 
-scp "$ARTIFACT" "$DEPLOY_HOST:$DEPLOY_PATH/incoming.tar.gz"
-
-ssh "$DEPLOY_HOST" bash -s -- "$DEPLOY_PATH" "$RELEASE" <<'REMOTE'
-set -euo pipefail
-BASE="$1"; RELEASE="$2"; DIR="$BASE/releases/$RELEASE"
-mkdir -p "$DIR" "$BASE/shared/storage"
-tar -xzf "$BASE/incoming.tar.gz" -C "$DIR" && rm "$BASE/incoming.tar.gz"
-ln -sfn "$BASE/shared/.env" "$DIR/.env"
-rm -rf "$DIR/storage" && ln -sfn "$BASE/shared/storage" "$DIR/storage"
-mkdir -p "$BASE/shared/storage"/{app/private,framework/{cache,sessions,views},logs}
-
-cd "$DIR"
-# Sauvegarde de la base avant migration (fenêtre de restauration connue).
-php artisan db:show >/dev/null   # vérifie la connexion ; la sauvegarde SQL est décrite dans docs/deploiement.md
-php artisan migrate --force           # migrations additives uniquement (expand)
-php artisan config:cache && php artisan route:cache && php artisan view:cache
-
-# Bascule atomique, puis conservation des 5 dernières versions.
-ln -sfn "$DIR" "$BASE/current.new" && mv -Tf "$BASE/current.new" "$BASE/current"
-ls -1dt "$BASE"/releases/* | tail -n +6 | xargs -r rm -rf
+echo "$RELEASE" >> "$BASE/releases/BONNES"
+journal "déploiement $RELEASE réussi (artefact $SHA)"
+prune_releases
+prune_backups
 echo "Version active : $RELEASE"
 REMOTE

@@ -43,8 +43,12 @@ jobs:
       DB_HOST: 127.0.0.1
       DB_USERNAME: entretemps
       DB_PASSWORD: ci-only
+      # Version N-1 : base de la PR, ou commit précédent lors d'un push sur main.
+      PREVIOUS_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: shivammathur/setup-php@v2
         with:
@@ -76,6 +80,10 @@ jobs:
           npm run lint
           npm run typecheck
 
+      - name: Migrations additives uniquement (expand/contract)
+        if: env.PREVIOUS_SHA != '' && env.PREVIOUS_SHA != '0000000000000000000000000000000000000000'
+        run: scripts/check-migrations-additive.sh "$PREVIOUS_SHA"
+
       - name: Migrations (fraîches, puis rejouées sans effet)
         run: |
           php artisan migrate:fresh --force --env=testing --database=mariadb
@@ -95,6 +103,14 @@ jobs:
 
       - name: Tests TypeScript
         run: npm test
+
+      - name: Compatibilité code N-1 / schéma N (retour arrière)
+        if: env.PREVIOUS_SHA != '' && env.PREVIOUS_SHA != '0000000000000000000000000000000000000000'
+        run: |
+          php artisan migrate:fresh --force --seed --seeder=DemoSeeder
+          scripts/check-n-minus-1.sh "$PREVIOUS_SHA"
+        env:
+          DB_DATABASE: entretemps_testing
 
       - name: Navigateurs Playwright
         run: npx playwright install --with-deps chromium webkit

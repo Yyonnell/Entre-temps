@@ -1,17 +1,48 @@
 #!/usr/bin/env bash
-# Revient à la version précédente sur TEST. Ne touche pas au schéma : les migrations
-# étant additives (expand/contract), le code N-1 fonctionne avec le schéma N.
+# Retour arrière sur TEST vers la dernière version précédemment validée.
+#
+# Mêmes variables et mêmes garde-fous que deploy-test.sh (environnement, URL,
+# base, chemin, marqueur), plus une sauvegarde vérifiée avant la bascule.
+# La cible est choisie dans releases/BONNES (versions ayant passé les contrôles
+# après déploiement), jamais simplement « le dossier le plus récent ».
+# Le schéma n'est pas modifié : les migrations sont additives et la compatibilité
+# du code N-1 avec le schéma N est testée en CI (scripts/check-n-minus-1.sh).
+#
+# Usage : deploy/rollback-test.sh [version]   (sans argument : dernière bonne version ≠ active)
 set -euo pipefail
-: "${DEPLOY_HOST:?DEPLOY_HOST manquant}"
-: "${DEPLOY_PATH:?DEPLOY_PATH manquant}"
+source "$(dirname "$0")/lib-test.sh"
 
-ssh "$DEPLOY_HOST" bash -s -- "$DEPLOY_PATH" <<'REMOTE'
-set -euo pipefail
-BASE="$1"
-CURRENT="$(readlink -f "$BASE/current")"
-PREVIOUS="$(ls -1dt "$BASE"/releases/* | grep -v "^$CURRENT$" | head -n 1)"
-[[ -n "$PREVIOUS" ]] || { echo "Aucune version précédente." >&2; exit 1; }
-ln -sfn "$PREVIOUS" "$BASE/current.new" && mv -Tf "$BASE/current.new" "$BASE/current"
-cd "$BASE/current" && php artisan config:cache && php artisan route:cache && php artisan view:cache
-echo "Retour à : $(basename "$PREVIOUS")"
+check_local_target
+TARGET="${1:-}"
+
+remote "${TARGET:-auto}" <<'REMOTE'
+WANTED="$5"
+check_remote_target
+
+CURRENT="$(basename "$(readlink -f "$BASE/current")")"
+[[ -f "$BASE/releases/BONNES" ]] || die "Aucune version validée enregistrée."
+if [[ "$WANTED" == "auto" ]]; then
+  TARGET="$(tac "$BASE/releases/BONNES" | grep -vx "$CURRENT" | while read -r r; do [[ -d "$BASE/releases/$r" ]] && { echo "$r"; break; }; done || true)"
+else
+  grep -qx "$WANTED" "$BASE/releases/BONNES" || die "La version $WANTED n'a jamais été validée."
+  TARGET="$WANTED"
+fi
+[[ -n "$TARGET" && -d "$BASE/releases/$TARGET" ]] || die "Aucune version validée disponible pour le retour arrière."
+[[ "$TARGET" != "$CURRENT" ]] || die "La version $TARGET est déjà active."
+
+DIR="$BASE/releases/$TARGET"
+cd "$DIR"
+php artisan config:clear >/dev/null
+deploy_check
+php artisan app:backup-db "$BASE/backups/$(date +%Y%m%d%H%M%S)-avant-retour-$TARGET.sql.gz"
+php artisan config:cache && php artisan route:cache && php artisan view:cache
+
+switch_to "$DIR"
+if ! health_check; then
+  switch_to "$BASE/releases/$CURRENT"
+  journal "retour arrière vers $TARGET échoué au contrôle, $CURRENT conservée"
+  die "Contrôle en échec : $CURRENT reste active."
+fi
+journal "retour arrière de $CURRENT vers $TARGET"
+echo "Version active : $TARGET (précédente : $CURRENT)"
 REMOTE

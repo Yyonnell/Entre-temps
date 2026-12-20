@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Gestion;
 use App\Http\Controllers\Controller;
 use App\Models\CardAccessLink;
 use App\Services\CardAccess;
+use App\Services\LinkAlreadyRevoked;
 use App\Services\QrCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -40,8 +41,11 @@ class CardLinkController extends Controller
 
     public function renew(CardAccessLink $link): JsonResponse
     {
-        abort_unless($link->isActive(), 422, 'Ce lien est déjà révoqué.');
-        [$new] = $this->access->renew($link);
+        try {
+            [$new] = $this->access->renew($link);
+        } catch (LinkAlreadyRevoked) {
+            abort(422, 'Ce lien est déjà révoqué.');
+        }
 
         return response()->json(['link' => $this->present($new->loadCount('sessions'))], 201);
     }

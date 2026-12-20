@@ -112,6 +112,7 @@ return [
     |
     */
 
-    'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
+    // Confirmation récente valable 10 minutes pour les actions sensibles.
+    'password_timeout' => (int) env('AUTH_PASSWORD_TIMEOUT', 600),
 
 ];

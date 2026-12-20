@@ -29,6 +29,13 @@ class RequireCardSession
 
         $request->attributes->set('card_session', $session);
 
-        return $next($request);
+        $response = $next($request);
+
+        // Durée glissante : le cookie suit la nouvelle échéance de la session.
+        if ($session->wasExtended && method_exists($response, 'withCookie')) {
+            $response->withCookie($this->access->cookieFor((string) $request->cookie($cookie), $session));
+        }
+
+        return $response;
     }
 }
