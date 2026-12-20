@@ -1,0 +1,30 @@
+// T10 : le bundle de la carte (point d'entrée invité et tous ses imports) ne
+// contient aucun code ni libellé de l'administration. À lancer après `npm run build`.
+import { readFileSync } from 'node:fs';
+
+const manifest = JSON.parse(readFileSync('public/build/manifest.json', 'utf8'));
+const entry = 'resources/ts/guest/main.tsx';
+const forbidden = ['/gestion', 'card-links', 'AccessPage', 'Révoquer', 'Renouveler', 'Se déconnecter', 'qr.svg'];
+
+const seen = new Set();
+const files = [];
+(function walk(key) {
+  if (seen.has(key)) return;
+  seen.add(key);
+  const chunk = manifest[key];
+  if (!chunk) throw new Error(`Entrée absente du manifeste : ${key}`);
+  files.push(chunk.file, ...(chunk.css ?? []));
+  (chunk.imports ?? []).forEach(walk);
+})(entry);
+
+const leaks = [];
+for (const file of files) {
+  const content = readFileSync(`public/build/${file}`, 'utf8');
+  for (const needle of forbidden) if (content.includes(needle)) leaks.push(`${file} contient « ${needle} »`);
+}
+
+if (leaks.length) {
+  console.error('Fuite de code d’administration dans le bundle invité :\n' + leaks.join('\n'));
+  process.exit(1);
+}
+console.log(`Bundle invité vérifié (${files.length} fichiers) : aucun élément d’administration.`);

@@ -1,0 +1,75 @@
+<?php
+
+namespace App\Http\Controllers\Gestion;
+
+use App\Http\Controllers\Controller;
+use App\Models\CardAccessLink;
+use App\Services\CardAccess;
+use App\Services\QrCode;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+
+class CardLinkController extends Controller
+{
+    public function __construct(private readonly CardAccess $access, private readonly QrCode $qr) {}
+
+    public function index(): JsonResponse
+    {
+        $links = CardAccessLink::query()->withCount('sessions')->latest('id')->get();
+
+        return response()->json([
+            'links' => $links->map(fn (CardAccessLink $l) => $this->present($l))->values(),
+        ]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate(['label' => ['required', 'string', 'max:120']]);
+        [$link] = $this->access->createLink($data['label']);
+
+        return response()->json(['link' => $this->present($link->loadCount('sessions'))], 201);
+    }
+
+    public function revoke(CardAccessLink $link): JsonResponse
+    {
+        $this->access->revoke($link);
+
+        return response()->json(['link' => $this->present($link->refresh()->loadCount('sessions'))]);
+    }
+
+    public function renew(CardAccessLink $link): JsonResponse
+    {
+        abort_unless($link->isActive(), 422, 'Ce lien est déjà révoqué.');
+        [$new] = $this->access->renew($link);
+
+        return response()->json(['link' => $this->present($new->loadCount('sessions'))], 201);
+    }
+
+    /** QR imprimable (SVG) d'un lien actif. */
+    public function qr(CardAccessLink $link): Response
+    {
+        abort_unless($link->isActive(), 404);
+
+        return response($this->qr->svg($this->access->urlFor($link->token_encrypted)), 200, [
+            'Content-Type' => 'image/svg+xml',
+            'Content-Disposition' => 'attachment; filename="carte-'.$link->uuid.'.svg"',
+            'Cache-Control' => 'private, no-store, max-age=0',
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function present(CardAccessLink $link): array
+    {
+        return [
+            'id' => $link->uuid,
+            'label' => $link->label,
+            'active' => $link->isActive(),
+            'createdAt' => $link->created_at?->toIso8601String(),
+            'revokedAt' => $link->revoked_at?->toIso8601String(),
+            'sessions' => (int) ($link->sessions_count ?? 0),
+            // URL complète affichée uniquement à l'administrateur authentifié.
+            'url' => $link->isActive() ? $this->access->urlFor($link->token_encrypted) : null,
+        ];
+    }
+}
