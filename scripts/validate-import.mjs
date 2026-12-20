@@ -19,7 +19,10 @@ if (!dir || !existsSync(join(dir, 'manifest.json'))) {
     process.exit(2);
 }
 
-const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false, allowUnionTypes: true });
+const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false, allowUnionTypes: true,
+  // Décimaux binaires : 44.4 n’est pas un multiple « exact » de 0.1 en virgule flottante.
+  multipleOfPrecision: 9,
+});
 addFormats(ajv);
 // Schémas intégrés au script : la version autonome (scripts/build-validator.sh) n'a besoin d'aucun fichier ni paquet.
 const validateManifest = ajv.compile(manifestSchema);
@@ -117,6 +120,12 @@ for (const entry of manifest.records ?? []) {
         hasPrivate = true;
         if (Number(rec.format_version.split('.')[1]) >= 1) err(where, 'ETIF 1.1 : les données personnelles (private) vont dans un dossier de notes séparé (package_kind = notes)');
         else warn(where, 'données personnelles dans une fiche de catalogue : à séparer dans un dossier de notes (ETIF 1.1)');
+    }
+    // Extensions x_… : ignorées à l'import. Une donnée privée (prix, fournisseur…) ne doit pas s'y cacher.
+    for (const key of Object.keys(rec).filter((k) => k.startsWith('x_'))) {
+        if (/price|prix|cost|paid|supplier|fournisseur|purchase|achat/i.test(key))
+            err(where, `${key} : donnée privée dans une extension de catalogue ; à placer dans un dossier de notes (private.market_price_chf pour le prix du marché)`);
+        else warn(where, `${key} : extension ignorée à l'import`);
     }
 
     // Références aux sources

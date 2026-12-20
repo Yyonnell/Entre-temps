@@ -192,6 +192,10 @@ Une fiche de notes ne contient ni identité, ni sources, ni médias. Une seule f
 
 Toute clé non prévue est refusée (`additionalProperties: false`), sauf les clés `x_…`, conservées dans le rapport mais non importées. Ce choix évite qu'une faute de frappe fasse disparaître silencieusement une donnée.
 
+Une extension ne doit jamais porter une donnée privée : une clé `x_…` évoquant un prix, un achat ou un fournisseur est **refusée** dans une fiche de catalogue. Le prix du marché va dans un dossier de notes (`private.market_price_chf`, § 4.13).
+
+Les nombres décimaux sont contrôlés à 10⁻⁹ près : `44.4` est bien un multiple de `0.1`, malgré la représentation binaire des nombres.
+
 ---
 
 ## 5. Sources, certitude et confiance

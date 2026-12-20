@@ -82,6 +82,28 @@ describe('format d’import ETIF v1 (1.0 et 1.1)', () => {
     expect(r.out).toMatch(/type_details réservé à ETIF 1\.1/);
   });
 
+  it('accepte les décimaux usuels malgré la virgule flottante (44.4 % vol., 0.1 près)', () => {
+    const dir = copy();
+    edit(dir, r1, (j) => (j.identity.abv = 44.4));
+    expect(run(dir)).toMatchObject({ code: 0 });
+    edit(dir, r1, (j) => (j.identity.abv = 44.45));
+    const r = run(dir);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/identity\/abv must be multiple of 0\.1/);
+  });
+
+  it('refuse un prix caché dans une extension x_ d’une fiche de catalogue', () => {
+    const dir = copy();
+    edit(dir, r1, (j) => (j.x_couleur = 'ambre'));
+    const ok = run(dir);
+    expect(ok.code).toBe(0);
+    expect(ok.out).toMatch(/x_couleur : extension ignorée à l'import/);
+    edit(dir, r1, (j) => (j.x_market_price_chf = 85));
+    const r = run(dir);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/x_market_price_chf : donnée privée dans une extension de catalogue/);
+  });
+
   it('ETIF 1.1 : catégories Calvados et Eaux-de-vie, appellation cohérente', () => {
     const dir = copy();
     edit(dir, r1, (j) => {
