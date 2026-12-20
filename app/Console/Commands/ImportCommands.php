@@ -5,10 +5,10 @@ namespace App\Console\Commands;
 use App\Import\ImportAnalyzer;
 use App\Import\ImportApplier;
 use App\Import\ImportReverter;
+use App\Import\ImportSafety;
 use App\Import\PackageReader;
 use App\Models\ImportBatch;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Artisan;
 use RuntimeException;
 
 /**
@@ -78,11 +78,6 @@ class ImportCommands extends Command
     private function applyBatch(ImportApplier $applier): int
     {
         $batch = ImportBatch::query()->where('uuid', $this->argument('target'))->firstOrFail();
-        $backup = storage_path('app/private/backups/avant-import-'.now()->format('Ymd-His').'.sql.gz');
-        if (Artisan::call('app:backup-db', ['output' => $backup]) !== 0) {
-            throw new RuntimeException('Sauvegarde impossible : import non appliqué.');
-        }
-        $this->line("Sauvegarde : {$backup}");
 
         $pairs = fn (string $opt, string $sep) => collect($this->option($opt))->map(fn ($v) => explode($sep, (string) $v, 2))
             ->filter(fn ($p) => count($p) === 2);
@@ -93,7 +88,8 @@ class ImportCommands extends Command
             'accept_external_ratings' => $this->option('accept-external'),
             'publish' => ! $this->option('no-publish'),
         ];
-        $out = $applier->apply($batch, $this->option('records') ?: null, $options);
+        $out = $applier->apply($batch, $this->option('records') ?: null, $options); // verrou + sauvegarde dans le moteur
+        $this->line('Sauvegarde : '.app(ImportSafety::class)->lastBackup);
         $this->info(count($out['applied']).' appliquée(s), '.count($out['skipped']).' ignorée(s), '.count($out['refused']).' refusée(s).');
         foreach ($out['refused'] as $id => $why) {
             $this->warn("  {$id} : {$why}");

@@ -58,6 +58,8 @@ return new class extends Migration
             $table->string('field', 60)->nullable();
             $table->json('old_value')->nullable();
             $table->json('new_value')->nullable();
+            // Valeurs écrites par l'import (ligne créée) : comparées à l'annulation pour détecter une modification ultérieure.
+            $table->json('snapshot')->nullable();
             $table->timestamp('created_at')->useCurrent();
             $table->index(['table_name', 'row_id']);
         });
@@ -67,6 +69,8 @@ return new class extends Migration
             $table->string('import_record_id', 120)->nullable()->after('import_package_id');
             $table->string('barcode', 14)->nullable()->after('import_record_id');
             $table->boolean('from_reverted_import')->default(false)->after('barcode');
+            // Avertissements qualité de la fiche importée, consultables dans la gestion.
+            $table->json('import_quality')->nullable()->after('from_reverted_import');
             $table->index(['import_package_id', 'import_record_id']);
             $table->index('import_record_id');
         });
@@ -89,7 +93,7 @@ return new class extends Migration
         Schema::table('bottles', function (Blueprint $t) {
             $t->dropIndex(['import_package_id', 'import_record_id']);
             $t->dropIndex(['import_record_id']);
-            $t->dropColumn(['import_package_id', 'import_record_id', 'barcode', 'from_reverted_import']);
+            $t->dropColumn(['import_package_id', 'import_record_id', 'barcode', 'from_reverted_import', 'import_quality']);
         });
         Schema::dropIfExists('import_changes');
         Schema::dropIfExists('import_items');

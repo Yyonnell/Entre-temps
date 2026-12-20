@@ -6,14 +6,20 @@ use App\Import\EtifValidator;
 use App\Import\ImportAnalyzer;
 use App\Import\ImportApplier;
 use App\Import\ImportReverter;
+use App\Import\ImportSafety;
 use App\Import\PackageReader;
 use App\Models\Bottle;
 use App\Models\Category;
+use App\Models\ExternalRating;
+use App\Models\FieldProvenance;
 use App\Models\ImportBatch;
+use App\Models\ImportItem;
 use App\Models\Media;
 use App\Models\OwnerRating;
+use App\Models\Source;
 use Database\Seeders\ReferenceDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -35,11 +41,15 @@ class ImportEngineTest extends TestCase
     /** @var list<string> */
     private array $tmp = [];
 
+    private FakeImportSafety $safety;
+
     protected function setUp(): void
     {
         parent::setUp();
         $this->seed(ReferenceDataSeeder::class);
         Storage::fake('local');
+        // Sauvegarde simulée (comptée) : la vraie commande est couverte par BackupRestoreTest.
+        $this->app->instance(ImportSafety::class, $this->safety = new FakeImportSafety);
     }
 
     protected function tearDown(): void
@@ -385,5 +395,231 @@ class ImportEngineTest extends TestCase
             ->assertSuccessful();
         $this->assertDatabaseCount('import_batches', 0);
         $this->assertDatabaseCount('bottles', 0);
+    }
+
+    // --- Corrections de la revue ChatGPT (PR 13) ---
+
+    public function test_backup_is_mandatory_for_apply_and_revert(): void
+    {
+        $this->importCatalogue();
+        $this->assertSame(['avant-import'], $this->safety->backups);
+        app(ImportReverter::class)->preview(ImportBatch::query()->firstOrFail());
+        $this->assertCount(1, $this->safety->backups, 'un aperçu n’écrit rien et ne sauvegarde pas');
+
+        $this->safety->failBackup = true;
+        $batch = $this->analyze($this->copy(self::CATALOGUE));
+        try {
+            $this->apply($batch, ['decisions' => [self::VAL => 'create']]);
+            $this->fail('application sans sauvegarde');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Sauvegarde', $e->getMessage());
+        }
+        $this->assertSame(1, Bottle::query()->count());
+        try {
+            app(ImportReverter::class)->revert(ImportBatch::query()->orderBy('id')->firstOrFail());
+            $this->fail('annulation sans sauvegarde');
+        } catch (RuntimeException) {
+        }
+        $this->assertSame(1, Bottle::query()->count());
+    }
+
+    public function test_only_one_import_runs_at_a_time(): void
+    {
+        $batch = $this->analyze($this->copy(self::CATALOGUE));
+        config(['database.connections.autre' => config('database.connections.'.config('database.default'))]);
+        $other = DB::connection('autre');
+        $this->assertSame(1, (int) $other->selectOne('SELECT GET_LOCK(?, 0) AS ok', [ImportSafety::LOCK])->ok);
+        try {
+            $this->expectExceptionMessage('Un autre import est en cours');
+            $this->apply($batch);
+        } finally {
+            $other->selectOne('SELECT RELEASE_LOCK(?) AS ok', [ImportSafety::LOCK]);
+            $this->assertSame(0, Bottle::query()->count());
+        }
+    }
+
+    public function test_duplicate_appearing_after_analysis_is_caught_at_apply_time(): void
+    {
+        $batch = $this->analyze($this->copy(self::CATALOGUE));
+        $this->assertSame('create', $batch->items()->where('record_id', self::VAL)->value('decision'));
+        // Entre l'analyse et l'application, Lionel saisit la même bouteille à la main.
+        Bottle::query()->create([
+            'uuid' => (string) Str::uuid7(), 'category_id' => Category::query()->where('slug', 'whisky')->value('id'),
+            'name' => "Val d'Ombre Réserve 12 ans", 'brand' => "Val d'Ombre", 'expression' => 'Réserve', 'age_years' => 12,
+            'batch' => 'Batch 7', 'volume_ml' => 700, 'abv' => 46,
+        ]);
+        $out = $this->apply($batch);
+        $this->assertStringContainsString('doublon apparu', $out['refused'][self::VAL]);
+        $this->assertSame(1, Bottle::query()->count());
+        $item = $batch->items()->where('record_id', self::VAL)->first();
+        $this->assertNull($item->decision, 'décision à reprendre');
+        $this->assertNotEmpty($item->matches['probable']);
+    }
+
+    public function test_media_changed_after_analysis_is_refused(): void
+    {
+        $dir = $this->copy(self::CATALOGUE);
+        $batch = $this->analyze($dir);
+        $file = collect(File::allFiles($dir.'/media'))->first(fn ($f) => str_contains($f->getPathname(), self::VAL));
+        File::put($file->getPathname(), File::get($file->getPathname()).'x');
+        $out = $this->apply($batch);
+        $this->assertStringContainsString('modifié ou absent', $out['refused'][self::VAL]);
+        $this->assertSame(0, Bottle::query()->count());
+        $this->assertSame([], Storage::disk('local')->allFiles('media'), 'aucun fichier orphelin');
+    }
+
+    public function test_notes_blocked_at_analysis_attach_once_the_catalogue_is_imported(): void
+    {
+        $notes = $this->analyze($this->copy(self::NOTES));
+        $this->assertSame('blocked', $notes->items()->first()->status);
+        $b = $this->importCatalogue();
+        $out = $this->apply($notes);
+        $this->assertSame(['notes-val-ombre-reserve-12'], $out['applied'], json_encode($out, JSON_UNESCAPED_UNICODE));
+        $this->assertSame(1, $b->ownerRatings()->count());
+    }
+
+    public function test_reimport_with_update_does_not_duplicate_sources_ratings_or_notes(): void
+    {
+        $b = $this->importCatalogue(['accept_external_ratings' => [self::VAL]]);
+        $this->apply($this->analyze($this->copy(self::NOTES)));
+        $counts = fn () => [Source::query()->count(), ExternalRating::query()->count(), $b->ownerRatings()->count(), $b->acquisitions()->count(), Media::query()->count()];
+        $before = $counts();
+
+        $this->apply($this->analyze($this->copy(self::CATALOGUE)), ['accept_external_ratings' => [self::VAL]]);
+        $this->apply($this->analyze($this->copy(self::NOTES)));
+        $this->assertSame($before, $counts());
+    }
+
+    public function test_update_records_provenance_and_revert_restores_it(): void
+    {
+        $b = $this->importCatalogue();
+        $b->forceFill(['cask' => null])->save();
+        FieldProvenance::query()->where('bottle_id', $b->id)->where('field', 'identity.cask')->update(['certainty' => 'estimated', 'note' => 'avant']);
+        $snapshot = fn () => FieldProvenance::query()->where('bottle_id', $b->id)->where('field', 'identity.cask')->first()->only(['certainty', 'note']);
+        $before = $snapshot();
+
+        $update = $this->analyze($this->copy(self::CATALOGUE, fn (&$r) => $r['provenance']['identity.cask']['note'] = 'confirmé par le producteur'));
+        $this->apply($update);
+        $this->assertNotNull($b->refresh()->cask);
+        $this->assertSame('confirmé par le producteur', $snapshot()['note']);
+        $this->assertNotSame([], FieldProvenance::query()->where('field', 'identity.cask')->first()->sources()->pluck('sources.id')->all());
+
+        app(ImportReverter::class)->revert($update);
+        $this->assertNull($b->refresh()->cask, 'valeur restaurée');
+        $this->assertSame($before, $snapshot(), 'provenance restaurée');
+    }
+
+    public function test_revert_has_no_time_threshold(): void
+    {
+        // Modifiée tout de suite après l'import : conservée.
+        $b = $this->importCatalogue();
+        $b->update(['region' => 'Corrigé par Lionel']);
+        $plan = app(ImportReverter::class)->preview(ImportBatch::query()->firstOrFail());
+        $this->assertSame([$b->name => 'fiche modifiée après l’import'], $plan['keep_bottles']);
+
+        // Simplement relue des semaines plus tard, sans modification : supprimable.
+        $b->update(['region' => 'Jura (fictif)']);
+        $b->touch();
+        $this->travel(30)->days();
+        $plan = app(ImportReverter::class)->preview(ImportBatch::query()->firstOrFail());
+        $this->assertSame([$b->name], $plan['remove_bottles']);
+    }
+
+    public function test_revert_keeps_imported_private_rows_edited_later_and_any_later_link(): void
+    {
+        $b = $this->importCatalogue();
+        $notes = $this->analyze($this->copy(self::NOTES));
+        $this->apply($notes);
+        $rating = $b->ownerRatings()->first();
+        $rating->update(['comment' => 'Corrigé par Lionel']);
+
+        $plan = app(ImportReverter::class)->preview($notes);
+        $this->assertCount(1, $plan['keep_rows']);
+        app(ImportReverter::class)->revert($notes);
+        $this->assertSame('Corrigé par Lionel', $rating->fresh()->comment, 'évaluation modifiée conservée');
+        $this->assertSame(0, $b->acquisitions()->count(), 'achat non modifié retiré');
+
+        // Une photo ajoutée plus tard suffit à garder la fiche lors de l'annulation du catalogue.
+        $b->media()->create(['uuid' => (string) Str::uuid7(), 'kind' => 'original', 'variant' => 'master', 'path' => 'media/x.webp', 'mime' => 'image/webp', 'sha256' => str_repeat('a', 64), 'guest_visible' => false]);
+        $catalogue = ImportBatch::query()->where('package_kind', 'catalogue')->firstOrFail();
+        $this->assertArrayHasKey($b->name, app(ImportReverter::class)->preview($catalogue)['keep_bottles']);
+    }
+
+    public function test_reverting_the_catalogue_never_loses_a_later_notes_import(): void
+    {
+        $b = $this->importCatalogue();
+        $this->apply($this->analyze($this->copy(self::NOTES)));
+        $catalogue = ImportBatch::query()->where('package_kind', 'catalogue')->firstOrFail();
+
+        app(ImportReverter::class)->revert($catalogue);
+        $b->refresh();
+        $this->assertTrue($b->from_reverted_import);
+        $this->assertSame(1, $b->ownerRatings()->count());
+        $this->assertSame(1, $b->acquisitions()->count());
+        $this->assertSame('82.00', $b->ownerNote->market_price_chf);
+        $this->assertGreaterThan(0, $b->sources()->count(), 'contenu de la fiche gardé avec elle');
+    }
+
+    public function test_vermouth_category_is_read_from_etif_1_2_only(): void
+    {
+        $vermouth = function (string $version) {
+            return function (&$r) use ($version) {
+                $r['format_version'] = $version;
+                $r['identity']['category'] = 'vermouths-et-aperitifs';
+                unset($r['identity']['type_details']);
+            };
+        };
+        $old = $this->analyze($this->copy(self::CATALOGUE, $vermouth('1.1.0')))->items()->where('record_id', self::VAL)->first();
+        $this->assertSame('blocked', $old->status);
+        $this->assertStringContainsString('réservée à ETIF 1.2', implode(' ', $old->errors()));
+
+        $this->apply($this->analyze($this->copy(self::CATALOGUE, $vermouth('1.2.0'))));
+        $b = Bottle::query()->where('import_record_id', self::VAL)->firstOrFail();
+        $this->assertSame('vermouths-et-aperitifs', Category::query()->find($b->category_id)->slug);
+    }
+
+    public function test_quality_warnings_are_kept_and_drafts_can_be_corrected(): void
+    {
+        $batch = $this->analyze($this->copy(self::CATALOGUE, fn (&$r) => $r['quality'] = ['warnings' => ['Lot illisible : vérifier la bouteille.'], 'notes_for_lionel' => 'Prix estimé.']));
+        $this->apply($batch);
+        $b = Bottle::query()->where('import_record_id', self::VAL)->firstOrFail();
+        $this->assertContains('Lot illisible : vérifier la bouteille.', $b->import_quality['warnings']);
+        $admin = $this->makeAdmin();
+        $this->actingAs($admin)->getJson("/gestion/api/collection/bottles/{$b->uuid}")->assertOk()
+            ->assertJsonPath('bottle.importQuality.notes_for_lionel', 'Prix estimé.');
+
+        // Brouillon corrigé dans la gestion : contrôlé puis validable.
+        $draft = $batch->items()->where('status', 'draft')->firstOrFail();
+        $payload = $draft->payload;
+        $payload['preparation_status'] = 'ready';
+        $revised = app(ImportAnalyzer::class)->revise($draft, $payload);
+        $this->assertSame('pending', $revised->status);
+        $this->assertSame([$draft->record_id], $this->apply($batch)['applied']);
+
+        // Correction invalide : refusée avec les erreurs, sans perdre la fiche.
+        $other = $this->analyze($this->copy(self::CATALOGUE))->items()->where('status', 'draft')->firstOrFail();
+        $bad = $other->payload;
+        $bad['identity']['abv'] = 'fort';
+        $this->assertSame('blocked', app(ImportAnalyzer::class)->revise($other, $bad)->status);
+        $this->assertSame($other->payload, ImportItem::query()->find($other->id)->payload);
+    }
+}
+
+/** Sauvegarde simulée : comptée, ou en échec pour vérifier que rien n'est écrit. */
+class FakeImportSafety extends ImportSafety
+{
+    /** @var list<string> */
+    public array $backups = [];
+
+    public bool $failBackup = false;
+
+    protected function backup(string $reason): string
+    {
+        if ($this->failBackup) {
+            throw new RuntimeException('Sauvegarde de la base impossible : rien n’a été modifié.');
+        }
+        $this->backups[] = $reason;
+
+        return 'fictive';
     }
 }

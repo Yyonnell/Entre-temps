@@ -38,6 +38,11 @@ final class ImportApplier
 
     private ImportItem $item;
 
+    public function __construct(
+        private readonly ImportAnalyzer $analyzer,
+        private readonly ImportSafety $safety,
+    ) {}
+
     /**
      * Options (toutes facultatives, par record_id) :
      * - decisions : décision explicite (create, update, skip) pour un doublon ;
@@ -51,15 +56,32 @@ final class ImportApplier
      */
     public function apply(ImportBatch $batch, ?array $recordIds = null, array $options = []): array
     {
-        if (in_array($batch->status, ['rejected', 'reverted'], true)) {
-            throw new RuntimeException('Ce dossier ne peut pas être appliqué.');
-        }
+        // Verrou (un seul import à la fois) et sauvegarde obligatoire, quel que soit l'appelant.
+        return $this->safety->run('avant-import', function () use ($batch, $recordIds, $options) {
+            $batch->refresh();
+            if (in_array($batch->status, ['rejected', 'reverted'], true)) {
+                throw new RuntimeException('Ce dossier ne peut pas être appliqué.');
+            }
+
+            return $this->applyLocked($batch, $recordIds, $options);
+        });
+    }
+
+    private function applyLocked(ImportBatch $batch, ?array $recordIds, array $options): array
+    {
         $out = ['applied' => [], 'skipped' => [], 'refused' => []];
         $query = $batch->items()->orderBy('id');
         if ($recordIds !== null) {
             $query->whereIn('record_id', $recordIds);
         }
         foreach ($query->get() as $item) {
+            // Recontrôle au moment d'appliquer : doublons, cible, avertissements (la base a pu changer depuis l'analyse).
+            $stale = $this->recheck($item);
+            if ($stale !== null) {
+                $out['refused'][$item->record_id] = $stale;
+
+                continue;
+            }
             $decision = $options['decisions'][$item->record_id] ?? $item->decision;
             $refusal = $this->refusal($item, $decision, $recordIds !== null);
             if ($refusal !== null) {
@@ -83,6 +105,7 @@ final class ImportApplier
                         'attach' => $this->attach($item),
                     };
                     $item->update(['status' => 'validated', 'decision' => $decision, 'applied_at' => now()]);
+                    $this->snapshots($item);
                 });
                 $out['applied'][] = $item->record_id;
             } catch (\Throwable $e) {
@@ -104,6 +127,44 @@ final class ImportApplier
         ]);
 
         return $out;
+    }
+
+    /**
+     * Réexamine une fiche non encore traitée. Si un doublon ou une cible a changé
+     * depuis l'analyse, l'examen est mis à jour et la fiche refusée pour cette fois :
+     * Lionel décide sur l'état réel.
+     */
+    private function recheck(ImportItem $item): ?string
+    {
+        if (in_array($item->status, ['validated', 'skipped', 'reverted'], true)) {
+            return null; // refus « déjà traitée » plus bas
+        }
+        $fresh = $this->analyzer->reexamine($item);
+        $known = fn (?array $m) => collect(['certain', 'probable'])->flatMap(fn ($k) => array_column($m[$k] ?? [], 'id'))->sort()->values()->all();
+        $isNotes = $item->batch->package_kind === 'notes';
+        $newMatches = $isNotes ? [] : array_diff($known($fresh['matches']), $known($item->matches));
+        $targetMoved = $isNotes && $fresh['bottle_id'] !== $item->bottle_id && $item->status !== 'blocked';
+        $item->fill([
+            'status' => $fresh['status'], 'checks' => $fresh['checks'], 'matches' => $fresh['matches'], 'diff' => $fresh['diff'],
+            'bottle_id' => $fresh['bottle_id'],
+            'decision' => $newMatches || $targetMoved ? null : ($item->decision ?? $fresh['decision']),
+        ])->save();
+        if ($newMatches) {
+            return 'doublon apparu depuis l’analyse : vérifier et décider à nouveau';
+        }
+        if ($targetMoved) {
+            return 'bouteille visée changée depuis l’analyse : vérifier le rattachement';
+        }
+
+        return null;
+    }
+
+    /** Empreinte de chaque ligne créée par la fiche, prise une fois la fiche entièrement écrite. */
+    private function snapshots(ImportItem $item): void
+    {
+        foreach (ImportChange::query()->where('import_item_id', $item->id)->where('kind', 'created')->get() as $c) {
+            $c->update(['snapshot' => ImportSnapshot::take($c->table_name, $c->row_id)]);
+        }
     }
 
     /** Pourquoi une fiche ne peut pas être appliquée (null = possible). */
@@ -136,6 +197,7 @@ final class ImportApplier
             'story_validated_at' => $storyOk ? now() : null,
             'import_package_id' => $batch->package_id,
             'import_record_id' => $item->record_id,
+            'import_quality' => self::quality($item),
         ]);
         $this->log($bottle, 'created');
         $item->update(['bottle_id' => $bottle->id]);
@@ -146,29 +208,83 @@ final class ImportApplier
         }
     }
 
+    /** Avertissements qualité de la fiche (préparation + contrôles), conservés pour la gestion. */
+    private static function quality(ImportItem $item): ?array
+    {
+        $q = $item->payload['quality'] ?? [];
+        $out = array_filter([
+            'warnings' => array_values(array_unique(array_merge($q['warnings'] ?? [], $item->checks['warnings'] ?? []))),
+            'notes_for_lionel' => $q['notes_for_lionel'] ?? null,
+        ]);
+
+        return $out ?: null;
+    }
+
     private function update(ImportItem $item, array $options): void
     {
         $bottle = Bottle::query()->findOrFail($item->bottle_id);
         $accepted = $options['accept_fields'][$item->record_id] ?? [];
         $attrs = EtifMapper::bottleAttributes($item->payload);
+        $written = [];
         // Différentiel recalculé à l'application : la bouteille a pu changer depuis l'analyse.
-        foreach (app(ImportAnalyzer::class)->diff($bottle, $attrs) as $d) {
+        foreach ($this->analyzer->diff($bottle, $attrs) as $d) {
             $ok = $d['action'] === 'complete' || in_array($d['field'], $accepted, true);
             if (! $ok) {
                 continue;
             }
             $this->log($bottle, 'updated', $d['field'], $bottle->getAttribute($d['field']), $d['proposed']);
             $bottle->setAttribute($d['field'], $d['proposed']);
+            $written[] = $d['field'];
         }
-        if ($bottle->isDirty('story_text')) {
+        if ($bottle->isDirty('story_text') || $bottle->isDirty('story_title')) {
+            if ($bottle->story_validated_at !== null) {
+                $this->log($bottle, 'updated', 'story_validated_at', $bottle->getOriginal('story_validated_at')?->toDateTimeString(), null);
+            }
             $bottle->story_validated_at = null; // texte nouveau : à revalider
         }
         $bottle->save();
-        $this->content($bottle, $item->payload, $options, false);
+        $sources = $this->content($bottle, $item->payload, $options, false);
+        $this->provenance($bottle, $item->payload, $sources, $written);
     }
 
-    /** Axes, familles, mots-clés, sources, provenance, avis externes, médias. */
-    private function content(Bottle $bottle, array $rec, array $options, bool $isNew): void
+    /**
+     * Provenance des champs écrits par une mise à jour : créée ou remplacée (ancienne
+     * version journalisée pour l'annulation). Un champ conservé garde sa provenance.
+     *
+     * @param  array<string, int>  $sources
+     * @param  list<string>  $written
+     */
+    private function provenance(Bottle $bottle, array $rec, array $sources, array $written): void
+    {
+        foreach ($rec['provenance'] ?? [] as $key => $p) {
+            $field = ['story.text' => 'story_text', 'story.title' => 'story_title'][$key] ?? (str_contains($key, '.') ? substr($key, strrpos($key, '.') + 1) : $key);
+            if (! in_array($field, $written, true)) {
+                continue;
+            }
+            $values = ['certainty' => $p['certainty'], 'confidence' => EtifMapper::CONFIDENCE[$p['confidence']] ?? null, 'note' => $p['note'] ?? null];
+            $ids = array_values(array_intersect_key($sources, array_flip($p['source_ids'] ?? [])));
+            $fp = FieldProvenance::query()->where('bottle_id', $bottle->id)->where('field', $key)->first();
+            if ($fp === null) {
+                $fp = FieldProvenance::query()->create(['bottle_id' => $bottle->id, 'field' => $key] + $values);
+                $fp->sources()->sync($ids);
+                $this->log($fp, 'created');
+
+                continue;
+            }
+            $before = ImportSnapshot::take('field_provenance', $fp->id);
+            $fp->update($values);
+            $fp->sources()->sync($ids);
+            $this->log($fp, 'updated', '_row', $before, ImportSnapshot::take('field_provenance', $fp->id));
+        }
+    }
+
+    /**
+     * Axes, familles, mots-clés, sources, provenance, avis externes, médias.
+     * Réimport idempotent : une source, un avis ou une image déjà présents ne sont pas dupliqués.
+     *
+     * @return array<string, int> id de source ETIF => id en base
+     */
+    private function content(Bottle $bottle, array $rec, array $options, bool $isNew): array
     {
         if ($isNew) {
             $axes = Axis::query()->pluck('id', 'key');
@@ -187,8 +303,18 @@ final class ImportApplier
 
         $sources = [];
         foreach ($rec['sources'] as $s) {
+            $type = EtifMapper::SOURCE_TYPES[$s['type']];
+            $title = mb_substr($s['title'], 0, 200);
+            $existing = Source::query()->where('bottle_id', $bottle->id)->get()->first(fn (Source $x) => ! empty($s['url'])
+                ? $x->url === $s['url']
+                : $x->type === $type && EtifValidator::normalize($x->title) === EtifValidator::normalize($title));
+            if ($existing !== null) {
+                $sources[$s['id']] = $existing->id; // déjà connue : réutilisée, jamais dupliquée
+
+                continue;
+            }
             $source = Source::query()->create([
-                'bottle_id' => $bottle->id, 'type' => EtifMapper::SOURCE_TYPES[$s['type']], 'title' => mb_substr($s['title'], 0, 200),
+                'bottle_id' => $bottle->id, 'type' => $type, 'title' => $title,
                 'url' => $s['url'] ?? null, 'publisher' => $s['publisher'] ?? null, 'language' => $s['language'] ?? null,
                 'retrieved_at' => $s['retrieved_at'] ?? null, 'excerpt' => $s['excerpt'] ?? null, 'notes' => $s['notes'] ?? null,
             ]);
@@ -203,11 +329,18 @@ final class ImportApplier
                     'confidence' => EtifMapper::CONFIDENCE[$p['confidence']] ?? null, 'note' => $p['note'] ?? null,
                 ]);
                 $fp->sources()->sync(array_values(array_intersect_key($sources, array_flip($p['source_ids'] ?? []))));
+                $this->log($fp, 'created');
             }
         }
 
         if (in_array($rec['record_id'], $options['accept_external_ratings'] ?? [], true)) {
             foreach ($rec['external_ratings'] ?? [] as $r) {
+                $dup = ExternalRating::query()->where('bottle_id', $bottle->id)->get()->contains(fn (ExternalRating $x) => ImportAnalyzer::same($x->score, $r['score'])
+                    && ImportAnalyzer::same($x->scale_max, $r['scale_max']) && (string) $x->reviewer === (string) $r['reviewer']
+                    && $x->rated_on?->toDateString() === ($r['rated_on'] ?? null));
+                if ($dup) {
+                    continue;
+                }
                 $this->log(ExternalRating::query()->create([
                     'bottle_id' => $bottle->id, 'score' => $r['score'], 'scale_max' => $r['scale_max'], 'reviewer' => $r['reviewer'],
                     'publication' => $r['publication'] ?? null, 'rated_on' => $r['rated_on'] ?? null, 'source_id' => $sources[$r['source_id']] ?? null,
@@ -216,6 +349,8 @@ final class ImportApplier
         }
 
         $this->media($bottle, $rec, $options['approve_media'][$rec['record_id']] ?? [], $sources);
+
+        return $sources;
     }
 
     /**
@@ -240,6 +375,10 @@ final class ImportApplier
             $path = $dir.'/'.$m['file'];
             if (! EtifValidator::inside($dir, $path)) {
                 throw new RuntimeException("{$m['id']} : fichier hors du dossier");
+            }
+            // Intégrité vérifiée au moment d'écrire : le fichier analysé est bien celui importé.
+            if (! is_file($path) || ! hash_equals($m['sha256'], (string) hash_file('sha256', $path))) {
+                throw new RuntimeException("{$m['id']} : fichier modifié ou absent depuis l’analyse");
             }
             $image = BottlePhoto::decode($path);
             $method = $m['processing']['method'] ?? null;

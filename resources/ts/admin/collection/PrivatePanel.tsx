@@ -50,6 +50,19 @@ export function PrivatePanel({ bottle: b, focus, onUpdate, onEdit, onArchive, on
   return (
     <div className="private" data-testid="private-panel">
       <p className="private-note">Partie privée : visible seulement dans la gestion.</p>
+      {b.importQuality && (
+        <section className="fiche-section" aria-labelledby="p-import" data-testid="import-quality">
+          <h3 id="p-import">À vérifier (préparation de la fiche)</h3>
+          {b.importQuality.notes_for_lionel && <p>{b.importQuality.notes_for_lionel}</p>}
+          {!!b.importQuality.warnings?.length && (
+            <ul className="plain-list">
+              {b.importQuality.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       {b.fromRevertedImport && (
         <p className="muted" data-testid="reverted-import">
           Fiche conservée après l’annulation d’un import, car elle contient un historique (évaluation, achat ou modification). Elle n’est plus publiée.

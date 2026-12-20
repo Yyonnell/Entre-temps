@@ -13,6 +13,6 @@ class ImportChange extends Model
 
     protected function casts(): array
     {
-        return ['old_value' => 'json', 'new_value' => 'json', 'created_at' => 'datetime'];
+        return ['old_value' => 'json', 'new_value' => 'json', 'snapshot' => 'array', 'created_at' => 'datetime'];
     }
 }

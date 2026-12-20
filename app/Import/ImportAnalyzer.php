@@ -66,12 +66,53 @@ final class ImportAnalyzer
     }
 
     /**
+     * Réexamen d'une fiche en attente sur l'état actuel de la collection (doublons, cible).
+     *
+     * @return array<string, mixed> colonnes d'import_items
+     */
+    public function reexamine(ImportItem $item): array
+    {
+        $v = $item->checks['validation'] ?? ['errors' => [], 'warnings' => []];
+
+        return $this->examine($item->batch->package_kind, $item->batch->package_id, [
+            'file' => '', 'data' => $item->payload ?: null, 'errors' => $v['errors'], 'warnings' => $v['warnings'],
+        ]);
+    }
+
+    /**
+     * Correction d'une fiche (brouillon ou bloquée) depuis la gestion : contrôlée avec les
+     * mêmes règles qu'à l'analyse, puis réexaminée. Une fiche déjà appliquée ne se corrige pas ici.
+     */
+    public function revise(ImportItem $item, mixed $raw): ImportItem
+    {
+        if (in_array($item->status, ['validated', 'skipped', 'reverted'], true)) {
+            throw new \RuntimeException('Fiche déjà traitée : la corriger dans la collection.');
+        }
+        $batch = $item->batch;
+        $check = $this->validator->checkRecord((string) $batch->storage_path, $batch->package_kind, $raw);
+        if ($check['data'] !== null && ($check['data']['record_id'] ?? null) !== $item->record_id) {
+            $check['errors'][] = 'record_id ne peut pas changer';
+        }
+        $fresh = $this->examine($batch->package_kind, $batch->package_id, ['file' => ''] + $check);
+        $item->update([
+            'payload' => $check['data'] ?? $item->payload,
+            'status' => $fresh['status'], 'checks' => $fresh['checks'], 'matches' => $fresh['matches'],
+            'diff' => $fresh['diff'], 'bottle_id' => $fresh['bottle_id'], 'decision' => $fresh['decision'],
+        ]);
+        AuditLog::record('import.revised', $batch, ['record' => $item->record_id, 'status' => $item->status]);
+
+        return $item;
+    }
+
+    /**
      * @param  array{file: string, data: array<string, mixed>|null, errors: list<string>, warnings: list<string>}  $r
      * @return array<string, mixed> colonnes d'import_items
      */
     private function examine(string $kind, ?string $packageId, array $r): array
     {
-        $checks = ['errors' => $r['errors'], 'warnings' => $r['warnings'], 'info' => []];
+        // Résultat du contrôle de format, gardé à part : la fiche peut être réexaminée sans relire le dossier.
+        $checks = ['errors' => $r['errors'], 'warnings' => $r['warnings'], 'info' => [],
+            'validation' => ['errors' => $r['errors'], 'warnings' => $r['warnings']]];
         $rec = $r['data'];
         $base = ['payload' => $rec ?? [], 'checks' => $checks, 'matches' => null, 'diff' => null, 'decision' => null, 'bottle_id' => null];
         if ($rec === null || $r['errors']) {

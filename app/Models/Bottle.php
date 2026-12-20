@@ -31,6 +31,7 @@ class Bottle extends Model
             'is_demo' => 'boolean',
             'type_details' => 'array',
             'from_reverted_import' => 'boolean',
+            'import_quality' => 'array',
         ];
     }
 

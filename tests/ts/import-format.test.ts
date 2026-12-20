@@ -44,7 +44,7 @@ afterEach(() => {
   dirs = [];
 });
 
-describe('format d’import ETIF v1 (1.0 et 1.1)', () => {
+describe('format d’import ETIF v1 (1.0 à 1.2)', () => {
   it('accepte le dossier d’exemple', () => {
     expect(run(example)).toMatchObject({ code: 0 });
   });
@@ -54,7 +54,8 @@ describe('format d’import ETIF v1 (1.0 et 1.1)', () => {
     ['valeur d’axe négative', (j) => (j.axes.boise.value = -1), /axes\/boise\/value/],
     ['caractéristique d’un autre type', (j) => (j.identity.type_details.botanicals = ['Genièvre']), /type_details\.botanicals n'est pas admis pour la catégorie whisky/],
     ['valeur de caractéristique inconnue', (j) => (j.identity.type_details.peat_level = 'volcanique'), /type_details\/peat_level/],
-    ['version mineure non lue', (j) => (j.format_version = '1.2.0'), /plus récente que celles lues/],
+    ['version mineure non lue', (j) => (j.format_version = '1.3.0'), /plus récente que celles lues/],
+    ['vermouth avant 1.2', (j) => ((j.identity.category = 'vermouths-et-aperitifs'), (j.identity.type_details = {})), /réservée à ETIF 1\.2/],
     ['données personnelles dans une fiche de catalogue 1.1', (j) => (j.private = { favorite: true }), /vont dans un dossier de notes séparé/],
     ['valeur nulle mais certitude affirmée', (j) => (j.axes.complexite.certainty = 'estimated'), /axes\/complexite\/certainty/],
     ['sourced sans source', (j) => delete j.axes.fruite.source_ids, /axes\/fruite/],
@@ -113,6 +114,16 @@ describe('format d’import ETIF v1 (1.0 et 1.1)', () => {
     expect(run(dir).out).not.toMatch(/appellation|catégorie/);
     edit(dir, r1, (j) => (j.identity.type_details = { appellation: 'bas_armagnac' }));
     expect(run(dir).out).toMatch(/appellation bas_armagnac incohérente avec la catégorie calvados/);
+  });
+
+  it('ETIF 1.2 : catégorie Vermouths et apéritifs', () => {
+    const dir = copy();
+    edit(dir, r1, (j) => {
+      j.format_version = '1.2.0';
+      j.identity.category = 'vermouths-et-aperitifs';
+      j.identity.type_details = {};
+    });
+    expect(run(dir).out).not.toMatch(/catégorie|vermouths/);
   });
 
   it('une fiche 1.0 reste valide dans un dossier 1.1', () => {

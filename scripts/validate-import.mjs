@@ -29,8 +29,8 @@ const validateManifest = ajv.compile(manifestSchema);
 const validateRecord = ajv.compile(recordSchema);
 const validateNotes = ajv.compile(notesSchema);
 
-// Versions mineures lues par cet outil (et par l'application) : 1.0 et 1.1.
-const SUPPORTED_MINOR = 1;
+// Versions mineures lues par cet outil (et par l'application) : 1.0 à 1.2.
+const SUPPORTED_MINOR = 2;
 // ETIF 1.1 : catégories admises pour chaque caractéristique de type (miroir de App\Support\CategoryFields).
 const TYPE_DETAIL_CATEGORIES = {
     whisky_style: ['whisky'], peat_level: ['whisky'], cask_strength: ['whisky'], non_chill_filtered: ['whisky'], natural_colour: ['whisky'],
@@ -152,6 +152,7 @@ for (const entry of manifest.records ?? []) {
         Object.entries(rec.axes ?? {}).forEach(([k, v]) => v.value === 0 && err(where, `axes.${k} : la valeur 0 (absent) est réservée à ETIF 1.1`));
         (rec.private?.ratings ?? []).forEach((r, i) => r.value_for_money_10 != null && err(where, `private.ratings[${i}].value_for_money_10 réservé à ETIF 1.1`));
     }
+    if (minor < 2 && rec.identity.category === 'vermouths-et-aperitifs') err(where, 'catégorie vermouths-et-aperitifs réservée à ETIF 1.2');
     for (const key of Object.keys(rec.identity.type_details ?? {})) {
         const allowed = TYPE_DETAIL_CATEGORIES[key] ?? [];
         if (!allowed.includes(rec.identity.category)) err(where, `identity.type_details.${key} n'est pas admis pour la catégorie ${rec.identity.category}`);

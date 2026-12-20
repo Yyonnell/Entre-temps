@@ -32,12 +32,15 @@ class BackupDatabase extends Command
         }
 
         $dir = dirname($output);
-        if (! is_dir($dir) && ! mkdir($dir, 0700, true)) {
-            $this->error('Dossier de sauvegarde impossible à créer.');
+        if (! is_dir($dir)) {
+            // Créé ici, donc privé ; un dossier existant n'est jamais modifié (droits de /tmp, etc.).
+            if (! mkdir($dir, 0700, true)) {
+                $this->error('Dossier de sauvegarde impossible à créer.');
 
-            return self::FAILURE;
+                return self::FAILURE;
+            }
+            chmod($dir, 0700);
         }
-        chmod($dir, 0700);
 
         $config = (array) config('database.connections.'.DB::getDefaultConnection());
         $previousUmask = umask(0077);

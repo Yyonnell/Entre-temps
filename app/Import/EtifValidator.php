@@ -14,7 +14,7 @@ use Opis\JsonSchema\Validator;
  */
 final class EtifValidator
 {
-    public const SUPPORTED_MINOR = 1;
+    public const SUPPORTED_MINOR = 2;
 
     private const SCHEMA_BASE = 'https://entre-temps.invalid/import/v1/';
 
@@ -169,6 +169,41 @@ final class EtifValidator
         return $this->result($m, $kind);
     }
 
+    /**
+     * Contrôle d'une seule fiche corrigée dans la gestion (mêmes règles qu'à l'analyse,
+     * médias relus dans le dossier d'attente).
+     *
+     * @return array{data: array<string, mixed>|null, errors: list<string>, warnings: list<string>}
+     */
+    public function checkRecord(string $dir, string $kind, mixed $raw): array
+    {
+        Helper::$useBCMath = false;
+        Helper::$numberScale = 9;
+        $errors = $warnings = [];
+        $err = function (string $msg) use (&$errors) {
+            $errors[] = $msg;
+        };
+        $warn = function (string $msg) use (&$warnings) {
+            $warnings[] = $msg;
+        };
+        $raw = is_array($raw) ? json_decode((string) json_encode($raw)) : $raw;
+        if (! $this->schema($raw, $kind === 'notes' ? 'notes' : 'record', $err)) {
+            return ['data' => null, 'errors' => $errors, 'warnings' => $warnings];
+        }
+        $rec = json_decode((string) json_encode($raw), true);
+        if (self::minor($rec['format_version']) > self::SUPPORTED_MINOR) {
+            $err("version {$rec['format_version']} plus récente que celles lues (1.0 à 1.".self::SUPPORTED_MINOR.')');
+        }
+        if ($kind === 'notes') {
+            $this->ratingChecks($rec['private']['ratings'] ?? [], $err, $warn);
+        } else {
+            $hashes = [];
+            $this->recordChecks($dir, $rec, $err, $warn, $hashes);
+        }
+
+        return ['data' => $rec, 'errors' => $errors, 'warnings' => $warnings];
+    }
+
     /** @param  array<string, mixed>  $rec */
     private function recordChecks(string $dir, array $rec, callable $err, callable $warn, array &$mediaHashes): void
     {
@@ -247,6 +282,9 @@ final class EtifValidator
                     $err("axes.{$k} : la valeur 0 (absent) est réservée à ETIF 1.1");
                 }
             }
+        }
+        if ($minor < 2 && $category === 'vermouths-et-aperitifs') {
+            $err('catégorie vermouths-et-aperitifs réservée à ETIF 1.2');
         }
         $details = $rec['identity']['type_details'] ?? [];
         foreach (array_keys($details) as $key) {

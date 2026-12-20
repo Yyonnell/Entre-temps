@@ -112,6 +112,7 @@ export interface AdminBottle {
     marketPriceChf: number | null;
   };
   fromRevertedImport: boolean;
+  importQuality: { warnings?: string[]; notes_for_lionel?: string } | null;
 }
 
 export interface TypeFieldDef {

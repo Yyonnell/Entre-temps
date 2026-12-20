@@ -105,6 +105,7 @@ class AdminBottleResource extends JsonResource
                 'marketPriceChf' => $b->ownerNote?->market_price_chf !== null ? (float) $b->ownerNote->market_price_chf : null,
             ],
             'fromRevertedImport' => (bool) $b->from_reverted_import,
+            'importQuality' => $b->import_quality,
         ];
     }
 
