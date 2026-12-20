@@ -5,6 +5,7 @@ use App\Http\Controllers\Card\CardPageController;
 use App\Http\Controllers\Card\CardSessionController;
 use App\Http\Controllers\Gestion\AdminPageController;
 use App\Http\Controllers\Gestion\CardLinkController;
+use App\Http\Controllers\Gestion\PasskeyController;
 use App\Http\Controllers\MediaController;
 use Illuminate\Support\Facades\Route;
 
@@ -32,7 +33,7 @@ require __DIR__.'/gestion-auth.php';
 
 Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(function () {
     Route::get('/{page?}', AdminPageController::class)
-        ->where('page', 'acces')
+        ->where('page', 'acces|securite')
         ->middleware('no-store')
         ->name('gestion');
 
@@ -45,6 +46,15 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('card-links/{link}/renew', [CardLinkController::class, 'renew']);
             Route::get('card-links/{link}/url', [CardLinkController::class, 'url']);
             Route::get('card-links/{link}/qr.svg', [CardLinkController::class, 'qr']);
+            Route::delete('passkeys/{passkey}', [PasskeyController::class, 'destroy']);
+            Route::post('sessions/close-others', [PasskeyController::class, 'closeOtherSessions']);
+        });
+
+        // Clés d'accès. Inscription : confirmation récente par mot de passe + TOTP uniquement.
+        Route::get('passkeys', [PasskeyController::class, 'index']);
+        Route::middleware(['strong.confirm', 'throttle:passkey'])->group(function () {
+            Route::post('passkeys/options', [PasskeyController::class, 'options']);
+            Route::post('passkeys', [PasskeyController::class, 'store']);
         });
     });
 });
