@@ -50,9 +50,11 @@ interface Props {
   families: RefItem[];
   onNavigate: (id: string) => void;
   onClose: () => void;
+  /** Gestion seulement : sections privées ajoutées en bas de la même fiche. Jamais utilisé par la carte. */
+  extra?: ReactNode;
 }
 
-export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose }: Props) {
+export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, extra }: Props) {
   const [zoom, setZoom] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -333,6 +335,8 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose }: P
               {b.owner.comment && <p>{b.owner.comment}</p>}
             </Section>
           )}
+
+          {extra}
         </div>
       </div>
 

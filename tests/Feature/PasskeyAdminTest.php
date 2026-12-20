@@ -4,12 +4,15 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\Gestion\PasskeyController;
 use App\Models\AuditLog;
+use App\Models\Bottle;
+use App\Models\Category;
 use App\Models\User;
 use App\Support\PasskeyCeremony;
 use App\Support\RecentAuth;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passkeys\Passkey;
 use Tests\Support\SoftAuthenticator;
@@ -341,6 +344,29 @@ class PasskeyAdminTest extends TestCase
         $this->postJson('/gestion/api/passkeys/options')->assertStatus(423);
 
         $this->assertSame('passkey', AuditLog::query()->where('action', 'auth.confirmed')->latest('id')->value('context')['method']);
+    }
+
+    public function test_passkey_confirmation_unlocks_collection_hard_delete_and_returns_to_collection(): void
+    {
+        $admin = $this->makeAdmin();
+        $device = $this->registerPasskey($admin);
+        $this->flushSession();
+        $this->actingAs($admin);
+
+        $bottle = Bottle::query()->create([
+            'uuid' => (string) Str::uuid7(), 'name' => 'Bouteille fictive à supprimer',
+            'category_id' => Category::query()->firstOrCreate(['slug' => 'whisky'], ['name' => 'Whisky'])->id, 'status' => 'available',
+        ]);
+        $url = "/gestion/api/collection/bottles/{$bottle->uuid}";
+        $this->deleteJson($url, ['confirm_name' => 'Bouteille fictive à supprimer'])->assertStatus(423);
+
+        $this->get('/gestion/confirmer?retour=/gestion/collection')->assertOk()->assertSee('Confirmer avec une clé d’accès');
+        $options = $this->getJson('/gestion/passkeys/confirm/options')->assertOk()->json('options');
+        $this->postJson('/gestion/passkeys/confirm', ['credential' => $device->get($options)])
+            ->assertOk()->assertJsonPath('redirect', url('/gestion/collection'));
+
+        $this->deleteJson($url, ['confirm_name' => 'Bouteille fictive à supprimer'])->assertOk();
+        $this->assertNull($bottle->fresh());
     }
 
     public function test_confirmation_refuses_a_passkey_of_another_account(): void

@@ -70,7 +70,7 @@ test.describe('clé d’accès administrateur', () => {
 
     await page.getByRole('button', { name: 'Se connecter avec une clé d’accès' }).click();
     await page.waitForURL('**/gestion');
-    await expect(page.getByRole('heading', { name: 'Accès et QR de la carte' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Collection' })).toBeVisible();
 
     // 3. Confirmation récente par clé : autorisée pour les actions courantes.
     await page.goto('/gestion/confirmer?retour=securite');

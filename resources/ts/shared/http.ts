@@ -2,6 +2,8 @@ export class HttpError extends Error {
   constructor(
     public readonly status: number,
     public readonly code: string | null,
+    /** Corps JSON de l'erreur (erreurs de validation, candidats doublons…). */
+    public readonly body: Record<string, unknown> = {},
   ) {
     super(`HTTP ${status}${code ? ` (${code})` : ''}`);
   }
@@ -27,11 +29,8 @@ export async function requestJson<T>(method: string, url: string, body?: unknown
   });
 
   if (!response.ok) {
-    const code = await response
-      .json()
-      .then((body: { error?: string }) => body.error ?? null)
-      .catch(() => null);
-    throw new HttpError(response.status, code);
+    const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new HttpError(response.status, typeof data.error === 'string' ? data.error : null, data);
   }
 
   return (await response.json()) as T;

@@ -3,33 +3,58 @@ import { createRoot } from 'react-dom/client';
 import logo from '../../images/marque/logo-horizontal-C.svg';
 import { AccessPage } from './AccessPage';
 import { SecurityPage } from './SecurityPage';
+import { CollectionPage } from './collection/CollectionPage';
+import { PlusPage } from './collection/PlusPage';
+import { navigate, usePath } from './router';
 
-// Navigation provisoire : la structure complète (Collection, Carte, Plus › Paramètres) arrive avec la mission 1b.
-const pages = [
-  { path: '/gestion/acces', label: 'Accès invités' },
-  { path: '/gestion/securite', label: 'Sécurité' },
-];
-
+/** Navigation : Collection et Plus seulement (Achats et Dégustations arriveront avec leurs lots). */
 function App({ logoutUrl }: { logoutUrl: string }) {
   const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
-  const current = window.location.pathname === '/gestion/securite' ? '/gestion/securite' : '/gestion/acces';
+  const path = usePath();
+  const section = path.startsWith('/gestion/plus') || path.startsWith('/gestion/acces') || path.startsWith('/gestion/securite') ? 'plus' : 'collection';
+
+  const link = (to: string, label: string, active: boolean) => (
+    <a
+      href={to}
+      aria-current={active ? 'page' : undefined}
+      onClick={(e) => {
+        e.preventDefault();
+        navigate(to);
+      }}
+    >
+      {label}
+    </a>
+  );
+
   return (
     <>
       <header className="admin-top">
         <img src={logo} alt="L’Entre-Temps" />
+        <nav className="admin-nav" aria-label="Gestion">
+          {link('/gestion/collection', 'Collection', section === 'collection')}
+          {link('/gestion/plus', 'Plus', section === 'plus')}
+        </nav>
         <form method="POST" action={logoutUrl}>
           <input type="hidden" name="_token" value={csrf} />
           <button className="btn" type="submit">Se déconnecter</button>
         </form>
       </header>
-      <nav className="admin-nav" aria-label="Administration">
-        {pages.map((page) => (
-          <a key={page.path} href={page.path} aria-current={page.path === current ? 'page' : undefined}>
-            {page.label}
-          </a>
-        ))}
-      </nav>
-      <main className="admin-wrap">{current === '/gestion/securite' ? <SecurityPage /> : <AccessPage />}</main>
+      <main className="admin-wrap">
+        {path.startsWith('/gestion/acces') || path.startsWith('/gestion/securite') ? (
+          <>
+            <p>
+              <a href="/gestion/plus" onClick={(e) => (e.preventDefault(), navigate('/gestion/plus'))}>
+                ← Plus
+              </a>
+            </p>
+            {path.startsWith('/gestion/securite') ? <SecurityPage /> : <AccessPage />}
+          </>
+        ) : section === 'plus' ? (
+          <PlusPage />
+        ) : (
+          <CollectionPage />
+        )}
+      </main>
     </>
   );
 }
