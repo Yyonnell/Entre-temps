@@ -1,0 +1,40 @@
+import { defineConfig, devices } from '@playwright/test';
+
+const port = Number(process.env.E2E_PORT ?? 8001);
+export const baseURL = `http://127.0.0.1:${port}`;
+
+/** Environnement e2e : base dédiée, données de démonstration et canaris, aucun secret réel. */
+export const e2eEnv: Record<string, string> = {
+  APP_ENV: 'e2e',
+  APP_DEBUG: 'false',
+  APP_URL: baseURL,
+  DB_DATABASE: process.env.E2E_DB_DATABASE ?? 'entretemps_e2e',
+  SESSION_SECURE_COOKIE: 'false',
+  LOG_LEVEL: 'warning',
+};
+
+// En local, Chrome installé ; en CI, navigateurs Playwright (`npx playwright install`).
+const chromeChannel = process.env.CI ? {} : { channel: 'chrome' as const };
+
+export default defineConfig({
+  testDir: 'tests/e2e',
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  reporter: [['list'], ['html', { open: 'never', outputFolder: 'storage/e2e-report' }]],
+  globalSetup: './tests/e2e/global-setup.ts',
+  outputDir: 'storage/e2e-results',
+  use: { baseURL, screenshot: 'on', trace: 'retain-on-failure' },
+  projects: [
+    { name: 'iphone', use: { ...devices['iPhone 13'], ...(process.env.CI ? {} : { browserName: 'chromium', ...chromeChannel }) } },
+    { name: 'android', use: { ...devices['Pixel 7'], ...chromeChannel } },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], ...chromeChannel } },
+  ],
+  webServer: {
+    command: `php artisan serve --host=127.0.0.1 --port=${port}`,
+    url: `${baseURL}/up`,
+    reuseExistingServer: false,
+    env: e2eEnv,
+    timeout: 60_000,
+  },
+});

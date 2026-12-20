@@ -1,0 +1,152 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: Recherche de secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  tests:
+    name: Lint, tests et build
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: ci-root
+          MARIADB_DATABASE: entretemps_testing
+          MARIADB_USER: entretemps
+          MARIADB_PASSWORD: ci-only
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_USERNAME: entretemps
+      DB_PASSWORD: ci-only
+      # Version N-1 : base de la PR, ou commit précédent lors d'un push sur main.
+      PREVIOUS_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_mysql, gd, intl, mbstring, sodium
+          coverage: none
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Dépendances
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress
+          npm ci
+
+      - name: Environnement
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          mysql -h 127.0.0.1 -uroot -pci-root -e "CREATE DATABASE entretemps_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL ON entretemps_e2e.* TO 'entretemps'@'%'; CREATE DATABASE entretemps_restauration CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL ON entretemps_restauration.* TO 'entretemps'@'%';"
+
+      - name: Lint PHP (Pint)
+        run: vendor/bin/pint --test
+
+      - name: Lint et types TypeScript
+        run: |
+          npm run lint
+          npm run typecheck
+
+      - name: Migrations additives uniquement (expand/contract)
+        if: env.PREVIOUS_SHA != '' && env.PREVIOUS_SHA != '0000000000000000000000000000000000000000'
+        run: scripts/check-migrations-additive.sh "$PREVIOUS_SHA"
+
+      - name: Migrations (fraîches, puis rejouées sans effet)
+        run: |
+          php artisan migrate:fresh --force --env=testing --database=mariadb
+          php artisan migrate --force --env=testing --database=mariadb | tee /tmp/migrate.txt
+          grep -q "Nothing to migrate" /tmp/migrate.txt
+        env:
+          DB_DATABASE: entretemps_testing
+
+      - name: Build
+        run: npm run build
+
+      - name: Bundle invité sans code d’administration (T10)
+        run: node scripts/check-guest-bundle.mjs
+
+      - name: Tests PHP
+        run: php artisan test
+
+      - name: Tests TypeScript
+        run: npm test
+
+      - name: Compatibilité code N-1 / schéma N (retour arrière)
+        if: env.PREVIOUS_SHA != '' && env.PREVIOUS_SHA != '0000000000000000000000000000000000000000'
+        run: |
+          php artisan migrate:fresh --force --seed --seeder=DemoSeeder
+          scripts/check-n-minus-1.sh "$PREVIOUS_SHA"
+        env:
+          DB_DATABASE: entretemps_testing
+
+      - name: Navigateurs Playwright
+        run: npx playwright install --with-deps chromium webkit
+
+      - name: Tests de bout en bout
+        run: npx playwright test
+        env:
+          CI: 'true'
+
+      - name: Captures et rapport
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e
+          path: |
+            storage/e2e-results
+            storage/e2e-report
+          retention-days: 14
+
+  artefact:
+    name: Artefact de déploiement
+    needs: [tests, secrets]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: deploy/build-artifact.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: entre-temps-${{ github.sha }}
+          path: build/*.tar.gz
+          retention-days: 30

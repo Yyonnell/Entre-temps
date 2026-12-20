@@ -1,0 +1,91 @@
+<?php
+
+namespace App\Http\Controllers\Gestion;
+
+use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
+use App\Models\CardAccessLink;
+use App\Services\CardAccess;
+use App\Services\LinkAlreadyRevoked;
+use App\Services\QrCode;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+
+class CardLinkController extends Controller
+{
+    public function __construct(private readonly CardAccess $access, private readonly QrCode $qr) {}
+
+    public function index(): JsonResponse
+    {
+        $links = CardAccessLink::query()->withCount('sessions')->latest('id')->get();
+
+        return response()->json([
+            'links' => $links->map(fn (CardAccessLink $l) => $this->present($l))->values(),
+        ]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate(['label' => ['required', 'string', 'max:120']]);
+        [$link] = $this->access->createLink($data['label']);
+
+        return response()->json(['link' => $this->present($link->loadCount('sessions'))], 201);
+    }
+
+    public function revoke(CardAccessLink $link): JsonResponse
+    {
+        $this->access->revoke($link);
+
+        return response()->json(['link' => $this->present($link->refresh()->loadCount('sessions'))]);
+    }
+
+    public function renew(CardAccessLink $link): JsonResponse
+    {
+        try {
+            [$new] = $this->access->renew($link);
+        } catch (LinkAlreadyRevoked) {
+            abort(422, 'Ce lien est déjà révoqué.');
+        }
+
+        return response()->json(['link' => $this->present($new->loadCount('sessions'))], 201);
+    }
+
+    /**
+     * URL complète d'un lien actif (contient le jeton) : révélée seulement après
+     * une confirmation récente, comme le QR. La liste n'expose que les métadonnées.
+     */
+    public function url(CardAccessLink $link): JsonResponse
+    {
+        abort_unless($link->isActive(), 404);
+        AuditLog::record('card_link.url_revealed', $link);
+
+        return response()->json(['url' => $this->access->urlFor($link->token_encrypted)]);
+    }
+
+    /** QR imprimable (SVG) d'un lien actif. */
+    public function qr(CardAccessLink $link): Response
+    {
+        abort_unless($link->isActive(), 404);
+
+        return response($this->qr->svg($this->access->urlFor($link->token_encrypted)), 200, [
+            'Content-Type' => 'image/svg+xml',
+            'Content-Disposition' => 'attachment; filename="carte-'.$link->uuid.'.svg"',
+            'Cache-Control' => 'private, no-store, max-age=0',
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function present(CardAccessLink $link): array
+    {
+        return [
+            'id' => $link->uuid,
+            'label' => $link->label,
+            'active' => $link->isActive(),
+            'createdAt' => $link->created_at?->toIso8601String(),
+            'revokedAt' => $link->revoked_at?->toIso8601String(),
+            'sessions' => (int) ($link->sessions_count ?? 0),
+            // Pas d'URL ici : elle contient le jeton (voir url(), confirmation récente exigée).
+        ];
+    }
+}

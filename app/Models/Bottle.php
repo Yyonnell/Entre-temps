@@ -1,0 +1,84 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/**
+ * Référence de la collection. Statuts : `available` (Disponible) et
+ * `finished` (Terminée, archivée). Les champs privés sont dans d'autres tables.
+ */
+class Bottle extends Model
+{
+    public const STATUS_AVAILABLE = 'available';
+
+    public const STATUS_FINISHED = 'finished';
+
+    protected $guarded = ['id'];
+
+    protected function casts(): array
+    {
+        return [
+            'abv' => 'decimal:1',
+            'story_validated_at' => 'datetime',
+            'published_at' => 'datetime',
+            'archived_at' => 'datetime',
+            'is_demo' => 'boolean',
+        ];
+    }
+
+    public function getRouteKeyName(): string
+    {
+        return 'uuid';
+    }
+
+    /** Références visibles sur la carte des invités. */
+    public function scopeOnCard(Builder $query): void
+    {
+        $query->where('status', self::STATUS_AVAILABLE)->whereNotNull('published_at');
+    }
+
+    public function isOnCard(): bool
+    {
+        return $this->status === self::STATUS_AVAILABLE && $this->published_at !== null;
+    }
+
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(Category::class);
+    }
+
+    public function axisValues(): HasMany
+    {
+        return $this->hasMany(BottleAxisValue::class);
+    }
+
+    public function aromaFamilies(): BelongsToMany
+    {
+        return $this->belongsToMany(AromaFamily::class, 'bottle_aroma_family');
+    }
+
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(Tag::class);
+    }
+
+    public function media(): HasMany
+    {
+        return $this->hasMany(Media::class);
+    }
+
+    public function acquisitions(): HasMany
+    {
+        return $this->hasMany(Acquisition::class);
+    }
+
+    public function ownerRatings(): HasMany
+    {
+        return $this->hasMany(OwnerRating::class);
+    }
+}
