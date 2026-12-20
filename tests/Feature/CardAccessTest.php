@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\Bottle;
+use App\Models\CardAccessLink;
 use App\Models\CardSession;
 use App\Models\Media;
 use App\Services\CardAccess;
+use App\Services\LinkAlreadyRevoked;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -53,6 +55,7 @@ class CardAccessTest extends TestCase
         foreach ([$token, str_repeat('a', 43), '', 'court', str_repeat('x', 500)] as $candidate) {
             $this->postJson('/api/card/session', ['token' => $candidate])->assertUnauthorized();
         }
+        $this->postJson('/api/card/session', ['token' => [$token]])->assertUnauthorized();
 
         $this->assertSame(0, CardSession::query()->count());
     }
@@ -124,6 +127,8 @@ class CardAccessTest extends TestCase
     {
         $admin = $this->makeAdmin();
 
+        $this->withSession(['auth.password_confirmed_at' => time()]);
+
         $id = $this->actingAs($admin)->postJson('/gestion/api/card-links', ['label' => 'Lien message'])
             ->assertCreated()->json('link.id');
 
@@ -132,5 +137,75 @@ class CardAccessTest extends TestCase
 
         $this->actingAs($admin)->postJson("/gestion/api/card-links/{$id}/revoke")->assertOk()->assertJsonPath('link.active', false);
         $this->actingAs($admin)->get("/gestion/api/card-links/{$id}/qr.svg")->assertNotFound();
+    }
+
+    public function test_only_canonical_tokens_are_well_formed(): void
+    {
+        [, $token] = $this->newLink();
+
+        $this->assertTrue(CardAccess::isWellFormedToken($token));
+        $this->assertFalse(CardAccess::isWellFormedToken(substr($token, 0, 42)));
+        $this->assertFalse(CardAccess::isWellFormedToken($token.'A'));
+        $this->assertFalse(CardAccess::isWellFormedToken($token.'='));
+        $this->assertFalse(CardAccess::isWellFormedToken(strtr($token, '-_', '+/').'x'));
+        $this->assertFalse(CardAccess::isWellFormedToken(' '.substr($token, 1)));
+        // Dernier caractère non canonique : mêmes 32 octets, encodage différent.
+        $last = $token[42];
+        $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+        $variant = substr($token, 0, 42).$alphabet[strpos($alphabet, $last) + 1 - (strpos($alphabet, $last) % 4 === 3 ? 4 : 0)];
+        $this->assertFalse(CardAccess::isWellFormedToken($variant));
+        $this->postJson('/api/card/session', ['token' => $variant])->assertUnauthorized();
+    }
+
+    public function test_cookie_expiry_matches_the_session_and_follows_its_extension(): void
+    {
+        [, $token] = $this->newLink();
+        $response = $this->postJson('/api/card/session', ['token' => $token])->assertOk();
+        $cookie = collect($response->headers->getCookies())->first(fn ($c) => $c->getName() === config('entretemps.card_cookie'));
+        $session = CardSession::query()->sole();
+
+        $this->assertEqualsWithDelta($session->expires_at->getTimestamp(), $cookie->getExpiresTime(), 60);
+        $this->assertTrue($cookie->isHttpOnly());
+        $this->assertSame('lax', $cookie->getSameSite());
+
+        // Deux heures plus tard, la session glisse et le cookie est réémis avec la même échéance.
+        $this->travel(2)->hours();
+        $renewed = $this->cardGet('/api/card/bottles', $cookie->getValue())->assertOk();
+        $session->refresh();
+        $newCookie = collect($renewed->headers->getCookies())->first(fn ($c) => $c->getName() === config('entretemps.card_cookie'));
+
+        $this->assertNotNull($newCookie);
+        $this->assertSame($cookie->getValue(), $newCookie->getValue());
+        $this->assertEqualsWithDelta($session->expires_at->getTimestamp(), $newCookie->getExpiresTime(), 60);
+        $this->assertGreaterThan($cookie->getExpiresTime(), $newCookie->getExpiresTime());
+    }
+
+    public function test_concurrent_renewal_of_the_same_link_creates_a_single_replacement(): void
+    {
+        [$link] = $this->newLink('QR du bar');
+        // Deux requêtes ont chargé le même lien actif avant que l'une ne le renouvelle.
+        $staleCopy = $link->replicate()->setRawAttributes($link->getAttributes(), true);
+        $staleCopy->exists = true;
+
+        app(CardAccess::class)->renew($link);
+
+        $this->expectException(LinkAlreadyRevoked::class);
+        try {
+            app(CardAccess::class)->renew($staleCopy);
+        } finally {
+            $this->assertSame(1, CardAccessLink::query()->whereNull('revoked_at')->count());
+            $this->assertSame(2, CardAccessLink::query()->count());
+        }
+    }
+
+    public function test_renewing_a_revoked_link_through_the_api_is_refused(): void
+    {
+        $admin = $this->makeAdmin();
+        [$link] = $this->newLink();
+        $this->withSession(['auth.password_confirmed_at' => time()]);
+
+        $this->actingAs($admin)->postJson("/gestion/api/card-links/{$link->uuid}/renew")->assertCreated();
+        $this->actingAs($admin)->postJson("/gestion/api/card-links/{$link->uuid}/renew")->assertStatus(422);
+        $this->assertSame(1, CardAccessLink::query()->whereNull('revoked_at')->count());
     }
 }

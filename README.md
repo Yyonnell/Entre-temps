@@ -52,7 +52,11 @@ npx playwright test              # bout en bout (base entretemps_e2e, Chrome ins
 | Commande | Rôle |
 |---|---|
 | `php artisan admin:create <email>` | Crée l’unique administrateur, TOTP obligatoire |
-| `php artisan admin:reset-2fa` | Remplace le TOTP (téléphone perdu), ferme les sessions |
+| `php artisan admin:reset-2fa` | Remplace le TOTP (téléphone perdu), ferme toutes les sessions |
+| `php artisan admin:password` | Mot de passe oublié : le remplace (console uniquement), ferme toutes les sessions |
+| `php artisan app:deploy-check …` | Garde-fou de déploiement (environnement, URL, base, chemin, clé) |
+| `php artisan app:backup-db <fichier.sql.gz>` | Sauvegarde vérifiée de la base (0600, empreinte SHA-256) |
+| `php artisan app:smoke` | Contrôle de fonctionnement en lecture seule |
 | `php artisan card:link "<nom>"` | Crée un lien d’accès à la carte (secours) |
 | `php artisan app:assert-no-demo` | Échoue si des données de démonstration existent (à lancer en PRODUCTION) |
 | `php artisan cron:report` | Résultats du prototype WebCron |

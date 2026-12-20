@@ -4,8 +4,8 @@ namespace App\Console\Commands;
 
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Support\AdminSessions;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 
 class ResetAdminTwoFactor extends Command
 {
@@ -34,9 +34,10 @@ class ResetAdminTwoFactor extends Command
             return self::FAILURE;
         }
 
-        DB::table('sessions')->where('user_id', $user->id)->delete();
-        AuditLog::record('admin.2fa_reset', $user);
-        $this->info('Double authentification remplacée.');
+        // Toutes les sessions et le cookie « se souvenir de moi » deviennent invalides.
+        $closed = AdminSessions::invalidateAll($user);
+        AuditLog::record('admin.2fa_reset', $user, ['sessions_closed' => $closed]);
+        $this->info("Double authentification remplacée ; {$closed} session(s) fermée(s).");
 
         return self::SUCCESS;
     }

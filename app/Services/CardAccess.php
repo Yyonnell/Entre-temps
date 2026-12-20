@@ -7,6 +7,7 @@ use App\Models\CardAccessLink;
 use App\Models\CardSession;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Cookie;
 
 /**
  * Accès invités à la carte.
@@ -60,19 +61,30 @@ class CardAccess
     public function renew(CardAccessLink $link): array
     {
         return DB::transaction(function () use ($link) {
-            [$new, $token] = $this->createLink($link->label);
-            $this->revoke($link);
-            $link->forceFill(['replaced_by_id' => $new->id])->save();
+            // Verrou de ligne : deux renouvellements simultanés du même lien ne
+            // peuvent pas produire deux remplaçants. Le second voit le lien révoqué.
+            $locked = CardAccessLink::query()->whereKey($link->getKey())->lockForUpdate()->first();
+            if ($locked === null || ! $locked->isActive()) {
+                throw new LinkAlreadyRevoked;
+            }
+
+            [$new, $token] = $this->createLink($locked->label);
+            $this->revoke($locked);
+            $locked->forceFill(['replaced_by_id' => $new->id])->save();
             AuditLog::record('card_link.renewed', $new);
 
             return [$new, $token];
         });
     }
 
-    /** Échange un jeton contre une session. Retourne l'identifiant en clair ou null. */
-    public function openSession(string $token): ?string
+    /**
+     * Échange un jeton contre une session.
+     *
+     * @return array{0: string, 1: CardSession}|null identifiant en clair et session
+     */
+    public function openSession(string $token): ?array
     {
-        if (strlen($token) < 32 || strlen($token) > 128) {
+        if (! self::isWellFormedToken($token)) {
             return null;
         }
 
@@ -84,14 +96,14 @@ class CardAccess
 
         $sessionId = Str::random(64);
 
-        CardSession::query()->create([
+        $session = CardSession::query()->create([
             'session_hash' => self::hash($sessionId),
             'card_access_link_id' => $link->id,
             'last_seen_at' => now(),
             'expires_at' => now()->addDays(config('entretemps.card_session_days')),
         ]);
 
-        return $sessionId;
+        return [$sessionId, $session];
     }
 
     /** Retrouve une session valide dont le lien source est toujours actif. */
@@ -111,12 +123,14 @@ class CardAccess
             return null;
         }
 
-        // Durée glissante, mise à jour au plus une fois par heure.
+        // Durée glissante, mise à jour au plus une fois par heure. Le cookie est
+        // alors réémis avec la même échéance (voir RequireCardSession).
         if ($session->last_seen_at === null || $session->last_seen_at->lt(now()->subHour())) {
             $session->forceFill([
                 'last_seen_at' => now(),
                 'expires_at' => now()->addDays(config('entretemps.card_session_days')),
             ])->save();
+            $session->wasExtended = true;
         }
 
         return $session;
@@ -134,6 +148,31 @@ class CardAccess
         return rtrim((string) config('app.url'), '/').'/#'.self::FRAGMENT_KEY.'='.$token;
     }
 
+    /**
+     * Jeton canonique : exactement 43 caractères base64url, décodant 32 octets
+     * et se réencodant à l'identique (aucune variante ni remplissage accepté).
+     */
+    public static function isWellFormedToken(string $token): bool
+    {
+        if (preg_match('/\A[A-Za-z0-9_-]{43}\z/', $token) !== 1) {
+            return false;
+        }
+
+        $raw = base64_decode(strtr($token, '-_', '+/'), true);
+
+        return $raw !== false && strlen($raw) === 32 && self::encode($raw) === $token;
+    }
+
+    /** Cookie de session de carte, d'échéance identique à celle de la session. */
+    public function cookieFor(string $sessionId, CardSession $session): Cookie
+    {
+        $minutes = max(1, (int) ceil(now()->diffInSeconds($session->expires_at) / 60));
+
+        return \Illuminate\Support\Facades\Cookie::make(
+            config('entretemps.card_cookie'), $sessionId, $minutes, '/', null, config('session.secure'), true, false, 'lax',
+        );
+    }
+
     public static function hash(string $value): string
     {
         return hash('sha256', $value);
@@ -142,6 +181,11 @@ class CardAccess
     private function newToken(): string
     {
         // 32 octets aléatoires, encodage base64url sans remplissage (43 caractères).
-        return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+        return self::encode(random_bytes(32));
+    }
+
+    private static function encode(string $raw): string
+    {
+        return rtrim(strtr(base64_encode($raw), '+/', '-_'), '=');
     }
 }

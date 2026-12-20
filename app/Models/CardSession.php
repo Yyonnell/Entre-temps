@@ -11,6 +11,9 @@ class CardSession extends Model
 
     protected $hidden = ['session_hash'];
 
+    /** Vrai si l'échéance vient d'être prolongée (le cookie doit être réémis). Non persisté. */
+    public bool $wasExtended = false;
+
     protected function casts(): array
     {
         return [

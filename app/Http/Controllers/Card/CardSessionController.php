@@ -15,28 +15,17 @@ class CardSessionController extends Controller
     /** Échange le jeton du lien (lu dans le fragment d'URL côté client) contre une session. */
     public function store(Request $request): JsonResponse
     {
-        $token = (string) $request->input('token', '');
-        $sessionId = $this->access->openSession($token);
+        $token = $request->input('token');
+        $opened = is_string($token) ? $this->access->openSession($token) : null;
 
-        if ($sessionId === null) {
+        if ($opened === null) {
             return response()->json(['error' => 'invalid_link'], 401);
         }
 
-        $minutes = config('entretemps.card_session_days') * 24 * 60;
+        [$sessionId, $session] = $opened;
 
-        return response()
-            ->json(['ok' => true])
-            ->withCookie(Cookie::make(
-                config('entretemps.card_cookie'),
-                $sessionId,
-                $minutes,
-                '/',
-                null,
-                config('session.secure'),
-                true,
-                false,
-                'lax',
-            ));
+        // Échéance du cookie = échéance de la session côté serveur.
+        return response()->json(['ok' => true])->withCookie($this->access->cookieFor($sessionId, $session));
     }
 
     public function destroy(Request $request): JsonResponse

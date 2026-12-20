@@ -1,7 +1,6 @@
 <?php
 
 use App\Http\Controllers\CronProbeController;
-use App\Http\Middleware\BlockTwoFactorRemoval;
 use App\Http\Middleware\NoStore;
 use App\Http\Middleware\RequireCardSession;
 use App\Http\Middleware\RequireConfirmedTwoFactor;
@@ -27,7 +26,6 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->append(SecurityHeaders::class);
         // Valeur aléatoire déjà hachée en base : le chiffrement du cookie de carte est inutile.
         $middleware->encryptCookies(except: ['et_carte']);
-        $middleware->web(append: [BlockTwoFactorRemoval::class]);
         $middleware->alias([
             'card' => RequireCardSession::class,
             'two-factor-confirmed' => RequireConfirmedTwoFactor::class,

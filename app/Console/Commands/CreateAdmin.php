@@ -4,10 +4,10 @@ namespace App\Console\Commands;
 
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Support\AdminPassword;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rules\Password;
 
 class CreateAdmin extends Command
 {
@@ -33,7 +33,7 @@ class CreateAdmin extends Command
             ['email' => $email, 'password' => $password, 'password_confirmation' => $confirm],
             [
                 'email' => ['required', 'email'],
-                'password' => ['required', 'confirmed', Password::min(14)->letters()->numbers()],
+                'password' => AdminPassword::rules(),
             ],
         );
 
