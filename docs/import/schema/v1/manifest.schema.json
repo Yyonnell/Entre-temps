@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://entre-temps.invalid/import/v1/manifest.schema.json",
+  "title": "Manifeste d'un dossier d'import L'Entre-Temps (ETIF v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": { "^x_[a-z0-9_]+$": {} },
+  "required": ["format", "format_version", "package_id", "title", "created_at", "producer", "contains_private_data", "records"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "entre-temps-import" },
+    "format_version": { "type": "string", "pattern": "^1\\.[0-9]+\\.[0-9]+$" },
+    "package_id": { "type": "string", "format": "uuid" },
+    "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "description": { "type": "string", "maxLength": 2000 },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "producer": { "$ref": "#/$defs/producer" },
+    "contains_private_data": {
+      "type": "boolean",
+      "description": "true si au moins une fiche contient un bloc private (prix, fournisseur, notes de Lionel)."
+    },
+    "records": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["record_id", "file"],
+        "properties": {
+          "record_id": { "$ref": "#/$defs/recordId" },
+          "file": { "type": "string", "pattern": "^records/[a-z0-9][a-z0-9-]{2,63}\\.json$" },
+          "sha256": { "$ref": "#/$defs/sha256" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "recordId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,63}$" },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool"],
+      "properties": {
+        "tool": { "enum": ["chatgpt", "claude", "manuel", "application", "autre"] },
+        "model": { "type": "string", "maxLength": 80 },
+        "operator": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 1000 }
+      }
+    }
+  }
+}

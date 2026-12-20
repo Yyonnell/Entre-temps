@@ -32,3 +32,5 @@ Thumbs.db
 # Dossiers d'import : données personnelles de la collection, jamais dans le dépôt.
 /imports
 *.etimport.zip
+*.etimport/
+!docs/import/exemple/exemple-fictif.etimport/
