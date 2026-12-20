@@ -12,9 +12,9 @@ async function adminPage(browser: Browser, baseURL: string): Promise<Page> {
   return page;
 }
 
-async function shot(page: Page, name: string) {
+async function shot(page: Page, name: string, fullPage = true) {
   await page.waitForFunction(() => Array.from(document.images).every((i) => i.complete));
-  await page.screenshot({ path: `storage/e2e-results/${name}.png`, fullPage: true });
+  await page.screenshot({ path: `storage/e2e-results/${name}.png`, fullPage });
 }
 
 test.describe('Collection de Lionel (1b-B)', () => {
@@ -102,5 +102,62 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await confirm.click();
     await expect(page.getByTestId('private-panel')).toHaveCount(0);
     await expect(rows.filter({ hasText: NAME })).toHaveCount(0);
+  });
+});
+
+test.describe('Collection de Lionel sur téléphone (1b-B)', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Parcours téléphone');
+  test.use({ storageState: ADMIN_STATE });
+
+  test('ajouter avec photo, modifier, évaluer, sans débordement horizontal', async ({ page }, testInfo) => {
+    const name = `E2E Gin mobile ${testInfo.project.name}`;
+    page.on('dialog', (dialog) => void dialog.accept());
+    await page.goto('/gestion/collection');
+    await expect(page.getByRole('heading', { name: 'Collection' })).toBeVisible();
+    const rows = page.getByTestId('collection-row');
+    await expect(rows.first()).toBeVisible();
+    const noOverflow = async () =>
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    await noOverflow();
+
+    // Ajout : photo, catégorie, nom suffisent.
+    await page.getByRole('button', { name: '+ Ajouter' }).click();
+    const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
+    await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+    await editor.getByLabel('Catégorie *').selectOption('gin');
+    await editor.getByLabel('Nom *').fill(name);
+    await noOverflow();
+    await shot(page, `mobile-${testInfo.project.name}-saisie`, false);
+    await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+    const row = rows.filter({ hasText: name });
+    await expect(row).toHaveCount(1);
+
+    // Modification : le degré est ajouté ensuite.
+    await row.getByLabel(`Actions pour ${name}`).click();
+    await row.getByRole('button', { name: 'Modifier' }).click();
+    const edit = page.getByRole('dialog', { name: /Modifier/ });
+    await edit.getByLabel('Degré (% vol.)').fill('43');
+    await edit.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+
+    // Évaluation depuis la fiche.
+    await row.getByRole('button', { name: new RegExp(name) }).click();
+    const panel = page.getByTestId('private-panel');
+    await expect(panel).toBeVisible();
+    await expect(page.getByText('43 %').first()).toBeVisible();
+    await panel.getByLabel('Note sur 100').fill('84');
+    await panel.getByRole('button', { name: 'Enregistrer l’évaluation' }).click();
+    await expect(panel).toContainText('84/100');
+    await noOverflow();
+    await shot(page, `mobile-${testInfo.project.name}-fiche`, false);
+
+    // Rangement : la bouteille d'essai quitte la carte (les autres tests comptent les références).
+    await page.getByRole('button', { name: 'Fermer la fiche' }).click();
+    await expect(panel).toHaveCount(0);
+    const finish = row.getByRole('button', { name: 'Marquer terminée' });
+    if (!(await finish.isVisible())) await row.getByLabel(`Actions pour ${name}`).click(); // menu resté ouvert après « Modifier »
+    await finish.click();
+    await expect(rows.filter({ hasText: name })).toHaveCount(0);
   });
 });

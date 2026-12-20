@@ -26,6 +26,7 @@ export interface Row {
 }
 
 export interface SourceInput {
+  id?: number;
   type: string;
   title: string;
   url: string | null;
@@ -65,6 +66,7 @@ export interface BottleForm {
   story_title: string | null;
   story_text: string | null;
   story_validated: boolean;
+  story_revalidated: boolean;
   published: boolean;
   type_details: Record<string, unknown>;
   families: string[];
