@@ -31,7 +31,7 @@ final class ExportFormat
 
     /** Tables jamais exportées : secrets, sessions, files techniques, schéma. */
     public const EXCLUDED = [
-        'users' => 'compte administrateur : mot de passe, secret TOTP et codes de secours (recréé avec app:create-admin)',
+        'users' => 'compte administrateur : mot de passe, secret TOTP et codes de secours (recréé avec admin:create <email>)',
         'password_reset_tokens' => 'jetons de réinitialisation',
         'sessions' => 'sessions de connexion',
         'cache' => 'cache applicatif',
