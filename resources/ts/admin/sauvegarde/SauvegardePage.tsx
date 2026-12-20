@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { requestJson } from '../../shared/http';
+import { HttpError, requestJson } from '../../shared/http';
 import { explain } from '../collection/api';
 
 interface ExportFile {
@@ -7,6 +7,7 @@ interface ExportFile {
   bytes: number;
   createdAt: string;
   sha256: string | null;
+  complete: boolean;
 }
 
 const base = '/gestion/api/exports';
@@ -25,6 +26,9 @@ export function SauvegardePage() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  /** Photos référencées mais absentes : l'export complet est refusé, un export marqué incomplet reste possible. */
+  const [missing, setMissing] = useState<string[] | null>(null);
+  const [allowIncomplete, setAllowIncomplete] = useState(false);
 
   const [reloadKey, setReloadKey] = useState(0);
   const load = useCallback(() => setReloadKey((k) => k + 1), []);
@@ -53,15 +57,23 @@ export function SauvegardePage() {
     }
     setBusy(true);
     try {
-      const r = await requestJson<{ export: ExportFile; missing: string[] }>('POST', base, { password, password_confirmation: confirmation });
+      const r = await requestJson<{ export: ExportFile; missing: string[] }>('POST', base, {
+        password,
+        password_confirmation: confirmation,
+        allow_incomplete: allowIncomplete,
+      });
       setPassword('');
       setConfirmation('');
+      setMissing(null);
+      setAllowIncomplete(false);
       setDone(
-        `Export vérifié (${size(r.export.bytes)}). Téléchargez-le et gardez-en une copie hors de l’hébergement, avec le mot de passe noté à part.` +
-          (r.missing.length ? ` ${r.missing.length} fichier(s) référencé(s) étaient absents du disque.` : ''),
+        r.export.complete
+          ? `Export vérifié (${size(r.export.bytes)}). Téléchargez-le et gardez-en une copie hors de l’hébergement, avec le mot de passe noté à part.`
+          : `Export INCOMPLET créé (${size(r.export.bytes)}) : ${r.missing.length} photo(s) manquent. Il est marqué comme tel et ne remplace pas une sauvegarde complète.`,
       );
       load();
     } catch (err) {
+      if (err instanceof HttpError && Array.isArray(err.body.missing)) setMissing(err.body.missing as string[]);
       setError(explain(err));
     } finally {
       setBusy(false);
@@ -109,6 +121,26 @@ export function SauvegardePage() {
             <span>Confirmer le mot de passe</span>
             <input type="password" autoComplete="new-password" minLength={min} required value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
           </label>
+          {missing && (
+            <div className="export-missing" role="alert">
+              <p>
+                {missing.length} photo(s) référencée(s) par la collection sont absentes de l’hébergement : un export complet est impossible. Rétablissez-les
+                (ou retirez-les des fiches), ou créez un export marqué incomplet.
+              </p>
+              <ul>
+                {missing.slice(0, 10).map((m) => (
+                  <li key={m}>
+                    <code>{m}</code>
+                  </li>
+                ))}
+                {missing.length > 10 && <li>… et {missing.length - 10} autre(s)</li>}
+              </ul>
+              <label className="check">
+                <input type="checkbox" checked={allowIncomplete} onChange={(e) => setAllowIncomplete(e.target.checked)} />
+                Créer quand même un export marqué « incomplet »
+              </label>
+            </div>
+          )}
           <button className="btn btn-primary" type="submit" disabled={busy}>
             {busy ? 'Export et vérification en cours…' : 'Créer l’export'}
           </button>
@@ -127,6 +159,7 @@ export function SauvegardePage() {
               <li key={f.name}>
                 <span>
                   <strong>{when(f.createdAt)}</strong>
+                  {!f.complete && <span className="badge-incomplete"> Incomplet</span>}
                   <span className="muted small">
                     {' '}
                     · {size(f.bytes)}

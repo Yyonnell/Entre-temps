@@ -22,10 +22,21 @@ final class TableDump
         ));
     }
 
-    /** @return list<string> */
+    /**
+     * Tables de la liste blanche, présentes dans la base. Une table de la liste qui manque
+     * signale un schéma inattendu : l'export s'arrête plutôt que d'être partiel.
+     *
+     * @return list<string>
+     */
     public function exportedTables(): array
     {
-        return array_values(array_filter($this->tables(), fn (string $t) => ! array_key_exists($t, ExportFormat::EXCLUDED)));
+        $existing = $this->tables();
+        $absent = array_diff(ExportFormat::TABLES, $existing);
+        if ($absent) {
+            throw new \RuntimeException('Table attendue absente de la base : '.implode(', ', $absent).'. Exécuter les migrations.');
+        }
+
+        return array_values(array_filter($existing, fn (string $t) => in_array($t, ExportFormat::TABLES, true)));
     }
 
     /** @return list<string> colonnes de tri : clé primaire, sinon toutes les colonnes */

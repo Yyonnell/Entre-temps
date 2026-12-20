@@ -42,9 +42,18 @@ class ExportRestore extends Command
         }
         $filesDir = (string) $this->option('files-dir');
         if ($into !== '' && $filesDir === '') {
-            $this->error('Un essai dans une autre base demande aussi --files-dir (dossier distinct de storage/app/private).');
+            $this->error('Un essai dans une autre base demande aussi --files-dir (dossier vide, hors du stockage de l’application).');
 
             return self::FAILURE;
+        }
+        if ($filesDir !== '') {
+            try {
+                Restorer::checkTrialDirectory($filesDir);
+            } catch (\RuntimeException $e) {
+                $this->error($e->getMessage());
+
+                return self::FAILURE;
+            }
         }
 
         $passwordFile = (string) $this->option('password-file');
@@ -65,6 +74,9 @@ class ExportRestore extends Command
         }
 
         $this->table(['Table', 'Lignes', 'Empreinte'], array_map(fn ($t) => [$t['table'], $t['rows'], $t['ok'] ? 'identique' : 'DIFFÉRENTE'], $r['tables']));
+        if (! $r['complete']) {
+            $this->warn('EXPORT INCOMPLET : '.count($r['missing']).' fichier(s) manquaient dès l’export ; la restauration ne peut pas être complète.');
+        }
         $this->info("✔ Export du {$r['created_at']} restauré : tables et empreintes identiques, {$r['files']} fichier(s) copiés, {$r['skipped']} déjà présents.");
         foreach ($r['missing'] as $missing) {
             $this->warn("Fichier absent dès l’export : {$missing}");

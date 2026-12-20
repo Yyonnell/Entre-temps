@@ -301,3 +301,6 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
 .export-list li:first-child { border-top: 0; }
 .export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sauvegarde code { overflow-wrap: anywhere; }
+.export-missing { padding: 10px 12px; margin-bottom: 12px; border: 1px solid var(--danger); border-radius: var(--radius); }
+.export-missing ul { margin: 6px 0; padding-left: 18px; }
+.badge-incomplete { margin-left: 6px; padding: 1px 8px; border: 1px solid var(--danger); border-radius: 999px; color: var(--danger); font-size: 13px; }

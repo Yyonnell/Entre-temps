@@ -38,8 +38,14 @@ class Exporter
         return storage_path('app/private/exports');
     }
 
-    /** @return array{path: string, sha256: string, bytes: int, tables: int, rows: int, files: int, missing: list<string>} */
-    public function create(string $password, ?string $directory = null): array
+    /**
+     * @param  bool  $allowIncomplete  accepter des photos référencées mais absentes du disque :
+     *                                 l'export est alors marqué « incomplet » (nom, manifeste, LISEZMOI)
+     * @return array{path: string, sha256: string, bytes: int, tables: int, rows: int, files: int, missing: list<string>, complete: bool}
+     *
+     * @throws IncompleteExport si des fichiers manquent et que l'export incomplet n'est pas accepté
+     */
+    public function create(string $password, ?string $directory = null, bool $allowIncomplete = false): array
     {
         if (mb_strlen($password) < self::MIN_PASSWORD) {
             throw new RuntimeException('Le mot de passe de l’export doit compter au moins '.self::MIN_PASSWORD.' caractères.');
@@ -55,16 +61,25 @@ class Exporter
         }
 
         $previousUmask = umask(0077);
-        $path = $directory.'/entretemps-export-'.now()->format('Ymd-His').'.zip';
-        for ($i = 2; file_exists($path); $i++) {
-            $path = $directory.'/entretemps-export-'.now()->format('Ymd-His')."-{$i}.zip";
-        }
+        $path = null;
 
         try {
+            // Fichiers manquants : connus avant d'écrire quoi que ce soit.
+            $missing = array_values(array_filter($this->files(), fn (string $p) => ! is_file($this->root.'/'.$p)));
+            if ($missing && ! $allowIncomplete) {
+                throw new IncompleteExport($missing);
+            }
+            $prefix = $directory.'/entretemps-export-'.($missing ? 'incomplet-' : '').now()->format('Ymd-His');
+            $path = $prefix.'.zip';
+            for ($i = 2; file_exists($path); $i++) {
+                $path = "{$prefix}-{$i}.zip";
+            }
             $result = $this->write($path, $password);
             $this->verify($path, $password);
         } catch (\Throwable $e) {
-            @unlink($path);
+            if ($path !== null) {
+                @unlink($path);
+            }
             throw $e;
         } finally {
             umask($previousUmask);
@@ -79,7 +94,7 @@ class Exporter
         return ['path' => $path, 'sha256' => $sha, 'bytes' => (int) filesize($path)] + $result;
     }
 
-    /** @return array{tables: int, rows: int, files: int, missing: list<string>} */
+    /** @return array{tables: int, rows: int, files: int, missing: list<string>, complete: bool} */
     private function write(string $path, string $password): array
     {
         $zip = new ZipArchive;
@@ -100,6 +115,7 @@ class Exporter
             'migrations' => $this->db->table('migrations')->orderBy('id')->pluck('migration')->all(),
             'tables' => [],
             'files' => [],
+            'complete' => true,
             'missing_files' => [],
             'excluded' => ExportFormat::EXCLUDED,
         ];
@@ -138,14 +154,15 @@ class Exporter
             $manifest['files'][] = ['path' => $relative, 'sha256' => (string) hash_file('sha256', $absolute), 'bytes' => (int) filesize($absolute)];
         }
 
+        $manifest['complete'] = $manifest['missing_files'] === [];
         $add('manifeste.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n");
-        $zip->addFromString('LISEZMOI.txt', self::readme());
+        $zip->addFromString('LISEZMOI.txt', ($manifest['complete'] ? '' : self::incompleteNotice($manifest['missing_files'])).self::readme());
 
         if (! $zip->close()) {
             throw new RuntimeException('Écriture de l’archive d’export échouée.');
         }
 
-        return ['tables' => count($manifest['tables']), 'rows' => $rows, 'files' => count($manifest['files']), 'missing' => $manifest['missing_files']];
+        return ['tables' => count($manifest['tables']), 'rows' => $rows, 'files' => count($manifest['files']), 'missing' => $manifest['missing_files'], 'complete' => $manifest['complete']];
     }
 
     private function protect(ZipArchive $zip, string $name, string $password, bool $compress): void
@@ -193,6 +210,13 @@ class Exporter
         } finally {
             $reader->close();
         }
+    }
+
+    /** @param  list<string>  $missing */
+    private static function incompleteNotice(array $missing): string
+    {
+        return '!!! EXPORT INCOMPLET : '.count($missing)." fichier(s) référencé(s) par la base étaient absents du disque lors de l'export\n"
+            ."(liste dans manifeste.json, clé missing_files). Cette archive ne permet pas une restauration complète.\n\n";
     }
 
     public static function readme(): string

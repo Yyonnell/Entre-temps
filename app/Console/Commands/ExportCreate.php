@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Backup\Exporter;
+use App\Backup\IncompleteExport;
 use App\Models\AuditLog;
 use Illuminate\Console\Command;
 
@@ -15,7 +16,8 @@ class ExportCreate extends Command
 {
     protected $signature = 'app:export
         {--dir= : Dossier de destination (par défaut storage/app/private/exports)}
-        {--password-file= : Fichier contenant le mot de passe (droits 0600)}';
+        {--password-file= : Fichier contenant le mot de passe (droits 0600)}
+        {--incomplet : Accepter des photos manquantes (export marqué « incomplet »)}';
 
     protected $description = 'Export complet chiffré : base, photos, dossiers d’import, tableur et manifeste d’empreintes';
 
@@ -27,19 +29,27 @@ class ExportCreate extends Command
         }
 
         try {
-            $r = (new Exporter)->create($password, $this->option('dir') ?: null);
+            $r = (new Exporter)->create($password, $this->option('dir') ?: null, (bool) $this->option('incomplet'));
+        } catch (IncompleteExport $e) {
+            $this->error($e->getMessage());
+            foreach ($e->missing as $missing) {
+                $this->line("  absent : {$missing}");
+            }
+            $this->line('Rétablir ces fichiers, ou relancer avec --incomplet pour un export marqué incomplet.');
+
+            return self::FAILURE;
         } catch (\Throwable $e) {
             $this->error($e->getMessage());
 
             return self::FAILURE;
         }
-        AuditLog::record('export.created', null, ['file' => basename($r['path']), 'tables' => $r['tables'], 'files' => $r['files']]);
+        AuditLog::record('export.created', null, ['file' => basename($r['path']), 'tables' => $r['tables'], 'files' => $r['files'], 'complete' => $r['complete'], 'missing' => count($r['missing'])]);
 
-        $this->info("Export vérifié : {$r['path']}");
+        $r['complete'] ? $this->info("Export vérifié : {$r['path']}") : $this->warn("EXPORT INCOMPLET (marqué comme tel) : {$r['path']}");
         $this->line("{$r['tables']} tables, {$r['rows']} lignes, {$r['files']} fichiers, ".number_format($r['bytes'] / 1048576, 1, '.', "'").' Mio');
         $this->line("SHA-256 : {$r['sha256']}");
         foreach ($r['missing'] as $missing) {
-            $this->warn("Fichier référencé mais absent du disque : {$missing}");
+            $this->warn("Absent de l’export : {$missing}");
         }
 
         return self::SUCCESS;

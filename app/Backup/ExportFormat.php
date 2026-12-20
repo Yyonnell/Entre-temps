@@ -5,8 +5,9 @@ namespace App\Backup;
 /**
  * Export complet de L'Entre-Temps (sous-lot 1b-D) : ce qui part dans l'archive et ce qui n'y va jamais.
  *
- * Toute table de la base doit figurer soit dans l'export, soit dans EXCLUDED avec sa raison :
- * un test échoue dès qu'une nouvelle table n'a pas été classée.
+ * Liste blanche : seules les tables de TABLES sont exportées. Une nouvelle table n'est donc
+ * jamais exportée d'office ; un test échoue tant qu'elle n'est classée ni dans TABLES ni dans
+ * EXCLUDED (avec sa raison).
  */
 final class ExportFormat
 {
@@ -19,6 +20,14 @@ final class ExportFormat
 
     /** Préfixe neutre des chemins absolus de lots d'import (réécrit à la restauration). */
     public const PRIVATE_ROOT = '@private/';
+
+    /** Tables exportées (liste blanche) : collection, données privées de Lionel, sources, imports, réglages, journal. */
+    public const TABLES = [
+        'acquisitions', 'aroma_families', 'audit_log', 'axes', 'bottle_archive_events', 'bottle_aroma_family',
+        'bottle_axis_values', 'bottle_tag', 'bottles', 'categories', 'external_ratings', 'field_provenance',
+        'field_provenance_source', 'import_batches', 'import_changes', 'import_items', 'media', 'owner_bottle_notes',
+        'owner_ratings', 'settings', 'sources', 'tag_synonyms', 'tags',
+    ];
 
     /** Tables jamais exportées : secrets, sessions, files techniques, schéma. */
     public const EXCLUDED = [

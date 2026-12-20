@@ -46,7 +46,7 @@ class ExportReader
             }
         }
         foreach (array_keys($manifest['tables'] ?? []) as $table) {
-            if (! preg_match('/^[a-z0-9_]+$/', (string) $table) || array_key_exists($table, ExportFormat::EXCLUDED)) {
+            if (! in_array($table, ExportFormat::TABLES, true)) {
                 $this->zip->close();
                 throw new RuntimeException('Table refusée dans le manifeste : '.$table.'.');
             }

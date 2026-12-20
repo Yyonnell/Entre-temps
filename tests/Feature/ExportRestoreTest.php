@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Backup\Exporter;
 use App\Backup\ExportFormat;
+use App\Backup\IncompleteExport;
 use App\Backup\Restorer;
 use App\Backup\TableDump;
 use App\Models\AuditLog;
@@ -39,17 +40,17 @@ class ExportRestoreTest extends TestCase
     {
         parent::setUp();
         $this->tmp = sys_get_temp_dir().'/et-export-'.bin2hex(random_bytes(4));
-        mkdir($this->tmp.'/app/private', 0700, true);
+        mkdir($this->tmp.'/storage/app/private', 0700, true);
         mkdir($this->tmp.'/restaure', 0700, true);
-        $this->app->useStoragePath($this->tmp);
-        Config::set('filesystems.disks.local.root', $this->tmp.'/app/private');
+        $this->app->useStoragePath($this->tmp.'/storage');
+        Config::set('filesystems.disks.local.root', $this->tmp.'/storage/app/private');
         Storage::forgetDisk('local');
 
         $this->seed(DemoSeeder::class);
         $this->admin = $this->makeAdmin();
 
         // Lot d'import avec son dossier : le chemin absolu doit suivre l'hébergement.
-        $dir = $this->tmp.'/app/private/imports/lot-essai';
+        $dir = $this->tmp.'/storage/app/private/imports/lot-essai';
         mkdir($dir.'/media', 0700, true);
         file_put_contents($dir.'/manifest.json', '{"essai": true}');
         file_put_contents($dir.'/media/photo.jpg', random_bytes(256));
@@ -69,6 +70,24 @@ class ExportRestoreTest extends TestCase
     private function export(): string
     {
         return (new Exporter)->create(self::PASSWORD, $this->tmp.'/exports')['path'];
+    }
+
+    /** Réécrit une table de l'archive et son empreinte dans le manifeste (archive cohérente, mais fausse). */
+    private function forge(string $path, string $table, callable $edit): void
+    {
+        $zip = new ZipArchive;
+        $zip->open($path);
+        $zip->setPassword(self::PASSWORD);
+        $manifest = json_decode((string) $zip->getFromName('manifeste.json'), true);
+        $rows = $edit(json_decode((string) $zip->getFromName("base/{$table}.json"), true));
+        $json = TableDump::encode($rows);
+        $manifest['tables'][$table]['rows'] = count($rows);
+        $manifest['tables'][$table]['sha256'] = hash('sha256', $json);
+        foreach (["base/{$table}.json" => $json, 'manifeste.json' => json_encode($manifest)] as $name => $content) {
+            $zip->addFromString($name, $content);
+            $zip->setEncryptionName($name, ZipArchive::EM_AES_256, self::PASSWORD);
+        }
+        $zip->close();
     }
 
     /** Base d'essai distincte, migrée à neuf (comme une installation TEST vierge). */
@@ -100,7 +119,7 @@ class ExportRestoreTest extends TestCase
         $db = $this->trial();
         $report = $this->restorer($db)->restore($path, self::PASSWORD);
 
-        $source = new TableDump(DB::connection(), $this->tmp.'/app/private');
+        $source = new TableDump(DB::connection(), $this->tmp.'/storage/app/private');
         $this->assertSame($source->exportedTables(), array_column($report['tables'], 'table'));
         foreach ($report['tables'] as $t) {
             $this->assertTrue($t['ok'], $t['table']);
@@ -112,10 +131,10 @@ class ExportRestoreTest extends TestCase
         $media = DB::table('media')->pluck('path');
         $this->assertNotEmpty($media);
         foreach ($media as $p) {
-            $this->assertSame(hash_file('sha256', $this->tmp.'/app/private/'.$p), hash_file('sha256', $this->tmp.'/restaure/'.$p));
+            $this->assertSame(hash_file('sha256', $this->tmp.'/storage/app/private/'.$p), hash_file('sha256', $this->tmp.'/restaure/'.$p));
         }
         $this->assertSame($this->tmp.'/restaure/imports/lot-essai', $db->table('import_batches')->value('storage_path'));
-        $this->assertFileEquals($this->tmp.'/app/private/imports/lot-essai/media/photo.jpg', $this->tmp.'/restaure/imports/lot-essai/media/photo.jpg');
+        $this->assertFileEquals($this->tmp.'/storage/app/private/imports/lot-essai/media/photo.jpg', $this->tmp.'/restaure/imports/lot-essai/media/photo.jpg');
         $this->assertSame(count($media->unique()) + 2, $report['files']);
     }
 
@@ -164,18 +183,125 @@ class ExportRestoreTest extends TestCase
         $this->assertStringContainsString("\"'=HYPERLINK(", $all);
     }
 
-    public function test_every_table_is_either_exported_or_explicitly_excluded(): void
+    public function test_only_whitelisted_tables_are_exported_and_every_table_is_classified(): void
     {
-        $dump = new TableDump(DB::connection(), $this->tmp.'/app/private');
+        $dump = new TableDump(DB::connection(), $this->tmp.'/storage/app/private');
+        // Classement : chaque table est soit dans la liste blanche, soit exclue avec sa raison.
         foreach ($dump->tables() as $table) {
             $this->assertTrue(
-                in_array($table, $dump->exportedTables(), true) xor array_key_exists($table, ExportFormat::EXCLUDED),
-                "Table {$table} à classer : exportée ou exclue avec sa raison (ExportFormat::EXCLUDED).",
+                in_array($table, ExportFormat::TABLES, true) xor array_key_exists($table, ExportFormat::EXCLUDED),
+                "Table {$table} à classer : ExportFormat::TABLES ou ExportFormat::EXCLUDED (avec sa raison).",
             );
         }
-        foreach (['bottles', 'media', 'owner_ratings', 'owner_bottle_notes', 'acquisitions', 'sources', 'field_provenance', 'import_batches', 'import_changes', 'settings', 'audit_log'] as $table) {
-            $this->assertContains($table, $dump->exportedTables());
+        $this->assertSame([], array_intersect(ExportFormat::TABLES, array_keys(ExportFormat::EXCLUDED)));
+        $this->assertSame(ExportFormat::TABLES, array_values(array_intersect(ExportFormat::TABLES, $dump->exportedTables())));
+
+        // Une nouvelle table, même non classée, n'est jamais exportée d'office.
+        $db = $this->trial();
+        $db->getSchemaBuilder()->create('secrets_futurs', function ($t) {
+            $t->id();
+            $t->string('jeton');
+        });
+        $db->table('secrets_futurs')->insert(['jeton' => 'JETON-FUTUR-SENSIBLE']);
+        $this->assertNotContains('secrets_futurs', (new TableDump($db, $this->tmp.'/restaure'))->exportedTables());
+        $path = (new Exporter($db, $this->tmp.'/restaure'))->create(self::PASSWORD, $this->tmp.'/exports')['path'];
+        $zip = new ZipArchive;
+        $zip->open($path);
+        $this->assertFalse($zip->locateName('base/secrets_futurs.json'));
+        $zip->setPassword(self::PASSWORD);
+        $this->assertStringNotContainsString('secrets_futurs', (string) $zip->getFromName('manifeste.json'));
+        $zip->close();
+    }
+
+    public function test_final_check_failure_rolls_back_tables_and_removes_restored_files(): void
+    {
+        $path = $this->export();
+        // Archive cohérente mais fausse : les catégories disparaissent, les bouteilles y renvoient encore.
+        $this->forge($path, 'categories', fn (array $rows) => []);
+        $db = $this->trial();
+        $before = $db->table('categories')->count();
+
+        try {
+            $this->restorer($db)->restore($path, self::PASSWORD);
+            $this->fail('Intégrité référentielle rompue acceptée.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Intégrité référentielle rompue', $e->getMessage());
+            $this->assertStringContainsString('bottles.category_id → categories', $e->getMessage());
         }
+        $this->assertSame(0, $db->table('bottles')->count());
+        $this->assertSame($before, $db->table('categories')->count());
+        $this->assertSame([], File::allFiles($this->tmp.'/restaure', true));
+    }
+
+    public function test_missing_media_refuse_a_complete_export_or_mark_it_durably_incomplete(): void
+    {
+        $lost = (string) DB::table('media')->value('path');
+        unlink($this->tmp.'/storage/app/private/'.$lost);
+
+        try {
+            (new Exporter)->create(self::PASSWORD, $this->tmp.'/exports');
+            $this->fail('Export présenté comme complet malgré une photo absente.');
+        } catch (IncompleteExport $e) {
+            $this->assertSame([$lost], $e->missing);
+        }
+        $this->assertSame([], glob($this->tmp.'/exports/*.zip') ?: []);
+
+        $r = (new Exporter)->create(self::PASSWORD, $this->tmp.'/exports', true);
+        $this->assertFalse($r['complete']);
+        $this->assertStringContainsString('entretemps-export-incomplet-', basename($r['path']));
+        $zip = new ZipArchive;
+        $zip->open($r['path']);
+        $this->assertStringStartsWith('!!! EXPORT INCOMPLET', (string) $zip->getFromName('LISEZMOI.txt'));
+        $zip->setPassword(self::PASSWORD);
+        $manifest = json_decode((string) $zip->getFromName('manifeste.json'), true);
+        $zip->close();
+        $this->assertFalse($manifest['complete']);
+        $this->assertSame([$lost], $manifest['missing_files']);
+
+        $report = $this->restorer($this->trial())->restore($r['path'], self::PASSWORD);
+        $this->assertFalse($report['complete']);
+    }
+
+    public function test_trial_files_directory_is_isolated_from_current_storage_and_symlinks(): void
+    {
+        $refused = [
+            $this->tmp.'/storage/app/private/essai',
+            $this->tmp.'/storage',
+            $this->tmp,
+            base_path('storage/essai'),
+            $this->tmp.'/absent',
+        ];
+        mkdir($this->tmp.'/storage/app/private/essai');
+        mkdir($this->tmp.'/autre');
+        symlink($this->tmp.'/autre', $this->tmp.'/lien');
+        $refused[] = $this->tmp.'/lien';
+        $refused[] = $this->tmp.'/lien/';
+        mkdir($this->tmp.'/plein');
+        file_put_contents($this->tmp.'/plein/x', 'x');
+        $refused[] = $this->tmp.'/plein';
+        foreach ($refused as $dir) {
+            try {
+                Restorer::checkTrialDirectory($dir);
+                $this->fail("Dossier d'essai accepté à tort : {$dir}");
+            } catch (RuntimeException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+        Restorer::checkTrialDirectory($this->tmp.'/autre');
+
+        // Un sous-dossier remplacé par un lien symbolique ne permet pas d'écrire ailleurs.
+        $path = $this->export();
+        $db = $this->trial();
+        mkdir($this->tmp.'/ailleurs');
+        symlink($this->tmp.'/ailleurs', $this->tmp.'/restaure/media');
+        try {
+            $this->restorer($db)->restore($path, self::PASSWORD);
+            $this->fail('Écriture à travers un lien symbolique acceptée.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Lien symbolique refusé', $e->getMessage());
+        }
+        $this->assertSame([], File::allFiles($this->tmp.'/ailleurs', true));
+        $this->assertSame(0, $db->table('bottles')->count());
     }
 
     public function test_wrong_password_or_altered_archive_is_refused_before_any_write(): void
@@ -307,16 +433,26 @@ class ExportRestoreTest extends TestCase
         $this->assertStringContainsString('attachment', (string) $response->headers->get('Content-Disposition'));
 
         // Aucun autre fichier du disque n'est accessible par ces routes.
-        file_put_contents($this->tmp.'/app/private/secret.txt', 'x');
+        file_put_contents($this->tmp.'/storage/app/private/secret.txt', 'x');
         foreach (['secret.txt', '..', 'entretemps-export-1.zip', 'entretemps-export-20261220-120000.zip.sha256'] as $bad) {
             $confirmed()->get('/gestion/api/exports/'.rawurlencode($bad))->assertNotFound();
         }
+
+        // Photo absente : refus explicite avec la liste, puis export marqué incomplet si demandé.
+        $lost = (string) DB::table('media')->value('path');
+        unlink($this->tmp.'/storage/app/private/'.$lost);
+        $body = ['password' => self::PASSWORD, 'password_confirmation' => self::PASSWORD];
+        $confirmed()->postJson('/gestion/api/exports', $body)->assertUnprocessable()->assertJsonPath('missing', [$lost]);
+        $incomplete = $confirmed()->postJson('/gestion/api/exports', $body + ['allow_incomplete' => true])
+            ->assertCreated()->assertJsonPath('export.complete', false)->json('export.name');
+        $this->assertStringContainsString('-incomplet-', $incomplete);
+        $confirmed()->deleteJson('/gestion/api/exports/'.$incomplete)->assertOk();
 
         $confirmed()->deleteJson('/gestion/api/exports/'.$name)->assertOk();
         $this->assertFileDoesNotExist(Exporter::directory().'/'.$name);
         $this->assertFileDoesNotExist(Exporter::directory().'/'.$name.'.sha256');
         $this->assertSame(
-            ['export.created', 'export.downloaded', 'export.deleted'],
+            ['export.created', 'export.downloaded', 'export.created', 'export.deleted', 'export.deleted'],
             AuditLog::query()->where('action', 'like', 'export.%')->orderBy('id')->pluck('action')->all(),
         );
     }

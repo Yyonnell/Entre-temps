@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Gestion;
 
 use App\Backup\Exporter;
+use App\Backup\IncompleteExport;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use Illuminate\Http\JsonResponse;
@@ -18,7 +19,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  */
 class ExportController extends Controller
 {
-    private const NAME = '/^entretemps-export-\d{8}-\d{6}(-\d{1,3})?\.zip$/';
+    private const NAME = '/^entretemps-export-(incomplet-)?\d{8}-\d{6}(-\d{1,3})?\.zip$/';
 
     public function index(): JsonResponse
     {
@@ -36,6 +37,7 @@ class ExportController extends Controller
     {
         $data = $request->validate([
             'password' => ['required', 'string', 'min:'.Exporter::MIN_PASSWORD, 'max:200', 'confirmed'],
+            'allow_incomplete' => ['sometimes', 'boolean'],
         ], [
             'password.min' => 'Le mot de passe de l’export doit compter au moins :min caractères.',
             'password.confirmed' => 'Les deux mots de passe diffèrent.',
@@ -43,11 +45,17 @@ class ExportController extends Controller
 
         @set_time_limit(900);
         try {
-            $r = (new Exporter)->create($data['password']);
+            $r = (new Exporter)->create($data['password'], null, (bool) ($data['allow_incomplete'] ?? false));
+        } catch (IncompleteExport $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'errors' => ['password' => [$e->getMessage()]],
+                'missing' => $e->missing,
+            ], 422);
         } catch (\RuntimeException $e) {
             throw ValidationException::withMessages(['password' => $e->getMessage()]);
         }
-        AuditLog::record('export.created', null, ['file' => basename($r['path']), 'tables' => $r['tables'], 'files' => $r['files']]);
+        AuditLog::record('export.created', null, ['file' => basename($r['path']), 'tables' => $r['tables'], 'files' => $r['files'], 'complete' => $r['complete'], 'missing' => count($r['missing'])]);
 
         return response()->json(['export' => $this->present($r['path']), 'missing' => $r['missing']], 201);
     }
@@ -83,7 +91,7 @@ class ExportController extends Controller
         return $path;
     }
 
-    /** @return array{name: string, bytes: int, createdAt: string, sha256: string|null} */
+    /** @return array{name: string, bytes: int, createdAt: string, sha256: string|null, complete: bool} */
     private function present(string $path): array
     {
         $sha = is_file($path.'.sha256') ? strtok((string) file_get_contents($path.'.sha256'), ' ') : false;
@@ -93,6 +101,8 @@ class ExportController extends Controller
             'bytes' => (int) filesize($path),
             'createdAt' => date(DATE_ATOM, (int) filemtime($path)),
             'sha256' => is_string($sha) && preg_match('/^[0-9a-f]{64}$/', $sha) ? $sha : null,
+            // Le caractère incomplet est porté par le nom du fichier : il ne se perd pas.
+            'complete' => ! str_contains(basename($path), '-incomplet-'),
         ];
     }
 }

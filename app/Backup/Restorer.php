@@ -24,12 +24,13 @@ class Restorer
         $this->root = rtrim($privateRoot ?? storage_path('app/private'), '/');
     }
 
-    /** @return array{created_at: string, tables: list<array{table: string, rows: int, ok: bool}>, files: int, skipped: int, missing: list<string>} */
+    /** @return array{created_at: string, complete: bool, tables: list<array{table: string, rows: int, ok: bool}>, files: int, skipped: int, missing: list<string>} */
     public function restore(string $path, string $password): array
     {
         $reader = new ExportReader($path, $password);
         try {
             $m = $reader->manifest;
+            $this->checkRoot();
             $this->checkSchema($m);
             $this->checkEmpty();
             $reader->checkAll();
@@ -38,24 +39,12 @@ class Restorer
             $written = [];
             try {
                 foreach ($toWrite as $relative) {
-                    $target = $this->root.'/'.$relative;
-                    $dir = dirname($target);
-                    if (! is_dir($dir) && ! mkdir($dir, 0700, true) && ! is_dir($dir)) {
-                        throw new RuntimeException("Dossier impossible à créer : {$relative}.");
-                    }
-                    $tmp = $dir.'/.restauration-'.bin2hex(random_bytes(6));
-                    $ok = $reader->extract($relative, $tmp);
-                    if (! $ok) {
-                        @unlink($tmp);
-                        throw new RuntimeException("Empreinte incorrecte pour le fichier {$relative}.");
-                    }
-                    chmod($tmp, 0600);
-                    rename($tmp, $target);
-                    $written[] = $target;
+                    $written[] = $this->writeFile($reader, $relative);
                 }
-                $this->writeTables($reader);
+                // Écritures et contrôle final dans la même transaction : un écart annule tout.
+                $report = $this->writeTables($reader, fn () => $this->verify($m, $reader));
             } catch (\Throwable $e) {
-                foreach ($written as $file) {
+                foreach (array_reverse($written) as $file) {
                     @unlink($file);
                 }
                 throw $e;
@@ -63,7 +52,8 @@ class Restorer
 
             return [
                 'created_at' => $m['created_at'],
-                'tables' => $this->verify($m),
+                'complete' => ($m['complete'] ?? true) && $m['missing_files'] === [],
+                'tables' => $report,
                 'files' => count($toWrite),
                 'skipped' => $skipped,
                 'missing' => $m['missing_files'],
@@ -71,6 +61,71 @@ class Restorer
         } finally {
             $reader->close();
         }
+    }
+
+    /**
+     * Dossier de restauration des fichiers : réel (pas un lien symbolique), et pour un essai,
+     * entièrement séparé du stockage courant (ni dedans, ni le contenant) et vide.
+     */
+    public static function checkTrialDirectory(string $dir): void
+    {
+        $abs = rtrim(str_starts_with($dir, '/') ? $dir : getcwd().'/'.$dir, '/');
+        $real = $dir === '' ? false : realpath($abs);
+        if ($real === false || ! is_dir($real)) {
+            throw new RuntimeException('Le dossier d’essai doit exister.');
+        }
+        // Aucun lien symbolique ni « .. » sur le chemin : le dossier réel est celui qui est nommé.
+        if ($real !== $abs) {
+            throw new RuntimeException('Le chemin du dossier d’essai ne doit passer par aucun lien symbolique.');
+        }
+        foreach ([storage_path(), base_path()] as $protected) {
+            $p = (string) realpath($protected);
+            if ($p !== '' && ($real === $p || str_starts_with($real.'/', $p.'/') || str_starts_with($p.'/', $real.'/'))) {
+                throw new RuntimeException('Le dossier d’essai doit être hors du stockage et du code de l’application.');
+            }
+        }
+        if ((new \FilesystemIterator($real))->valid()) {
+            throw new RuntimeException('Le dossier d’essai doit être vide.');
+        }
+    }
+
+    private function checkRoot(): void
+    {
+        if (! is_dir($this->root) || is_link($this->root)) {
+            throw new RuntimeException('Dossier des fichiers absent ou lien symbolique : '.$this->root.'.');
+        }
+        $this->root = (string) realpath($this->root);
+    }
+
+    /** Copie contrôlée : aucun dossier intermédiaire ne peut mener hors du dossier cible. */
+    private function writeFile(ExportReader $reader, string $relative): string
+    {
+        $target = $this->root.'/'.$relative;
+        $dir = $this->root;
+        foreach (array_slice(explode('/', $relative), 0, -1) as $part) {
+            $dir .= '/'.$part;
+            if (is_link($dir)) {
+                throw new RuntimeException("Lien symbolique refusé dans le dossier cible : {$relative}.");
+            }
+            if (! is_dir($dir) && ! mkdir($dir, 0700) && ! is_dir($dir)) {
+                throw new RuntimeException("Dossier impossible à créer : {$relative}.");
+            }
+        }
+        if (! str_starts_with((string) realpath($dir).'/', $this->root.'/')) {
+            throw new RuntimeException("Chemin hors du dossier cible : {$relative}.");
+        }
+        $tmp = $dir.'/.restauration-'.bin2hex(random_bytes(6));
+        if (! $reader->extract($relative, $tmp)) {
+            @unlink($tmp);
+            throw new RuntimeException("Empreinte incorrecte pour le fichier {$relative}.");
+        }
+        chmod($tmp, 0600);
+        if (file_exists($target) || is_link($target) || ! rename($tmp, $target)) {
+            @unlink($tmp);
+            throw new RuntimeException("Fichier impossible à placer : {$relative}.");
+        }
+
+        return $target;
     }
 
     /** @param  array<string, mixed>  $m */
@@ -123,12 +178,18 @@ class Restorer
         return [$write, $skipped];
     }
 
-    private function writeTables(ExportReader $reader): void
+    /**
+     * @template T
+     *
+     * @param  callable(): T  $check  contrôle final, exécuté avant le commit
+     * @return T
+     */
+    private function writeTables(ExportReader $reader, callable $check): mixed
     {
         $dump = new TableDump($this->db, $this->root);
         $this->db->statement('SET FOREIGN_KEY_CHECKS=0');
         try {
-            $this->db->transaction(function () use ($reader, $dump) {
+            return $this->db->transaction(function () use ($reader, $dump, $check) {
                 foreach (array_keys($reader->manifest['tables']) as $table) {
                     $columns = $dump->columns($table);
                     $rows = $reader->rows($table);
@@ -145,6 +206,8 @@ class Restorer
                         }, $chunk));
                     }
                 }
+
+                return $check();
             });
         } finally {
             $this->db->statement('SET FOREIGN_KEY_CHECKS=1');
@@ -152,11 +215,23 @@ class Restorer
     }
 
     /**
+     * Contrôle final, dans la transaction : empreinte et nombre de lignes de chaque table,
+     * intégrité référentielle (les contraintes étaient suspendues pendant l'écriture),
+     * empreinte de chaque fichier réellement présent dans le dossier cible.
+     *
      * @param  array<string, mixed>  $m
      * @return list<array{table: string, rows: int, ok: bool}>
      */
-    private function verify(array $m): array
+    private function verify(array $m, ExportReader $reader): array
     {
+        $this->checkReferences(array_keys($m['tables']));
+        foreach ($m['files'] as $file) {
+            $target = $this->root.'/'.$file['path'];
+            if (is_link($target) || ! is_file($target) || ! hash_equals($file['sha256'], (string) hash_file('sha256', $target))) {
+                throw new RuntimeException('Fichier restauré absent ou différent : '.$file['path'].'.');
+            }
+        }
+
         $dump = new TableDump($this->db, $this->root);
         $report = [];
         $failed = [];
@@ -176,5 +251,41 @@ class Restorer
         }
 
         return $report;
+    }
+
+    /** @param  list<string>  $tables */
+    private function checkReferences(array $tables): void
+    {
+        $keys = $this->db->select(
+            'select constraint_name as n, table_name as t, column_name as c, referenced_table_name as rt, referenced_column_name as rc
+             from information_schema.key_column_usage
+             where table_schema = database() and referenced_table_name is not null order by constraint_name, ordinal_position',
+        );
+        $groups = [];
+        foreach ($keys as $k) {
+            if (in_array($k->t, $tables, true)) {
+                $groups[$k->t.'|'.$k->n][] = $k;
+            }
+        }
+        $broken = [];
+        foreach ($groups as $cols) {
+            $first = $cols[0];
+            $q = $this->db->table("{$first->t} as enfant")
+                ->leftJoin("{$first->rt} as parent", function ($join) use ($cols) {
+                    foreach ($cols as $c) {
+                        $join->on("enfant.{$c->c}", '=', "parent.{$c->rc}");
+                    }
+                })
+                ->whereNull("parent.{$first->rc}");
+            foreach ($cols as $c) {
+                $q->whereNotNull("enfant.{$c->c}");
+            }
+            if ($q->exists()) {
+                $broken[] = "{$first->t}.".implode('+', array_map(fn ($c) => $c->c, $cols))." → {$first->rt}";
+            }
+        }
+        if ($broken) {
+            throw new RuntimeException('Intégrité référentielle rompue après restauration : '.implode(', ', $broken).'.');
+        }
     }
 }

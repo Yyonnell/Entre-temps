@@ -101,7 +101,7 @@ Les essais réels sur le serveur TEST Infomaniak restent à faire dès que l’h
   DB_DATABASE=<base_essai> php artisan migrate --force
   php artisan app:restore-export <export.zip> --into=<base_essai> --files-dir=<dossier_vide>
   ```
-  Toutes les tables doivent être « identique ». Nouvelle installation : `php artisan migrate --force`, `php artisan app:restore-export <export.zip>` (refusé si la base contient déjà des bouteilles), puis `app:create-admin`, passkeys et liens invités.
+  `<dossier_vide>` : hors du stockage de l'application, sans lien symbolique. Toutes les tables doivent être « identique ». Nouvelle installation : `php artisan migrate --force`, `php artisan app:restore-export <export.zip>` (refusé si la base contient déjà des bouteilles), puis `app:create-admin`, passkeys et liens invités.
 
 Essai local du 20.12.2026 : sauvegarde de la base de démonstration (23 tables), restauration dans `entretemps_restauration`, comparaison des 23 tables identique. Une empreinte falsifiée est refusée, de même qu'une base d'essai égale à la base courante.
 
