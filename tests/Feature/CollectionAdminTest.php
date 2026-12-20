@@ -304,12 +304,16 @@ class CollectionAdminTest extends TestCase
         $this->actingAs($this->admin)->postJson($url, ['rated_on' => '2026-12-01', 'score_100' => 88, 'value_for_money_10' => 7])->assertOk();
         $r = $this->actingAs($this->admin)->postJson($url, [
             'rated_on' => '2026-12-10',
-            'detail_20' => ['nose' => 18, 'palate' => 17, 'finish' => 18, 'balance' => 19, 'pleasure' => 20],
+            'detail_20' => ['nose' => 18, 'palate' => 17.5, 'finish' => 17.5, 'balance' => 19, 'pleasure' => 20],
             'comment' => 'Superbe.',
         ])->assertOk();
         $this->assertSame(92, $r->json('bottle.private.ratings.0.score100'), 'somme du détail');
         $this->assertSame(7, $r->json('bottle.private.ratings.1.valueForMoney10'));
+        $this->assertSame(17.5, $r->json('bottle.private.ratings.0.detail20.palate'));
         $this->actingAs($this->admin)->postJson($url, ['rated_on' => '2026-12-11', 'detail_20' => ['nose' => 21]])->assertUnprocessable();
+        $this->actingAs($this->admin)->postJson($url, ['rated_on' => '2026-12-11', 'detail_20' => [
+            'nose' => 17.3, 'palate' => 17, 'finish' => 17, 'balance' => 17, 'pleasure' => 17,
+        ]])->assertUnprocessable();
         $this->actingAs($this->admin)->postJson($url, ['rated_on' => now()->addDay()->toDateString(), 'score_100' => 80])->assertUnprocessable();
     }
 

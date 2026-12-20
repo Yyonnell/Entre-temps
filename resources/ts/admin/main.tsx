@@ -2,20 +2,57 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import logo from '../../images/marque/logo-horizontal-C.svg';
 import { AccessPage } from './AccessPage';
+import { CollectionPage } from './collection/CollectionPage';
+import { PlusPage } from './collection/PlusPage';
+import { navigate, usePath } from './router';
 
+/** Navigation : Collection et Plus seulement (Achats et Dégustations arriveront avec leurs lots). */
 function App({ logoutUrl }: { logoutUrl: string }) {
   const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+  const path = usePath();
+  const section = path.startsWith('/gestion/plus') || path.startsWith('/gestion/acces') ? 'plus' : 'collection';
+
+  const link = (to: string, label: string, active: boolean) => (
+    <a
+      href={to}
+      aria-current={active ? 'page' : undefined}
+      onClick={(e) => {
+        e.preventDefault();
+        navigate(to);
+      }}
+    >
+      {label}
+    </a>
+  );
+
   return (
     <>
       <header className="admin-top">
         <img src={logo} alt="L’Entre-Temps" />
+        <nav className="admin-nav" aria-label="Gestion">
+          {link('/gestion/collection', 'Collection', section === 'collection')}
+          {link('/gestion/plus', 'Plus', section === 'plus')}
+        </nav>
         <form method="POST" action={logoutUrl}>
           <input type="hidden" name="_token" value={csrf} />
           <button className="btn" type="submit">Se déconnecter</button>
         </form>
       </header>
       <main className="admin-wrap">
-        <AccessPage />
+        {path.startsWith('/gestion/acces') ? (
+          <>
+            <p>
+              <a href="/gestion/plus" onClick={(e) => (e.preventDefault(), navigate('/gestion/plus'))}>
+                ← Plus
+              </a>
+            </p>
+            <AccessPage />
+          </>
+        ) : section === 'plus' ? (
+          <PlusPage />
+        ) : (
+          <CollectionPage />
+        )}
       </main>
     </>
   );

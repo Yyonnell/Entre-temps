@@ -19,8 +19,14 @@ use Laravel\Fortify\Contracts\TwoFactorAuthenticationProvider;
  */
 class RecentAuthController extends Controller
 {
-    public function show(): View
+    public function show(Request $request): View
     {
+        // Retour vers l'écran d'origine après confirmation (chemin interne /gestion/… seulement).
+        $back = (string) $request->query('retour', '');
+        if (preg_match('#^/gestion/(collection|plus|acces)(/[A-Za-z0-9-]*)?$#', $back)) {
+            $request->session()->put('url.intended', $back);
+        }
+
         return view('gestion.auth.confirm-password');
     }
 

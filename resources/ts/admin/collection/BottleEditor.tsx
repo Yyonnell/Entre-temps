@@ -1,0 +1,487 @@
+import { useEffect, useMemo, useState } from 'react';
+import { HttpError } from '../../shared/http';
+import { api, explain, uploadPhoto, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
+
+const CERTAINTY: Record<CertaintyLevel, string> = {
+  unknown: 'Inconnue',
+  estimated: 'Estimée',
+  sourced: 'Sourcée',
+  verified_by_owner: 'Vérifiée par moi',
+};
+const SOURCE_TYPES: Record<string, string> = {
+  official: 'Officielle',
+  specialist: 'Spécialisée',
+  merchant: 'Marchand',
+  database: 'Base de données',
+  label: 'Étiquette',
+  owner: 'Moi',
+  other: 'Autre',
+};
+
+export function emptyForm(category = 'whisky'): BottleForm {
+  return {
+    category,
+    subcategory: null,
+    name: '',
+    brand: null,
+    expression: null,
+    producer: null,
+    distillery: null,
+    bottler: null,
+    bottler_type: null,
+    country: null,
+    country_code: null,
+    region: null,
+    abv: null,
+    age_years: null,
+    age_statement: null,
+    vintage: null,
+    bottled_year: null,
+    edition: null,
+    batch: null,
+    cask: null,
+    volume_ml: 700,
+    character: null,
+    description: null,
+    nose: null,
+    palate: null,
+    finish: null,
+    story_title: null,
+    story_text: null,
+    story_validated: false,
+    published: true,
+    type_details: {},
+    families: [],
+    tags: [],
+    axes: {},
+    sources: [],
+  };
+}
+
+interface Props {
+  id: string | null;
+  meta: Meta;
+  onClose: (changed: boolean) => void;
+  onSaved: (name: string) => void;
+}
+
+type TextKey = { [K in keyof BottleForm]: BottleForm[K] extends string | null ? K : never }[keyof BottleForm];
+type NumKey = { [K in keyof BottleForm]: BottleForm[K] extends number | null ? K : never }[keyof BottleForm];
+
+/** Saisie manuelle complète, sans IA : photo d'abord, essentiel visible, le reste replié. */
+export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
+  const [form, setForm] = useState<BottleForm | null>(id ? null : emptyForm(meta.categories[0]?.key));
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [duplicates, setDuplicates] = useState<Duplicates | null>(null);
+  const [mustConfirm, setMustConfirm] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [changed, setChanged] = useState(false);
+  const [tagText, setTagText] = useState('');
+
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    api
+      .get(id)
+      .then((d) => {
+        if (cancelled) return;
+        setForm({ ...emptyForm(), ...d.bottle.form, sources: d.bottle.form.sources ?? [] });
+        setTagText(d.bottle.form.tags.join(', '));
+      })
+      .catch((e: unknown) => !cancelled && setErrors([explain(e)]));
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  const subcategories = useMemo(() => meta.categories.filter((c) => c.parent === form?.category), [meta.categories, form?.category]);
+  const typeFields = form ? (meta.typeFields[form.category] ?? {}) : {};
+
+  if (!form) return null;
+
+  const set = <K extends keyof BottleForm>(key: K, value: BottleForm[K]) => setForm((f) => (f ? { ...f, [key]: value } : f));
+  const text = (key: TextKey, label: string, opts: { max?: number; area?: boolean; required?: boolean } = {}) => (
+    <div className="field">
+      <label htmlFor={`f-${key}`}>
+        {label}
+        {opts.required && ' *'}
+      </label>
+      {opts.area ? (
+        <textarea id={`f-${key}`} rows={3} maxLength={opts.max} value={form[key] ?? ''} onChange={(e) => set(key, e.target.value || null)} />
+      ) : (
+        <input
+          id={`f-${key}`}
+          maxLength={opts.max}
+          required={opts.required}
+          value={form[key] ?? ''}
+          onChange={(e) => set(key, e.target.value || null)}
+          onBlur={key === 'name' || key === 'brand' ? () => void checkDuplicates() : undefined}
+        />
+      )}
+    </div>
+  );
+  const num = (key: NumKey, label: string, attrs: { min?: number; max?: number; step?: number } = {}) => (
+    <div className="field">
+      <label htmlFor={`f-${key}`}>{label}</label>
+      <input
+        id={`f-${key}`}
+        type="number"
+        inputMode="decimal"
+        {...attrs}
+        value={form[key] ?? ''}
+        onChange={(e) => set(key, e.target.value === '' ? null : Number(e.target.value))}
+      />
+    </div>
+  );
+
+  async function checkDuplicates() {
+    if (!form || !form.name.trim()) return;
+    try {
+      const d = await api.duplicates({ ...form, except: id ?? undefined });
+      setDuplicates(d.same.length || d.similar.length ? d : null);
+    } catch {
+      // Contrôle indicatif : la vérification définitive a lieu à l'enregistrement.
+    }
+  }
+
+  async function save(next: boolean, confirmDuplicate = false) {
+    if (!form) return;
+    setBusy(true);
+    setErrors([]);
+    try {
+      const payload = { ...form, tags: tagText.split(',').map((t) => t.trim()).filter(Boolean) };
+      let { bottle } = await api.save(id, payload, confirmDuplicate);
+      if (photo) bottle = await uploadPhoto(bottle.id, photo);
+      setChanged(true);
+      onSaved(bottle.card.name);
+      if (next) {
+        setForm(emptyForm(form.category));
+        setPhoto(null);
+        setTagText('');
+        setDuplicates(null);
+        setMustConfirm(false);
+        window.scrollTo({ top: 0 });
+      } else {
+        onClose(true);
+      }
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 409) {
+        setDuplicates(e.body.duplicates as Duplicates);
+        setMustConfirm(true);
+      } else if (e instanceof HttpError && e.status === 422 && e.body.errors) {
+        setErrors(Object.values(e.body.errors as Record<string, string[]>).flat());
+      } else {
+        setErrors([explain(e)]);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const setSource = (i: number, patch: Partial<SourceInput>) =>
+    set(
+      'sources',
+      form.sources.map((s, j) => (j === i ? { ...s, ...patch } : s)),
+    );
+
+  return (
+    <div className="editor-backdrop" role="dialog" aria-modal="true" aria-labelledby="editor-title">
+      <form
+        className="editor"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save(false);
+        }}
+      >
+        <div className="editor-head">
+          <h2 id="editor-title">{id ? `Modifier « ${form.name} »` : 'Ajouter une bouteille'}</h2>
+          <button className="round" type="button" aria-label="Fermer" onClick={() => onClose(changed)}>
+            ×
+          </button>
+        </div>
+
+        {errors.length > 0 && (
+          <ul className="error" role="alert">
+            {errors.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
+        )}
+
+        <fieldset className="editor-block">
+          <legend>Photo</legend>
+          <label className="btn">
+            {photo ? `Photo choisie : ${photo.name}` : id ? 'Remplacer la photo…' : 'Choisir une photo…'}
+            <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
+          </label>
+          <p className="muted small">L’original reste privé ; la carte affiche une image recadrée en 4:5.</p>
+        </fieldset>
+
+        <fieldset className="editor-block">
+          <legend>Essentiel</legend>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="f-category">Catégorie *</label>
+              <select
+                id="f-category"
+                value={form.category}
+                onChange={(e) => setForm({ ...form, category: e.target.value, subcategory: null, type_details: {} })}
+              >
+                {meta.categories
+                  .filter((c) => !c.parent)
+                  .map((c) => (
+                    <option key={c.key} value={c.key}>
+                      {c.label}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            {subcategories.length > 0 && (
+              <div className="field">
+                <label htmlFor="f-subcategory">Sous-catégorie</label>
+                <select id="f-subcategory" value={form.subcategory ?? ''} onChange={(e) => set('subcategory', e.target.value || null)}>
+                  <option value="">—</option>
+                  {subcategories.map((c) => (
+                    <option key={c.key} value={c.key}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {text('name', 'Nom', { max: 200, required: true })}
+            {text('brand', 'Marque', { max: 120 })}
+            {text('expression', 'Expression', { max: 160 })}
+            {text('age_statement', 'Mention d’âge (ex. 12 ans, XO)', { max: 60 })}
+            {num('age_years', 'Âge en années', { min: 0, max: 100 })}
+            {num('vintage', 'Millésime', { min: 1800, max: 2100 })}
+            {num('abv', 'Degré (% vol.)', { min: 0, max: 99.9, step: 0.1 })}
+            {num('volume_ml', 'Contenance (ml)', { min: 20, max: 6000 })}
+            {text('country', 'Pays', { max: 80 })}
+            {text('region', 'Région', { max: 120 })}
+          </div>
+          {text('description', 'Description courte', { max: 2000, area: true })}
+          <label className="check">
+            <input type="checkbox" checked={form.published} onChange={(e) => set('published', e.target.checked)} />
+            Publier sur la carte (si disponible)
+          </label>
+        </fieldset>
+
+        {duplicates && (
+          <div className={`dup-notice${mustConfirm ? ' warning' : ''}`} role="status" data-testid="duplicates">
+            {duplicates.same.length > 0 && (
+              <p>
+                <strong>Référence identique déjà présente :</strong> {duplicates.same.map((d) => d.name).join(', ')}
+              </p>
+            )}
+            {duplicates.similar.length > 0 && (
+              <p>
+                Références voisines (autre édition, âge, millésime, lot, degré ou contenance) : {duplicates.similar.map((d) => d.name).join(', ')}
+              </p>
+            )}
+            {mustConfirm && (
+              <button className="btn" type="button" disabled={busy} onClick={() => void save(false, true)}>
+                Enregistrer quand même
+              </button>
+            )}
+          </div>
+        )}
+
+        <details className="editor-block">
+          <summary>Informations avancées</summary>
+          <div className="form-grid">
+            {text('producer', 'Producteur', { max: 160 })}
+            {text('distillery', 'Distillerie', { max: 160 })}
+            {text('bottler', 'Embouteilleur', { max: 160 })}
+            <div className="field">
+              <label htmlFor="f-bottler_type">Type d’embouteillage</label>
+              <select id="f-bottler_type" value={form.bottler_type ?? ''} onChange={(e) => set('bottler_type', e.target.value || null)}>
+                <option value="">Inconnu</option>
+                <option value="official">Officiel</option>
+                <option value="independent">Indépendant</option>
+              </select>
+            </div>
+            {text('country_code', 'Code pays (ISO, ex. FR)', { max: 2 })}
+            {text('edition', 'Édition', { max: 160 })}
+            {text('batch', 'Lot (batch)', { max: 80 })}
+            {num('bottled_year', 'Année de mise en bouteille', { min: 1800, max: 2100 })}
+            {text('cask', 'Fût', { max: 200 })}
+            {text('character', 'Caractère en quelques mots', { max: 200 })}
+          </div>
+          {text('nose', 'Nez', { max: 1000, area: true })}
+          {text('palate', 'Bouche', { max: 1000, area: true })}
+          {text('finish', 'Finale', { max: 1000, area: true })}
+
+          {Object.keys(typeFields).length > 0 && (
+            <fieldset className="editor-block">
+              <legend>Caractéristiques propres au type</legend>
+              <div className="form-grid">
+                {Object.entries(typeFields).map(([key, def]) => {
+                  const value = form.type_details[key];
+                  const setTd = (v: unknown) => {
+                    const next = { ...form.type_details };
+                    if (v === null || v === '' || (Array.isArray(v) && v.length === 0)) delete next[key];
+                    else next[key] = v;
+                    set('type_details', next);
+                  };
+                  return (
+                    <div className="field" key={key}>
+                      <label htmlFor={`td-${key}`}>{def.label}</label>
+                      {def.type === 'enum' ? (
+                        <select id={`td-${key}`} value={(value as string) ?? ''} onChange={(e) => setTd(e.target.value)}>
+                          <option value="">Inconnu</option>
+                          {Object.entries(def.options ?? {}).map(([k, l]) => (
+                            <option key={k} value={k}>
+                              {l}
+                            </option>
+                          ))}
+                        </select>
+                      ) : def.type === 'bool' ? (
+                        <select
+                          id={`td-${key}`}
+                          value={value === true ? 'yes' : value === false ? 'no' : ''}
+                          onChange={(e) => setTd(e.target.value === '' ? null : e.target.value === 'yes')}
+                        >
+                          <option value="">Inconnu</option>
+                          <option value="yes">Oui</option>
+                          <option value="no">Non</option>
+                        </select>
+                      ) : def.type === 'list' ? (
+                        <input
+                          id={`td-${key}`}
+                          placeholder="Séparés par des virgules"
+                          value={Array.isArray(value) ? (value as string[]).join(', ') : ''}
+                          onChange={(e) => setTd(e.target.value.split(',').map((s) => s.trim()).filter(Boolean))}
+                        />
+                      ) : (
+                        <input id={`td-${key}`} value={(value as string) ?? ''} onChange={(e) => setTd(e.target.value)} />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
+
+          <fieldset className="editor-block">
+            <legend>Familles aromatiques</legend>
+            <div className="chips">
+              {meta.families.map((f) => (
+                <label key={f.key} className="chip">
+                  <input
+                    type="checkbox"
+                    checked={form.families.includes(f.key)}
+                    onChange={(e) => set('families', e.target.checked ? [...form.families, f.key] : form.families.filter((k) => k !== f.key))}
+                  />
+                  {f.label}
+                </label>
+              ))}
+            </div>
+            <div className="field">
+              <label htmlFor="f-tags">Descripteurs (mots-clés, séparés par des virgules)</label>
+              <input id="f-tags" value={tagText} onChange={(e) => setTagText(e.target.value)} list="tag-suggestions" />
+              <datalist id="tag-suggestions">
+                {meta.tags.map((t) => (
+                  <option key={t.id} value={t.label} />
+                ))}
+              </datalist>
+            </div>
+          </fieldset>
+
+          <fieldset className="editor-block">
+            <legend>Profil (0 = absent, vide = inconnu)</legend>
+            <div className="axes-grid">
+              {meta.axes.map((a) => {
+                const v = form.axes[a.key] ?? { value: null, certainty: null };
+                const setAxis = (patch: Partial<typeof v>) => set('axes', { ...form.axes, [a.key]: { ...v, ...patch } });
+                return (
+                  <div className="axis-row" key={a.key}>
+                    <label htmlFor={`ax-${a.key}`}>{a.label}</label>
+                    <select
+                      id={`ax-${a.key}`}
+                      value={v.value ?? ''}
+                      onChange={(e) =>
+                        setAxis({ value: e.target.value === '' ? null : Number(e.target.value), certainty: v.certainty ?? 'estimated' })
+                      }
+                    >
+                      <option value="">Inconnu</option>
+                      {[0, 1, 2, 3, 4, 5].map((n) => (
+                        <option key={n} value={n}>
+                          {n === 0 ? '0 (absent)' : n}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label={`Certitude : ${a.label}`}
+                      value={v.certainty ?? 'unknown'}
+                      disabled={v.value === null}
+                      onChange={(e) => setAxis({ certainty: e.target.value as CertaintyLevel })}
+                    >
+                      {Object.entries(CERTAINTY).map(([k, l]) => (
+                        <option key={k} value={k}>
+                          {l}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <fieldset className="editor-block">
+            <legend>Histoire</legend>
+            {text('story_title', 'Titre', { max: 160 })}
+            {text('story_text', 'Texte', { max: 2000, area: true })}
+            <label className="check">
+              <input type="checkbox" checked={form.story_validated} onChange={(e) => set('story_validated', e.target.checked)} />
+              J’ai vérifié cette histoire : elle peut être montrée aux invités
+            </label>
+          </fieldset>
+
+          <fieldset className="editor-block">
+            <legend>Sources</legend>
+            {form.sources.map((s, i) => (
+              <div className="source-row" key={i}>
+                <select aria-label="Type de source" value={s.type} onChange={(e) => setSource(i, { type: e.target.value })}>
+                  {Object.entries(SOURCE_TYPES).map(([k, l]) => (
+                    <option key={k} value={k}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+                <input aria-label="Titre de la source" required placeholder="Titre" value={s.title} onChange={(e) => setSource(i, { title: e.target.value })} />
+                <input aria-label="Adresse web" type="url" placeholder="https://…" value={s.url ?? ''} onChange={(e) => setSource(i, { url: e.target.value || null })} />
+                <button className="link-button" type="button" onClick={() => set('sources', form.sources.filter((_, j) => j !== i))}>
+                  Retirer
+                </button>
+              </div>
+            ))}
+            <button
+              className="btn"
+              type="button"
+              onClick={() => set('sources', [...form.sources, { type: 'official', title: '', url: null, publisher: null, retrieved_at: null, notes: null }])}
+            >
+              Ajouter une source
+            </button>
+          </fieldset>
+        </details>
+
+        <div className="editor-actions">
+          <button className="btn btn-primary" type="submit" disabled={busy}>
+            Enregistrer
+          </button>
+          {!id && (
+            <button className="btn" type="button" disabled={busy} onClick={() => void save(true)}>
+              Enregistrer et ajouter la suivante
+            </button>
+          )}
+          <button className="btn" type="button" onClick={() => onClose(changed)}>
+            Annuler
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

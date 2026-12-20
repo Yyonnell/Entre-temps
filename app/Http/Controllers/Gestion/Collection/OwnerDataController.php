@@ -99,7 +99,8 @@ class OwnerDataController extends Controller
             'comment' => ['nullable', 'string', 'max:2000'],
         ];
         foreach (self::DETAIL_KEYS as $k) {
-            $rules["detail_20.$k"] = ['required_with:detail_20', 'integer', 'min:0', 'max:20'];
+            // Demi-points acceptés, comme ETIF (17,5).
+            $rules["detail_20.$k"] = ['required_with:detail_20', 'numeric', 'min:0', 'max:20', 'multiple_of:0.5'];
         }
         $data = validator($request->all(), $rules, [], ['score_100' => 'note sur 100'])
             ->after(function (Validator $v) use ($request) {
@@ -109,12 +110,13 @@ class OwnerDataController extends Controller
             })->validate();
 
         $detail = $data['detail_20'] ?? null;
-        $score = $detail ? array_sum(array_map('intval', $detail)) : $data['score_100'];
+        $detail = $detail ? array_map(fn ($v) => round((float) $v * 2) / 2, array_intersect_key($detail, array_flip(self::DETAIL_KEYS))) : null;
+        $score = $detail ? (int) round(array_sum($detail)) : $data['score_100'];
 
         return [
             'rated_on' => $data['rated_on'],
             'score_100' => $score,
-            'detail_20' => $detail ? array_map('intval', array_intersect_key($detail, array_flip(self::DETAIL_KEYS))) : null,
+            'detail_20' => $detail,
             'value_for_money' => $data['value_for_money_10'] ?? null,
             'comment' => $data['comment'] ?? null,
         ];
