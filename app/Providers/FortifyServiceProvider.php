@@ -32,6 +32,12 @@ class FortifyServiceProvider extends ServiceProvider
             return Limit::perMinutes(15, 5)->by((string) $request->session()->get('login.id').'|'.$request->ip());
         });
 
+        // Clés d'accès : 30 demandes par minute et par IP (options et vérifications). Une signature
+        // WebAuthn ne se devine pas : la limite vise les abus, pas la force brute.
+        RateLimiter::for('passkey', function (Request $request) {
+            return Limit::perMinute(30)->by('passkey|'.$request->ip());
+        });
+
         RateLimiter::for('confirm-password', function (Request $request) {
             return Limit::perMinutes(15, 5)->by('confirm|'.$request->user()?->getAuthIdentifier().'|'.$request->ip());
         });
