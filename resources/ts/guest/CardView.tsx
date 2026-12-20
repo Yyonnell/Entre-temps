@@ -8,6 +8,8 @@ import type { Catalog, PublicBottle } from './types';
 interface Props {
   catalog: Catalog;
   onOpen: (id: string, ids: string[]) => void;
+  /** Comparateur : mode sélection et références choisies (absent = pas de comparateur). */
+  compare?: { selecting: boolean; selected: string[]; onMode: () => void; onToggle: (id: string) => void };
   /** Change quand une fiche est consultée (relecture des dernières fiches). */
   recentVersion: number;
 }
@@ -34,7 +36,7 @@ function Photo({ bottle, size }: { bottle: PublicBottle; size: 'thumb' | 'list' 
   );
 }
 
-export function CardView({ catalog, onOpen, recentVersion }: Props) {
+export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [sort, setSort] = useState<SortKey>('name');
@@ -233,6 +235,11 @@ export function CardView({ catalog, onOpen, recentVersion }: Props) {
           {!pristine && ` sur ${catalog.bottles.length}`}
         </p>
         <div className="view-toggle" role="group" aria-label="Affichage">
+          {compare && (
+            <button type="button" className="btn btn-pill" aria-pressed={compare.selecting} onClick={compare.onMode}>
+              ⇄ Comparer
+            </button>
+          )}
           <button type="button" className="btn btn-pill" aria-pressed={view === 'gallery'} onClick={() => changeView('gallery')}>
             ▦ Galerie
           </button>
@@ -254,8 +261,19 @@ export function CardView({ catalog, onOpen, recentVersion }: Props) {
           {results.map((b) => {
             const meta = [b.category, b.country].filter(Boolean).join(' · ');
             return (
-              <article className="bottle" key={b.id}>
-                <button type="button" className="bottle-open" onClick={() => onOpen(b.id, ids)}>
+              <article className={compare?.selecting && compare.selected.includes(b.id) ? 'bottle selected' : 'bottle'} key={b.id}>
+                <button
+                  type="button"
+                  className="bottle-open"
+                  aria-pressed={compare?.selecting ? compare.selected.includes(b.id) : undefined}
+                  aria-label={compare?.selecting ? `Sélectionner ${b.name} pour comparer` : undefined}
+                  onClick={() => (compare?.selecting ? compare.onToggle(b.id) : onOpen(b.id, ids))}
+                >
+                  {compare?.selecting && (
+                    <span className="compare-check" aria-hidden="true">
+                      {compare.selected.includes(b.id) ? '✓' : '+'}
+                    </span>
+                  )}
                   <Photo bottle={b} size={view === 'gallery' ? 'thumb' : 'list'} />
                   <span className="bottle-body">
                     {meta && <span className="bottle-meta">{meta}</span>}

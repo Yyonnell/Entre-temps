@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Compare } from '../../guest/Compare';
+import { MAX_COMPARE } from '../../guest/compare';
 import { normalize } from '../../guest/search';
+import type { PublicBottle } from '../../guest/types';
 import { AdminFiche } from './AdminFiche';
 import { api, explain, type Meta, type Row, type Status } from './api';
 import { BottleEditor } from './BottleEditor';
@@ -25,6 +28,8 @@ export function CollectionPage() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  /** Comparateur (1b-C) : références choisies (fiches complètes de la gestion) et réserve pour l'ajout. */
+  const [comparing, setComparing] = useState<{ bottles: PublicBottle[]; pool: PublicBottle[] } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
@@ -107,6 +112,18 @@ export function CollectionPage() {
       showToast({ message: `${changed} référence(s) modifiée(s).` });
     });
 
+  const openCompare = async () => {
+    setError(null);
+    try {
+      const [chosen, preview] = await Promise.all([Promise.all(selected.map((id) => api.get(id))), api.preview()]);
+      const bottles = chosen.map((r) => r.bottle.card);
+      const pool = [...bottles, ...preview.bottles.filter((b) => !bottles.some((x) => x.id === b.id))];
+      setComparing({ bottles, pool });
+    } catch (e) {
+      setError(explain(e));
+    }
+  };
+
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const ids = visible.map((r) => r.id);
 
@@ -174,6 +191,11 @@ export function CollectionPage() {
           ) : (
             <button className="btn" type="button" onClick={() => void bulk({ action: 'status', status: 'available' })}>
               Remettre disponibles
+            </button>
+          )}
+          {selected.length >= 2 && selected.length <= MAX_COMPARE && (
+            <button className="btn" type="button" onClick={() => void openCompare()}>
+              Comparer
             </button>
           )}
           <button className="link-button" type="button" onClick={() => setSelected([])}>
@@ -256,6 +278,29 @@ export function CollectionPage() {
             if (changed) reload();
           }}
           onSaved={(name) => showToast({ message: `« ${name} » est enregistrée.` })}
+        />
+      )}
+
+      {comparing && meta && (
+        <Compare
+          bottles={comparing.bottles}
+          pool={comparing.pool}
+          axes={meta.axes}
+          backLabel="Retour à la collection"
+          onAdd={(id) => {
+            const b = comparing.pool.find((x) => x.id === id);
+            if (b && comparing.bottles.length < MAX_COMPARE) setComparing({ ...comparing, bottles: [...comparing.bottles, b] });
+          }}
+          onReplace={(index, id) => {
+            const b = comparing.pool.find((x) => x.id === id);
+            if (b) setComparing({ ...comparing, bottles: comparing.bottles.map((x, i) => (i === index ? b : x)) });
+          }}
+          onRemove={(id) => setComparing({ ...comparing, bottles: comparing.bottles.filter((x) => x.id !== id) })}
+          onOpenFiche={(id) => {
+            setComparing(null);
+            setViewing({ id });
+          }}
+          onClose={() => setComparing(null)}
         />
       )}
 
