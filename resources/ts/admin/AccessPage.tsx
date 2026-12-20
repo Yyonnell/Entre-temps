@@ -43,7 +43,7 @@ export function AccessPage() {
     } catch (e) {
       // 423 : confirmation récente (mot de passe + code) requise pour cette action.
       if (e instanceof HttpError && e.status === 423) {
-        window.location.assign('/gestion/confirmer');
+        window.location.assign('/gestion/confirmer?retour=acces');
         return;
       }
       setError('L’action a échoué. Rechargez la page et réessayez.');
