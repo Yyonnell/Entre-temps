@@ -4,12 +4,15 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\Gestion\PasskeyController;
 use App\Models\AuditLog;
+use App\Models\Bottle;
+use App\Models\Category;
 use App\Models\User;
 use App\Support\PasskeyCeremony;
 use App\Support\RecentAuth;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passkeys\Passkey;
 use Tests\Support\SoftAuthenticator;
@@ -350,9 +353,9 @@ class PasskeyAdminTest extends TestCase
         $this->flushSession();
         $this->actingAs($admin);
 
-        $bottle = \App\Models\Bottle::query()->create([
-            'uuid' => (string) \Illuminate\Support\Str::uuid7(), 'name' => 'Bouteille fictive à supprimer',
-            'category_id' => \App\Models\Category::query()->firstOrCreate(['slug' => 'whisky'], ['name' => 'Whisky'])->id, 'status' => 'available',
+        $bottle = Bottle::query()->create([
+            'uuid' => (string) Str::uuid7(), 'name' => 'Bouteille fictive à supprimer',
+            'category_id' => Category::query()->firstOrCreate(['slug' => 'whisky'], ['name' => 'Whisky'])->id, 'status' => 'available',
         ]);
         $url = "/gestion/api/collection/bottles/{$bottle->uuid}";
         $this->deleteJson($url, ['confirm_name' => 'Bouteille fictive à supprimer'])->assertStatus(423);
