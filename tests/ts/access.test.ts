@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { extractAccessToken } from '../../resources/ts/guest/access';
 
-const token = '4G3m5LNV1mp8Fp2VmoAS-8loPIdnXvDCTtLbOJxJJ84';
+// Jeton fictif de test, construit pour ne pas ressembler à un secret réel.
+const token = 'jeton-de-test-'.padEnd(43, 'x');
 
 describe('extractAccessToken', () => {
   it('lit le jeton dans le fragment', () => {
