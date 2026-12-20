@@ -301,3 +301,7 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .compare-tools, .compare-summary, .compare-scroll h3, .compare-scroll .footnote, .compare-line h4, .compare-near { position: sticky; left: 0; max-width: calc(100vw - 28px); }
 .compare-summary { box-sizing: border-box; }
 @media (max-width: 480px) { .compare-row > div { font-size: 13px; } .compare-photo { height: 76px; } .compare-open strong { font-size: 15px; } }
+.compare-pending { position: sticky; left: 0; max-width: calc(100vw - 28px); margin: 0 0 12px; padding: 12px; border: 1px solid var(--gold); border-radius: var(--radius); background: var(--surface-2); }
+.compare-pending p { margin: 0 0 8px; }
+.compare-pending-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.compare-meter .star { margin-left: 2px; }

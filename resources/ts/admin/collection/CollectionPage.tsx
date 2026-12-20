@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Compare } from '../../guest/Compare';
 import { MAX_COMPARE } from '../../guest/compare';
 import { normalize } from '../../guest/search';
+import { HttpError } from '../../shared/http';
 import type { PublicBottle } from '../../guest/types';
 import { AdminFiche } from './AdminFiche';
 import { api, explain, type Meta, type Row, type Status } from './api';
@@ -13,6 +14,11 @@ interface Toast {
 }
 
 const UNDO_MS = 10_000;
+
+/** Fiches comparées lues par la gestion : mêmes données (notes et commentaires de Lionel) pour chacune. */
+async function adminCards(ids: string[]): Promise<PublicBottle[]> {
+  return (await Promise.all(ids.map((id) => api.get(id)))).map((r) => r.bottle.card);
+}
 
 /** Collection de Lionel : onglets Disponible / Terminée, recherche, ajout, actions par référence et groupées. */
 export function CollectionPage() {
@@ -28,8 +34,12 @@ export function CollectionPage() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  /** Comparateur (1b-C) : références choisies (fiches complètes de la gestion) et réserve pour l'ajout. */
+  /**
+   * Comparateur (1b-C) : références comparées, toujours lues par la gestion (notes et commentaires
+   * de Lionel compris), et réserve pour l'ajout. La comparaison reste ouverte derrière une fiche.
+   */
   const [comparing, setComparing] = useState<{ bottles: PublicBottle[]; pool: PublicBottle[] } | null>(null);
+  const [ficheFromCompare, setFicheFromCompare] = useState(false);
   const toastTimer = useRef<number | undefined>(undefined);
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
@@ -115,13 +125,47 @@ export function CollectionPage() {
   const openCompare = async () => {
     setError(null);
     try {
-      const [chosen, preview] = await Promise.all([Promise.all(selected.map((id) => api.get(id))), api.preview()]);
-      const bottles = chosen.map((r) => r.bottle.card);
-      const pool = [...bottles, ...preview.bottles.filter((b) => !bottles.some((x) => x.id === b.id))];
-      setComparing({ bottles, pool });
+      const [bottles, preview] = await Promise.all([adminCards(selected), api.preview()]);
+      setComparing({ bottles, pool: preview.bottles });
     } catch (e) {
       setError(explain(e));
     }
+  };
+
+  /** Ajout ou remplacement : la fiche de gestion de la référence remplace sa projection de la carte. */
+  const compareWith = async (id: string, index: number | null) => {
+    if (!comparing) return;
+    setError(null);
+    try {
+      const [card] = await adminCards([id]);
+      setComparing((c) => {
+        if (!c || c.bottles.some((b) => b.id === id)) return c;
+        if (index === null) return c.bottles.length < MAX_COMPARE ? { ...c, bottles: [...c.bottles, card] } : c;
+        return { ...c, bottles: c.bottles.map((b, i) => (i === index ? card : b)) };
+      });
+    } catch (e) {
+      setError(explain(e));
+    }
+  };
+
+  /** Après une modification depuis une fiche ouverte par la comparaison : valeurs comparées relues. */
+  const refreshCompared = async () => {
+    if (!comparing) return;
+    // Une référence supprimée entre-temps sort de la comparaison ; les autres sont relues.
+    const results = await Promise.allSettled(comparing.bottles.map((b) => api.get(b.id)));
+    const gone = new Set<string>();
+    const fresh = new Map<string, PublicBottle>();
+    results.forEach((r, i) => {
+      const id = comparing.bottles[i].id;
+      if (r.status === 'fulfilled') fresh.set(id, r.value.bottle.card);
+      else if (r.reason instanceof HttpError && r.reason.status === 404) gone.add(id);
+    });
+    setComparing((c) => (c ? { ...c, bottles: c.bottles.filter((b) => !gone.has(b.id)).map((b) => fresh.get(b.id) ?? b) } : c));
+  };
+
+  const closeCompareFiche = () => {
+    setViewing(null);
+    setFicheFromCompare(false);
   };
 
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
@@ -275,29 +319,26 @@ export function CollectionPage() {
           meta={meta}
           onClose={(changed) => {
             setEditing(null);
-            if (changed) reload();
+            if (changed) {
+              reload();
+              void refreshCompared();
+            }
           }}
           onSaved={(name) => showToast({ message: `« ${name} » est enregistrée.` })}
         />
       )}
 
-      {comparing && meta && (
+      {comparing && meta && !viewing && !editing && (
         <Compare
           bottles={comparing.bottles}
           pool={comparing.pool}
           axes={meta.axes}
           backLabel="Retour à la collection"
-          onAdd={(id) => {
-            const b = comparing.pool.find((x) => x.id === id);
-            if (b && comparing.bottles.length < MAX_COMPARE) setComparing({ ...comparing, bottles: [...comparing.bottles, b] });
-          }}
-          onReplace={(index, id) => {
-            const b = comparing.pool.find((x) => x.id === id);
-            if (b) setComparing({ ...comparing, bottles: comparing.bottles.map((x, i) => (i === index ? b : x)) });
-          }}
+          onAdd={(id) => void compareWith(id, null)}
+          onReplace={(index, id) => void compareWith(id, index)}
           onRemove={(id) => setComparing({ ...comparing, bottles: comparing.bottles.filter((x) => x.id !== id) })}
           onOpenFiche={(id) => {
-            setComparing(null);
+            setFicheFromCompare(true);
             setViewing({ id });
           }}
           onClose={() => setComparing(null)}
@@ -307,20 +348,25 @@ export function CollectionPage() {
       {viewing && meta && (
         <AdminFiche
           id={viewing.id}
-          ids={ids}
+          ids={ficheFromCompare && comparing ? comparing.bottles.map((b) => b.id) : ids}
+          compare={ficheFromCompare && comparing ? { label: '← Retour à la comparaison', onClick: closeCompareFiche } : undefined}
           meta={meta}
           focus={viewing.focus}
           onNavigate={(id) => setViewing({ id })}
           onEdit={(id) => {
-            setViewing(null);
+            closeCompareFiche();
             setEditing(id);
           }}
           onArchived={(row) => {
-            setViewing(null);
+            closeCompareFiche();
+            setComparing((c) => (c ? { ...c, bottles: c.bottles.filter((b) => b.id !== row.id) } : c));
             void archive(row);
           }}
-          onChanged={reload}
-          onClose={() => setViewing(null)}
+          onChanged={() => {
+            reload();
+            if (ficheFromCompare) void refreshCompared();
+          }}
+          onClose={closeCompareFiche}
         />
       )}
     </section>

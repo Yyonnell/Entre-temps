@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { axisRows, MAX_COMPARE, suggestions, summary } from './compare';
+import { axisRows, MAX_COMPARE, sameTags, sameValues, suggestions, summary } from './compare';
 import { normalize } from './search';
 import type { PublicBottle, RefItem } from './types';
 
@@ -15,6 +15,11 @@ interface Props {
   onRemove: (id: string) => void;
   onOpenFiche: (id: string) => void;
   onClose: () => void;
+  /**
+   * Référence demandée alors que la comparaison est complète : elle n'entre qu'à la place
+   * d'une référence choisie explicitement (jamais de remplacement silencieux).
+   */
+  pending?: { bottle: PublicBottle; onReplace: (index: number) => void; onCancel: () => void } | null;
 }
 
 type Picking = { mode: 'add' } | { mode: 'replace'; index: number } | null;
@@ -25,7 +30,7 @@ function Thumb({ bottle }: { bottle: PublicBottle }) {
   );
 }
 
-function Meter({ value, label }: { value: number | null; label: string }) {
+function Meter({ value, label, estimated }: { value: number | null; label: string; estimated: boolean }) {
   if (value === null) return <span className="muted small">Non renseigné</span>;
   return (
     <span className="compare-meter">
@@ -34,13 +39,20 @@ function Meter({ value, label }: { value: number | null; label: string }) {
           <span key={i} className={i <= value ? 'on' : ''} />
         ))}
       </span>
-      <span className="small">{LEVELS[value]}</span>
+      <span className="small">
+        {LEVELS[value]}
+        {estimated && (
+          <span className="star" title="Estimation non confirmée par une source" aria-label=" (estimé)">
+            *
+          </span>
+        )}
+      </span>
     </span>
   );
 }
 
 /** Comparaison côte à côte de 2 à 4 références : lisible sur téléphone, défilement horizontal au-delà de deux. */
-export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRemove, onOpenFiche, onClose }: Props) {
+export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRemove, onOpenFiche, onClose, pending }: Props) {
   const [picking, setPicking] = useState<Picking>(null);
   const [diffOnly, setDiffOnly] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
@@ -83,7 +95,8 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
     </section>
   );
   const text = (v: string | null | undefined) => (v ? v : <span className="muted small">Non renseigné</span>);
-  const same = (values: (string | null)[]) => values.every((v) => v === values[0]);
+  const keep = (values: (string | null | undefined)[]) => !diffOnly || !sameValues(values);
+  const anyEstimated = rows.some((r) => r.values.some((v, i) => v !== null && r.estimated[i]));
   const details: { label: string; values: (string | null)[] }[] = [
     { label: 'Origine', values: bottles.map((b) => [b.country, b.region].filter(Boolean).join(' · ') || null) },
     { label: 'Degré', values: bottles.map((b) => (b.abv === null ? null : `${String(b.abv).replace('.', ',')} %`)) },
@@ -114,6 +127,23 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
           />
         ) : (
           <div className="compare-scroll" style={style}>
+            {pending && (
+              <div className="compare-pending" role="alert">
+                <p>
+                  La comparaison compte déjà {MAX_COMPARE} références. Laquelle remplacer par <strong>{pending.bottle.name}</strong> ?
+                </p>
+                <div className="compare-pending-actions">
+                  {bottles.map((b, i) => (
+                    <button type="button" className="btn" key={b.id} onClick={() => pending.onReplace(i)}>
+                      Remplacer {b.name}
+                    </button>
+                  ))}
+                  <button type="button" className="link-button" onClick={pending.onCancel}>
+                    Garder la comparaison actuelle
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="compare-table">
               <div className="compare-row compare-head">
                 {bottles.map((b, i) => (
@@ -166,14 +196,17 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
                   <h3 id="cmp-profil">Profil gustatif</h3>
                   {rows
                     .filter((r) => !diffOnly || r.differs)
-                    .map((r) => line(r.label, r.values.map((v, i) => <Meter key={i} value={v} label={`${r.label} : ${bottles[i].name}`} />), r.key))}
-                  <p className="footnote">Intensités perçues, pas une note de qualité. « Non renseigné » n’est pas « absent ».</p>
+                    .map((r) => line(r.label, r.values.map((v, i) => <Meter key={i} value={v} estimated={r.estimated[i]} label={`${r.label} : ${bottles[i].name}`} />), r.key))}
+                  <p className="footnote">
+                    Intensités perçues, pas une note de qualité. « Non renseigné » n’est pas « absent ».
+                    {anyEstimated && ' * Estimation non confirmée par une source.'}
+                  </p>
                 </section>
               )}
 
               <section aria-labelledby="cmp-degustation">
                 <h3 id="cmp-degustation">Arômes et dégustation</h3>
-                {(!diffOnly || !same(bottles.map((b) => b.tags.join(',')))) &&
+                {(!diffOnly || !sameTags(bottles.map((b) => b.tags))) &&
                   line(
                     'Arômes',
                     bottles.map((b) =>
@@ -190,16 +223,18 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
                       ),
                     ),
                   )}
-                {line('Nez', bottles.map((b) => text(b.nose)))}
-                {line('Bouche', bottles.map((b) => text(b.palate)))}
-                {line('Finale', bottles.map((b) => text(b.finish)))}
+                {keep(bottles.map((b) => b.nose)) && line('Nez', bottles.map((b) => text(b.nose)))}
+                {keep(bottles.map((b) => b.palate)) && line('Bouche', bottles.map((b) => text(b.palate)))}
+                {keep(bottles.map((b) => b.finish)) && line('Finale', bottles.map((b) => text(b.finish)))}
               </section>
 
               <section aria-labelledby="cmp-details">
                 <h3 id="cmp-details">Détails</h3>
-                {details.filter((d) => !diffOnly || !same(d.values)).map((d) => line(d.label, d.values.map(text)))}
-                {owner && line('Note de Lionel', bottles.map((b) => (b.owner?.score != null ? `${b.owner.score}/100` : text(null))))}
-                {ownerComment && line('Commentaire de Lionel', bottles.map((b) => text(b.owner?.comment)))}
+                {details.filter((d) => keep(d.values)).map((d) => line(d.label, d.values.map(text)))}
+                {owner &&
+                  keep(bottles.map((b) => (b.owner?.score != null ? String(b.owner.score) : null))) &&
+                  line('Note de Lionel', bottles.map((b) => (b.owner?.score != null ? `${b.owner.score}/100` : text(null))))}
+                {ownerComment && keep(bottles.map((b) => b.owner?.comment)) && line('Commentaire de Lionel', bottles.map((b) => text(b.owner?.comment)))}
               </section>
 
               {near.length > 0 && (

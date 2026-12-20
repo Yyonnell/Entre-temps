@@ -79,6 +79,8 @@ function App() {
   /** Comparaison ouverte ; `back` = fiche à rouvrir en la quittant (null : retour à la carte). */
   const [comparing, setComparing] = useState<{ back: string | null } | null>(null);
   const [ficheFromCompare, setFicheFromCompare] = useState(false);
+  /** Référence demandée depuis une fiche alors que la comparaison est complète. */
+  const [pendingAdd, setPendingAdd] = useState<string | null>(null);
   const pushed = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   const openRef = useRef<string | null>(null);
@@ -95,6 +97,12 @@ function App() {
         // Accès expiré ou révoqué : plus aucune donnée de la carte en mémoire ni sur l'appareil.
         clearDeviceData();
         clearSelection();
+        setSelection([]);
+        setSelecting(false);
+        setComparing(null);
+        setFicheFromCompare(false);
+        setPendingAdd(null);
+        setNavIds([]);
         setOpenId(null);
         setState({ kind: initial ? 'denied' : 'expired' });
         return;
@@ -106,6 +114,9 @@ function App() {
       }
       const ids = new Set(result.catalog.bottles.map((b) => b.id));
       setState({ kind: 'ready', catalog: result.catalog });
+      // Références retirées de la carte (terminées, dépubliées) : purgées de la sélection gardée.
+      setSelection((list) => (list.every((id) => ids.has(id)) ? list : list.filter((id) => ids.has(id))));
+      setPendingAdd((id) => (id && ids.has(id) ? id : null));
       if (initial) {
         // Fiche demandée dans l'URL (lien direct ou rechargement).
         const id = ficheFromUrl(window.location.search);
@@ -231,8 +242,10 @@ function App() {
     setSelection(r.list);
   };
   const compareFromFiche = (id: string) => {
-    const rest = liveSelection.filter((x) => x !== id);
-    setSelection([id, ...rest].slice(0, MAX_COMPARE));
+    if (!liveSelection.includes(id)) {
+      if (liveSelection.length >= MAX_COMPARE) setPendingAdd(id);
+      else setSelection([id, ...liveSelection]);
+    }
     close();
     setNotice(null);
     setComparing({ back: id });
@@ -241,6 +254,7 @@ function App() {
     const back = comparing?.back ?? null;
     setComparing(null);
     setFicheFromCompare(false);
+    setPendingAdd(null);
     if (back && byId.has(back)) openFiche(back, liveSelection.length ? liveSelection : bottles.map((b) => b.id));
   };
   const ficheFromComparison = (id: string) => {
@@ -249,7 +263,10 @@ function App() {
   };
   const closeFiche = () => {
     close();
-    if (!ficheFromCompare) setComparing(null);
+    if (!ficheFromCompare) {
+      setComparing(null);
+      setPendingAdd(null);
+    }
     setFicheFromCompare(false);
   };
 
@@ -329,9 +346,24 @@ function App() {
           backLabel={comparing.back ? 'Retour à la fiche' : 'Retour à la carte'}
           onAdd={(id) => setSelection([...liveSelection.filter((x) => x !== id), id].slice(0, MAX_COMPARE))}
           onReplace={(index, id) => setSelection(liveSelection.map((x, i) => (i === index ? id : x)).filter((x, i, a) => a.indexOf(x) === i))}
-          onRemove={(id) => setSelection(liveSelection.filter((x) => x !== id))}
+          onRemove={(id) => {
+            setSelection(liveSelection.filter((x) => x !== id));
+            setPendingAdd(null);
+          }}
           onOpenFiche={ficheFromComparison}
           onClose={leaveCompare}
+          pending={
+            pendingAdd && byId.has(pendingAdd) && liveSelection.length >= MAX_COMPARE && !liveSelection.includes(pendingAdd)
+              ? {
+                  bottle: byId.get(pendingAdd)!,
+                  onReplace: (index) => {
+                    setSelection(liveSelection.map((x, i) => (i === index ? pendingAdd : x)));
+                    setPendingAdd(null);
+                  },
+                  onCancel: () => setPendingAdd(null),
+                }
+              : null
+          }
         />
       )}
       {state.kind === 'ready' && open && (

@@ -19,7 +19,8 @@ export function loadSelection(): string[] {
 
 export function saveSelection(ids: string[]): void {
   try {
-    window.sessionStorage.setItem(KEY, JSON.stringify(ids.slice(0, MAX_COMPARE)));
+    if (!ids.length) window.sessionStorage.removeItem(KEY);
+    else window.sessionStorage.setItem(KEY, JSON.stringify(ids.slice(0, MAX_COMPARE)));
   } catch {
     /* stockage indisponible : la sélection reste en mémoire */
   }
@@ -38,6 +39,8 @@ export interface AxisRow {
   label: string;
   /** null = inconnu (jamais confondu avec 0 = absent). */
   values: (number | null)[];
+  /** Intensité estimée (non confirmée par une source), à signaler comme sur la fiche. */
+  estimated: boolean[];
   differs: boolean;
   spread: number;
 }
@@ -46,9 +49,10 @@ export function axisRows(bottles: PublicBottle[], axes: RefItem[]): AxisRow[] {
   return axes
     .map((a) => {
       const values = bottles.map((b) => b.axes[a.key]?.value ?? null);
+      const estimated = bottles.map((b) => b.axes[a.key]?.certainty === 'estimated');
       const known = values.filter((v): v is number => v !== null);
       const spread = known.length >= 2 ? Math.max(...known) - Math.min(...known) : 0;
-      return { key: a.key, label: a.label, values, differs: spread > 0, spread };
+      return { key: a.key, label: a.label, values, estimated, differs: spread > 0, spread };
     })
     .filter((r) => r.values.some((v) => v !== null));
 }
@@ -109,4 +113,18 @@ export function toggleSelected(list: string[], id: string): { list: string[]; fu
   if (list.includes(id)) return { list: list.filter((x) => x !== id), full: false };
   if (list.length >= MAX_COMPARE) return { list, full: true };
   return { list: [...list, id], full: false };
+}
+
+/**
+ * Valeurs identiques pour « Différences seulement » : textes comparés sans tenir compte
+ * de la casse, des accents ni des espaces ; deux « non renseigné » sont identiques.
+ */
+export function sameValues(values: (string | null | undefined)[]): boolean {
+  const norm = values.map((v) => (v ? normalize(v).replace(/\s+/g, ' ').trim() : ''));
+  return norm.every((v) => v === norm[0]);
+}
+
+/** Mots-clés identiques, quel que soit leur ordre. */
+export function sameTags(lists: string[][]): boolean {
+  return sameValues(lists.map((l) => l.map(normalize).sort().join('|')));
 }

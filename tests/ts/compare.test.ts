@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { axisRows, MAX_COMPARE, suggestions, summary, toggleSelected } from '../../resources/ts/guest/compare';
+import { axisRows, MAX_COMPARE, sameTags, sameValues, suggestions, summary, toggleSelected } from '../../resources/ts/guest/compare';
 import type { PublicBottle } from '../../resources/ts/guest/types';
 
 function bottle(id: string, over: Partial<PublicBottle> = {}): PublicBottle {
@@ -52,5 +52,21 @@ describe('comparateur', () => {
     expect(list).toHaveLength(MAX_COMPARE);
     expect(toggleSelected(list, '5')).toEqual({ list, full: true });
     expect(toggleSelected(list, '2').list).toEqual(['1', '3', '4']);
+  });
+
+  it('signale les intensités estimées par référence', () => {
+    const c = bottle('C', { axes: { fume: { value: 2, certainty: 'estimated' }, boise: v(4) } });
+    const rows = axisRows([a, c], AXES);
+    expect(rows[0]).toMatchObject({ key: 'fume', estimated: [false, true] });
+    expect(rows[1]).toMatchObject({ key: 'boise', estimated: [false, false] });
+  });
+
+  it('« Différences seulement » : textes identiques (casse, accents, espaces) et mots-clés dans le désordre', () => {
+    expect(sameValues(['Vanille,  poire mûre', 'vanille, poire mure '])).toBe(true);
+    expect(sameValues([null, '', undefined])).toBe(true);
+    expect(sameValues(['Vanille', null])).toBe(false);
+    expect(sameValues(['Vanille', 'Vanille', 'Tourbe'])).toBe(false);
+    expect(sameTags([['Vanille', 'Tourbe'], ['tourbe', 'vanille']])).toBe(true);
+    expect(sameTags([['Vanille'], ['Vanille', 'Tourbe']])).toBe(false);
   });
 });
