@@ -11,6 +11,6 @@ class OwnerBottleNote extends Model
 
     protected function casts(): array
     {
-        return ['favorite' => 'boolean', 'is_demo' => 'boolean'];
+        return ['favorite' => 'boolean', 'is_demo' => 'boolean', 'market_price_chf' => 'decimal:2'];
     }
 }

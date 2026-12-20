@@ -17,6 +17,8 @@ class Media extends Model
             'guest_visible' => 'boolean',
             'is_primary' => 'boolean',
             'is_demo' => 'boolean',
+            'processing' => 'array',
+            'needs_owner_review' => 'boolean',
         ];
     }
 

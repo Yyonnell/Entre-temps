@@ -30,6 +30,7 @@ class Bottle extends Model
             'archived_at' => 'datetime',
             'is_demo' => 'boolean',
             'type_details' => 'array',
+            'from_reverted_import' => 'boolean',
         ];
     }
 

@@ -330,8 +330,9 @@ class CollectionAdminTest extends TestCase
     {
         $b = $this->create();
         $this->actingAs($this->admin)->putJson("/gestion/api/collection/bottles/{$b->uuid}/owner-note", [
-            'favorite' => true, 'repurchase_intent' => 'yes', 'notes' => 'CANARI-NOTE-1B',
-        ])->assertOk()->assertJsonPath('bottle.private.favorite', true);
+            'favorite' => true, 'repurchase_intent' => 'yes', 'notes' => 'CANARI-NOTE-1B', 'market_price_chf' => 987.65,
+        ])->assertOk()->assertJsonPath('bottle.private.favorite', true)->assertJsonPath('bottle.private.marketPriceChf', 987.65);
+        $this->actingAs($this->admin)->putJson("/gestion/api/collection/bottles/{$b->uuid}/owner-note", ['market_price_chf' => 1.234])->assertUnprocessable();
         $this->actingAs($this->admin)->postJson("/gestion/api/collection/bottles/{$b->uuid}/acquisitions", [
             'price_chf' => 123.45, 'acquired_on' => '2026-11-01', 'supplier' => 'CANARI-FOURNISSEUR-1B', 'comment' => 'CANARI-ACHAT-1B',
         ])->assertOk()->assertJsonPath('bottle.private.acquisitions.0.priceChf', 123.45);
@@ -340,7 +341,7 @@ class CollectionAdminTest extends TestCase
         [, $token] = $this->newLink();
         $cookie = $this->openCardSession($token);
         $body = $this->asGuest($cookie)->getJson('/api/card/bottles')->assertOk()->getContent();
-        foreach (['CANARI-NOTE-1B', 'CANARI-FOURNISSEUR-1B', 'CANARI-ACHAT-1B', 'CANARI-COMMENTAIRE-1B', '123.45', 'favorite', 'repurchase', 'valueForMoney', '"owner"'] as $needle) {
+        foreach (['CANARI-NOTE-1B', 'CANARI-FOURNISSEUR-1B', 'CANARI-ACHAT-1B', 'CANARI-COMMENTAIRE-1B', '123.45', '987.65', 'marketPrice', 'favorite', 'repurchase', 'valueForMoney', '"owner"'] as $needle) {
             $this->assertStringNotContainsString($needle, $body);
         }
     }
