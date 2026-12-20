@@ -4,7 +4,10 @@ namespace Database\Seeders;
 
 use App\Models\Acquisition;
 use App\Models\Bottle;
+use App\Models\FieldProvenance;
+use App\Models\OwnerBottleNote;
 use App\Models\OwnerRating;
+use App\Models\Source;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use RuntimeException;
@@ -56,5 +59,22 @@ class E2eSeeder extends Seeder
             'bottle_id' => $bottle->id, 'rated_on' => now()->toDateString(),
             'score_100' => 77, 'comment' => self::CANARY_COMMENT, 'is_demo' => true,
         ]);
+
+        // Champs privés du modèle de fiche 1b : jamais visibles des invités.
+        OwnerBottleNote::query()->create([
+            'bottle_id' => $bottle->id, 'favorite' => true, 'repurchase_intent' => 'yes',
+            'notes' => self::CANARY_COMMENT, 'is_demo' => true,
+        ]);
+        $source = Source::query()->create([
+            'bottle_id' => $bottle->id, 'type' => 'merchant', 'title' => 'Source de test',
+            'url' => 'javascript:alert(1)', 'excerpt' => self::CANARY_COMMENT,
+            'notes' => self::CANARY_SUPPLIER, 'is_demo' => true,
+        ]);
+        FieldProvenance::query()->create([
+            'bottle_id' => $bottle->id, 'field' => 'purchase.price', 'certainty' => 'verified_by_owner',
+            'note' => self::CANARY_COMMENT,
+        ])->sources()->attach($source->id);
+        // Caractéristique inconnue de la catégorie : ignorée par CategoryFields.
+        $bottle->update(['type_details' => [...$bottle->type_details, 'secret_key' => self::CANARY_COMMENT]]);
     }
 }

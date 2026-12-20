@@ -32,7 +32,13 @@ class PrivacyProjectionTest extends TestCase
     {
         $json = $this->catalog();
 
-        foreach ([E2eSeeder::CANARY_COMMENT, E2eSeeder::CANARY_SUPPLIER, '987654', 'price', 'supplier', 'acquisition', 'is_demo', 'token', 'path'] as $needle) {
+        $needles = [
+            E2eSeeder::CANARY_COMMENT, E2eSeeder::CANARY_SUPPLIER, '987654', 'price', 'supplier', 'acquisition', 'is_demo', 'token', 'path',
+            // Modèle de fiche 1b : favori, intention de racheter, notes privées, extraits
+            // de sources, clés de provenance privées, schémas d'URL dangereux, clés inconnues.
+            'favorite', 'repurchase', '"notes"', 'excerpt', 'purchase.', 'javascript:', 'secret_key', 'rights_', 'derived_from', 'processing_method',
+        ];
+        foreach ($needles as $needle) {
             $this->assertStringNotContainsString($needle, $json, "Fuite de « {$needle} » dans l'API de la carte");
         }
     }
