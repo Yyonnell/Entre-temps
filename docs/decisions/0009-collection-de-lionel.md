@@ -13,3 +13,10 @@
 7. **Aperçu invité** : l'administration appelle le même contrôleur et la même liste blanche que la carte ; aucune projection parallèle.
 8. **Catégories** : la clé (slug) est stable (import ETIF, champs par type) ; seul le nom se renomme. Suppression seulement si inutilisée.
 9. **Fiche** : l'administration réutilise la fiche invité et lui ajoute la partie privée (propriété `extra`, jamais utilisée par la carte). Le contrôle du bundle invité vérifie qu'aucun code de gestion n'y entre.
+
+## Corrections après la revue ChatGPT (20.12.2026)
+
+10. **Sources conservées** : à la modification d'une fiche, les sources sont mises à jour sur place par leur identifiant ; seules les sources retirées sont supprimées. Les liens avec les avis externes et la provenance des champs sont ainsi préservés. Un identifiant de source d'une autre bouteille est ignoré.
+11. **Axes** : seul un axe dont la valeur ou la certitude change est réécrit ; les autres gardent leur certitude. Un axe absent de la requête n'est plus supprimé ; seul un axe explicitement vidé l'est.
+12. **Histoire** : toute modification du titre ou du texte retire la validation. La case restée cochée ne suffit pas : il faut une revalidation explicite (`story_revalidated`), proposée par une case distincte qui n'apparaît qu'après la modification.
+13. **Téléphone** : parcours ajout avec photo, modification et évaluation testé sur iPhone et Android, sans débordement horizontal.

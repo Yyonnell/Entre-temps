@@ -49,6 +49,7 @@ export function emptyForm(category = 'whisky'): BottleForm {
     story_title: null,
     story_text: null,
     story_validated: false,
+    story_revalidated: false,
     published: true,
     type_details: {},
     families: [],
@@ -78,6 +79,7 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
   const [tagText, setTagText] = useState('');
+  const [loadedStory, setLoadedStory] = useState<{ title: string | null; text: string | null } | null>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -88,6 +90,7 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
         if (cancelled) return;
         setForm({ ...emptyForm(), ...d.bottle.form, sources: d.bottle.form.sources ?? [] });
         setTagText(d.bottle.form.tags.join(', '));
+        setLoadedStory({ title: d.bottle.form.story_title, text: d.bottle.form.story_text });
       })
       .catch((e: unknown) => !cancelled && setErrors([explain(e)]));
     return () => {
@@ -434,16 +437,27 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
             <legend>Histoire</legend>
             {text('story_title', 'Titre', { max: 160 })}
             {text('story_text', 'Texte', { max: 2000, area: true })}
-            <label className="check">
-              <input type="checkbox" checked={form.story_validated} onChange={(e) => set('story_validated', e.target.checked)} />
-              J’ai vérifié cette histoire : elle peut être montrée aux invités
-            </label>
+            {loadedStory && ((form.story_title ?? null) !== loadedStory.title || (form.story_text ?? null) !== loadedStory.text) ? (
+              <label className="check" data-testid="story-revalidate">
+                <input
+                  type="checkbox"
+                  checked={form.story_revalidated}
+                  onChange={(e) => set('story_revalidated', e.target.checked)}
+                />
+                Histoire modifiée : je l’ai relue et elle peut être montrée aux invités (sinon, elle sera masquée)
+              </label>
+            ) : (
+              <label className="check">
+                <input type="checkbox" checked={form.story_validated} onChange={(e) => set('story_validated', e.target.checked)} />
+                J’ai vérifié cette histoire : elle peut être montrée aux invités
+              </label>
+            )}
           </fieldset>
 
           <fieldset className="editor-block">
             <legend>Sources</legend>
             {form.sources.map((s, i) => (
-              <div className="source-row" key={i}>
+              <div className="source-row" key={s.id ?? `nouvelle-${i}`}>
                 <select aria-label="Type de source" value={s.type} onChange={(e) => setSource(i, { type: e.target.value })}>
                   {Object.entries(SOURCE_TYPES).map(([k, l]) => (
                     <option key={k} value={k}>

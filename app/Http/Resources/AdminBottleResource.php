@@ -131,6 +131,7 @@ class AdminBottleResource extends JsonResource
                 $v->axis->key => ['value' => $v->value, 'certainty' => $v->certainty],
             ])->all(),
             'sources' => $b->sources->map(fn (Source $s) => [
+                'id' => $s->id,
                 'type' => $s->type,
                 'title' => $s->title,
                 'url' => $s->url,

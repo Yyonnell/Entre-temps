@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\BottleArchiveEvent;
+use App\Models\FieldProvenance;
 use App\Models\Media;
 use App\Models\Setting;
 use App\Models\User;
@@ -162,6 +163,87 @@ class CollectionAdminTest extends TestCase
         $this->actingAs($this->admin)->putJson("/gestion/api/collection/bottles/{$b->uuid}", $this->payload([
             'story_text' => 'Une autre histoire.', 'story_validated' => false,
         ]))->assertOk()->assertJsonPath('bottle.storyValidated', false)->assertJsonPath('bottle.card.story', null);
+    }
+
+    public function test_story_checkbox_left_ticked_does_not_validate_a_changed_story(): void
+    {
+        $b = $this->create(['story_title' => 'Titre fictif', 'story_text' => 'Une histoire fictive.', 'story_validated' => true]);
+        $url = "/gestion/api/collection/bottles/{$b->uuid}";
+        $base = ['story_title' => 'Titre fictif', 'story_text' => 'Une histoire fictive.'];
+
+        // Modification sans rapport : la validation reste.
+        $this->actingAs($this->admin)->putJson($url, $this->payload($base + ['description' => 'Autre', 'story_validated' => true]))
+            ->assertOk()->assertJsonPath('bottle.storyValidated', true);
+        // Texte modifié, case restée cochée : validation perdue.
+        $this->actingAs($this->admin)->putJson($url, $this->payload(['story_title' => 'Titre fictif', 'story_text' => 'Texte modifié.', 'story_validated' => true]))
+            ->assertOk()->assertJsonPath('bottle.storyValidated', false)->assertJsonPath('bottle.card.story', null);
+        // Titre seul modifié : validation perdue aussi.
+        $this->actingAs($this->admin)->putJson($url, $this->payload(['story_title' => 'Titre fictif', 'story_text' => 'Texte modifié.', 'story_validated' => true]))
+            ->assertOk()->assertJsonPath('bottle.storyValidated', true);
+        $this->actingAs($this->admin)->putJson($url, $this->payload(['story_title' => 'Nouveau titre', 'story_text' => 'Texte modifié.', 'story_validated' => true]))
+            ->assertOk()->assertJsonPath('bottle.storyValidated', false);
+        // Revalidation explicite après modification.
+        $this->actingAs($this->admin)->putJson($url, $this->payload(['story_title' => 'Titre 3', 'story_text' => 'Texte 3.', 'story_validated' => true, 'story_revalidated' => true]))
+            ->assertOk()->assertJsonPath('bottle.storyValidated', true);
+    }
+
+    public function test_editing_keeps_source_ids_provenance_and_external_rating_links(): void
+    {
+        $b = $this->create(['sources' => [
+            ['type' => 'official', 'title' => 'Fiche officielle fictive', 'url' => 'https://exemple.invalid/a'],
+            ['type' => 'specialist', 'title' => 'Guide fictif'],
+        ]]);
+        [$official, $guide] = $b->sources()->orderBy('id')->get()->all();
+        $rating = $b->externalRatings()->create(['score' => 90, 'scale_max' => 100, 'reviewer' => 'Fictif', 'source_id' => $guide->id]);
+        $prov = FieldProvenance::query()->create(['bottle_id' => $b->id, 'field' => 'abv', 'certainty' => 'sourced', 'confidence' => 'high']);
+        $prov->sources()->attach($official->id);
+
+        $this->actingAs($this->admin)->putJson("/gestion/api/collection/bottles/{$b->uuid}", $this->payload(['description' => 'Modifié', 'sources' => [
+            ['id' => $official->id, 'type' => 'official', 'title' => 'Fiche officielle fictive (titre corrigé)', 'url' => 'https://exemple.invalid/a'],
+            ['id' => $guide->id, 'type' => 'specialist', 'title' => 'Guide fictif'],
+            ['type' => 'label', 'title' => 'Étiquette'],
+        ]]))->assertOk()->assertJsonPath('bottle.form.sources.0.id', $official->id);
+
+        $this->assertSame(3, $b->sources()->count());
+        $this->assertSame('Fiche officielle fictive (titre corrigé)', $official->fresh()->title);
+        $this->assertSame($guide->id, $rating->fresh()->source_id, 'lien avec l’avis externe conservé');
+        $this->assertSame([$official->id], $prov->fresh()->sources()->pluck('sources.id')->all(), 'provenance conservée');
+
+        // Une source retirée est la seule supprimée ; un id d'une autre bouteille ne la touche pas.
+        $other = $this->create(['name' => 'Autre fictif', 'brand' => null, 'sources' => [['type' => 'official', 'title' => 'Source d’une autre bouteille']]]);
+        $foreign = $other->sources()->first();
+        $this->actingAs($this->admin)->putJson("/gestion/api/collection/bottles/{$b->uuid}", $this->payload(['sources' => [
+            ['id' => $official->id, 'type' => 'official', 'title' => 'Fiche officielle fictive (titre corrigé)'],
+            ['id' => $foreign->id, 'type' => 'official', 'title' => 'Tentative'],
+        ]]))->assertOk();
+        $this->assertNull($guide->fresh());
+        $this->assertNull($rating->fresh()->source_id);
+        $this->assertNotNull($official->fresh());
+        $this->assertSame('Source d’une autre bouteille', $foreign->fresh()->title);
+        $this->assertSame($other->id, $foreign->fresh()->bottle_id);
+    }
+
+    public function test_editing_unrelated_fields_keeps_axis_certainty(): void
+    {
+        $b = $this->create(['axes' => [
+            'intensite' => ['value' => 3, 'certainty' => 'sourced'],
+            'fume' => ['value' => 1, 'certainty' => 'verified_by_owner'],
+        ]]);
+        $url = "/gestion/api/collection/bottles/{$b->uuid}";
+        // Formulaire renvoyé avec certitude omise et un autre champ modifié.
+        $this->actingAs($this->admin)->putJson($url, $this->payload(['description' => 'Autre', 'axes' => [
+            'intensite' => ['value' => 3], 'fume' => ['value' => 1],
+        ]]))->assertOk()
+            ->assertJsonPath('bottle.form.axes.intensite.certainty', 'sourced')
+            ->assertJsonPath('bottle.form.axes.fume.certainty', 'verified_by_owner');
+        // Requête sans axes : rien n'est touché.
+        $payload = $this->payload(['description' => 'Encore']);
+        unset($payload['axes']);
+        $this->actingAs($this->admin)->putJson($url, $payload)->assertOk()->assertJsonPath('bottle.form.axes.fume.value', 1);
+        // Axe vidé explicitement : retiré, les autres restent.
+        $this->actingAs($this->admin)->putJson($url, $this->payload(['axes' => ['fume' => ['value' => null]]]))->assertOk()
+            ->assertJsonPath('bottle.form.axes.intensite.certainty', 'sourced')
+            ->assertJsonMissingPath('bottle.form.axes.fume');
     }
 
     public function test_archive_removes_from_card_immediately_and_undo_restores(): void

@@ -49,9 +49,18 @@ final class BottleWriter
             $attrs = self::attributes($data);
             $bottle ??= new Bottle(['uuid' => (string) Str::uuid7(), 'status' => Bottle::STATUS_AVAILABLE]);
 
-            // L'histoire n'est montrée aux invités qu'après validation explicite ; un texte modifié doit être revalidé.
-            $storyChanged = $bottle->exists && $bottle->story_text !== ($attrs['story_text'] ?? null);
-            $validated = (bool) ($data['story_validated'] ?? false) && ! empty($attrs['story_text']);
+            // L'histoire n'est montrée aux invités qu'après validation explicite. Un titre ou un texte
+            // modifié perd sa validation : seule une revalidation explicite (story_revalidated), cochée
+            // après la modification, la rétablit. La case restée cochée ne suffit pas.
+            $newText = array_key_exists('story_text', $attrs) ? $attrs['story_text'] : $bottle->story_text;
+            $newTitle = array_key_exists('story_title', $attrs) ? $attrs['story_title'] : $bottle->story_title;
+            $storyChanged = $bottle->exists && ($bottle->story_text !== $newText || $bottle->story_title !== $newTitle);
+            $hasStory = ! empty($newText);
+            if ($storyChanged) {
+                $validated = $hasStory && (bool) ($data['story_revalidated'] ?? false);
+            } else {
+                $validated = $hasStory && (bool) ($data['story_validated'] ?? ($bottle->story_validated_at !== null));
+            }
             $attrs['story_validated_at'] = $validated
                 ? ($storyChanged || ! $bottle->story_validated_at ? now() : $bottle->story_validated_at)
                 : null;
@@ -74,35 +83,82 @@ final class BottleWriter
                 self::axes($bottle, $data['axes']);
             }
             if (array_key_exists('sources', $data)) {
-                $bottle->sources()->delete();
-                foreach ($data['sources'] as $s) {
-                    Source::query()->create([
-                        'bottle_id' => $bottle->id, 'type' => $s['type'], 'title' => $s['title'],
-                        'url' => $s['url'] ?? null, 'publisher' => $s['publisher'] ?? null,
-                        'retrieved_at' => $s['retrieved_at'] ?? null, 'notes' => $s['notes'] ?? null,
-                    ]);
-                }
+                self::sources($bottle, $data['sources']);
             }
 
             return $bottle->refresh();
         });
     }
 
-    /** @param  array<string, array{value?: int|null, certainty?: string|null}>  $axes */
+    /**
+     * Sources : mise à jour sur place (par identifiant), ajout des nouvelles, retrait des seules
+     * sources enlevées. Les identifiants, les liens avec les avis externes et la provenance des
+     * champs (field_provenance_source) sont ainsi conservés.
+     *
+     * @param  list<array<string, mixed>>  $sources
+     */
+    private static function sources(Bottle $bottle, array $sources): void
+    {
+        $existing = $bottle->sources()->get()->keyBy('id');
+        $kept = [];
+        foreach ($sources as $s) {
+            $values = [
+                'type' => $s['type'], 'title' => $s['title'],
+                'url' => $s['url'] ?? null, 'publisher' => $s['publisher'] ?? null,
+                'retrieved_at' => $s['retrieved_at'] ?? null, 'notes' => $s['notes'] ?? null,
+            ];
+            $id = isset($s['id']) ? (int) $s['id'] : null;
+            $source = $id !== null ? $existing->get($id) : null; // un id d'une autre bouteille est ignoré
+            if ($source !== null) {
+                $source->fill($values);
+                if ($source->isDirty()) {
+                    $source->save();
+                }
+            } else {
+                $source = Source::query()->create(['bottle_id' => $bottle->id] + $values);
+            }
+            $kept[] = $source->id;
+        }
+        $bottle->sources()->whereNotIn('id', $kept)->delete();
+    }
+
+    /**
+     * Axes : seule une valeur ou une certitude réellement modifiée est réécrite ; les autres
+     * axes gardent leur certitude. Un axe retiré (valeur vide) est supprimé.
+     *
+     * @param  array<string, array{value?: int|null, certainty?: string|null}>  $axes
+     */
     private static function axes(Bottle $bottle, array $axes): void
     {
         $known = Axis::query()->pluck('id', 'key');
-        BottleAxisValue::query()->where('bottle_id', $bottle->id)->delete();
+        $current = BottleAxisValue::query()->where('bottle_id', $bottle->id)->get()->keyBy('axis_id');
+        $seen = [];
         foreach ($axes as $key => $v) {
+            if (! isset($known[$key])) {
+                continue;
+            }
+            $axisId = $known[$key];
             $value = $v['value'] ?? null;
-            if (! isset($known[$key]) || $value === null) {
+            if ($value === null) {
                 continue; // inconnu : aucune ligne (jamais 0 par défaut)
             }
-            $certainty = $v['certainty'] ?? 'estimated';
-            BottleAxisValue::query()->create([
-                'bottle_id' => $bottle->id, 'axis_id' => $known[$key], 'value' => (int) $value,
-                'certainty' => $certainty === 'unknown' ? 'estimated' : $certainty,
-            ]);
+            $seen[] = $axisId;
+            $row = $current->get($axisId);
+            $certainty = $v['certainty'] ?? $row?->certainty ?? 'estimated';
+            $certainty = $certainty === 'unknown' ? 'estimated' : $certainty;
+            if ($row !== null && (int) $row->value === (int) $value && $row->certainty === $certainty) {
+                continue; // inchangé : rien n'est réécrit
+            }
+            BottleAxisValue::query()->updateOrInsert(
+                ['bottle_id' => $bottle->id, 'axis_id' => $axisId],
+                ['value' => (int) $value, 'certainty' => $certainty],
+            );
+        }
+        // Seuls les axes explicitement envoyés vides sont retirés ; un axe absent de la requête est conservé.
+        $cleared = collect($axes)->filter(fn ($v, $k) => isset($known[$k]) && ($v['value'] ?? null) === null)
+            ->keys()->map(fn ($k) => $known[$k])->diff($seen);
+        if ($cleared->isNotEmpty()) {
+            BottleAxisValue::query()->where('bottle_id', $bottle->id)->whereIn('axis_id', $cleared)->delete();
         }
     }
 }
