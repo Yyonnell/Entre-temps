@@ -86,7 +86,7 @@ class CollectionAdminTest extends TestCase
     #[DataProvider('collectionRoutes')]
     public function test_collection_routes_require_confirmed_totp(string $method, string $uri): void
     {
-        $user = User::query()->create(['name' => 'X', 'email' => 'x@test.invalid', 'password' => 'mot-de-passe-xyz-123']);
+        $user = User::query()->create(['name' => 'X', 'email' => 'x@test.invalid', 'password' => self::ADMIN_PASSWORD]);
         $this->actingAs($user)->json($method, $uri)->assertForbidden();
     }
 
