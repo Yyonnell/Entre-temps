@@ -11,6 +11,8 @@ export const e2eEnv: Record<string, string> = {
   DB_DATABASE: process.env.E2E_DB_DATABASE ?? 'entretemps_e2e',
   SESSION_SECURE_COOKIE: 'false',
   LOG_LEVEL: 'warning',
+  // La suite ouvre plus de 20 sessions de carte par minute depuis la même adresse.
+  CARD_SESSION_PER_MINUTE: '1000',
 };
 
 // En local, Chrome installé ; en CI, navigateurs Playwright (`npx playwright install`).
