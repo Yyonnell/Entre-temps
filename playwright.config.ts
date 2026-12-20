@@ -1,7 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const port = Number(process.env.E2E_PORT ?? 8001);
-export const baseURL = `http://127.0.0.1:${port}`;
+// « localhost » et non une adresse IP : les clés d'accès (WebAuthn) exigent un nom de domaine.
+export const baseURL = `http://localhost:${port}`;
 
 /** Environnement e2e : base dédiée, données de démonstration et canaris, aucun secret réel. */
 export const e2eEnv: Record<string, string> = {
@@ -32,7 +33,7 @@ export default defineConfig({
   ],
   webServer: {
     command: `php artisan serve --host=127.0.0.1 --port=${port}`,
-    url: `${baseURL}/up`,
+    url: `http://127.0.0.1:${port}/up`,
     reuseExistingServer: false,
     env: e2eEnv,
     timeout: 60_000,

@@ -40,6 +40,9 @@ button { cursor: pointer; }
 .auth { max-width: 420px; margin: 0 auto; padding: 48px 20px; }
 .auth img { display: block; width: 160px; margin: 0 auto 24px; }
 .auth h1 { font-size: 28px; margin-bottom: 20px; color: var(--gold); text-align: center; }
+.btn-block { width: 100%; justify-content: center; }
+.passkey-block .error:empty { display: none; }
+.separator { text-align: center; margin: 20px 0; font-size: 14px; }
 
 /* Carte minimale (le design complet arrive au lot 1b) */
 .card-top { position: sticky; top: 0; z-index: 10; background: #19181cf5; border-bottom: 1px solid #4a4140; padding: 12px 16px; display: flex; justify-content: center; }
@@ -60,6 +63,9 @@ button { cursor: pointer; }
 /* Administration */
 .admin-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .admin-top img { height: 36px; }
+.admin-nav { display: flex; gap: 4px; padding: 8px 16px 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.admin-nav a { padding: 10px 14px; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; }
+.admin-nav a[aria-current='page'] { color: var(--gold); border-bottom-color: var(--gold); }
 .admin-wrap { max-width: 980px; margin: 0 auto; padding: 20px 16px 48px; }
 .link-row { display: grid; gap: 8px; padding: 16px; margin-bottom: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .link-row.revoked { opacity: 0.6; }

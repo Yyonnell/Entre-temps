@@ -4,6 +4,7 @@ use App\Http\Controllers\CronProbeController;
 use App\Http\Middleware\NoStore;
 use App\Http\Middleware\RequireCardSession;
 use App\Http\Middleware\RequireConfirmedTwoFactor;
+use App\Http\Middleware\RequireStrongConfirmation;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -30,6 +31,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'card' => RequireCardSession::class,
             'two-factor-confirmed' => RequireConfirmedTwoFactor::class,
             'no-store' => NoStore::class,
+            'strong.confirm' => RequireStrongConfirmation::class,
         ]);
         $middleware->redirectGuestsTo(fn (Request $request) => $request->expectsJson() ? null : route('login'));
     })

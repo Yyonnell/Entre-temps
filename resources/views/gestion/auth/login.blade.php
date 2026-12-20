@@ -1,10 +1,22 @@
 @extends('gestion.auth.layout')
 
+@section('scripts')
+    @vite(['resources/ts/admin/passkey-auth.ts'])
+@endsection
+
 @section('content')
     <h1>Gestion</h1>
     @if ($errors->any())
         <p class="error" role="alert">{{ $errors->first() }}</p>
     @endif
+    <div class="passkey-block" data-passkey-block hidden>
+        <button class="btn btn-primary btn-block" type="button" data-passkey
+                data-options="{{ route('passkey.login.options') }}" data-verify="{{ route('passkey.login') }}">
+            Se connecter avec une clé d’accès
+        </button>
+        <p class="error" role="alert" data-passkey-error></p>
+        <p class="separator muted">ou avec le mot de passe et le code</p>
+    </div>
     <form method="POST" action="{{ route('login.store') }}">
         @csrf
         <div class="field">
