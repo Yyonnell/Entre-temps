@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Gestion;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\CardAccessLink;
 use App\Services\CardAccess;
 use App\Services\LinkAlreadyRevoked;
@@ -50,6 +51,18 @@ class CardLinkController extends Controller
         return response()->json(['link' => $this->present($new->loadCount('sessions'))], 201);
     }
 
+    /**
+     * URL complète d'un lien actif (contient le jeton) : révélée seulement après
+     * une confirmation récente, comme le QR. La liste n'expose que les métadonnées.
+     */
+    public function url(CardAccessLink $link): JsonResponse
+    {
+        abort_unless($link->isActive(), 404);
+        AuditLog::record('card_link.url_revealed', $link);
+
+        return response()->json(['url' => $this->access->urlFor($link->token_encrypted)]);
+    }
+
     /** QR imprimable (SVG) d'un lien actif. */
     public function qr(CardAccessLink $link): Response
     {
@@ -72,8 +85,7 @@ class CardLinkController extends Controller
             'createdAt' => $link->created_at?->toIso8601String(),
             'revokedAt' => $link->revoked_at?->toIso8601String(),
             'sessions' => (int) ($link->sessions_count ?? 0),
-            // URL complète affichée uniquement à l'administrateur authentifié.
-            'url' => $link->isActive() ? $this->access->urlFor($link->token_encrypted) : null,
+            // Pas d'URL ici : elle contient le jeton (voir url(), confirmation récente exigée).
         ];
     }
 }

@@ -46,7 +46,8 @@ Les étapes se succèdent dans cet ordre. Au moindre échec, le script s’arrê
    - son intégrité est contrôlée (gzip valide, fin du dump présente) ;
    - les 10 dernières sauvegardes sont conservées.
 6. Migrations additives, puis mise en cache de la configuration, des routes et des vues.
-7. **Bascule atomique** du lien `current`, puis contrôle de `/up` et `php artisan app:smoke` (lecture de chaque table et des routes principales). Si ce contrôle échoue, le script **revient automatiquement** à la version précédente.
+7. **Bascule atomique** du lien `current`, puis contrôle de `/up` et `php artisan app:smoke` (lecture de chaque table et des routes principales). Si ce contrôle échoue, le script **revient automatiquement** à la dernière version validée.
+   - **Premier déploiement en échec**, quand aucune version validée n'existe encore : le lien `current` est supprimé et le site est retiré, plutôt que laissé dans un état défaillant. La version est conservée pour le diagnostic, et l'opération est journalisée. Il suffit de corriger puis de redéployer.
 8. La version n’est inscrite dans `releases/BONNES` qu’après ce contrôle. Toutes les opérations sont journalisées dans `deploiements.log`. Sont conservées : les 5 versions les plus récentes, la version active et les 2 dernières bonnes versions.
 
 ## Retour arrière
@@ -76,8 +77,25 @@ Les scripts ont été exécutés contre un faux serveur local : `ssh` et `scp` r
 | Déploiement dont le contrôle après bascule échoue | Retour automatique à la version précédente, version non inscrite comme bonne. |
 | Retour arrière sans argument | Retour à la dernière bonne version, sauvegarde préalable, contrôle OK. |
 | Retour vers une version jamais validée | Refus. |
+| Premier déploiement en échec (aucune version validée) | Lien `current` supprimé (site retiré), version conservée pour diagnostic, journalisé. Le déploiement suivant réussit normalement. |
+| Échec après un premier déploiement réussi | Retour automatique à la dernière version validée. |
 
 Les essais réels sur le serveur TEST Infomaniak restent à faire dès que l’hébergement est disponible.
+
+## Restauration d'une sauvegarde
+
+`php artisan app:restore-db` vérifie l'empreinte `.sha256` avant toute écriture.
+
+- **Essai de restauration (obligatoire avant le premier déploiement réel sur TEST, puis régulièrement)** : restaurer dans une base d'essai distincte, puis comparer table par table avec la base courante.
+  ```
+  php artisan app:backup-db backups/essai.sql.gz
+  php artisan app:restore-db backups/essai.sql.gz --into=<base_essai> --compare
+  ```
+  La base d'essai est créée dans le Manager Infomaniak, puis supprimée après l'essai.
+- **Incident réel** : `php artisan app:restore-db <fichier> --live`. Une confirmation explicite est demandée, et une sauvegarde de l'état actuel est prise avant la restauration. Ensuite : `php artisan app:smoke`.
+- **Fichiers** (`shared/storage`, photos privées) : ils sont couverts par la sauvegarde quotidienne Infomaniak, avec une archive manuelle avant chaque publication (`tar -czf backups/<date>-storage.tar.gz -C shared storage`). Le premier essai de restauration sur TEST inclut leur extraction dans un dossier temporaire et la vérification de quelques fichiers.
+
+Essai local du 20.12.2026 : sauvegarde de la base de démonstration (23 tables), restauration dans `entretemps_restauration`, comparaison des 23 tables identique. Une empreinte falsifiée est refusée, de même qu'une base d'essai égale à la base courante.
 
 ## Avant toute publication
 

@@ -75,4 +75,39 @@ class OperationsTest extends TestCase
 
         $this->assertSame(1, DB::table('cron_probe_runs')->count());
     }
+
+    public function test_security_journal_is_kept_90_days_by_default_then_purged(): void
+    {
+        $this->assertSame(90, config('entretemps.audit_retention_days'));
+        foreach (['ancienne' => 91, 'limite' => 89, 'recente' => 1] as $action => $days) {
+            DB::table('audit_log')->insert(['action' => $action, 'created_at' => now()->subDays($days)]);
+        }
+
+        $this->artisan('audit:prune')->assertSuccessful();
+        $this->assertSame(['limite', 'recente'], DB::table('audit_log')->orderBy('action')->pluck('action')->all());
+
+        config(['entretemps.audit_retention_days' => 30]);
+        DB::table('audit_log')->insert(['action' => 'mois', 'created_at' => now()->subDays(45)]);
+        $this->artisan('audit:prune')->assertSuccessful();
+        // Avec 30 jours : « limite » (89 j) et « mois » (45 j) disparaissent aussi.
+        $this->assertSame(['recente'], DB::table('audit_log')->orderBy('action')->pluck('action')->all());
+    }
+
+    public function test_webcron_triggers_the_daily_purge_at_most_once_a_day(): void
+    {
+        config(['entretemps.cron_probe.user' => 'webcron', 'entretemps.cron_probe.password' => str_repeat('s', 32)]);
+        $auth = ['Authorization' => 'Basic '.base64_encode('webcron:'.str_repeat('s', 32))];
+        DB::table('audit_log')->insert(['action' => 'ancienne', 'created_at' => now()->subDays(200)]);
+
+        $this->get('/internal/cron', $auth)->assertOk();
+        $this->assertSame(0, DB::table('audit_log')->where('action', 'ancienne')->count());
+
+        DB::table('audit_log')->insert(['action' => 'ancienne', 'created_at' => now()->subDays(200)]);
+        $this->get('/internal/cron', $auth)->assertOk();
+        $this->assertSame(1, DB::table('audit_log')->where('action', 'ancienne')->count(), 'une seule purge par 24 h');
+
+        $this->travel(25)->hours();
+        $this->get('/internal/cron', $auth)->assertOk();
+        $this->assertSame(0, DB::table('audit_log')->where('action', 'ancienne')->count());
+    }
 }

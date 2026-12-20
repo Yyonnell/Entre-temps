@@ -208,4 +208,25 @@ class CardAccessTest extends TestCase
         $this->actingAs($admin)->postJson("/gestion/api/card-links/{$link->uuid}/renew")->assertStatus(422);
         $this->assertSame(1, CardAccessLink::query()->whereNull('revoked_at')->count());
     }
+
+    public function test_media_requests_renew_the_cookie_with_the_session(): void
+    {
+        [, $token] = $this->newLink();
+        $value = $this->openCardSession($token);
+        $media = Media::query()->where('guest_visible', true)->where('kind', 'harmonized')->firstOrFail();
+
+        // Dans l'heure : pas de prolongation, pas de cookie réémis.
+        $first = $this->withUnencryptedCookie(config('entretemps.card_cookie'), $value)->get('/media/'.$media->uuid)->assertOk();
+        $this->assertNull(collect($first->headers->getCookies())->first(fn ($c) => $c->getName() === config('entretemps.card_cookie')));
+
+        // Deux heures plus tard : la session glisse et le cookie suit, même sur une image.
+        $this->travel(2)->hours();
+        $renewed = $this->withUnencryptedCookie(config('entretemps.card_cookie'), $value)->get('/media/'.$media->uuid)->assertOk();
+        $cookie = collect($renewed->headers->getCookies())->first(fn ($c) => $c->getName() === config('entretemps.card_cookie'));
+
+        $this->assertNotNull($cookie);
+        $this->assertSame($value, $cookie->getValue());
+        $this->assertTrue($cookie->isHttpOnly());
+        $this->assertEqualsWithDelta(CardSession::query()->sole()->expires_at->getTimestamp(), $cookie->getExpiresTime(), 60);
+    }
 }

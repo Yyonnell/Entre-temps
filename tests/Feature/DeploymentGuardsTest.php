@@ -115,4 +115,37 @@ class DeploymentGuardsTest extends TestCase
     {
         $this->artisan('app:smoke')->assertSuccessful();
     }
+
+    public function test_restore_trial_reproduces_the_backup_in_a_separate_database(): void
+    {
+        $trial = 'entretemps_restauration';
+        try {
+            DB::statement("drop table if exists {$trial}.__acces");
+        } catch (\Throwable) {
+            $this->markTestSkipped("Base d'essai {$trial} non accessible.");
+        }
+        if ((new ExecutableFinder)->find('mariadb-dump') === null && (new ExecutableFinder)->find('mysqldump') === null) {
+            $this->markTestSkipped('mariadb-dump absent.');
+        }
+
+        $file = $this->base.'/backups/essai.sql.gz';
+        $this->artisan('app:backup-db', ['output' => $file])->assertSuccessful();
+        $this->artisan('app:restore-db', ['file' => $file, '--into' => $trial, '--compare' => true])->assertSuccessful();
+
+        $current = DB::selectOne('select database() as db')->db;
+        $this->assertSame(
+            DB::table("{$current}.migrations")->orderBy('id')->pluck('migration')->all(),
+            DB::table("{$trial}.migrations")->orderBy('id')->pluck('migration')->all(),
+        );
+
+        // Empreinte falsifiée : refus avant toute écriture.
+        file_put_contents($file.'.sha256', str_repeat('0', 64).'  essai.sql.gz'."\n");
+        $this->artisan('app:restore-db', ['file' => $file, '--into' => $trial])->assertFailed();
+        // Jamais la base courante comme « base d'essai », ni sans cible explicite.
+        $this->artisan('app:restore-db', ['file' => $file, '--into' => $current])->assertFailed();
+        $this->artisan('app:restore-db', ['file' => $file])->assertFailed();
+
+        array_map('unlink', glob($this->base.'/backups/*'));
+        rmdir($this->base.'/backups');
+    }
 }

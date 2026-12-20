@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -37,6 +39,11 @@ class CronProbeController extends Controller
             'php_version' => PHP_VERSION,
             'result' => 'ok',
         ]);
+
+        // Maintenance quotidienne (purge du journal de sécurité), au plus une fois par 24 h.
+        if (Cache::add('maintenance:daily', now()->toIso8601String(), now()->addDay())) {
+            Artisan::call('audit:prune');
+        }
 
         return response()->json(['ok' => true]);
     }

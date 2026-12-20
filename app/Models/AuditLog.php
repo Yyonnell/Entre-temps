@@ -2,14 +2,20 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Prunable;
 
 /**
  * Journal des actions d'administration et des événements de sécurité.
  * Ne contient jamais de mot de passe, de code, de jeton ni d'identifiant saisi.
+ * Conservation : `entretemps.audit_retention_days` (90 jours par défaut), purge
+ * quotidienne (`audit:prune`, planifiée et déclenchée par le WebCron).
  */
 class AuditLog extends Model
 {
+    use Prunable;
+
     public const UPDATED_AT = null;
 
     protected $table = 'audit_log';
@@ -19,6 +25,12 @@ class AuditLog extends Model
     protected function casts(): array
     {
         return ['context' => 'array'];
+    }
+
+    /** Entrées plus anciennes que la durée de conservation. */
+    public function prunable(): Builder
+    {
+        return static::query()->where('created_at', '<', now()->subDays((int) config('entretemps.audit_retention_days')));
     }
 
     /** @param  array<string, scalar|null>  $context */

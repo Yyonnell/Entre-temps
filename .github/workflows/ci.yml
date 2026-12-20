@@ -70,7 +70,7 @@ jobs:
         run: |
           cp .env.example .env
           php artisan key:generate
-          mysql -h 127.0.0.1 -uroot -pci-root -e "CREATE DATABASE entretemps_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL ON entretemps_e2e.* TO 'entretemps'@'%';"
+          mysql -h 127.0.0.1 -uroot -pci-root -e "CREATE DATABASE entretemps_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL ON entretemps_e2e.* TO 'entretemps'@'%'; CREATE DATABASE entretemps_restauration CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL ON entretemps_restauration.* TO 'entretemps'@'%';"
 
       - name: Lint PHP (Pint)
         run: vendor/bin/pint --test

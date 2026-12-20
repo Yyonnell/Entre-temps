@@ -14,6 +14,7 @@ async function createLink(page: Awaited<ReturnType<typeof adminPage>>, label: st
   await page.getByLabel('Nom du nouveau lien').fill(label);
   await page.getByRole('button', { name: 'Créer un lien' }).click();
   const row = page.getByTestId('card-link').filter({ hasText: label }).first();
+  await row.getByRole('button', { name: 'Afficher l’adresse' }).click();
   const url = (await row.getByTestId('card-link-url').textContent())!.trim();
   return url.replace(/^https?:\/\/[^/]+/, '');
 }
@@ -47,6 +48,9 @@ test.describe('Accès et QR (admin)', () => {
     await expect(rows.filter({ hasText: 'Révoqué' })).toHaveCount(1);
     const active = rows.filter({ hasText: 'Actif' });
     await expect(active).toHaveCount(1);
+    // L'ancienne adresse révélée disparaît avec la révocation ; la nouvelle doit être révélée.
+    await expect(rows.filter({ hasText: 'Révoqué' }).getByTestId('card-link-url')).toHaveCount(0);
+    await active.getByRole('button', { name: 'Afficher l’adresse' }).click();
     const newPath = (await active.getByTestId('card-link-url').textContent())!.trim().replace(/^https?:\/\/[^/]+/, '');
     expect(newPath).not.toBe(oldPath);
 
