@@ -63,4 +63,4 @@ npx playwright test              # bout en bout (base entretemps_e2e, Chrome ins
 | `php artisan app:assert-no-demo` | Échoue si des données de démonstration existent (à lancer en PRODUCTION) |
 | `php artisan cron:report` | Résultats du prototype WebCron |
 
-Documentation : [`docs/architecture.md`](docs/architecture.md), [`docs/securite.md`](docs/securite.md), [`docs/deploiement.md`](docs/deploiement.md), [`docs/infomaniak-checklist.md`](docs/infomaniak-checklist.md), [`docs/decisions/`](docs/decisions/).
+Documentation : [`docs/architecture.md`](docs/architecture.md), [`docs/securite.md`](docs/securite.md), [`docs/deploiement.md`](docs/deploiement.md), [`docs/infomaniak-checklist.md`](docs/infomaniak-checklist.md), [`docs/import/format-etif-v1.md`](docs/import/format-etif-v1.md) (format d'import), [`docs/decisions/`](docs/decisions/).
