@@ -13,15 +13,21 @@ class ReferenceDataSeeder extends Seeder
 {
     public function run(): void
     {
-        $categories = ['Whisky', 'Rhum', 'Gin', 'Cognac', 'Armagnac', 'Tequila', 'Mezcal', 'Vodka', 'Autres spiritueux', 'Liqueurs'];
+        $categories = [
+            'Whisky', 'Rhum', 'Gin', 'Cognac', 'Armagnac', 'Calvados', 'Eaux-de-vie',
+            'Tequila', 'Mezcal', 'Vodka', 'Autres spiritueux', 'Liqueurs',
+        ];
         foreach ($categories as $i => $name) {
             Category::query()->updateOrCreate(['slug' => Str::slug($name)], ['name' => $name, 'sort_order' => $i]);
         }
 
         // Axes du profil gustatif (intensité perçue, pas une note de qualité).
+        // Échelle 0 à 5 : 0 = absent, valeur absente (null) = inconnu.
+        // « Fumé » ne vaut pas « tourbé » (la tourbe est une caractéristique du whisky,
+        // voir CategoryFields) et la douceur perçue ne vaut pas du sucre ajouté.
         $axes = [
             'fruite' => 'Fruité', 'boise' => 'Boisé', 'douceur' => 'Douceur perçue', 'epices' => 'Épices',
-            'fume' => 'Fumé / tourbé', 'intensite' => 'Intensité', 'complexite' => 'Complexité', 'fraicheur' => 'Fraîcheur / végétal',
+            'fume' => 'Fumé', 'intensite' => 'Intensité', 'complexite' => 'Complexité', 'fraicheur' => 'Fraîcheur / végétal',
         ];
         $i = 0;
         foreach ($axes as $key => $label) {
@@ -31,7 +37,7 @@ class ReferenceDataSeeder extends Seeder
         // Familles aromatiques, alignées sur les pictogrammes de la maquette.
         $families = [
             'fruite' => 'Fruité', 'boise' => 'Boisé', 'gourmand' => 'Gourmand', 'epice' => 'Épicé',
-            'fume' => 'Fumé / tourbé', 'floral' => 'Floral', 'vegetal' => 'Végétal', 'mineral' => 'Minéral / agave',
+            'fume' => 'Fumé', 'floral' => 'Floral', 'vegetal' => 'Végétal', 'mineral' => 'Minéral / agave',
         ];
         $i = 0;
         foreach ($families as $key => $label) {

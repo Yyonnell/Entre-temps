@@ -1,0 +1,127 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Bottle;
+use App\Models\Media;
+use GdImage;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use RuntimeException;
+
+/**
+ * Photo saisie à la main par Lionel (sous-lot 1b-B).
+ *
+ * - L'original reste PRIVÉ (kind `original`), ré-encodé : toutes les métadonnées
+ *   (EXIF, GPS) disparaissent, l'orientation est appliquée.
+ * - L'image publiable (kind `harmonized`) est un cadrage 4:5 sur fond anthracite,
+ *   sans retouche du contenu (`processing_method = none`), en trois tailles.
+ * - Une nouvelle photo remplace la précédente (fichiers compris).
+ * L'harmonisation par IA arrive au lot 2.
+ */
+final class BottlePhoto
+{
+    public const ALLOWED = ['image/jpeg', 'image/png', 'image/webp'];
+
+    public const MAX_PIXELS = 40_000_000;
+
+    private const SIZES = ['master' => [1600, 2000], 'detail' => [800, 1000], 'thumb' => [400, 500]];
+
+    public static function store(Bottle $bottle, UploadedFile $file): Media
+    {
+        $mime = (string) (new \finfo(FILEINFO_MIME_TYPE))->file($file->getRealPath());
+        if (! in_array($mime, self::ALLOWED, true)) {
+            throw new RuntimeException('Format non pris en charge (JPEG, PNG ou WebP).');
+        }
+        [$w, $h] = getimagesize($file->getRealPath()) ?: [0, 0];
+        if ($w < 1 || $h < 1 || $w * $h > self::MAX_PIXELS) {
+            throw new RuntimeException('Image illisible ou trop grande.');
+        }
+
+        $image = match ($mime) {
+            'image/jpeg' => imagecreatefromjpeg($file->getRealPath()),
+            'image/png' => imagecreatefrompng($file->getRealPath()),
+            'image/webp' => imagecreatefromwebp($file->getRealPath()),
+        };
+        if (! $image instanceof GdImage) {
+            throw new RuntimeException('Image illisible.');
+        }
+        if ($mime === 'image/jpeg') {
+            $image = self::orient($image, $file->getRealPath());
+        }
+
+        $old = $bottle->media()->whereIn('kind', ['original', 'harmonized'])->get();
+        $written = [];
+
+        try {
+            return DB::transaction(function () use ($bottle, $image, $old, &$written) {
+                $original = self::save($bottle, $image, 'original', 'master', guest: false, quality: 92, written: $written);
+                $primary = null;
+                foreach (self::SIZES as $variant => [$cw, $ch]) {
+                    $framed = self::frame($image, $cw, $ch);
+                    $m = self::save($bottle, $framed, 'harmonized', $variant, guest: true, quality: 86, written: $written, derivedFrom: $original);
+                    $primary ??= $m;
+                }
+                foreach ($old as $m) {
+                    Storage::disk('local')->delete($m->path);
+                    $m->delete();
+                }
+
+                return $primary;
+            });
+        } catch (\Throwable $e) {
+            foreach ($written as $path) {
+                Storage::disk('local')->delete($path);
+            }
+            throw $e;
+        }
+    }
+
+    /** @param  list<string>  $written */
+    private static function save(Bottle $bottle, GdImage $img, string $kind, string $variant, bool $guest, int $quality, array &$written, ?Media $derivedFrom = null): Media
+    {
+        ob_start();
+        imagewebp($img, null, $quality);
+        $bytes = (string) ob_get_clean();
+        $uuid = (string) Str::uuid7();
+        $path = "media/{$bottle->uuid}/{$uuid}.webp";
+        Storage::disk('local')->put($path, $bytes);
+        $written[] = $path;
+
+        return Media::query()->create([
+            'uuid' => $uuid, 'bottle_id' => $bottle->id, 'kind' => $kind, 'variant' => $variant,
+            'path' => $path, 'mime' => 'image/webp', 'width' => imagesx($img), 'height' => imagesy($img),
+            'sha256' => hash('sha256', $bytes), 'guest_visible' => $guest, 'is_primary' => $kind === 'harmonized',
+            'origin' => $kind === 'original' ? 'owner_photo' : 'derived',
+            'processing_method' => $kind === 'harmonized' ? 'none' : null,
+            'derived_from_id' => $derivedFrom?->id, 'rights_holder' => 'Lionel',
+        ]);
+    }
+
+    /** Cadrage 4:5 « contain » sur fond anthracite : rien n'est coupé ni déformé. */
+    private static function frame(GdImage $src, int $cw, int $ch): GdImage
+    {
+        $canvas = imagecreatetruecolor($cw, $ch);
+        imagefill($canvas, 0, 0, imagecolorallocate($canvas, 0x22, 0x21, 0x26));
+        $sw = imagesx($src);
+        $sh = imagesy($src);
+        $scale = min($cw * 0.9 / $sw, $ch * 0.9 / $sh);
+        $dw = max(1, (int) round($sw * $scale));
+        $dh = max(1, (int) round($sh * $scale));
+        imagecopyresampled($canvas, $src, intdiv($cw - $dw, 2), intdiv($ch - $dh, 2), 0, 0, $dw, $dh, $sw, $sh);
+
+        return $canvas;
+    }
+
+    private static function orient(GdImage $img, string $path): GdImage
+    {
+        $exif = @exif_read_data($path);
+        $angle = match ((int) ($exif['Orientation'] ?? 1)) {
+            3 => 180, 6 => -90, 8 => 90, default => 0,
+        };
+
+        return $angle ? (imagerotate($img, $angle, 0) ?: $img) : $img;
+    }
+}

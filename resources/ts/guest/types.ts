@@ -1,26 +1,89 @@
+export type Certainty = 'estimated' | 'sourced' | 'verified_by_owner' | 'unknown';
+
+/** Valeur d'un axe sur 0 à 5 : 0 = absent. Un axe inconnu n'est pas envoyé. */
 export interface AxisValue {
   value: number;
-  certainty: 'estimated' | 'sourced' | 'verified_by_owner' | 'unknown';
+  certainty: Certainty;
 }
 
-/** Projection publique d'une référence (miroir de PublicBottleResource). */
+export interface TypeDetail {
+  key: string;
+  label: string;
+  value: string | string[];
+  /** Code brut pour les choix fermés (style, tourbe…), null pour le texte libre. */
+  code: string | boolean | null;
+}
+
+export interface PublicSource {
+  type: string;
+  title: string;
+  publisher: string | null;
+  url: string | null;
+  retrievedAt: string | null;
+}
+
+export interface ExternalRating {
+  score: number;
+  scaleMax: number;
+  reviewer: string | null;
+  publication: string | null;
+  ratedOn: string | null;
+  source: { title: string; url: string | null } | null;
+}
+
+/** Projection publique d'une référence (miroir exact de PublicBottleResource). */
 export interface PublicBottle {
   id: string;
   name: string;
   brand: string | null;
+  expression: string | null;
+  producer: string | null;
+  distillery: string | null;
+  bottler: string | null;
+  bottlerType: 'official' | 'independent' | 'unknown' | null;
   category: string | null;
+  categoryKey: string | null;
+  subcategory: string | null;
   country: string | null;
   region: string | null;
   abv: number | null;
   age: string | null;
+  ageYears: number | null;
+  vintage: number | null;
+  bottledYear: number | null;
+  edition: string | null;
+  batch: string | null;
+  cask: string | null;
+  volumeMl: number | null;
+  character: string | null;
   description: string | null;
   nose: string | null;
   palate: string | null;
   finish: string | null;
   story: string | null;
+  storyTitle: string | null;
+  typeDetails: TypeDetail[];
   tags: string[];
   aromaFamilies: string[];
+  signature: { family: string; descriptors: string[] }[];
   axes: Record<string, AxisValue>;
+  certainty: Record<string, Certainty>;
+  sources: PublicSource[];
+  externalRatings: ExternalRating[];
+  addedAt: string | null;
   photo: { thumb: string | null; detail: string | null };
   owner?: { score: number | null; comment: string | null };
+}
+
+export interface RefItem {
+  key: string;
+  label: string;
+}
+
+export interface Catalog {
+  bottles: PublicBottle[];
+  categories: RefItem[];
+  axes: RefItem[];
+  families: RefItem[];
+  synonyms: { term: string; tag: string }[];
 }

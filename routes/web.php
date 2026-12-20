@@ -5,6 +5,11 @@ use App\Http\Controllers\Card\CardPageController;
 use App\Http\Controllers\Card\CardSessionController;
 use App\Http\Controllers\Gestion\AdminPageController;
 use App\Http\Controllers\Gestion\CardLinkController;
+use App\Http\Controllers\Gestion\Collection\BottleController;
+use App\Http\Controllers\Gestion\Collection\BulkController;
+use App\Http\Controllers\Gestion\Collection\OwnerDataController;
+use App\Http\Controllers\Gestion\Collection\ReferenceController;
+use App\Http\Controllers\Gestion\PasskeyController;
 use App\Http\Controllers\MediaController;
 use Illuminate\Support\Facades\Route;
 
@@ -15,7 +20,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', CardPageController::class)->name('card');
 
 Route::prefix('api/card')->middleware('no-store')->group(function () {
-    Route::post('session', [CardSessionController::class, 'store'])->middleware('throttle:20,1');
+    Route::post('session', [CardSessionController::class, 'store'])->middleware('throttle:'.config('entretemps.card_session_per_minute').',1');
     Route::delete('session', [CardSessionController::class, 'destroy']);
 
     Route::middleware('card')->group(function () {
@@ -32,11 +37,46 @@ require __DIR__.'/gestion-auth.php';
 
 Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(function () {
     Route::get('/{page?}', AdminPageController::class)
-        ->where('page', 'acces')
+        ->where('page', 'acces|collection|plus|securite')
         ->middleware('no-store')
         ->name('gestion');
 
     Route::prefix('api')->middleware('no-store')->group(function () {
+        // Collection (sous-lot 1b-B). Toutes les routes : administrateur avec TOTP confirmé.
+        Route::prefix('collection')->group(function () {
+            Route::get('meta', [ReferenceController::class, 'meta']);
+            Route::get('bottles', [BottleController::class, 'index']);
+            Route::post('bottles', [BottleController::class, 'store']);
+            Route::post('duplicates', [BottleController::class, 'checkDuplicates']);
+            Route::post('bulk', BulkController::class);
+            Route::get('bottles/{bottle}', [BottleController::class, 'show']);
+            Route::put('bottles/{bottle}', [BottleController::class, 'update']);
+            Route::post('bottles/{bottle}/archive', [BottleController::class, 'archive']);
+            Route::post('bottles/{bottle}/restore', [BottleController::class, 'restore']);
+            Route::get('bottles/{bottle}/deletion-impact', [BottleController::class, 'deletionImpact']);
+            Route::delete('bottles/{bottle}', [BottleController::class, 'destroy'])->middleware('password.confirm');
+            Route::post('bottles/{bottle}/photo', [BottleController::class, 'photo']);
+            Route::delete('bottles/{bottle}/photo', [BottleController::class, 'destroyPhoto']);
+            Route::post('bottles/{bottle}/ratings', [OwnerDataController::class, 'storeRating']);
+            Route::put('bottles/{bottle}/ratings/{rating}', [OwnerDataController::class, 'updateRating']);
+            Route::delete('bottles/{bottle}/ratings/{rating}', [OwnerDataController::class, 'destroyRating']);
+            Route::put('bottles/{bottle}/owner-note', [OwnerDataController::class, 'updateNote']);
+            Route::post('bottles/{bottle}/acquisitions', [OwnerDataController::class, 'storeAcquisition']);
+            Route::put('bottles/{bottle}/acquisitions/{acquisition}', [OwnerDataController::class, 'updateAcquisition']);
+            Route::delete('bottles/{bottle}/acquisitions/{acquisition}', [OwnerDataController::class, 'destroyAcquisition']);
+
+            Route::get('settings', [ReferenceController::class, 'settings']);
+            Route::put('settings', [ReferenceController::class, 'updateSettings']);
+            Route::get('preview', [ReferenceController::class, 'preview']);
+            Route::post('categories', [ReferenceController::class, 'storeCategory']);
+            Route::put('categories/{category:slug}', [ReferenceController::class, 'updateCategory']);
+            Route::delete('categories/{category:slug}', [ReferenceController::class, 'destroyCategory']);
+            Route::put('tags/{tag}', [ReferenceController::class, 'updateTag']);
+            Route::delete('tags/{tag}', [ReferenceController::class, 'destroyTag']);
+            Route::post('tags/{tag}/synonyms', [ReferenceController::class, 'storeSynonym']);
+            Route::delete('synonyms/{synonym}', [ReferenceController::class, 'destroySynonym']);
+        });
+
         Route::get('card-links', [CardLinkController::class, 'index']);
         // Actions sensibles et révélation du jeton (URL, QR) : confirmation récente (mot de passe + TOTP) exigée.
         Route::middleware('password.confirm')->group(function () {
@@ -45,6 +85,15 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('card-links/{link}/renew', [CardLinkController::class, 'renew']);
             Route::get('card-links/{link}/url', [CardLinkController::class, 'url']);
             Route::get('card-links/{link}/qr.svg', [CardLinkController::class, 'qr']);
+            Route::delete('passkeys/{passkey}', [PasskeyController::class, 'destroy']);
+            Route::post('sessions/close-others', [PasskeyController::class, 'closeOtherSessions']);
+        });
+
+        // Clés d'accès. Inscription : confirmation récente par mot de passe + TOTP uniquement.
+        Route::get('passkeys', [PasskeyController::class, 'index']);
+        Route::middleware(['strong.confirm', 'throttle:passkey'])->group(function () {
+            Route::post('passkeys/options', [PasskeyController::class, 'options']);
+            Route::post('passkeys', [PasskeyController::class, 'store']);
         });
     });
 });

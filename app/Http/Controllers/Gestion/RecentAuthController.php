@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Gestion;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\User;
+use App\Support\RecentAuth;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -16,12 +18,32 @@ use Laravel\Fortify\Contracts\TwoFactorAuthenticationProvider;
  * (création, révocation, renouvellement d'un lien, affichage d'un QR).
  * Exige le mot de passe ET un code TOTP valide non rejoué ; valable
  * `auth.password_timeout` secondes (10 minutes par défaut).
+ *
+ * La page propose aussi la confirmation par clé d'accès (PasskeyConfirmController),
+ * sauf quand une confirmation forte est demandée (`?fort=1`, inscription d'une clé).
  */
 class RecentAuthController extends Controller
 {
-    public function show(): View
+    /** Pages de l'administration vers lesquelles revenir après confirmation. */
+    private const RETURN_PAGES = ['acces', 'securite'];
+
+    public function show(Request $request): View
     {
-        return view('gestion.auth.confirm-password');
+        // Retour vers l'écran d'origine après confirmation : nom de page connu ou chemin interne /gestion/… seulement.
+        $retour = (string) $request->query('retour', '');
+        if (in_array($retour, self::RETURN_PAGES, true)) {
+            $request->session()->put('url.intended', url('/gestion/'.$retour));
+        } elseif (preg_match('#^/gestion/(collection|plus|acces|securite)(/[A-Za-z0-9-]*)?$#', $retour)) {
+            $request->session()->put('url.intended', url($retour));
+        }
+
+        $user = $request->user();
+        $strong = $request->boolean('fort');
+
+        return view('gestion.auth.confirm-password', [
+            'strong' => $strong,
+            'passkeyAvailable' => ! $strong && $user instanceof User && $user->hasPasskeysEnabled(),
+        ]);
     }
 
     public function store(Request $request, TwoFactorAuthenticationProvider $provider): RedirectResponse
@@ -40,14 +62,14 @@ class RecentAuthController extends Controller
             && $provider->verify(decrypt($user->two_factor_secret), $code);
 
         if (! $ok) {
-            AuditLog::record('auth.confirm_failed', $user);
+            AuditLog::record('auth.confirm_failed', $user, ['method' => 'password_totp']);
 
             throw ValidationException::withMessages(['password' => 'Mot de passe ou code incorrect.']);
         }
 
-        $request->session()->put('auth.password_confirmed_at', time());
+        RecentAuth::markConfirmed($request, strong: true);
         $request->session()->regenerate();
-        AuditLog::record('auth.confirmed', $user);
+        AuditLog::record('auth.confirmed', $user, ['method' => 'password_totp']);
 
         return redirect()->intended('/gestion/acces');
     }

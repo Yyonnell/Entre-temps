@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * Référence de la collection. Statuts : `available` (Disponible) et
@@ -28,6 +29,7 @@ class Bottle extends Model
             'published_at' => 'datetime',
             'archived_at' => 'datetime',
             'is_demo' => 'boolean',
+            'type_details' => 'array',
         ];
     }
 
@@ -50,6 +52,11 @@ class Bottle extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
+    }
+
+    public function subcategory(): BelongsTo
+    {
+        return $this->belongsTo(Category::class, 'subcategory_id');
     }
 
     public function axisValues(): HasMany
@@ -80,5 +87,26 @@ class Bottle extends Model
     public function ownerRatings(): HasMany
     {
         return $this->hasMany(OwnerRating::class);
+    }
+
+    public function sources(): HasMany
+    {
+        return $this->hasMany(Source::class);
+    }
+
+    public function fieldProvenance(): HasMany
+    {
+        return $this->hasMany(FieldProvenance::class);
+    }
+
+    public function externalRatings(): HasMany
+    {
+        return $this->hasMany(ExternalRating::class);
+    }
+
+    /** Privé : favori, intention de racheter, notes de Lionel. */
+    public function ownerNote(): HasOne
+    {
+        return $this->hasOne(OwnerBottleNote::class);
     }
 }

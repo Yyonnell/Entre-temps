@@ -1,0 +1,210 @@
+import { HttpError, requestJson } from '../../shared/http';
+import type { Catalog, PublicBottle, RefItem } from '../../guest/types';
+
+export type Status = 'available' | 'finished';
+export type CertaintyLevel = 'unknown' | 'estimated' | 'sourced' | 'verified_by_owner';
+
+export interface Row {
+  id: string;
+  name: string;
+  brand: string | null;
+  expression: string | null;
+  category: string | null;
+  categoryKey: string | null;
+  country: string | null;
+  region: string | null;
+  age: string | null;
+  vintage: number | null;
+  abv: number | null;
+  status: Status;
+  published: boolean;
+  archivedAt: string | null;
+  updatedAt: string | null;
+  thumb: string | null;
+  score: number | null;
+  favorite: boolean;
+}
+
+export interface SourceInput {
+  id?: number;
+  type: string;
+  title: string;
+  url: string | null;
+  publisher: string | null;
+  retrieved_at: string | null;
+  notes: string | null;
+}
+
+/** Valeurs du formulaire : mêmes clés que l'API (BottleRequest). */
+export interface BottleForm {
+  category: string;
+  subcategory: string | null;
+  name: string;
+  brand: string | null;
+  expression: string | null;
+  producer: string | null;
+  distillery: string | null;
+  bottler: string | null;
+  bottler_type: string | null;
+  country: string | null;
+  country_code: string | null;
+  region: string | null;
+  abv: number | null;
+  age_years: number | null;
+  age_statement: string | null;
+  vintage: number | null;
+  bottled_year: number | null;
+  edition: string | null;
+  batch: string | null;
+  cask: string | null;
+  volume_ml: number | null;
+  character: string | null;
+  description: string | null;
+  nose: string | null;
+  palate: string | null;
+  finish: string | null;
+  story_title: string | null;
+  story_text: string | null;
+  story_validated: boolean;
+  story_revalidated: boolean;
+  published: boolean;
+  type_details: Record<string, unknown>;
+  families: string[];
+  tags: string[];
+  axes: Record<string, { value: number | null; certainty: CertaintyLevel | null }>;
+  sources: SourceInput[];
+}
+
+export interface Rating {
+  id: number;
+  ratedOn: string | null;
+  score100: number | null;
+  detail20: Record<string, number> | null;
+  valueForMoney10: number | null;
+  comment: string | null;
+}
+
+export interface Acquisition {
+  id: number;
+  priceChf: number | null;
+  acquiredOn: string | null;
+  precision: 'day' | 'month' | 'year' | null;
+  supplier: string | null;
+  comment: string | null;
+}
+
+export interface AdminBottle {
+  id: string;
+  status: Status;
+  published: boolean;
+  onCard: boolean;
+  storyValidated: boolean;
+  archivedAt: string | null;
+  card: PublicBottle;
+  form: BottleForm;
+  photos: { id: string; kind: string; variant: string; guestVisible: boolean; url: string; width: number | null; height: number | null }[];
+  private: {
+    acquisitions: Acquisition[];
+    ratings: Rating[];
+    favorite: boolean;
+    repurchaseIntent: 'yes' | 'maybe' | 'no' | null;
+    notes: string | null;
+  };
+}
+
+export interface TypeFieldDef {
+  label: string;
+  type: 'enum' | 'list' | 'bool' | 'text';
+  options?: Record<string, string>;
+}
+
+export interface Meta {
+  categories: { key: string; label: string; parent: string | null; bottles: number }[];
+  axes: RefItem[];
+  families: RefItem[];
+  typeFields: Record<string, Record<string, TypeFieldDef>>;
+  tags: { id: number; label: string; family: string | null; bottles: number; synonyms: { id: number; term: string }[] }[];
+}
+
+export interface Duplicates {
+  same: Row[];
+  similar: Row[];
+}
+
+const base = '/gestion/api/collection';
+
+export const api = {
+  list: (status: Status) => requestJson<{ bottles: Row[]; counts: Record<Status, number> }>('GET', `${base}/bottles?status=${status}`),
+  get: (id: string) => requestJson<{ bottle: AdminBottle }>('GET', `${base}/bottles/${id}`),
+  save: (id: string | null, form: BottleForm, confirmDuplicate = false) =>
+    requestJson<{ bottle: AdminBottle }>(id ? 'PUT' : 'POST', id ? `${base}/bottles/${id}` : `${base}/bottles`, {
+      ...form,
+      confirm_duplicate: confirmDuplicate,
+    }),
+  archive: (id: string) => requestJson<{ bottle: Row }>('POST', `${base}/bottles/${id}/archive`),
+  restore: (id: string, undo = false) => requestJson<{ bottle: Row }>('POST', `${base}/bottles/${id}/restore`, { undo }),
+  impact: (id: string) =>
+    requestJson<{ impact: { name: string; onCard: boolean; ratings: number; acquisitions: number; photos: number; sources: number } }>(
+      'GET',
+      `${base}/bottles/${id}/deletion-impact`,
+    ),
+  destroy: (id: string, confirmName: string) => requestJson('DELETE', `${base}/bottles/${id}`, { confirm_name: confirmName }),
+  removePhoto: (id: string) => requestJson<{ bottle: AdminBottle }>('DELETE', `${base}/bottles/${id}/photo`),
+  rating: (id: string, body: unknown, ratingId?: number) =>
+    requestJson<{ bottle: AdminBottle }>(ratingId ? 'PUT' : 'POST', `${base}/bottles/${id}/ratings${ratingId ? `/${ratingId}` : ''}`, body),
+  deleteRating: (id: string, ratingId: number) => requestJson<{ bottle: AdminBottle }>('DELETE', `${base}/bottles/${id}/ratings/${ratingId}`),
+  ownerNote: (id: string, body: unknown) => requestJson<{ bottle: AdminBottle }>('PUT', `${base}/bottles/${id}/owner-note`, body),
+  acquisition: (id: string, body: unknown) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/acquisitions`, body),
+  deleteAcquisition: (id: string, acqId: number) => requestJson<{ bottle: AdminBottle }>('DELETE', `${base}/bottles/${id}/acquisitions/${acqId}`),
+  bulk: (body: unknown) => requestJson<{ changed: number }>('POST', `${base}/bulk`, body),
+  duplicates: (body: unknown) => requestJson<Duplicates>('POST', `${base}/duplicates`, body),
+  meta: () => requestJson<Meta>('GET', `${base}/meta`),
+  settings: () => requestJson<{ settings: Record<string, boolean> }>('GET', `${base}/settings`),
+  saveSettings: (body: Record<string, boolean>) => requestJson<{ settings: Record<string, boolean> }>('PUT', `${base}/settings`, body),
+  preview: () => requestJson<Catalog>('GET', `${base}/preview`),
+  addCategory: (label: string, parent: string | null) => requestJson<Meta>('POST', `${base}/categories`, { label, parent }),
+  renameCategory: (key: string, label: string) => requestJson<Meta>('PUT', `${base}/categories/${key}`, { label }),
+  deleteCategory: (key: string) => requestJson<Meta>('DELETE', `${base}/categories/${key}`),
+  updateTag: (id: number, body: unknown) => requestJson<Meta>('PUT', `${base}/tags/${id}`, body),
+  deleteTag: (id: number) => requestJson<Meta>('DELETE', `${base}/tags/${id}`),
+  addSynonym: (id: number, term: string) => requestJson<Meta>('POST', `${base}/tags/${id}/synonyms`, { term }),
+  deleteSynonym: (id: number) => requestJson<Meta>('DELETE', `${base}/synonyms/${id}`),
+};
+
+/** Envoi de la photo (multipart) : l'original reste privé, l'image publiable est recadrée en 4:5. */
+export async function uploadPhoto(id: string, file: File): Promise<AdminBottle> {
+  const body = new FormData();
+  body.append('photo', file);
+  const response = await fetch(`${base}/bottles/${id}/photo`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      Accept: 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+      'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
+    },
+    body,
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new HttpError(response.status, null, data);
+  }
+  return ((await response.json()) as { bottle: AdminBottle }).bottle;
+}
+
+/** Message lisible ; 423 = confirmation récente exigée (renvoi vers la page de confirmation). */
+export function explain(e: unknown): string {
+  if (e instanceof HttpError) {
+    if (e.status === 423) {
+      window.location.assign(`/gestion/confirmer?retour=${encodeURIComponent(location.pathname)}`);
+      return 'Confirmation requise…';
+    }
+    if (e.status === 422) {
+      const errors = e.body.errors as Record<string, string[]> | undefined;
+      const first = errors ? Object.values(errors)[0]?.[0] : undefined;
+      return first ?? (typeof e.body.message === 'string' ? e.body.message : 'Certaines valeurs sont invalides.');
+    }
+    if (e.status === 409) return 'Une référence identique existe déjà.';
+  }
+  return 'L’action a échoué. Rechargez la page et réessayez.';
+}

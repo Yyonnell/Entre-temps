@@ -1,0 +1,157 @@
+import { expect, test, type Page } from '@playwright/test';
+import { artisan } from './support';
+
+/** Mission 1b-A : carte (recherche, filtres, affichage) et fiche (R1, R2, R3, R5, R6, R13). */
+
+async function openCard(page: Page, label: string) {
+  await page.goto(artisan('card:link', label).replace(/^https?:\/\/[^/]+/, ''));
+  await expect(page.locator('article.bottle')).toHaveCount(8);
+}
+
+function setStatus(name: string, status: 'available' | 'finished') {
+  artisan('tinker', `--execute=App\\Models\\Bottle::where('name', '${name}')->update(['status' => '${status}']);`);
+}
+
+/** Capture d'écran une fois les images (photos, pictogrammes) chargées. */
+async function shot(page: Page, name: string) {
+  await page.waitForFunction(() => [...document.images].every((i) => i.complete));
+  await page.screenshot({ path: `storage/e2e-results/${name}-${test.info().project.name}.png` });
+}
+
+test('recherche locale : accents, fautes et négation (R2)', async ({ page }) => {
+  await openCard(page, 'E2E recherche');
+  const search = page.getByRole('searchbox');
+
+  await search.fill('jamaique');
+  await expect(page.locator('article.bottle')).toHaveCount(1);
+  await expect(page.locator('article.bottle')).toContainText('Port Royal');
+
+  await search.fill('reposdao');
+  await expect(page.locator('article.bottle')).toContainText('Casa Azur');
+
+  // Tourbé ≠ fumé : le mezcal fumé n'est pas tourbé ; Kumo (légèrement tourbé) est exclu de « sans tourbe ».
+  await search.fill('tourbé');
+  await expect(page.locator('article.bottle')).toHaveCount(1);
+  await expect(page.locator('article.bottle')).toContainText('Kumo Harmony');
+  await search.fill('whisky sans tourbe');
+  await expect(page.locator('article.bottle')).toHaveCount(1);
+  await expect(page.locator('article.bottle')).toContainText('Glen d’Or');
+
+  await search.fill('introuvable');
+  await expect(page.getByText('Aucune référence ne correspond')).toBeVisible();
+  await page.getByRole('button', { name: 'Tout afficher' }).click();
+  await expect(page.locator('article.bottle')).toHaveCount(8);
+});
+
+test('catégories présentes, « Affiner » et affichage en liste mémorisé', async ({ page }) => {
+  await openCard(page, 'E2E filtres');
+  const options = await page.getByRole('combobox', { name: 'Catégorie' }).locator('option').allTextContents();
+  expect(options).toEqual(['Toutes catégories', 'Whisky', 'Rhum', 'Gin', 'Cognac', 'Tequila', 'Mezcal']);
+
+  await page.getByRole('combobox', { name: 'Catégorie' }).selectOption('whisky');
+  await expect(page.locator('article.bottle')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Affiner' }).click();
+  await page.getByRole('button', { name: 'Japon', exact: true }).click();
+  await expect(page.locator('article.bottle')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /Affiner\s*1/ })).toBeVisible();
+  await shot(page, 'carte-affiner');
+  await page.getByRole('button', { name: 'Effacer les filtres' }).click();
+  await expect(page.locator('article.bottle')).toHaveCount(2);
+
+  await page.getByRole('button', { name: /Liste/ }).click();
+  await expect(page.locator('.card-list')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.card-list article.bottle')).toHaveCount(8);
+  await shot(page, 'carte-liste');
+  await page.getByRole('button', { name: /Galerie/ }).click();
+});
+
+test('fiche : ordre des sections, navigation sans boucle, retour sans perte (R5, R6)', async ({ page }) => {
+  await openCard(page, 'E2E fiche');
+  await page.getByRole('searchbox').fill('whisky');
+  await expect(page.locator('article.bottle')).toHaveCount(2);
+  await page.locator('article.bottle', { hasText: 'Glen d’Or' }).getByRole('button').click();
+
+  const fiche = page.getByRole('dialog');
+  await expect(fiche.getByRole('heading', { name: 'Glen d’Or 18 ans' })).toBeVisible();
+  expect(page.url()).toContain('fiche=');
+  await expect(fiche.locator('.fiche-count')).toHaveText('1 / 2');
+  await expect(fiche.getByRole('button', { name: 'Fiche précédente' })).toBeDisabled();
+
+  const order = await fiche.locator('[data-section]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')));
+  expect(order).toEqual(['identite', 'signature', 'degustation', 'histoire', 'profil', 'details', 'avis']);
+
+  // Estimations signalées, absent affiché, avis externe distinct.
+  await expect(fiche.locator('.estimated').first()).toBeVisible();
+  await expect(fiche.getByRole('meter', { name: 'Fumé' })).toHaveAttribute('aria-valuetext', 'Absent');
+  await expect(fiche.getByText('88 / 100')).toBeVisible();
+
+  // Aucun bouton inactif ou factice : « Comparer » existe depuis 1b-C et fonctionne (comparateur.spec.ts).
+  await expect(fiche.getByRole('button', { name: '⇄ Comparer' })).toBeEnabled();
+  for (const name of ['Favori', 'Partager', 'Me conseiller', 'M’aider à choisir']) {
+    await expect(page.getByRole('button', { name })).toHaveCount(0);
+  }
+  await shot(page, 'fiche');
+
+  // Clavier : suivante, puis plus rien après la dernière (pas de boucle).
+  await page.keyboard.press('ArrowRight');
+  await expect(fiche.getByRole('heading', { name: 'Kumo Harmony' })).toBeVisible();
+  await expect(fiche.locator('.fiche-count')).toHaveText('2 / 2');
+  await page.keyboard.press('ArrowRight');
+  await expect(fiche.getByRole('heading', { name: 'Kumo Harmony' })).toBeVisible();
+
+  // Section « Détails techniques » repliée par défaut, caractéristiques du type.
+  await fiche.getByText('Détails techniques et sources').click();
+  await expect(fiche.getByText('Légèrement tourbé')).toBeVisible();
+
+  // Retour : la recherche est conservée et l'URL nettoyée.
+  await page.keyboard.press('Escape');
+  await expect(fiche).toHaveCount(0);
+  expect(page.url()).not.toContain('fiche=');
+  await expect(page.getByRole('searchbox')).toHaveValue('whisky');
+  await expect(page.locator('article.bottle')).toHaveCount(2);
+
+  // Dernières fiches consultées : identifiants seulement sur l'appareil.
+  await page.getByRole('searchbox').fill('');
+  await expect(page.getByRole('heading', { name: 'Consultées récemment' })).toBeVisible();
+  const stored = await page.evaluate(() => localStorage.getItem('et.carte.recentes') ?? '');
+  expect(stored).not.toContain('Glen');
+});
+
+test('bouton « retour » du navigateur ferme la fiche, lien direct vers une fiche', async ({ page }) => {
+  await openCard(page, 'E2E retour');
+  await page.locator('article.bottle').first().getByRole('button').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  const url = page.url();
+  await page.goBack();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.goto(url.replace(/^https?:\/\/[^/]+/, ''));
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
+test('une référence archivée pendant la session disparaît au retour au premier plan (R3)', async ({ page }) => {
+  await openCard(page, 'E2E archivage');
+  await page.locator('article.bottle', { hasText: 'Sylve Botanique' }).getByRole('button').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+
+  setStatus('Sylve Botanique', 'finished');
+  try {
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByText('Cette référence n’est plus à la carte.')).toBeVisible();
+    await expect(page.locator('article.bottle')).toHaveCount(7);
+    await expect(page.getByRole('combobox', { name: 'Catégorie' }).locator('option', { hasText: 'Gin' })).toHaveCount(0);
+  } finally {
+    setStatus('Sylve Botanique', 'available');
+  }
+});
+
+test('accès révoqué pendant la session : écran « accès expiré », plus aucune donnée affichée', async ({ page }) => {
+  await openCard(page, 'E2E accès retiré');
+  await page.context().clearCookies();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('heading', { name: 'Accès expiré' })).toBeVisible();
+  await expect(page.locator('article.bottle')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('et.carte.recentes'))).toBeNull();
+});
