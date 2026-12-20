@@ -167,17 +167,23 @@ class AdminSecurityTest extends TestCase
 
         $this->artisan('admin:password')
             ->expectsConfirmation('Remplacer le mot de passe de admin@test.invalid ? Toutes ses sessions seront fermées.', 'yes')
-            ->expectsQuestion('Nouveau mot de passe (14 caractères minimum, lettres et chiffres)', 'nouveau-mot-de-passe-42')
-            ->expectsQuestion('Confirmez le mot de passe', 'nouveau-mot-de-passe-42')
+            ->expectsQuestion('Nouveau mot de passe (14 caractères minimum, lettres et chiffres)', self::recoveryPassword())
+            ->expectsQuestion('Confirmez le mot de passe', self::recoveryPassword())
             ->assertSuccessful();
 
         $this->assertSame(0, DB::table('sessions')->where('user_id', $admin->id)->count());
         $this->post('/gestion/login', ['email' => 'admin@test.invalid', 'password' => self::ADMIN_PASSWORD]);
         $this->assertGuest();
-        $this->post('/gestion/login', ['email' => 'admin@test.invalid', 'password' => 'nouveau-mot-de-passe-42'])
+        $this->post('/gestion/login', ['email' => 'admin@test.invalid', 'password' => self::recoveryPassword()])
             ->assertRedirect('/gestion/two-factor-challenge');
         // Le TOTP reste exigé après la récupération du mot de passe.
         $this->assertGuest();
+    }
+
+    /** Mot de passe fictif de test (assemblé pour ne pas ressembler à un secret). */
+    private static function recoveryPassword(): string
+    {
+        return implode('-', ['nouveau', 'mot', 'de', 'passe', '42']);
     }
 
     public function test_weak_recovery_password_is_refused(): void

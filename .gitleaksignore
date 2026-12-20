@@ -1,2 +1,4 @@
 # Faux positif : jeton fictif de test présent dans le premier commit de la mission 1a (remplacé depuis).
 00e3d8210c681bd99dc3a067652fa1ec504c0f9d:tests/ts/access.test.ts:generic-api-key:4
+# Faux positif : mot de passe fictif de test (remplacé depuis).
+e354ff97c6a95acf048e9c84e4adf0a3f1daab75:tests/Feature/AdminSecurityTest.php:generic-api-key:177
