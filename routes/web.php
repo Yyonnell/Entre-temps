@@ -9,6 +9,7 @@ use App\Http\Controllers\Gestion\Collection\BottleController;
 use App\Http\Controllers\Gestion\Collection\BulkController;
 use App\Http\Controllers\Gestion\Collection\OwnerDataController;
 use App\Http\Controllers\Gestion\Collection\ReferenceController;
+use App\Http\Controllers\Gestion\ImportController;
 use App\Http\Controllers\MediaController;
 use Illuminate\Support\Facades\Route;
 
@@ -36,9 +37,10 @@ require __DIR__.'/gestion-auth.php';
 
 Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(function () {
     Route::get('/{page?}', AdminPageController::class)
-        ->where('page', 'acces|collection|plus')
+        ->where('page', 'acces|collection|plus|imports')
         ->middleware('no-store')
         ->name('gestion');
+    Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
 
     Route::prefix('api')->middleware('no-store')->group(function () {
         // Collection (sous-lot 1b-B). Toutes les routes : administrateur avec TOTP confirmé.
@@ -74,6 +76,19 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::delete('tags/{tag}', [ReferenceController::class, 'destroyTag']);
             Route::post('tags/{tag}/synonyms', [ReferenceController::class, 'storeSynonym']);
             Route::delete('synonyms/{synonym}', [ReferenceController::class, 'destroySynonym']);
+        });
+
+        // Imports (lot 1c-2) : appliquer et annuler exigent une confirmation récente.
+        Route::prefix('imports')->group(function () {
+            Route::get('/', [ImportController::class, 'index']);
+            Route::post('/', [ImportController::class, 'store']);
+            Route::get('{batch}', [ImportController::class, 'show']);
+            Route::delete('{batch}', [ImportController::class, 'destroy']);
+            Route::get('{batch}/items/{record}/media/{media}', [ImportController::class, 'media']);
+            Route::put('{batch}/items/{record}', [ImportController::class, 'update']);
+            Route::post('{batch}/apply', [ImportController::class, 'apply'])->middleware('password.confirm');
+            Route::get('{batch}/revert', [ImportController::class, 'revertPreview']);
+            Route::post('{batch}/revert', [ImportController::class, 'revert'])->middleware('password.confirm');
         });
 
         Route::get('card-links', [CardLinkController::class, 'index']);

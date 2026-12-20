@@ -23,7 +23,7 @@ class RecentAuthController extends Controller
     {
         // Retour vers l'écran d'origine après confirmation (chemin interne /gestion/… seulement).
         $back = (string) $request->query('retour', '');
-        if (preg_match('#^/gestion/(collection|plus|acces)(/[A-Za-z0-9-]*)?$#', $back)) {
+        if (preg_match('#^/gestion/(collection|plus|acces|imports)(/[A-Za-z0-9-]*)?$#', $back)) {
             $request->session()->put('url.intended', $back);
         }
 

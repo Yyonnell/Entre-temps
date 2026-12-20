@@ -4,13 +4,17 @@ import logo from '../../images/marque/logo-horizontal-C.svg';
 import { AccessPage } from './AccessPage';
 import { CollectionPage } from './collection/CollectionPage';
 import { PlusPage } from './collection/PlusPage';
+import { ImportsPage } from './imports/ImportsPage';
 import { navigate, usePath } from './router';
+
+const UUID = /^\/gestion\/imports\/([0-9a-f-]{36})$/i;
+const importLot = (path: string) => UUID.exec(path)?.[1] ?? null;
 
 /** Navigation : Collection et Plus seulement (Achats et Dégustations arriveront avec leurs lots). */
 function App({ logoutUrl }: { logoutUrl: string }) {
   const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
   const path = usePath();
-  const section = path.startsWith('/gestion/plus') || path.startsWith('/gestion/acces') ? 'plus' : 'collection';
+  const section = path.startsWith('/gestion/plus') || path.startsWith('/gestion/acces') || path.startsWith('/gestion/imports') ? 'plus' : 'collection';
 
   const link = (to: string, label: string, active: boolean) => (
     <a
@@ -39,7 +43,9 @@ function App({ logoutUrl }: { logoutUrl: string }) {
         </form>
       </header>
       <main className="admin-wrap">
-        {path.startsWith('/gestion/acces') ? (
+        {path.startsWith('/gestion/imports') ? (
+          <ImportsPage lot={importLot(path)} />
+        ) : path.startsWith('/gestion/acces') ? (
           <>
             <p>
               <a href="/gestion/plus" onClick={(e) => (e.preventDefault(), navigate('/gestion/plus'))}>

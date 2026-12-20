@@ -9,6 +9,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -31,6 +32,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'two-factor-confirmed' => RequireConfirmedTwoFactor::class,
             'no-store' => NoStore::class,
         ]);
+        // TOTP vérifié avant la résolution des UUID : aucun indice d'existence sans double facteur.
+        $middleware->prependToPriorityList(SubstituteBindings::class, RequireConfirmedTwoFactor::class);
         $middleware->redirectGuestsTo(fn (Request $request) => $request->expectsJson() ? null : route('login'));
     })
     ->withExceptions(function (Exceptions $exceptions): void {
