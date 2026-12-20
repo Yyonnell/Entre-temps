@@ -8,7 +8,6 @@ interface CardLink {
   createdAt: string | null;
   revokedAt: string | null;
   sessions: number;
-  url: string | null;
 }
 
 const dateFormat = new Intl.DateTimeFormat('fr-CH', { dateStyle: 'medium', timeStyle: 'short' });
@@ -20,6 +19,8 @@ export function AccessPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [reloadKey, setReloadKey] = useState(0);
+  // URL complètes révélées après confirmation récente (jamais présentes dans la liste).
+  const [urls, setUrls] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -48,6 +49,16 @@ export function AccessPage() {
       setError('L’action a échoué. Rechargez la page et réessayez.');
     }
     setReloadKey((k) => k + 1);
+  };
+
+  const reveal = (link: CardLink) =>
+    act(async () => {
+      const data = await requestJson<{ url: string }>('GET', `/gestion/api/card-links/${link.id}/url`);
+      setUrls((current) => ({ ...current, [link.id]: data.url }));
+    });
+
+  const copy = (url: string) => {
+    void navigator.clipboard?.writeText(url).catch(() => setError('Copie impossible : sélectionnez l’adresse à la main.'));
   };
 
   const create = () => act(() => requestJson('POST', '/gestion/api/card-links', { label }));
@@ -94,9 +105,18 @@ export function AccessPage() {
           <p className="muted">
             {link.active ? 'Actif' : `Révoqué le ${fmt(link.revokedAt)}`} · créé le {fmt(link.createdAt)} · {link.sessions} session(s)
           </p>
-          {link.url && <p className="url" data-testid="card-link-url">{link.url}</p>}
+          {link.active && urls[link.id] && (
+            <p className="url" data-testid="card-link-url">
+              {urls[link.id]}
+            </p>
+          )}
           {link.active && (
             <div className="link-actions">
+              {urls[link.id] ? (
+                <button className="btn" type="button" onClick={() => copy(urls[link.id])}>Copier l’adresse</button>
+              ) : (
+                <button className="btn" type="button" onClick={() => void reveal(link)}>Afficher l’adresse</button>
+              )}
               <a className="btn" href={`/gestion/api/card-links/${link.id}/qr.svg`}>Télécharger le QR</a>
               <button className="btn" type="button" onClick={() => renew(link)}>Renouveler</button>
               <button className="btn btn-danger" type="button" onClick={() => revoke(link)}>Révoquer</button>

@@ -56,7 +56,9 @@ npx playwright test              # bout en bout (base entretemps_e2e, Chrome ins
 | `php artisan admin:password` | Mot de passe oublié : le remplace (console uniquement), ferme toutes les sessions |
 | `php artisan app:deploy-check …` | Garde-fou de déploiement (environnement, URL, base, chemin, clé) |
 | `php artisan app:backup-db <fichier.sql.gz>` | Sauvegarde vérifiée de la base (0600, empreinte SHA-256) |
+| `php artisan app:restore-db <fichier> --into=<base> --compare` | Essai de restauration dans une base distincte (`--live` : incident réel) |
 | `php artisan app:smoke` | Contrôle de fonctionnement en lecture seule |
+| `php artisan audit:prune` | Purge du journal de sécurité au-delà de `AUDIT_RETENTION_DAYS` (90 j) |
 | `php artisan card:link "<nom>"` | Crée un lien d’accès à la carte (secours) |
 | `php artisan app:assert-no-demo` | Échoue si des données de démonstration existent (à lancer en PRODUCTION) |
 | `php artisan cron:report` | Résultats du prototype WebCron |

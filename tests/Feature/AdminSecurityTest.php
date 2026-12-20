@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Services\CardAccess;
 use App\Support\AdminSessions;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -62,6 +63,28 @@ class AdminSecurityTest extends TestCase
 
         // La simple consultation de la liste reste possible.
         $this->actingAs($admin)->getJson('/gestion/api/card-links')->assertOk();
+    }
+
+    public function test_full_link_url_is_revealed_only_after_recent_confirmation(): void
+    {
+        $admin = $this->makeAdmin();
+        [$link, $token] = $this->newLink('QR du bar');
+
+        // Métadonnées consultables sans confirmation, jamais le jeton ni l'URL complète.
+        $list = $this->actingAs($admin)->getJson('/gestion/api/card-links')->assertOk();
+        $list->assertJsonPath('links.0.label', 'QR du bar')->assertJsonMissingPath('links.0.url');
+        $this->assertStringNotContainsString($token, (string) $list->getContent());
+
+        $this->actingAs($admin)->getJson("/gestion/api/card-links/{$link->uuid}/url")->assertStatus(423);
+
+        $this->withSession(['auth.password_confirmed_at' => time()]);
+        $this->actingAs($admin)->getJson("/gestion/api/card-links/{$link->uuid}/url")
+            ->assertOk()->assertHeader('Cache-Control', 'max-age=0, no-store, private')
+            ->assertJsonPath('url', rtrim((string) config('app.url'), '/').'/#acces='.$token);
+        $this->assertDatabaseHas('audit_log', ['action' => 'card_link.url_revealed', 'target_id' => $link->uuid]);
+
+        app(CardAccess::class)->revoke($link);
+        $this->actingAs($admin)->getJson("/gestion/api/card-links/{$link->uuid}/url")->assertNotFound();
     }
 
     public function test_confirmation_requires_password_and_totp_and_expires(): void

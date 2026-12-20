@@ -66,3 +66,17 @@ Chaque demande de la revue est reprise ci-dessous, avec la correction apportée 
 
 - Essais WebCron, déploiement réel sur TEST Infomaniak (dont la présence de `mariadb-dump` et d'Argon2id sur l'offre), tests sur smartphones physiques.
 - Durée de conservation du journal `audit_log` à fixer (proposition : 12 mois, avec une purge automatique).
+
+---
+
+## Seconde revue de ChatGPT : ajustements finaux
+
+| Demande | Correction | Preuve |
+|---|---|---|
+| L'URL complète des liens actifs est visible sans confirmation récente | La liste (`CardLinkController::index`) ne renvoie plus que les métadonnées : nom, état, dates, nombre de sessions. L'adresse complète, qui contient le jeton, n'est donnée que par `GET /gestion/api/card-links/{id}/url`, derrière la confirmation récente. Chaque révélation est journalisée (`card_link.url_revealed`). Dans l'interface, un bouton « Afficher l'adresse », puis « Copier l'adresse », renvoie vers la confirmation si elle est nécessaire. | `test_full_link_url_is_revealed_only_after_recent_confirmation` ; E2E T6 et T7 adaptés. |
+| Durée du cookie invité lors des requêtes médias | `MediaController` réémet le cookie avec la nouvelle échéance quand la session vient d'être prolongée, comme l'API. | `test_media_requests_renew_the_cookie_with_the_session`. |
+| Conservation du journal de sécurité | Durée configurable (`AUDIT_RETENTION_DAYS`, 90 jours par défaut). Purge automatique quotidienne par la commande `audit:prune`, planifiée et aussi déclenchée par le WebCron au plus une fois par 24 h, l'hébergement web n'ayant pas de cron système. | `test_security_journal_is_kept_90_days_by_default_then_purged`, `test_webcron_triggers_the_daily_purge_at_most_once_a_day`. |
+| Essai réel de restauration avant le déploiement TEST | Nouvelle commande `app:restore-db` : vérification de l'empreinte, restauration dans une base d'essai distincte, comparaison table par table. Pour un incident réel, l'option `--live` demande une confirmation et prend une sauvegarde de sécurité. La procédure est ajoutée à `docs/deploiement.md` comme préalable obligatoire au premier déploiement réel. | Essai local réel : 23 tables identiques. `test_restore_trial_reproduces_the_backup_in_a_separate_database`, exécuté aussi en CI avec une base d'essai dédiée. |
+| Premier déploiement échoué sans version antérieure | Le repli vise la dernière version **validée**. S'il n'y en a aucune, le lien `current` est supprimé (site retiré, sans état défaillant), la version est conservée pour le diagnostic et l'opération est journalisée. | Simulation : premier déploiement en échec puis site retiré, déploiement suivant réussi, échec suivant puis repli sur la version validée. |
+
+**Résultats locaux :** PHPUnit 74/74, Vitest 3/3, Playwright 24 réussis et 6 ignorés, Pint, ESLint et tsc OK.

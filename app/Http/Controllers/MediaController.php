@@ -41,11 +41,20 @@ class MediaController extends Controller
         $disk = Storage::disk('local');
         abort_unless($disk->exists($media->path), 404);
 
-        return response()->file($disk->path($media->path), [
+        $response = response()->file($disk->path($media->path), [
             'Content-Type' => $media->mime,
             'Cache-Control' => 'private, no-store, max-age=0',
             'X-Content-Type-Options' => 'nosniff',
             'Content-Disposition' => 'inline',
         ]);
+
+        // Même règle que l'API : si la session vient d'être prolongée, le cookie suit.
+        if (isset($session) && $session->wasExtended) {
+            $response->headers->setCookie(
+                $this->access->cookieFor((string) $request->cookie(config('entretemps.card_cookie')), $session),
+            );
+        }
+
+        return $response;
     }
 }

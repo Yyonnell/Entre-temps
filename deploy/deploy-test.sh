@@ -16,7 +16,8 @@
 #   5. php artisan app:deploy-check : APP_ENV, APP_URL, base réellement connectée, chemin ;
 #   6. sauvegarde vérifiée de la base (app:backup-db) ;
 #   7. migrations additives, mise en cache, bascule atomique ;
-#   8. contrôle /up et app:smoke ; en cas d'échec, retour automatique à la version précédente.
+#   8. contrôle /up et app:smoke ; en cas d'échec, retour automatique à la dernière version
+#      validée ou, s'il n'y en a aucune (premier déploiement), retrait du site.
 # Une version n'est inscrite dans releases/BONNES qu'après ces contrôles réussis :
 # le retour arrière ne cible que ces versions.
 set -euo pipefail
@@ -48,15 +49,27 @@ php artisan migrate --force
 php artisan config:cache && php artisan route:cache && php artisan view:cache
 trap - ERR
 
-PREVIOUS="$(readlink -f "$BASE/current" 2>/dev/null || true)"
+# Version de repli : la dernière version validée encore présente (jamais une version non validée).
+PREVIOUS=""
+if [[ -f "$BASE/releases/BONNES" ]]; then
+  PREVIOUS="$(tac "$BASE/releases/BONNES" | while read -r r; do [[ -d "$BASE/releases/$r" ]] && { echo "$r"; break; }; done || true)"
+fi
+
 switch_to "$DIR"
 if ! health_check; then
   echo "Contrôle après bascule en échec." >&2
-  if [[ -n "$PREVIOUS" && -d "$PREVIOUS" ]]; then
-    switch_to "$PREVIOUS"
-    echo "Retour automatique à $(basename "$PREVIOUS")." >&2
+  if [[ -n "$PREVIOUS" ]]; then
+    switch_to "$BASE/releases/$PREVIOUS"
+    echo "Retour automatique à $PREVIOUS (dernière version validée)." >&2
+    journal "déploiement $RELEASE échoué au contrôle, retour à $PREVIOUS"
+  else
+    # Premier déploiement : aucune version validée vers laquelle revenir.
+    # Le site est retiré (lien current supprimé) plutôt que laissé dans un état défaillant.
+    rm -f "$BASE/current"
+    echo "Aucune version validée antérieure : site retiré (lien current supprimé)." >&2
+    echo "Diagnostic : $DIR/storage/logs (version conservée) ; corriger puis redéployer." >&2
+    journal "premier déploiement $RELEASE échoué au contrôle, aucun repli possible, site retiré"
   fi
-  journal "déploiement $RELEASE échoué au contrôle, retour à $(basename "${PREVIOUS:-aucune}")"
   exit 1
 fi
 
