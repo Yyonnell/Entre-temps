@@ -262,6 +262,63 @@ class ExportRestoreTest extends TestCase
         $this->assertFalse($report['complete']);
     }
 
+    /** Exporteur dont la liste de fichiers change entre le contrôle préalable et l'écriture. */
+    private function shifting(array $first, array $then): Exporter
+    {
+        return new class($first, $then) extends Exporter
+        {
+            private int $calls = 0;
+
+            public function __construct(private array $first, private array $then)
+            {
+                parent::__construct();
+            }
+
+            protected function files(): array
+            {
+                $files = parent::files();
+
+                return array_values(array_merge($files, $this->calls++ === 0 ? $this->first : $this->then));
+            }
+        };
+    }
+
+    /** @return array{0: bool, 1: list<string>} complet ? et fichiers manquants, lus dans le manifeste */
+    private function manifestOf(string $path): array
+    {
+        $zip = new ZipArchive;
+        $zip->open($path);
+        $zip->setPassword(self::PASSWORD);
+        $m = json_decode((string) $zip->getFromName('manifeste.json'), true);
+        $zip->close();
+
+        return [$m['complete'], $m['missing_files']];
+    }
+
+    public function test_a_file_vanishing_during_the_export_is_refused_or_named_incomplete_like_its_manifest(): void
+    {
+        // Disparu pendant l'écriture, sans autorisation : refus, aucune archive laissée.
+        try {
+            $this->shifting([], ['media/fantome.webp'])->create(self::PASSWORD, $this->tmp.'/exports');
+            $this->fail('Archive devenue incomplète acceptée.');
+        } catch (IncompleteExport $e) {
+            $this->assertSame(['media/fantome.webp'], $e->missing);
+        }
+        $this->assertSame([], array_values(array_diff(scandir($this->tmp.'/exports'), ['.', '..'])));
+
+        // Avec autorisation : nom « incomplet » et manifeste concordants.
+        $r = $this->shifting([], ['media/fantome.webp'])->create(self::PASSWORD, $this->tmp.'/exports', true);
+        $this->assertStringContainsString('-incomplet-', basename($r['path']));
+        $this->assertSame([false, ['media/fantome.webp']], $this->manifestOf($r['path']));
+
+        // Manquant au contrôle mais présent à l'écriture : l'archive est complète et nommée comme telle.
+        $r = $this->shifting(['media/fantome.webp'], [])->create(self::PASSWORD, $this->tmp.'/exports', true);
+        $this->assertTrue($r['complete']);
+        $this->assertStringNotContainsString('incomplet', basename($r['path']));
+        $this->assertSame([true, []], $this->manifestOf($r['path']));
+        $this->assertSame([], glob($this->tmp.'/exports/.export-en-cours-*') ?: []);
+    }
+
     public function test_trial_files_directory_is_isolated_from_current_storage_and_symlinks(): void
     {
         $refused = [

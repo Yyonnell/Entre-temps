@@ -69,13 +69,24 @@ class Exporter
             if ($missing && ! $allowIncomplete) {
                 throw new IncompleteExport($missing);
             }
-            $prefix = $directory.'/entretemps-export-'.($missing ? 'incomplet-' : '').now()->format('Ymd-His');
-            $path = $prefix.'.zip';
-            for ($i = 2; file_exists($path); $i++) {
-                $path = "{$prefix}-{$i}.zip";
-            }
+            // Écriture sous un nom provisoire (jamais listé) : le nom définitif suit le manifeste écrit.
+            $path = $directory.'/.export-en-cours-'.bin2hex(random_bytes(8)).'.zip';
             $result = $this->write($path, $password);
+            // Un fichier a pu disparaître pendant l'écriture : le résultat fait foi, pas le contrôle préalable.
+            if (! $result['complete'] && ! $allowIncomplete) {
+                throw new IncompleteExport($result['missing']);
+            }
             $this->verify($path, $password);
+
+            $prefix = $directory.'/entretemps-export-'.($result['complete'] ? '' : 'incomplet-').now()->format('Ymd-His');
+            $final = $prefix.'.zip';
+            for ($i = 2; file_exists($final); $i++) {
+                $final = "{$prefix}-{$i}.zip";
+            }
+            if (! rename($path, $final)) {
+                throw new RuntimeException('Archive d’export impossible à nommer.');
+            }
+            $path = $final;
         } catch (\Throwable $e) {
             if ($path !== null) {
                 @unlink($path);
@@ -179,7 +190,7 @@ class Exporter
      *
      * @return list<string> chemins relatifs au disque privé
      */
-    private function files(): array
+    protected function files(): array
     {
         $paths = $this->db->table('media')->orderBy('path')->distinct()->pluck('path')
             ->map(fn ($p) => ltrim((string) $p, '/'))
