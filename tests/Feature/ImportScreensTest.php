@@ -80,6 +80,14 @@ class ImportScreensTest extends TestCase
             ->json('batch.id');
     }
 
+    /** Corps d'application tel que l'écran l'envoie : fiches et empreintes de revue. */
+    private function body(string $batch, array $records, array $extra = []): array
+    {
+        $items = collect($this->actingAs($this->admin)->getJson("/gestion/api/imports/{$batch}")->json('items'))->keyBy('recordId');
+
+        return ['records' => $records, 'tokens' => collect($records)->mapWithKeys(fn ($r) => [$r => $items[$r]['reviewToken']])->all()] + $extra;
+    }
+
     private function confirmed(): static
     {
         return $this->actingAs($this->admin)->withSession(['auth.password_confirmed_at' => time()]);
@@ -96,6 +104,8 @@ class ImportScreensTest extends TestCase
             ['DELETE', "/gestion/api/imports/{$u}"],
             ['GET', "/gestion/api/imports/{$u}/items/x/media/m1"],
             ['PUT', "/gestion/api/imports/{$u}/items/x"],
+            ['PUT', "/gestion/api/imports/{$u}/items/x/target"],
+            ['POST', "/gestion/api/imports/{$u}/refresh"],
             ['POST', "/gestion/api/imports/{$u}/apply"],
             ['GET', "/gestion/api/imports/{$u}/revert"],
             ['POST', "/gestion/api/imports/{$u}/revert"],
@@ -178,7 +188,7 @@ class ImportScreensTest extends TestCase
     public function test_apply_and_revert_need_a_recent_confirmation(): void
     {
         $id = $this->upload();
-        $body = ['records' => [self::VAL], 'approve_media' => [], 'publish' => true];
+        $body = $this->body($id, [self::VAL], ['approve_media' => [], 'publish' => true]);
 
         $this->actingAs($this->admin)->postJson("/gestion/api/imports/{$id}/apply", $body)->assertStatus(423);
         $this->assertSame(0, Bottle::query()->count());
@@ -204,7 +214,7 @@ class ImportScreensTest extends TestCase
     public function test_notes_are_listed_without_private_values_in_the_review(): void
     {
         $catalogue = $this->upload();
-        $this->confirmed()->postJson("/gestion/api/imports/{$catalogue}/apply", ['records' => [self::VAL]])->assertOk();
+        $this->confirmed()->postJson("/gestion/api/imports/{$catalogue}/apply", $this->body($catalogue, [self::VAL]))->assertOk();
         $notes = $this->upload(self::NOTES);
 
         $item = collect($this->actingAs($this->admin)->getJson("/gestion/api/imports/{$notes}")->json('items'))->first();
@@ -223,7 +233,7 @@ class ImportScreensTest extends TestCase
         $this->assertSame(0, ImportBatch::query()->count());
 
         $applied = $this->upload();
-        $this->confirmed()->postJson("/gestion/api/imports/{$applied}/apply", ['records' => [self::VAL]])->assertOk();
+        $this->confirmed()->postJson("/gestion/api/imports/{$applied}/apply", $this->body($applied, [self::VAL]))->assertOk();
         $this->actingAs($this->admin)->deleteJson("/gestion/api/imports/{$applied}")->assertStatus(409);
     }
 
@@ -232,5 +242,45 @@ class ImportScreensTest extends TestCase
         $back = '/gestion/imports/00000000-0000-4000-8000-000000000000';
         $this->actingAs($this->admin)->get('/gestion/confirmer?retour='.urlencode($back))->assertOk()
             ->assertSessionHas('url.intended', $back);
+    }
+
+    public function test_apply_requires_the_review_tokens(): void
+    {
+        $id = $this->upload();
+        $this->confirmed()->postJson("/gestion/api/imports/{$id}/apply", ['records' => [self::VAL]])->assertUnprocessable();
+        $this->confirmed()->postJson("/gestion/api/imports/{$id}/apply", ['records' => [self::VAL], 'tokens' => [self::VAL => str_repeat('0', 64)]])
+            ->assertOk()->assertJsonPath('result.applied', []);
+        $this->assertSame(0, Bottle::query()->count());
+    }
+
+    public function test_target_is_chosen_among_matches_only_and_notes_can_be_reanalysed(): void
+    {
+        $notes = $this->upload(self::NOTES);
+        $catalogue = $this->upload();
+        $this->confirmed()->postJson("/gestion/api/imports/{$catalogue}/apply", $this->body($catalogue, [self::VAL]))->assertOk();
+        $this->actingAs($this->admin)->postJson("/gestion/api/imports/{$notes}/refresh")->assertOk()->assertJsonPath('counts.pending', 1);
+
+        $again = $this->upload();
+        $bottle = Bottle::query()->firstOrFail();
+        $url = "/gestion/api/imports/{$again}/items/".self::VAL.'/target';
+        $this->actingAs($this->admin)->putJson($url, ['bottle' => '00000000-0000-4000-8000-000000000000'])->assertUnprocessable();
+        $this->actingAs($this->admin)->putJson($url, ['bottle' => $bottle->uuid])->assertOk()
+            ->assertJsonPath('item.decision', 'update')->assertJsonPath('item.chosenTarget', $bottle->uuid);
+    }
+
+    public function test_an_imported_visual_can_be_approved_later_in_the_collection(): void
+    {
+        $id = $this->upload();
+        $this->confirmed()->postJson("/gestion/api/imports/{$id}/apply", $this->body($id, [self::VAL]))->assertOk();
+        $bottle = Bottle::query()->firstOrFail();
+        $bottle->media()->where('kind', 'harmonized')->update(['guest_visible' => false, 'needs_owner_review' => true, 'is_primary' => false]);
+        $media = $bottle->media()->where('kind', 'harmonized')->first();
+
+        $this->actingAs($this->admin)->getJson("/gestion/api/collection/bottles/{$bottle->uuid}")
+            ->assertJsonPath('bottle.photos.1.needsReview', true);
+        $this->actingAs($this->admin)->postJson("/gestion/api/collection/bottles/{$bottle->uuid}/visuals/{$media->uuid}/approve")->assertOk();
+        $this->assertSame(0, $bottle->media()->where('needs_owner_review', true)->count());
+        $this->assertSame(3, $bottle->media()->where('kind', 'harmonized')->where('guest_visible', true)->count());
+        $this->actingAs($this->admin)->postJson("/gestion/api/collection/bottles/{$bottle->uuid}/visuals/{$media->uuid}/approve")->assertNotFound();
     }
 }

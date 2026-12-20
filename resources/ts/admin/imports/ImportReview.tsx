@@ -12,6 +12,7 @@ import {
   type Group,
   type Item,
   type ItemMedia,
+  type Match,
   type RevertPlan,
 } from './api';
 
@@ -110,8 +111,30 @@ export function ImportReview({ id, onBack }: { id: string; onBack: () => void })
   const approvedCount = chosen.reduce((n, i) => n + (review.approved[i.recordId]?.length ?? 0), 0);
   const set = (patch: Partial<Review>) => setReview((r) => ({ ...r, ...patch }));
 
-  const replaceItem = (next: Item) =>
-    setData((d) => (d ? { ...d, items: d.items.map((i) => (i.recordId === next.recordId ? next : i)) } : d));
+  // Fiche corrigée ou cible changée : les validations données sur l'ancienne version ne valent plus.
+  const replaceItem = (next: Item) => {
+    const rid = next.recordId;
+    const drop = <T,>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== rid));
+    setReview((r) => ({
+      ...r,
+      fields: drop(r.fields),
+      decisions: drop(r.decisions),
+      approved: drop(r.approved),
+      stories: r.stories.filter((x) => x !== rid),
+      external: r.external.filter((x) => x !== rid),
+    }));
+    setData((d) => (d ? { ...d, items: d.items.map((i) => (i.recordId === rid ? next : i)) } : d));
+  };
+
+  const reanalyse = async () => {
+    setError(null);
+    try {
+      await api.refresh(id);
+      await load();
+    } catch (e) {
+      setError(explain(e));
+    }
+  };
 
   const runApply = async () => {
     setBusy(true);
@@ -120,6 +143,7 @@ export function ImportReview({ id, onBack }: { id: string; onBack: () => void })
     const only = <T,>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).filter(([k]) => records.includes(k)));
     const body: ApplyBody = {
       records,
+      tokens: Object.fromEntries(chosen.map((i) => [i.recordId, i.reviewToken])),
       decisions: only(review.decisions),
       approve_media: only(review.approved),
       accept_fields: only(review.fields),
@@ -199,6 +223,11 @@ export function ImportReview({ id, onBack }: { id: string; onBack: () => void })
           {batch.revertible && (
             <button className="btn" type="button" onClick={() => void openRevert()}>
               Annuler cet import…
+            </button>
+          )}
+          {items.some((i) => ['pending', 'blocked', 'draft'].includes(i.status)) && batch.status !== 'reverted' && (
+            <button className="btn" type="button" onClick={() => void reanalyse()}>
+              Réanalyser les fiches en attente
             </button>
           )}
           {neverApplied && (
@@ -315,7 +344,7 @@ interface PanelProps {
 function ItemPanel({ batchId, kind, item, categories, review, set, position, onPrev, onNext, onRevised, applicable }: PanelProps) {
   const rid = item.recordId;
   const decision = review.decisions[rid] ?? item.decision;
-  const matches = item.matches ? [...item.matches.certain, ...item.matches.probable] : [];
+  const matches = item.matches ? [...item.matches.certain, ...item.matches.probable, ...item.matches.similar] : [];
   const harmonized = item.media.filter((m) => m.kind === 'harmonized');
   const byId = Object.fromEntries(item.media.map((m) => [m.id, m]));
   const approved = review.approved[rid] ?? [];
@@ -377,24 +406,7 @@ function ItemPanel({ batchId, kind, item, categories, review, set, position, onP
       {kind === 'catalogue' && harmonized.length === 0 && <p className="muted">Pas de visuel harmonisé : la photo d’origine reste privée.</p>}
 
       {kind === 'catalogue' && matches.length > 0 && !done && (
-        <section className="fiche-section" aria-labelledby="dups">
-          <h3 id="dups">Bouteille déjà présente ?</h3>
-          <ul className="plain-list">
-            {matches.map((m) => (
-              <li key={m.id}>
-                {m.name} <span className="muted">({m.reason === 'reimport' ? 'même fiche déjà importée' : m.reason === 'same_image' ? 'même image' : 'même identité'})</span>
-              </li>
-            ))}
-          </ul>
-          <div className="choice-row" role="radiogroup" aria-label="Décision">
-            {(['update', 'create', 'skip'] as Decision[]).map((d) => (
-              <label className="check" key={d}>
-                <input type="radio" name={`decision-${rid}`} checked={decision === d} onChange={() => set({ decisions: { ...review.decisions, [rid]: d } })} />
-                {{ update: 'Compléter la bouteille existante', create: 'Créer quand même une nouvelle fiche', skip: 'Ignorer cette fiche' }[d as 'update' | 'create' | 'skip']}
-              </label>
-            ))}
-          </div>
-        </section>
+        <TargetChoice batchId={batchId} item={item} matches={matches} decision={decision} onDecision={(d) => set({ decisions: { ...review.decisions, [rid]: d } })} onRevised={onRevised} />
       )}
 
       {decision === 'update' && item.diff && item.diff.length > 0 && !done && (
@@ -482,6 +494,84 @@ function ItemPanel({ batchId, kind, item, categories, review, set, position, onP
         </label>
       )}
     </article>
+  );
+}
+
+const REASONS: Record<string, string> = {
+  reimport: 'même fiche déjà importée',
+  same_image: 'même image',
+  same_identity: 'même identité',
+  variant: 'variante proche',
+};
+
+/** Doublon : Lionel choisit explicitement la bouteille à compléter, ou crée, ou ignore. */
+function TargetChoice({
+  batchId,
+  item,
+  matches,
+  decision,
+  onDecision,
+  onRevised,
+}: {
+  batchId: string;
+  item: Item;
+  matches: Match[];
+  decision: Decision | null;
+  onDecision: (d: Decision) => void;
+  onRevised: (i: Item) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const current = decision === 'update' ? (item.chosenTarget ?? item.bottle?.id ?? null) : null;
+  const pick = async (bottle: string | null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { item: next } = await api.target(batchId, item.recordId, bottle);
+      onRevised(next);
+      if (bottle) onDecision('update');
+    } catch (e) {
+      setError(explain(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="fiche-section" aria-labelledby="dups">
+      <h3 id="dups">Bouteille déjà présente ?</h3>
+      <div className="choice-row" role="radiogroup" aria-label="Décision">
+        {matches.map((m) => (
+          <label className="check" key={m.id}>
+            <input type="radio" name={`decision-${item.recordId}`} disabled={busy} checked={current === m.id} onChange={() => void pick(m.id)} />
+            <span>
+              Compléter « {m.name} » <span className="muted">({REASONS[m.reason] ?? m.reason})</span>
+            </span>
+          </label>
+        ))}
+        <label className="check">
+          <input
+            type="radio"
+            name={`decision-${item.recordId}`}
+            disabled={busy}
+            checked={decision === 'create'}
+            onChange={() => {
+              onDecision('create');
+              if (item.chosenTarget) void pick(null).then(() => onDecision('create'));
+            }}
+          />
+          Créer quand même une nouvelle fiche
+        </label>
+        <label className="check">
+          <input type="radio" name={`decision-${item.recordId}`} disabled={busy} checked={decision === 'skip'} onChange={() => onDecision('skip')} />
+          Ignorer cette fiche
+        </label>
+      </div>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
 

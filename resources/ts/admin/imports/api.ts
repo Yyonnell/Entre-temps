@@ -46,6 +46,8 @@ export interface Item {
   recordId: string;
   status: ItemStatus;
   decision: Decision | null;
+  reviewToken: string;
+  chosenTarget: string | null;
   errors: string[];
   warnings: string[];
   info: string[];
@@ -73,6 +75,7 @@ export interface BatchDetail {
 
 export interface ApplyBody {
   records: string[];
+  tokens: Record<string, string>;
   decisions: Record<string, Decision>;
   approve_media: Record<string, string[]>;
   accept_fields: Record<string, string[]>;
@@ -97,6 +100,9 @@ export const api = {
   get: (id: string) => requestJson<BatchDetail>('GET', `${base}/${id}`),
   revise: (id: string, record: string, changes: Record<string, string | number | null>) =>
     requestJson<{ item: Item }>('PUT', `${base}/${id}/items/${encodeURIComponent(record)}`, { changes }),
+  target: (id: string, record: string, bottle: string | null) =>
+    requestJson<{ item: Item }>('PUT', `${base}/${id}/items/${encodeURIComponent(record)}/target`, { bottle }),
+  refresh: (id: string) => requestJson<{ counts: Partial<Record<ItemStatus, number>> }>('POST', `${base}/${id}/refresh`, {}),
   apply: (id: string, body: ApplyBody) =>
     requestJson<{ result: { applied: string[]; skipped: string[]; refused: Record<string, string> }; batch: BatchRow }>('POST', `${base}/${id}/apply`, body),
   revertPreview: (id: string) => requestJson<{ plan: RevertPlan; revertible: boolean }>('GET', `${base}/${id}/revert`),

@@ -77,7 +77,8 @@ final class ImportReverter
                     $ofKeptBottle = in_array($bottleId, $created, true) && in_array($bottleId, $kept, true);
                     $private = in_array($c->table_name, self::PRIVATE_TABLES, true);
                     // Contenu d'une bouteille conservée : gardé avec elle. Toute ligne modifiée depuis : gardée.
-                    if (($ofKeptBottle && ! $private) || ! ImportSnapshot::unchanged($c->table_name, $c->row_id, $c->snapshot)) {
+                    if (($ofKeptBottle && ! $private) || ! ImportSnapshot::unchanged($c->table_name, $c->row_id, $c->snapshot)
+                        || $this->usedElsewhere($c, $batch)) {
                         continue;
                     }
                     if ($row instanceof Media) {
@@ -145,7 +146,9 @@ final class ImportReverter
             if (in_array($bottleId, $plan['_kept_ids'], true) && ! in_array($c->table_name, self::PRIVATE_TABLES, true)) {
                 continue; // contenu d'une bouteille conservée : reste avec elle
             }
-            if (ImportSnapshot::unchanged($c->table_name, $c->row_id, $c->snapshot)) {
+            if ($this->usedElsewhere($c, $batch)) {
+                $plan['keep_rows'][] = $this->label($c).' (réutilisée par un autre import ou une provenance)';
+            } elseif (ImportSnapshot::unchanged($c->table_name, $c->row_id, $c->snapshot)) {
                 $plan['remove_rows']++;
             } else {
                 $plan['keep_rows'][] = $this->label($c).' (modifié depuis l’import)';
@@ -192,6 +195,21 @@ final class ImportReverter
         }
 
         return null;
+    }
+
+    /**
+     * Une source créée par cet import mais citée ailleurs (provenance ou avis externe
+     * non créés par cet import, par exemple lors d'un import ultérieur) est conservée.
+     */
+    private function usedElsewhere(ImportChange $c, ImportBatch $batch): bool
+    {
+        if ($c->table_name !== 'sources') {
+            return false;
+        }
+        $mine = fn (string $table) => $batch->changes()->where('table_name', $table)->where('kind', 'created')->pluck('row_id')->all();
+
+        return DB::table('field_provenance_source')->where('source_id', $c->row_id)->whereNotIn('field_provenance_id', $mine('field_provenance'))->exists()
+            || DB::table('external_ratings')->where('source_id', $c->row_id)->whereNotIn('id', $mine('external_ratings'))->exists();
     }
 
     private function restore(ImportChange $c): void

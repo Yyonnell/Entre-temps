@@ -22,3 +22,14 @@ Le sous-lot 1c-2 ajoute l'interface d'administration au moteur 1c-1 (décision 0
 
 - `ImportScreensTest` (27 cas) : authentification et TOTP sur chaque route, pages, envoi, refus d'un fichier non zip, images déclarées seulement, correction recontrôlée, 423 avant confirmation pour appliquer et annuler, sauvegardes comptées, notes sans valeurs privées, abandon.
 - `tests/e2e/import-review.spec.ts` sur iPhone, Android et ordinateur, avec le dossier d'exemple fictif : envoi, comparaison et zoom, correction d'un brouillon, navigation, récapitulatif, application, aperçu puis annulation, sans défilement horizontal.
+
+## Compléments après revue ChatGPT (20.12)
+
+12. **Bouteille cible explicite** : en cas de correspondance certaine, probable, voisine ou multiple, Lionel choisit la bouteille à compléter (`PUT …/items/{record}/target`, seulement parmi les correspondances proposées). Le choix est gardé lors des réexamens.
+13. **Empreinte de revue** : chaque fiche porte une empreinte (fiche, cible, valeurs actuelles et proposées, décision). L'écran l'envoie à l'application ; si quelque chose a changé depuis la revue, la fiche n'est pas appliquée et doit être revue puis confirmée à nouveau.
+14. **Validations obsolètes** : après une correction ou un changement de cible, les validations de la fiche (histoire, remplacements, visuels, avis externes, décision) sont remises à zéro.
+15. **Visuel retouché validé plus tard** dans Collection › fiche › Photo (`POST …/visuals/{media}/approve`).
+16. **Réanalyse** des fiches en attente ou bloquées (`POST …/refresh`), par exemple les notes après l'import du catalogue.
+17. **Zéro, null et chaîne vide** sont distincts dans toutes les comparaisons (différentiel, empreintes, annulation).
+18. **Annulation** : une source créée par l'import mais citée ailleurs (provenance ou avis externe d'un import ultérieur) est conservée.
+19. **Vermouths et apéritifs** (ETIF 1.2, facultatif) : `vermouth_style`, `base_wine`, `botanicals`, `bitterness`, `sweetness` (douceur perçue).

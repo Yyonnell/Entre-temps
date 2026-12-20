@@ -112,11 +112,35 @@ class ImportController extends Controller
         return response()->json(['item' => $this->itemRow($batch, $item->refresh())]);
     }
 
+    /** Bouteille cible choisie explicitement parmi les correspondances (null : retirer le choix). */
+    public function target(Request $request, ImportBatch $batch, string $record, ImportAnalyzer $analyzer): JsonResponse
+    {
+        $item = $batch->items()->where('record_id', $record)->firstOrFail();
+        $data = $request->validate(['bottle' => ['present', 'nullable', 'uuid']]);
+        try {
+            $item = $analyzer->target($item, $data['bottle']);
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['item' => $this->itemRow($batch, $item->refresh())]);
+    }
+
+    /** Réanalyse des fiches en attente ou bloquées (ex. notes après import du catalogue). */
+    public function refresh(ImportBatch $batch, ImportAnalyzer $analyzer): JsonResponse
+    {
+        abort_if($batch->status === 'reverted' || $batch->status === 'rejected', 409, 'Dossier annulé ou refusé.');
+
+        return response()->json(['counts' => $analyzer->refresh($batch)]);
+    }
+
     public function apply(Request $request, ImportBatch $batch, ImportApplier $applier): JsonResponse
     {
         $data = $request->validate([
             'records' => ['required', 'array', 'min:1', 'max:500'],
             'records.*' => ['string', 'max:120'],
+            'tokens' => ['required', 'array'],
+            'tokens.*' => ['string', 'size:64'],
             'decisions' => ['array'],
             'decisions.*' => ['in:create,update,skip,attach'],
             'approve_media' => ['array'],
@@ -193,6 +217,7 @@ class ImportController extends Controller
 
         return [
             'recordId' => $i->record_id, 'status' => $i->status, 'decision' => $i->decision,
+            'reviewToken' => ImportAnalyzer::token($i), 'chosenTarget' => $i->checks['chosen_target'] ?? null,
             'errors' => $i->checks['errors'] ?? [], 'warnings' => $i->checks['warnings'] ?? [], 'info' => $i->checks['info'] ?? [],
             'quality' => $p['quality'] ?? null, 'matches' => $i->matches, 'diff' => $i->diff,
             'bottle' => $i->bottle ? ['id' => $i->bottle->uuid, 'name' => $i->bottle->name] : null,

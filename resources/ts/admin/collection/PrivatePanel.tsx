@@ -364,7 +364,8 @@ function PhotoSection({
   run: (fn: () => Promise<{ bottle: AdminBottle } | AdminBottle>) => Promise<boolean>;
 }) {
   const original = b.photos.find((p) => p.kind === 'original');
-  const publishable = b.photos.find((p) => p.kind === 'harmonized' && p.variant === 'thumb');
+  const publishable = b.photos.find((p) => p.kind === 'harmonized' && p.variant === 'thumb' && !p.needsReview);
+  const pending = b.photos.filter((p) => p.kind === 'harmonized' && p.variant === 'thumb' && p.needsReview);
   return (
     <section className="fiche-section" aria-labelledby="p-photo">
       <h3 id="p-photo">Photo</h3>
@@ -386,6 +387,17 @@ function PhotoSection({
           </figure>
         )}
       </div>
+      {pending.map((p) => (
+        <div className="visual-review" key={p.id}>
+          <figure>
+            <img src={p.url} alt="Visuel retouché à valider" />
+            <figcaption>Retouché, masqué aux invités</figcaption>
+          </figure>
+          <button className="btn" type="button" disabled={busy} onClick={() => void run(() => api.approveVisual(b.id, p.id))}>
+            Valider ce visuel (conforme à la bouteille)
+          </button>
+        </div>
+      ))}
       <div className="link-actions">
         <label className="btn">
           {original ? 'Remplacer la photo' : 'Ajouter une photo'}

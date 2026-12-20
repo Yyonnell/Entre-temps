@@ -43,7 +43,7 @@ final class ImportSnapshot
     /** @param  array<string, mixed>|null  $snapshot */
     public static function unchanged(string $table, int $id, ?array $snapshot): bool
     {
-        return $snapshot !== null && self::take($table, $id) == $snapshot;
+        return $snapshot !== null && self::take($table, $id) === $snapshot;
     }
 
     /**

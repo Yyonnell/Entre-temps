@@ -58,6 +58,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::delete('bottles/{bottle}', [BottleController::class, 'destroy'])->middleware('password.confirm');
             Route::post('bottles/{bottle}/photo', [BottleController::class, 'photo']);
             Route::delete('bottles/{bottle}/photo', [BottleController::class, 'destroyPhoto']);
+            Route::post('bottles/{bottle}/visuals/{media}/approve', [BottleController::class, 'approveVisual'])->whereUuid('media');
             Route::post('bottles/{bottle}/ratings', [OwnerDataController::class, 'storeRating']);
             Route::put('bottles/{bottle}/ratings/{rating}', [OwnerDataController::class, 'updateRating']);
             Route::delete('bottles/{bottle}/ratings/{rating}', [OwnerDataController::class, 'destroyRating']);
@@ -86,6 +87,8 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::delete('{batch}', [ImportController::class, 'destroy']);
             Route::get('{batch}/items/{record}/media/{media}', [ImportController::class, 'media']);
             Route::put('{batch}/items/{record}', [ImportController::class, 'update']);
+            Route::put('{batch}/items/{record}/target', [ImportController::class, 'target']);
+            Route::post('{batch}/refresh', [ImportController::class, 'refresh']);
             Route::post('{batch}/apply', [ImportController::class, 'apply'])->middleware('password.confirm');
             Route::get('{batch}/revert', [ImportController::class, 'revertPreview']);
             Route::post('{batch}/revert', [ImportController::class, 'revert'])->middleware('password.confirm');

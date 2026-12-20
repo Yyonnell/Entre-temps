@@ -77,6 +77,10 @@ class CardCatalogTest extends TestCase
         $this->assertSame(['whisky_style' => 'single_malt'], $clean);
         $this->assertSame([], CategoryFields::sanitize('inconnue', ['peat_level' => 'none']));
         $this->assertSame([], CategoryFields::sanitize('gin', ['botanicals' => ['  ', '']]));
+        $this->assertSame(
+            ['vermouth_style' => 'rosso', 'base_wine' => 'Trebbiano', 'botanicals' => ['absinthe'], 'bitterness' => 'marked', 'sweetness' => 'dry'],
+            CategoryFields::sanitize('vermouths-et-aperitifs', ['vermouth_style' => 'rosso', 'base_wine' => 'Trebbiano', 'botanicals' => ['absinthe'], 'bitterness' => 'marked', 'sweetness' => 'dry', 'peat_level' => 'none', 'bitterness_x' => 1]),
+        );
     }
 
     public function test_absent_and_unknown_axes_are_distinct(): void

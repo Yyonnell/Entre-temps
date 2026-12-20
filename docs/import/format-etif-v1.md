@@ -121,6 +121,7 @@ Les clés commençant par `x_` sont libres (extensions) et ignorées par l'appli
 | eaux-de-vie | `fruit` (texte) |
 | vodka | `base_material` (texte) |
 | liqueurs | `base_spirit` (texte) |
+| vermouths-et-aperitifs (1.2) | `vermouth_style` (`rosso`, `bianco`, `extra_dry`, `rose`, `ambre`, `quinquina`, `americano`, `bitter`, `other`), `base_wine` (texte), `botanicals` (liste), `bitterness` (`none`, `light`, `marked`, `intense`), `sweetness` (douceur perçue : `dry`, `off_dry`, `medium`, `sweet`) |
 
 **Tourbé ≠ fumé.** La tourbe se décrit par `peat_level` (whisky) ; la fumée perçue par l'axe `fume`. Un mezcal fumé n'est pas tourbé. **Douceur ≠ sucre.** Le sucre ajouté se décrit par `added_sugar` ; la douceur perçue par l'axe `douceur`. Chaque caractéristique peut avoir sa provenance : `identity.type_details.peat_level`, etc.
 
