@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://entre-temps.invalid/import/v1/notes.schema.json",
+  "title": "Notes personnelles de Lionel rattachées à une bouteille existante (ETIF 1.1, dossier package_kind = notes)",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": { "^x_[a-z0-9_]+$": {} },
+  "required": ["record_id", "format_version", "prepared_at", "prepared_by", "target", "private"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "record_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,63}$", "description": "Identifiant de cette fiche de notes dans le dossier." },
+    "format_version": { "type": "string", "pattern": "^1\\.[1-9][0-9]*\\.[0-9]+$", "description": "Les dossiers de notes existent depuis 1.1." },
+    "prepared_at": { "type": "string", "format": "date-time" },
+    "prepared_by": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool"],
+      "properties": {
+        "tool": { "enum": ["chatgpt", "claude", "manuel", "application", "autre"] },
+        "model": { "type": "string", "maxLength": 80 },
+        "operator": { "type": "string", "maxLength": 80 }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Bouteille existante visée. L'application ne crée jamais de bouteille depuis un dossier de notes.",
+      "required": ["expected_name", "expected_category"],
+      "minProperties": 3,
+      "properties": {
+        "catalogue_record_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,63}$", "description": "record_id de la fiche de catalogue déjà importée (rattachement recommandé)." },
+        "bottle_id": { "type": "string", "format": "uuid", "description": "Identifiant de la bouteille dans l'application (export de la collection)." },
+        "expected_name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Contrôle : doit correspondre au nom de la bouteille trouvée." },
+        "expected_category": { "type": "string", "maxLength": 40, "description": "Contrôle : catégorie attendue." }
+      },
+      "anyOf": [{ "required": ["catalogue_record_id"] }, { "required": ["bottle_id"] }]
+    },
+    "private": { "type": "object", "$ref": "record.schema.json#/properties/private", "minProperties": 1 }
+  }
+}

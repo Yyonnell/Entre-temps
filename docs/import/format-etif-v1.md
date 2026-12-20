@@ -29,15 +29,19 @@ Les principes ci-dessous ne sont pas négociables, car ils découlent du cahier 
 ```
 <nom>.etimport/                    ← dossier, ou archive <nom>.etimport.zip au même contenu
 ├── manifest.json                  ← obligatoire, décrit le dossier
-├── records/
+├── records/                       ← dossier « catalogue » (package_kind absent ou catalogue)
 │   ├── <record_id>.json           ← une fiche par bouteille
 │   └── …
+├── notes/                         ← dossier « notes » (package_kind = notes, ETIF 1.1) : à la place de records/
+│   └── <record_id>.json           ← notes personnelles rattachées à une bouteille existante
 └── media/
     └── <record_id>/
         ├── original-1.jpg         ← photo(s) d'origine
         ├── harmonise.webp         ← visuel harmonisé (gabarit et-harmonise-v1)
         └── etiquette.jpg          ← facultatif : étiquette, contre-étiquette
 ```
+
+**Deux sortes de dossiers (1.1).** Un dossier **catalogue** décrit des bouteilles (faits, sources, visuels) et ne contient **aucune donnée personnelle**. Un dossier **notes** contient uniquement les notes personnelles de Lionel, rattachées à des bouteilles qui existent déjà dans l'application (§ 4.13). Lionel a validé cette séparation le 20.12.2026.
 
 Règles générales :
 
@@ -54,7 +58,8 @@ Règles générales :
 | Champ | Obligatoire | Description |
 |---|---|---|
 | `format` | oui | Toujours `"entre-temps-import"`. |
-| `format_version` | oui | `"1.0.0"` pour cette version. |
+| `format_version` | oui | `"1.1.0"` pour cette version (`"1.0.0"` reste lu). |
+| `package_kind` | non (1.1) | `catalogue` (par défaut) ou `notes`. |
 | `package_id` | oui | UUID v4 du dossier. Il ne change pas quand le dossier est complété. |
 | `title` | oui | Titre lisible, par exemple « Reprise collection, lot 2 (whiskies) ». |
 | `description` | non | Texte libre. |
@@ -157,13 +162,27 @@ Chaque entrée comporte `score`, `scale_max` (échelle d'origine, par exemple 10
 
 ### 4.10 `private` : données personnelles de Lionel
 
-Ce bloc est **facultatif** et n'est jamais exposé aux invités.
+Ce bloc n'est jamais exposé aux invités. **Depuis 1.1, il n'apparaît que dans un dossier de notes** (§ 4.13) ; une fiche de catalogue 1.1 qui le contient est refusée. Dans une ancienne fiche 1.0, il est encore lu, avec un avertissement.
 
 - `acquisitions[]` : `acquired_on`, `acquired_on_precision` (`jour`, `mois`, `annee` ; une date approximative s'écrit au 1er du mois ou au 1er janvier), `price_chf`, `supplier`, `comment`.
 - `ratings[]` : évaluations datées, avec `rated_on` (obligatoire), `score_100`, `detail_20` (`nez`, `bouche`, `finale`, `equilibre`, `plaisir`, chacun noté sur 20 par pas de 0,5), `value_for_money_10` (rapport qualité-prix sur 10, 1.1) et `comment`. L'ancien `value_for_money` (de 1 à 5) reste lu, converti en multipliant par 2, et signalé comme obsolète ; une évaluation ne peut pas contenir les deux. L'outil signale un écart entre la somme du détail et la note sur 100.
+- `market_price_chf` (1.1) : **une seule** estimation représentative du prix du marché suisse, réservée à l'administration et distincte du prix réellement payé (`acquisitions[].price_chf`). Sans date de recherche ni source associée.
 - `favorite` (booléen), `repurchase_intent` (`oui`, `peut_etre`, `non`), `notes`.
 
 ChatGPT ne doit **jamais déduire** une note, un prix ou un avis de Lionel. Ces champs ne sont remplis qu'à partir de ce que Lionel a lui-même fourni.
+
+### 4.13 Fiche de notes (dossier `notes`, ETIF 1.1)
+
+Schéma : `schema/v1/notes.schema.json`. Exemple : `exemple/exemple-fictif-notes.etimport/`.
+
+| Champ | Obligatoire | Description |
+|---|---|---|
+| `record_id`, `format_version` (≥ 1.1), `prepared_at`, `prepared_by` | oui | Comme pour une fiche de catalogue. |
+| `target.catalogue_record_id` ou `target.bottle_id` | au moins un | Bouteille visée : `record_id` de la fiche de catalogue déjà importée (recommandé), ou identifiant de la bouteille dans l'application. |
+| `target.expected_name`, `target.expected_category` | oui | Contrôle de rattachement : si la bouteille trouvée ne porte pas ce nom (comparaison normalisée) ou pas cette catégorie, la fiche est bloquée. |
+| `private` | oui | Bloc du § 4.10, non vide. |
+
+Une fiche de notes ne contient ni identité, ni sources, ni médias. Une seule fiche de notes par bouteille dans un même dossier. Elle ne crée jamais de bouteille : sans bouteille trouvée, elle est bloquée.
 
 ### 4.11 `quality` : contrôle qualité du préparateur
 
@@ -237,7 +256,7 @@ Un champ rempli sans entrée de provenance est considéré comme `estimated`, de
 - **Gabarit `et-harmonise-v1` :** portrait 4:5, fond anthracite mat, halo ambré discret, ombre douce, bouteille à environ 80 % de la hauteur du cadre, jamais étirée ni coupée. Définition recommandée : au moins 1600 × 2000 px, en WebP ou JPEG de qualité élevée. L'application génère elle-même la miniature et l'image détaillée à partir de ce master.
 - **`processing.method` :**
   - `segmentation_composite` : détourage de la photo d'origine puis composition sur fond standard. C'est la méthode préférée.
-  - `generative_edit` : image produite ou retouchée par un modèle génératif. **Elle est admise mais signalée.** Le cahier des charges interdit de régénérer la bouteille, d'inventer du texte ou de modifier l'étiquette, la forme ou les couleurs. L'aperçu impose alors une comparaison côte à côte avec l'original, et une validation explicite de l'image par Lionel, même lors d'une validation groupée.
+  - `generative_edit` : image produite ou retouchée par un modèle génératif. **Les visuels harmonisés par ChatGPT sont déclarés `generative_edit`** (décision du 20.12.2026) ; le validateur avertit sinon. **Elle est admise mais signalée.** Le cahier des charges interdit de régénérer la bouteille, d'inventer du texte ou de modifier l'étiquette, la forme ou les couleurs. L'aperçu impose alors une comparaison côte à côte avec l'original, et une validation explicite de l'image par Lionel, même lors d'une validation groupée.
   - `retouche_manuelle`, `aucun`.
 - **`processing.checks`**, déclarés par le préparateur et vérifiés visuellement par Lionel : `label_text_preserved`, `shape_and_proportions_preserved`, `liquid_color_preserved`, `no_invented_elements`, `not_cropped_or_stretched`. Un contrôle à `false` produit un avertissement.
 - Le niveau de remplissage n'est jamais inféré ni corrigé.
@@ -253,7 +272,7 @@ Un champ rempli sans entrée de provenance est considéré comme `estimated`, de
 ## 7. Données personnelles et circulation des dossiers
 
 - Un dossier contenant des blocs `private` ou des photos de Lionel est une **donnée personnelle**. Il circule uniquement entre Lionel, ChatGPT (son espace) et l'application (envoi par l'espace d'administration). Il n'est jamais déposé dans GitHub.
-- Option recommandée : séparer les données privées dans un dossier distinct, par exemple un dossier « catalogue » sans bloc `private`, puis un dossier « notes perso ». Le format le permet, car un second import de la même bouteille avec seulement `private` est traité comme un complément (§ 11.4).
+- **Séparation obligatoire en 1.1** : un dossier « catalogue » sans donnée personnelle, puis un dossier « notes » (§ 4.13), importé après le catalogue et rattaché aux bouteilles existantes.
 - L'application journalise l'import (qui, quand, quel dossier, empreintes), mais jamais le contenu des blocs `private` dans les journaux techniques.
 
 ---
@@ -262,13 +281,14 @@ Un champ rempli sans entrée de provenance est considéré comme `estimated`, de
 
 1. Créer un `record_id` stable par bouteille, et ne plus le changer.
 2. Commencer en `draft`, puis passer à `ready` seulement quand l'identification est sûre, les champs disponibles sont remplis, les sources citées et le visuel harmonisé contrôlé.
-3. Remplir uniquement ce qui est établi. En cas de doute, laisser vide, mettre `null` (axes) ou baisser la confiance, et l'expliquer dans `quality.warnings`.
+3. Remplir uniquement ce qui est établi. En cas de doute, laisser vide, mettre `null` (axe inconnu ; 0 signifie « absent » et doit être établi) ou baisser la confiance, et l'expliquer dans `quality.warnings`.
 4. Toujours citer au moins une source pour un fait technique non lu sur l'étiquette. L'étiquette elle-même est une source de type `etiquette`.
 5. Reformuler les descriptions. L'extrait de source reste court (300 caractères au maximum).
-6. Ne remplir `private` qu'avec des informations données par Lionel.
+6. Ne remplir `private` qu'avec des informations données par Lionel, et uniquement dans un **dossier de notes** séparé (§ 4.13), rattaché par `target.catalogue_record_id`.
 7. Calculer les SHA-256 des images après leur dernier enregistrement.
-8. Vérifier le dossier avec le validateur (§ 10) avant de le transmettre. Si ChatGPT ne peut pas l'exécuter, Lionel ou Claude le lance.
+8. Vérifier le dossier avec le validateur (§ 10) avant de le transmettre. La version autonome `validateur-etif.mjs` ne demande aucune installation.
 9. Ne jamais utiliser `verified_by_owner`, ni ajouter de champ de quantité.
+10. Déclarer `generative_edit` pour tout visuel harmonisé produit par ChatGPT ; Lionel le valide individuellement.
 
 ---
 
@@ -290,6 +310,9 @@ Un champ rempli sans entrée de provenance est considéré comme `estimated`, de
 | `identity.type_details` | Caractéristiques propres au type (§ 4.3), contrôlées par catégorie |
 | Axes : valeur 0 | 0 = absent ; 1 = très léger ; `null` = inconnu |
 | `private.ratings[].value_for_money_10` | Rapport qualité-prix sur 10 (décision du plan 1b) ; l'ancien champ sur 5 devient obsolète |
+| `private.market_price_chf` | Estimation du prix du marché suisse, administration seulement |
+| Dossiers `catalogue` / `notes` (`package_kind`) | Données personnelles uniquement dans un dossier de notes rattaché (§ 4.13) |
+| Visuels ChatGPT | Déclarés `generative_edit`, validation visuelle individuelle |
 
 Compatibilité : une fiche 1.0 reste valide dans un dossier 1.1, mais ne peut pas utiliser ces ajouts (le validateur le signale). L'application et le validateur lisent 1.0 et 1.1 ; une version 1.2 ou plus est refusée. À l'import d'une fiche 1.0, la valeur d'axe 1 est conservée telle quelle (« très léger ») : elle n'est jamais convertie en « absent ».
 
@@ -298,8 +321,11 @@ Compatibilité : une fiche 1.0 reste valide dans un dossier 1.1, mais ne peut pa
 ## 10. Validation hors application
 
 ```
-node scripts/validate-import.mjs chemin/vers/dossier.etimport
+node scripts/validate-import.mjs chemin/vers/dossier.etimport     # dans le dépôt
+node validateur-etif.mjs chemin/vers/dossier.etimport             # version autonome
 ```
+
+La **version autonome** `validateur-etif.mjs` est un seul fichier qui contient les schémas et ses dépendances : elle fonctionne avec Node.js 18 ou plus, sans `npm install` (utile dans l'environnement d'analyse de ChatGPT). Elle se reconstruit avec `sh scripts/build-validator.sh` et n'est pas versionnée dans le dépôt.
 
 Le script vérifie :
 
@@ -309,7 +335,9 @@ Le script vérifie :
 - le type réel des images ;
 - les références aux sources et aux médias d'origine ;
 - l'unicité du visuel principal ;
-- la cohérence de la déclaration de données privées ;
+- la cohérence de la déclaration de données privées et la séparation catalogue / notes ;
+- les caractéristiques par type et les valeurs propres à 1.1 ;
+- pour un dossier de notes : bouteille visée unique et contrôle de rattachement ;
 - les doublons internes au dossier, par identité normalisée ou image identique.
 
 Il distingue les **erreurs** (dossier non conforme) et les **avertissements** (à examiner). Les mêmes contrôles sont refaits par l'application, qui ajoute la comparaison avec la collection existante.
@@ -323,7 +351,7 @@ Il distingue les **erreurs** (dossier non conforme) et les **avertissements** (�
 1. **Envoi** du dossier `.etimport.zip`, par envoi découpé en morceaux depuis l'administration, ou par dépôt SFTP dans un dossier privé s'il est trop volumineux.
 2. **Analyse** en arrière-plan : décompression sécurisée, contrôles, détection des doublons. Une barre de progression s'affiche et l'analyse peut reprendre en cas d'interruption.
 3. **Aperçu** : liste des fiches avec un état (✔ conforme, ⚠ avertissements, ✖ bloquée, ◌ brouillon), des filtres, et pour chaque fiche une vue fidèle à la future fiche de la carte. On y voit l'original et le visuel harmonisé côte à côte, les incertitudes, les sources, les champs manquants et les doublons possibles.
-4. **Décision par fiche** : *créer une nouvelle bouteille*, *compléter ou mettre à jour une bouteille existante* (proposition champ par champ), *ignorer*. Lionel peut corriger un champ dans l'aperçu avant validation.
+4. **Décision par fiche** : *créer une nouvelle bouteille*, *compléter ou mettre à jour une bouteille existante* (proposition champ par champ, § 11.4), *ignorer*. Lionel peut corriger un champ dans l'aperçu avant validation. Pour un dossier de notes, la seule décision est *rattacher* (à la bouteille trouvée et contrôlée) ou *ignorer*.
 5. **Validation individuelle ou groupée** : on coche, puis on valide. La validation groupée exclut d'office les fiches bloquées, les brouillons, les doublons non tranchés et les visuels `generative_edit` non validés individuellement.
 6. **Publication** : les bouteilles disponibles validées sont publiées si `publish_on_validation` le demande. L'anecdote et les avis externes demandent chacun une validation explicite (case dédiée, cochable en groupe).
 7. **Rapport** consultable et exportable (JSON ou CSV), et **annulation** possible (§ 11.6).
@@ -344,7 +372,15 @@ Il distingue les **erreurs** (dossier non conforme) et les **avertissements** (�
 - **Variantes à ne pas confondre :** même nom mais âge, édition, lot, degré ou volume différents. Elles sont proposées comme « référence voisine », et non comme doublon.
 - Un doublon non tranché bloque la validation groupée de la fiche, sans bloquer les autres.
 
-### 11.4 Pas d'écrasement automatique
+### 11.4 Pas d'écrasement automatique : périmètre des mises à jour autorisées
+
+| Import | Peut faire | Ne fait jamais |
+|---|---|---|
+| Catalogue, nouvelle bouteille | Créer la bouteille et tout ce qu'elle contient | — |
+| Catalogue, bouteille existante (même `record_id` déjà importé ou doublon confirmé) | Compléter un champ vide (proposé coché) ; remplacer un champ rempli (proposé **non coché**, choix champ par champ) ; ajouter sources, médias, avis externes | Changer le statut Disponible / Terminée ; dépublier ou publier une bouteille déjà importée ; supprimer quoi que ce soit ; toucher aux données personnelles ; modifier un champ `verified_by_owner` sans confirmation supplémentaire |
+| Notes, bouteille rattachée | Ajouter des évaluations et des acquisitions (doublons exacts ignorés) ; renseigner favori, intention de racheter, notes et prix de marché **s'ils sont vides** | Créer une bouteille ; remplacer une évaluation ou une acquisition existante ; remplacer une valeur déjà renseignée sans que Lionel coche ce champ ; modifier les faits de la bouteille |
+
+Règles détaillées :
 
 - Une fiche reconnue comme existante n'est **jamais appliquée directement**. L'application calcule un **différentiel champ par champ** (valeur actuelle, valeur proposée, sources), où chaque champ est accepté ou refusé.
 - Par défaut, un champ vide en base peut être *complété*. Un champ déjà rempli n'est *remplacé* que si Lionel coche ce champ. Un champ marqué `verified_by_owner` est verrouillé et exige une confirmation supplémentaire.
@@ -358,9 +394,9 @@ Elle crée la bouteille, ses médias, ses axes, familles et tags, ses sources et
 ### 11.6 Rapport et annulation
 
 - **Rapport :** dossier, version, empreinte, date, nombre de fiches créées, complétées, ignorées ou bloquées, avertissements acceptés, liens vers chaque bouteille, décisions prises sur les doublons.
-- **Annulation d'un import entier ou d'une fiche :** l'application supprime les bouteilles créées et retire les médias, sources, évaluations et acquisitions ajoutés. Elle restaure les valeurs remplacées à partir du journal.
-- **Sécurité de l'annulation :** si une bouteille a été modifiée après l'import, notée par un invité ou utilisée dans une dégustation, l'application ne l'annule pas en silence. Elle montre ce qui serait perdu et demande une confirmation, ou propose seulement de dépublier ou d'archiver.
-- L'annulation est elle-même journalisée et peut se faire tant que le lot reste en historique (durée de conservation proposée : 90 jours, puis seul le rapport est conservé). Une sauvegarde automatique est prise avant toute validation d'import.
+- **Annulation d'un import entier ou d'une fiche :** l'application retire uniquement ce que l'import a écrit, d'après le journal `import_changes` : bouteilles créées, médias, sources, évaluations et acquisitions ajoutés, valeurs remplacées (restaurées).
+- **Historique ultérieur toujours préservé :** les évaluations, commentaires, acquisitions, dégustations, notes d'invités et modifications faites **après** l'import ne sont jamais supprimés ni modifiés par une annulation. Une bouteille créée par l'import qui a reçu un tel historique n'est pas supprimée : elle est dépubliée et signalée « issue d'un import annulé », et Lionel décide ensuite. Un champ modifié par Lionel après l'import garde sa valeur actuelle ; le rapport d'annulation le mentionne.
+- L'annulation montre d'abord ce qui sera retiré et ce qui sera conservé, puis demande confirmation. Elle est elle-même journalisée et possible pendant **90 jours** (décision de Lionel du 20.12.2026), puis seul le rapport est conservé. Une sauvegarde automatique est prise avant toute validation d'import.
 
 ### 11.7 Modèle de données ajouté (migrations additives)
 
@@ -369,17 +405,16 @@ Elle crée la bouteille, ses médias, ses axes, familles et tags, ses sources et
 | `import_batches` | Un envoi : `package_id`, version, titre, producteur, empreinte de l'archive, statut (`uploaded` → `analyzing` → `ready_for_review` → `partially_applied`/`applied` → `reverted`), auteur, dates, chemin privé du dossier. |
 | `import_items` | Une fiche du lot : `record_id`, JSON validé, statut (`blocked`, `draft`, `pending`, `validated`, `skipped`, `reverted`), décision (`create`, `update`, `skip`), bouteille cible, résultats de contrôle, différentiel. |
 | `import_changes` | Journal des écritures appliquées (table, ligne, champ, ancienne et nouvelle valeur), pour l'annulation. |
-| `sources` | Sources rattachées à une bouteille. |
-| `field_provenance` | Certitude, confiance et sources par champ de bouteille. |
-| `external_ratings` | Avis externes, avec validation par Lionel. |
-| `bottles` | Ajout de colonnes : `subcategory`, `bottler_type`, `country_code`, `bottled_year`, `barcode`, `import_item_id`. Ajout de `favorite` et `repurchase_intent` en données privées. |
-| `media` | Ajout de colonnes : `origin`, `derived_from_id`, `processing` (JSON), `rights` (JSON), `needs_owner_review`. |
+| `sources`, `field_provenance`, `external_ratings`, `owner_bottle_notes` | **Déjà créées au sous-lot 1b-A** (PR 11). |
+| `bottles` | Ajout au lot 1c : `import_package_id`, `import_record_id` (rattachement des notes), `barcode`. Les autres colonnes ETIF existent depuis 1b-A. |
+| `owner_bottle_notes` | Ajout au lot 1c : `market_price_chf` (privé, administration seulement). |
+| `media` | Ajout au lot 1c : `processing` (JSON), `needs_owner_review`. |
 
 Correspondance principale : `identity.*` → `bottles` ; `axes.*` → `bottle_axis_values` ; `aromas.families` → `bottle_aroma_family` ; `aromas.tags` → `tags`/`tag_synonyms` ; `story` → `bottles.story_text` plus sources, avec `story_validated_at` posé par Lionel ; `private.acquisitions` → `acquisitions` ; `private.ratings` → `owner_ratings` ; `media` → `media`, avec variantes générées par l'application.
 
 ### 11.8 Sécurité et exploitation
 
-- Envoi réservé à l'administrateur avec TOTP. Taille maximale configurable. Envoi découpé en morceaux, car les limites PHP d'Infomaniak (`upload_max_filesize`, `post_max_size`, `max_execution_time`) sont **à mesurer sur TEST**.
+- **Authentification, alignée sur les décisions passkey :** envoi, analyse et aperçu réservés à l'administrateur connecté (passkey, ou mot de passe et TOTP). **Validation d'un import, import d'un dossier de notes et annulation** exigent une **confirmation récente** (15 minutes) par passkey ou par mot de passe et TOTP, comme les accès invités. L'ajout d'une passkey reste la seule opération qui exige le mot de passe et le TOTP. Taille maximale configurable. Envoi découpé en morceaux, car les limites PHP d'Infomaniak (`upload_max_filesize`, `post_max_size`, `max_execution_time`) sont **à mesurer sur TEST**.
 - Décompression défensive : aucun chemin absolu ni `..` (zip-slip), pas de liens symboliques, plafond du nombre de fichiers et de la taille décompressée (bombe zip), extensions et types autorisés seulement.
 - Images décodées et ré-encodées côté serveur. Les métadonnées de localisation sont supprimées des images servies.
 - Traitement par étapes courtes, compatibles avec le WebCron (15 minutes) ou pilotées par le navigateur, avec reprise des erreurs.
@@ -390,9 +425,9 @@ Correspondance principale : `identity.*` → `bottles` ; `axes.*` → `bottle_ax
 
 L'import groupé devient un **lot 1c** inséré après le lot 1b (carte, fiche, collection, évaluations) et avant le lot 2 (IA et harmonisation intégrées). La préparation par ChatGPT se fait hors de l'application, donc la reprise des bouteilles n'attend pas les fonctions d'IA. Le lot pilote de 5 à 10 bouteilles peut être importé en TEST dès la fin du lot 1c, après le test de sauvegarde et restauration.
 
-Ce lot dépend du modèle de fiche finalisé au lot 1b. La présente version 1.0 du format est donc figée maintenant, pour que ChatGPT puisse commencer. Les éventuels ajouts passeront par une version 1.1 compatible.
+Le modèle de fiche est stabilisé par le sous-lot 1b-A et ETIF 1.1 en est le miroir. Découpage et prérequis : plan du lot 1c.
 
-Tests prévus : dossier d'exemple valide ; chaque règle bloquante (un cas par règle) ; doublon certain, probable et variante ; réimport du même dossier sans création de doublon ; mise à jour champ par champ sans écrasement ; validation groupée excluant les cas à risque ; annulation complète et partielle, y compris après modification ; zip-slip et bombe zip ; suppression GPS ; absence de toute donnée privée dans la projection invitée et dans les journaux.
+Tests prévus : dossiers d'exemple (catalogue et notes) valides ; rattachement des notes (bouteille introuvable, nom ou catégorie différents, aucun écrasement) ; annulation préservant l'historique ultérieur ; chaque règle bloquante (un cas par règle) ; doublon certain, probable et variante ; réimport du même dossier sans création de doublon ; mise à jour champ par champ sans écrasement ; validation groupée excluant les cas à risque ; annulation complète et partielle, y compris après modification ; zip-slip et bombe zip ; suppression GPS ; absence de toute donnée privée dans la projection invitée et dans les journaux.
 
 ---
 

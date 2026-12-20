@@ -7,15 +7,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const root = resolve(__dirname, '../..');
 const example = join(root, 'docs/import/exemple/exemple-fictif.etimport');
+const notesExample = join(root, 'docs/import/exemple/exemple-fictif-notes.etimport');
+const n1 = 'notes/notes-val-ombre-reserve-12.json';
 const r1 = 'records/val-ombre-reserve-12.json';
 let dirs: string[] = [];
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-function copy(): string {
+function copy(from = example): string {
   const base = mkdtempSync(join(tmpdir(), 'etif-'));
   const dir = join(base, 'test.etimport');
-  cpSync(example, dir, { recursive: true });
+  cpSync(from, dir, { recursive: true });
   dirs.push(base);
   return dir;
 }
@@ -25,7 +27,7 @@ function edit(dir: string, file: string, fn: (j: Json) => void): void {
   fn(j);
   writeFileSync(p, JSON.stringify(j, null, 2));
   // L'empreinte de la fiche dans le manifeste n'est pas le sujet de ces tests.
-  if (file.startsWith('records/')) {
+  if (file.startsWith('records/') || file.startsWith('notes/')) {
     const mp = join(dir, 'manifest.json');
     const m = JSON.parse(readFileSync(mp, 'utf8')) as Json;
     m.records.forEach((r: Json) => delete r.sha256);
@@ -53,7 +55,7 @@ describe('format d’import ETIF v1 (1.0 et 1.1)', () => {
     ['caractéristique d’un autre type', (j) => (j.identity.type_details.botanicals = ['Genièvre']), /type_details\.botanicals n'est pas admis pour la catégorie whisky/],
     ['valeur de caractéristique inconnue', (j) => (j.identity.type_details.peat_level = 'volcanique'), /type_details\/peat_level/],
     ['version mineure non lue', (j) => (j.format_version = '1.2.0'), /plus récente que celles lues/],
-    ['deux notes qualité-prix', (j) => (j.private.ratings[0].value_for_money = 4), /une seule des deux notes qualité-prix/],
+    ['données personnelles dans une fiche de catalogue 1.1', (j) => (j.private = { favorite: true }), /vont dans un dossier de notes séparé/],
     ['valeur nulle mais certitude affirmée', (j) => (j.axes.complexite.certainty = 'estimated'), /axes\/complexite\/certainty/],
     ['sourced sans source', (j) => delete j.axes.fruite.source_ids, /axes\/fruite/],
     ['anecdote sans source', (j) => (j.story.source_ids = []), /story\/source_ids/],
@@ -100,8 +102,8 @@ describe('format d’import ETIF v1 (1.0 et 1.1)', () => {
   });
 
   it('signale la note qualité-prix sur 5 comme obsolète', () => {
-    const dir = copy();
-    edit(dir, r1, (j) => {
+    const dir = copy(notesExample);
+    edit(dir, n1, (j) => {
       delete j.private.ratings[0].value_for_money_10;
       j.private.ratings[0].value_for_money = 4;
     });
@@ -123,9 +125,54 @@ describe('format d’import ETIF v1 (1.0 et 1.1)', () => {
   });
 
   it('exige de déclarer les données privées', () => {
-    const dir = copy();
+    const dir = copy(notesExample);
     edit(dir, 'manifest.json', (j) => (j.contains_private_data = false));
-    expect(run(dir).out).toMatch(/contains_private_data/);
+    expect(run(dir).out).toMatch(/contains_private_data doit valoir true/);
+  });
+
+  it('signale un visuel harmonisé par ChatGPT non déclaré generative_edit', () => {
+    const dir = copy();
+    edit(dir, r1, (j) => (j.prepared_by.tool = 'chatgpt'));
+    const r = run(dir);
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/à déclarer generative_edit/);
+  });
+});
+
+describe('dossier de notes personnelles (ETIF 1.1)', () => {
+  it('accepte l’exemple de notes rattachées', () => {
+    expect(run(notesExample)).toMatchObject({ code: 0 });
+  });
+
+  it.each<[string, (j: Json) => void, RegExp]>([
+    ['sans bouteille visée', (j) => delete j.target.catalogue_record_id, /target/],
+    ['sans nom de contrôle', (j) => delete j.target.expected_name, /expected_name/],
+    ['version 1.0', (j) => (j.format_version = '1.0.0'), /format_version/],
+    ['bloc privé vide', (j) => (j.private = {}), /private/],
+    ['prix de marché négatif', (j) => (j.private.market_price_chf = -1), /market_price_chf/],
+    ['deux notes qualité-prix', (j) => (j.private.ratings[0].value_for_money = 4), /une seule des deux notes qualité-prix/],
+    ['identité de bouteille dans des notes', (j) => (j.identity = { category: 'whisky', name: 'x' }), /additional properties/],
+  ])('refuse : %s', (_label, mutate, expected) => {
+    const dir = copy(notesExample);
+    edit(dir, n1, mutate);
+    const r = run(dir);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(expected);
+  });
+
+  it('refuse deux fiches de notes pour la même bouteille', () => {
+    const dir = copy(notesExample);
+    const rec = JSON.parse(readFileSync(join(dir, n1), 'utf8')) as Json;
+    rec.record_id = 'notes-val-ombre-bis';
+    writeFileSync(join(dir, 'notes/notes-val-ombre-bis.json'), JSON.stringify(rec));
+    edit(dir, 'manifest.json', (j) => j.records.push({ record_id: 'notes-val-ombre-bis', file: 'notes/notes-val-ombre-bis.json' }));
+    expect(run(dir).out).toMatch(/même bouteille visée/);
+  });
+
+  it('refuse une fiche de catalogue dans un dossier de notes', () => {
+    const dir = copy(notesExample);
+    edit(dir, 'manifest.json', (j) => (j.records[0].file = 'records/notes-val-ombre-reserve-12.json'));
+    expect(run(dir).out).toMatch(/les fichiers sont sous notes\//);
   });
 
   it('signale un doublon interne sans bloquer', () => {

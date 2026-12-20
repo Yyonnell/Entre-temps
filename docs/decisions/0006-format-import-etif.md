@@ -26,3 +26,5 @@ Spécification complète : `docs/import/format-etif-v1.md`.
 ## Mise à jour 1.1.0 (20.12.2026)
 
 Après vérification du modèle de fiche de la mission 1b-A : catégories Calvados et Eaux-de-vie, caractéristiques propres au type (`identity.type_details`, miroir de `App\Support\CategoryFields`), valeur d'axe 0 = absent, rapport qualité-prix sur 10. Compatible avec 1.0 (détail au § 9.1 de `docs/import/format-etif-v1.md`).
+
+Ajustements après revue ChatGPT et décisions de Lionel (20.12.2026) : dossiers « catalogue » et « notes » séparés (`package_kind`, `schema/v1/notes.schema.json`), notes rattachées aux bouteilles existantes sans création ni écrasement, `private.market_price_chf`, annulation pendant 90 jours qui préserve tout l'historique ultérieur, confirmation récente (passkey ou mot de passe + TOTP) pour valider ou annuler un import, visuels ChatGPT déclarés `generative_edit`, validateur autonome (`scripts/build-validator.sh`).

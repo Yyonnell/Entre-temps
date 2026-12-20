@@ -12,12 +12,12 @@
     "model": "claude-opus-5-5",
     "notes": "Exemple entièrement fictif, pour illustrer le format."
   },
-  "contains_private_data": true,
+  "contains_private_data": false,
   "records": [
     {
       "record_id": "val-ombre-reserve-12",
       "file": "records/val-ombre-reserve-12.json",
-      "sha256": "88e2e46c553c1359229d4d66f9f6b1bd725b57ea8c5c62c0b8932ce31752d8fd"
+      "sha256": "a8da5c41318cbd61ae3ab62eb403524712904b16e0a8a0434b9c7d3932456cf8"
     },
     {
       "record_id": "rhum-anse-claire-vieux",

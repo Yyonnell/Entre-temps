@@ -136,34 +136,6 @@
       "source_id": "s3"
     }
   ],
-  "private": {
-    "acquisitions": [
-      {
-        "acquired_on": "2024-11-01",
-        "acquired_on_precision": "mois",
-        "price_chf": 89,
-        "supplier": "Caviste fictif",
-        "comment": "Exemple fictif."
-      }
-    ],
-    "ratings": [
-      {
-        "rated_on": "2025-01-12",
-        "score_100": 86,
-        "detail_20": {
-          "nez": 17,
-          "bouche": 17.5,
-          "finale": 17,
-          "equilibre": 17.5,
-          "plaisir": 17
-        },
-        "value_for_money_10": 8,
-        "comment": "Exemple fictif de commentaire."
-      }
-    ],
-    "favorite": true,
-    "repurchase_intent": "peut_etre"
-  },
   "provenance": {
     "identity.abv": {
       "certainty": "sourced",

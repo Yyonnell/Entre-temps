@@ -34,3 +34,5 @@ Thumbs.db
 *.etimport.zip
 *.etimport/
 !docs/import/exemple/exemple-fictif.etimport/
+!docs/import/exemple/exemple-fictif-notes.etimport/
+/storage/validateur-etif.mjs

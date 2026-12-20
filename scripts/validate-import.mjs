@@ -6,13 +6,13 @@
 // Les contrôles contre la base (doublons avec la collection existante) sont faits par l'application.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { basename, join, resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, join, resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
+import manifestSchema from '../docs/import/schema/v1/manifest.schema.json' with { type: 'json' };
+import notesSchema from '../docs/import/schema/v1/notes.schema.json' with { type: 'json' };
+import recordSchema from '../docs/import/schema/v1/record.schema.json' with { type: 'json' };
 
-const here = dirname(fileURLToPath(import.meta.url));
-const schemaDir = join(here, '..', 'docs', 'import', 'schema', 'v1');
 const dir = process.argv[2] ? resolve(process.argv[2]) : null;
 if (!dir || !existsSync(join(dir, 'manifest.json'))) {
     console.error('Usage : node scripts/validate-import.mjs <dossier.etimport> (manifest.json introuvable)');
@@ -21,9 +21,10 @@ if (!dir || !existsSync(join(dir, 'manifest.json'))) {
 
 const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false, allowUnionTypes: true });
 addFormats(ajv);
-const loadSchema = (f) => JSON.parse(readFileSync(join(schemaDir, f), 'utf8'));
-const validateManifest = ajv.compile(loadSchema('manifest.schema.json'));
-const validateRecord = ajv.compile(loadSchema('record.schema.json'));
+// Schémas intégrés au script : la version autonome (scripts/build-validator.sh) n'a besoin d'aucun fichier ni paquet.
+const validateManifest = ajv.compile(manifestSchema);
+const validateRecord = ajv.compile(recordSchema);
+const validateNotes = ajv.compile(notesSchema);
 
 // Versions mineures lues par cet outil (et par l'application) : 1.0 et 1.1.
 const SUPPORTED_MINOR = 1;
@@ -73,6 +74,12 @@ const norm = (s) =>
 const manifest = readJson(join(dir, 'manifest.json'), 'manifest.json');
 if (!manifest) finish();
 if (!validateManifest(manifest)) schemaErrors('manifest.json', validateManifest);
+// ETIF 1.1 : un dossier est soit un catalogue (fiches), soit des notes personnelles rattachées.
+const kind = manifest.package_kind ?? 'catalogue';
+const manifestMinor = Number((manifest.format_version ?? '1.0.0').split('.')[1]);
+if (manifest.package_kind && manifestMinor < 1) err('manifest.json', 'package_kind réservé à ETIF 1.1');
+if (kind === 'notes' && manifest.contains_private_data !== true) err('manifest.json', 'un dossier de notes contient des données privées : contains_private_data doit valoir true');
+const noteTargets = new Map();
 
 // 2. Fiches
 const listed = new Set();
@@ -84,6 +91,8 @@ for (const entry of manifest.records ?? []) {
     const where = entry.file ?? '(fiche sans fichier)';
     if (listed.has(entry.record_id)) err('manifest.json', `record_id en double : ${entry.record_id}`);
     listed.add(entry.record_id);
+    const folder = kind === 'notes' ? 'notes/' : 'records/';
+    if (entry.file && !entry.file.startsWith(folder)) err(where, `dans un dossier « ${kind} », les fichiers sont sous ${folder}`);
     const path = join(dir, entry.file ?? '');
     if (!entry.file || !existsSync(path)) {
         err(where, 'fichier de fiche introuvable');
@@ -94,13 +103,21 @@ for (const entry of manifest.records ?? []) {
 
     const rec = readJson(path, where);
     if (!rec) continue;
+    if (kind === 'notes') {
+        checkNotes(rec, entry, where);
+        continue;
+    }
     if (!validateRecord(rec)) {
         schemaErrors(where, validateRecord);
         continue;
     }
     if (rec.record_id !== entry.record_id) err(where, 'record_id différent de celui du manifeste');
     if (rec.format_version.split('.')[0] !== manifest.format_version?.split('.')[0]) err(where, 'version majeure du format différente du manifeste');
-    if (rec.private && Object.keys(rec.private).length) hasPrivate = true;
+    if (rec.private && Object.keys(rec.private).length) {
+        hasPrivate = true;
+        if (Number(rec.format_version.split('.')[1]) >= 1) err(where, 'ETIF 1.1 : les données personnelles (private) vont dans un dossier de notes séparé (package_kind = notes)');
+        else warn(where, 'données personnelles dans une fiche de catalogue : à séparer dans un dossier de notes (ETIF 1.1)');
+    }
 
     // Références aux sources
     const sourceIds = new Set();
@@ -170,6 +187,8 @@ for (const entry of manifest.records ?? []) {
         if (real !== m.mime) err(mw, `type réel ${real ?? 'inconnu'} ≠ type déclaré ${m.mime}`);
         if (mediaHashes.has(m.sha256) && mediaHashes.get(m.sha256) !== rec.record_id) warn(mw, `image identique à une image de ${mediaHashes.get(m.sha256)} (doublon possible)`);
         mediaHashes.set(m.sha256, rec.record_id);
+        if (m.kind === 'harmonized' && rec.prepared_by?.tool === 'chatgpt' && m.processing?.method !== 'generative_edit')
+            warn(mw, 'visuel harmonisé par ChatGPT : à déclarer generative_edit (image régénérée)');
         if (m.processing?.method === 'generative_edit') warn(mw, 'retouche générative : contrôle visuel renforcé requis (étiquette, forme, couleurs)');
         if (m.processing?.checks && Object.values(m.processing.checks).includes(false)) warn(mw, 'au moins un contrôle visuel a échoué');
     }
@@ -195,14 +214,46 @@ for (const entry of manifest.records ?? []) {
 }
 
 // Fiches non listées
-if (existsSync(join(dir, 'records'))) {
-    readdirSync(join(dir, 'records'))
+for (const sub of ['records', 'notes']) {
+    if (!existsSync(join(dir, sub))) continue;
+    readdirSync(join(dir, sub))
         .filter((f) => f.endsWith('.json') && !listed.has(basename(f, '.json')))
-        .forEach((f) => warn(`records/${f}`, 'fiche présente mais absente du manifeste (ignorée)'));
+        .forEach((f) => warn(`${sub}/${f}`, 'fiche présente mais absente du manifeste (ignorée)'));
 }
 if (hasPrivate && manifest.contains_private_data === false) err('manifest.json', 'contains_private_data = false alors que des fiches contiennent des données privées');
 
 finish();
+
+/** Dossier de notes : rattachement à une bouteille existante, jamais de création ni d'écrasement. */
+function checkNotes(rec, entry, where) {
+    if (!validateNotes(rec)) {
+        schemaErrors(where, validateNotes);
+        return;
+    }
+    if (rec.record_id !== entry.record_id) err(where, 'record_id différent de celui du manifeste');
+    const minor = Number(rec.format_version.split('.')[1]);
+    if (minor > SUPPORTED_MINOR) err(where, `version ${rec.format_version} plus récente que celles lues (1.0 à 1.${SUPPORTED_MINOR})`);
+    hasPrivate = true;
+    const t = rec.target;
+    const key = t.catalogue_record_id ? `catalogue:${t.catalogue_record_id}` : `bouteille:${t.bottle_id}`;
+    if (noteTargets.has(key)) err(where, `même bouteille visée que ${noteTargets.get(key)} : regrouper les notes dans une seule fiche`);
+    noteTargets.set(key, rec.record_id);
+    for (const [i, r] of (rec.private.ratings ?? []).entries()) {
+        if (r.value_for_money != null && r.value_for_money_10 != null) err(where, `private.ratings[${i}] : ne donner qu'une seule des deux notes qualité-prix`);
+        else if (r.value_for_money != null) warn(where, `private.ratings[${i}].value_for_money (1 à 5) est obsolète : préférer value_for_money_10`);
+        const d = r.detail_20;
+        if (d && r.score_100 != null && ['nez', 'bouche', 'finale', 'equilibre', 'plaisir'].every((k) => d[k] != null)) {
+            const sum = d.nez + d.bouche + d.finale + d.equilibre + d.plaisir;
+            if (Math.abs(sum - r.score_100) > 1) warn(where, `private.ratings[${i}] : détail (${sum}) ≠ note sur 100 (${r.score_100})`);
+        }
+    }
+    const seen = new Set();
+    (rec.private.ratings ?? []).forEach((r, i) => {
+        const k = JSON.stringify([r.rated_on, r.score_100, r.comment ?? '']);
+        if (seen.has(k)) warn(where, `private.ratings[${i}] : évaluation en double dans la fiche (sera ignorée)`);
+        seen.add(k);
+    });
+}
 
 function finish() {
     warnings.forEach((w) => console.log(`AVERTISSEMENT  ${w}`));
