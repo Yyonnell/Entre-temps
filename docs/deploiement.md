@@ -105,6 +105,12 @@ Les essais réels sur le serveur TEST Infomaniak restent à faire dès que l’h
 
 Essai local du 20.12.2026 : sauvegarde de la base de démonstration (23 tables), restauration dans `entretemps_restauration`, comparaison des 23 tables identique. Une empreinte falsifiée est refusée, de même qu'une base d'essai égale à la base courante.
 
+## Clés d'accès (passkeys) par environnement
+
+- Une clé est liée au domaine de `APP_URL` : une clé inscrite sur `test.<domaine>` ne fonctionne pas en PRODUCTION, et inversement. HTTPS est obligatoire.
+- Sur TEST : se connecter par mot de passe + code, confirmer (mot de passe + code), puis Gestion › Sécurité › « Inscrire une clé sur cet appareil ». Essais à faire sur iPhone (Face ID), Mac (Touch ID) et Android (empreinte).
+- En PRODUCTION : inscrire les clés définitives seulement une fois le domaine fixé ; ne jamais changer `APP_KEY` (elle dérive l'identifiant anonyme de l'administrateur dans les clés).
+
 ## Avant toute publication
 
 1. CI verte sur la PR, revue de ChatGPT, accord de Lionel.

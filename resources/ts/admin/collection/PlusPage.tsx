@@ -95,6 +95,14 @@ export function PlusPage() {
         </a>
       </section>
 
+      <section className="plus-block" aria-labelledby="securite-lien">
+        <h2 id="securite-lien">Sécurité</h2>
+        <p className="muted">Clés d’accès (passkeys), codes de secours.</p>
+        <a className="btn" href="/gestion/securite" onClick={(e) => (e.preventDefault(), navigate('/gestion/securite'))}>
+          Gérer la sécurité
+        </a>
+      </section>
+
       {meta && <CategoriesBlock meta={meta} onMeta={setMeta} run={run} />}
       {meta && <TagsBlock meta={meta} onMeta={setMeta} run={run} />}
 

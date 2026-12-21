@@ -4,6 +4,7 @@ use App\Http\Controllers\CronProbeController;
 use App\Http\Middleware\NoStore;
 use App\Http\Middleware\RequireCardSession;
 use App\Http\Middleware\RequireConfirmedTwoFactor;
+use App\Http\Middleware\RequireStrongConfirmation;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -31,6 +32,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'card' => RequireCardSession::class,
             'two-factor-confirmed' => RequireConfirmedTwoFactor::class,
             'no-store' => NoStore::class,
+            'strong.confirm' => RequireStrongConfirmation::class,
         ]);
         // TOTP vérifié avant la résolution des UUID : aucun indice d'existence sans double facteur.
         $middleware->prependToPriorityList(SubstituteBindings::class, RequireConfirmedTwoFactor::class);
