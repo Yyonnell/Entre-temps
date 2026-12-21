@@ -229,6 +229,15 @@ class AdminSecurityTest extends TestCase
         $this->assertSame('argon2id', password_get_info($admin->getAuthPassword())['algoName']);
     }
 
+    public function test_login_errors_are_translated(): void
+    {
+        $this->makeAdmin();
+
+        $this->post('/gestion/login', ['email' => 'admin@test.invalid', 'password' => 'mauvais-secret-tape'])
+            ->assertSessionHasErrors(['email' => 'Identifiants incorrects.']);
+        $this->assertStringNotContainsString('auth.', __('auth.throttle', ['seconds' => 60]));
+    }
+
     public function test_logins_are_journaled_without_typed_credentials(): void
     {
         $this->makeAdmin();
