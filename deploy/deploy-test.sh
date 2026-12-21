@@ -38,6 +38,9 @@ check_remote_target
 echo "$SHA  $BASE/incoming.tar.gz" | sha256sum -c --quiet || die "Empreinte de l'artefact incorrecte."
 mkdir -p "$DIR" "$BASE/shared/storage"/{app/private,framework/{cache,sessions,views},logs}
 tar -xzf "$BASE/incoming.tar.gz" -C "$DIR" && rm -f "$BASE/incoming.tar.gz"
+# Code lisible par le serveur web (umask 077 sinon : 403). Aucun secret dans la version :
+# shared/.env (600) et shared/storage (700) restent privés, liés après ce chmod.
+chmod -R u=rwX,go=rX "$DIR"
 ln -sfn "$BASE/shared/.env" "$DIR/.env"
 rm -rf "$DIR/storage" && ln -sfn "$BASE/shared/storage" "$DIR/storage"
 trap 'echo "Échec : version $RELEASE abandonnée, version active inchangée."; rm -rf "$DIR"' ERR
