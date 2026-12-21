@@ -45,21 +45,21 @@ class CreateAdmin extends Command
             return self::FAILURE;
         }
 
-        try {
-            DB::transaction(function () use ($email, $password) {
-                $user = User::query()->create(['name' => 'Administrateur', 'email' => $email, 'password' => $password]);
-
-                if (! $this->configureTwoFactor($user)) {
-                    throw new \RuntimeException('Double authentification non confirmée : compte non créé.');
-                }
-
-                AuditLog::record('admin.created', $user);
-            });
-        } catch (\RuntimeException $e) {
-            $this->error($e->getMessage());
+        // Saisie du code TOTP AVANT toute écriture : aucune transaction ni connexion
+        // ne reste ouverte pendant que l'administrateur configure son téléphone.
+        $twoFactor = $this->promptTwoFactor($email);
+        if ($twoFactor === null) {
+            $this->error('Double authentification non confirmée : compte non créé.');
 
             return self::FAILURE;
         }
+
+        DB::transaction(function () use ($email, $password, $twoFactor) {
+            $user = User::query()->create(['name' => 'Administrateur', 'email' => $email, 'password' => $password]);
+            $this->saveTwoFactor($user, $twoFactor);
+            AuditLog::record('admin.created', $user);
+        });
+        $this->showRecoveryCodes($twoFactor);
 
         $this->info('Administrateur créé. Connexion : '.url('/gestion/login'));
 
