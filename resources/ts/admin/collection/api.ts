@@ -109,7 +109,10 @@ export interface AdminBottle {
     favorite: boolean;
     repurchaseIntent: 'yes' | 'maybe' | 'no' | null;
     notes: string | null;
+    marketPriceChf: number | null;
   };
+  fromRevertedImport: boolean;
+  importQuality: { warnings?: string[]; notes_for_lionel?: string } | null;
 }
 
 export interface TypeFieldDef {

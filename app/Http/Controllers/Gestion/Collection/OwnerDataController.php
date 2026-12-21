@@ -56,6 +56,7 @@ class OwnerDataController extends Controller
             'favorite' => ['sometimes', 'boolean'],
             'repurchase_intent' => ['sometimes', 'nullable', Rule::in(['yes', 'maybe', 'no'])],
             'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
+            'market_price_chf' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:1000000', 'decimal:0,2'],
         ]);
         OwnerBottleNote::query()->updateOrCreate(['bottle_id' => $bottle->id], $data);
 

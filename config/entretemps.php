@@ -11,6 +11,11 @@ return [
     // Seuls les tests de bout en bout relèvent cette limite ; ne pas la modifier ailleurs.
     'card_session_per_minute' => (int) env('CARD_SESSION_PER_MINUTE', 20),
 
+    // Import groupé ETIF (lot 1c) : plafonds de l'archive et durée d'annulation (décision de Lionel : 90 jours).
+    'import_max_files' => (int) env('IMPORT_MAX_FILES', 2000),
+    'import_max_bytes' => (int) env('IMPORT_MAX_BYTES', 600 * 1024 * 1024),
+    'import_revert_days' => (int) env('IMPORT_REVERT_DAYS', 90),
+
     // Conservation du journal de sécurité (audit_log), en jours ; purge automatique quotidienne.
     'audit_retention_days' => max(1, (int) env('AUDIT_RETENTION_DAYS', 90)),
 

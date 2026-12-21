@@ -50,6 +50,24 @@ export function PrivatePanel({ bottle: b, focus, onUpdate, onEdit, onArchive, on
   return (
     <div className="private" data-testid="private-panel">
       <p className="private-note">Partie privée : visible seulement dans la gestion.</p>
+      {b.importQuality && (
+        <section className="fiche-section" aria-labelledby="p-import" data-testid="import-quality">
+          <h3 id="p-import">À vérifier (préparation de la fiche)</h3>
+          {b.importQuality.notes_for_lionel && <p>{b.importQuality.notes_for_lionel}</p>}
+          {!!b.importQuality.warnings?.length && (
+            <ul className="plain-list">
+              {b.importQuality.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+      {b.fromRevertedImport && (
+        <p className="muted" data-testid="reverted-import">
+          Fiche conservée après l’annulation d’un import, car elle contient un historique (évaluation, achat ou modification). Elle n’est plus publiée.
+        </p>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
@@ -130,6 +148,11 @@ export function PrivatePanel({ bottle: b, focus, onUpdate, onEdit, onArchive, on
           </select>
         </div>
         <NotesField key={b.id} value={b.private.notes ?? ''} onSave={(notes) => void run(() => api.ownerNote(b.id, { notes: notes || null }))} />
+        <MarketPriceField
+          key={`m-${b.id}`}
+          value={b.private.marketPriceChf}
+          onSave={(v) => void run(() => api.ownerNote(b.id, { market_price_chf: v }))}
+        />
       </section>
 
       <section className="fiche-section" aria-labelledby="p-achats">
@@ -161,6 +184,26 @@ function NotesField({ value, onSave }: { value: string; onSave: (v: string) => v
     <div className="field">
       <label htmlFor="p-notes">Notes personnelles</label>
       <textarea id="p-notes" rows={3} maxLength={5000} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => text !== value && onSave(text)} />
+    </div>
+  );
+}
+
+function MarketPriceField({ value, onSave }: { value: number | null; onSave: (v: number | null) => void }) {
+  const initial = value === null ? '' : String(value);
+  const [text, setText] = useState(initial);
+  return (
+    <div className="field">
+      <label htmlFor="p-market">Prix du marché suisse estimé (CHF, facultatif)</label>
+      <input
+        id="p-market"
+        type="number"
+        inputMode="decimal"
+        min={0}
+        step={0.01}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => text !== initial && onSave(text === '' ? null : Number(text))}
+      />
     </div>
   );
 }

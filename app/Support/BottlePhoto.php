@@ -27,30 +27,11 @@ final class BottlePhoto
 
     public const MAX_PIXELS = 40_000_000;
 
-    private const SIZES = ['master' => [1600, 2000], 'detail' => [800, 1000], 'thumb' => [400, 500]];
+    public const SIZES = ['master' => [1600, 2000], 'detail' => [800, 1000], 'thumb' => [400, 500]];
 
     public static function store(Bottle $bottle, UploadedFile $file): Media
     {
-        $mime = (string) (new \finfo(FILEINFO_MIME_TYPE))->file($file->getRealPath());
-        if (! in_array($mime, self::ALLOWED, true)) {
-            throw new RuntimeException('Format non pris en charge (JPEG, PNG ou WebP).');
-        }
-        [$w, $h] = getimagesize($file->getRealPath()) ?: [0, 0];
-        if ($w < 1 || $h < 1 || $w * $h > self::MAX_PIXELS) {
-            throw new RuntimeException('Image illisible ou trop grande.');
-        }
-
-        $image = match ($mime) {
-            'image/jpeg' => imagecreatefromjpeg($file->getRealPath()),
-            'image/png' => imagecreatefrompng($file->getRealPath()),
-            'image/webp' => imagecreatefromwebp($file->getRealPath()),
-        };
-        if (! $image instanceof GdImage) {
-            throw new RuntimeException('Image illisible.');
-        }
-        if ($mime === 'image/jpeg') {
-            $image = self::orient($image, $file->getRealPath());
-        }
+        $image = self::decode($file->getRealPath());
 
         $old = $bottle->media()->whereIn('kind', ['original', 'harmonized'])->get();
         $written = [];
@@ -79,12 +60,50 @@ final class BottlePhoto
         }
     }
 
-    /** @param  list<string>  $written */
-    private static function save(Bottle $bottle, GdImage $img, string $kind, string $variant, bool $guest, int $quality, array &$written, ?Media $derivedFrom = null): Media
+    /**
+     * Lit une image JPEG, PNG ou WebP (type réel vérifié, 40 Mpx au plus), orientation EXIF appliquée.
+     * Le décodage par GD abandonne toutes les métadonnées.
+     */
+    public static function decode(string $path): GdImage
+    {
+        $mime = self::sniff($path);
+        if (! in_array($mime, self::ALLOWED, true)) {
+            throw new RuntimeException('Format non pris en charge (JPEG, PNG ou WebP).');
+        }
+        [$w, $h] = getimagesize($path) ?: [0, 0];
+        if ($w < 1 || $h < 1 || $w * $h > self::MAX_PIXELS) {
+            throw new RuntimeException('Image illisible ou trop grande.');
+        }
+        $image = match ($mime) {
+            'image/jpeg' => @imagecreatefromjpeg($path),
+            'image/png' => @imagecreatefrompng($path),
+            'image/webp' => @imagecreatefromwebp($path),
+        };
+        if (! $image instanceof GdImage) {
+            throw new RuntimeException('Image illisible.');
+        }
+
+        return $mime === 'image/jpeg' ? self::orient($image, $path) : $image;
+    }
+
+    public static function sniff(string $path): string
+    {
+        return (string) (new \finfo(FILEINFO_MIME_TYPE))->file($path);
+    }
+
+    /** Encode en WebP (sans métadonnées). */
+    public static function webp(GdImage $img, int $quality): string
     {
         ob_start();
         imagewebp($img, null, $quality);
-        $bytes = (string) ob_get_clean();
+
+        return (string) ob_get_clean();
+    }
+
+    /** @param  list<string>  $written */
+    private static function save(Bottle $bottle, GdImage $img, string $kind, string $variant, bool $guest, int $quality, array &$written, ?Media $derivedFrom = null): Media
+    {
+        $bytes = self::webp($img, $quality);
         $uuid = (string) Str::uuid7();
         $path = "media/{$bottle->uuid}/{$uuid}.webp";
         Storage::disk('local')->put($path, $bytes);
@@ -101,13 +120,13 @@ final class BottlePhoto
     }
 
     /** Cadrage 4:5 « contain » sur fond anthracite : rien n'est coupé ni déformé. */
-    private static function frame(GdImage $src, int $cw, int $ch): GdImage
+    public static function frame(GdImage $src, int $cw, int $ch, float $fill = 0.9): GdImage
     {
         $canvas = imagecreatetruecolor($cw, $ch);
         imagefill($canvas, 0, 0, imagecolorallocate($canvas, 0x22, 0x21, 0x26));
         $sw = imagesx($src);
         $sh = imagesy($src);
-        $scale = min($cw * 0.9 / $sw, $ch * 0.9 / $sh);
+        $scale = min($cw * $fill / $sw, $ch * $fill / $sh);
         $dw = max(1, (int) round($sw * $scale));
         $dh = max(1, (int) round($sh * $scale));
         imagecopyresampled($canvas, $src, intdiv($cw - $dw, 2), intdiv($ch - $dh, 2), 0, 0, $dw, $dh, $sw, $sh);

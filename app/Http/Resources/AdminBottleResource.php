@@ -101,7 +101,11 @@ class AdminBottleResource extends JsonResource
                 'favorite' => (bool) $b->ownerNote?->favorite,
                 'repurchaseIntent' => $b->ownerNote?->repurchase_intent,
                 'notes' => $b->ownerNote?->notes,
+                // Estimation du marché suisse (import ETIF 1.1), distincte du prix payé. Administration seulement.
+                'marketPriceChf' => $b->ownerNote?->market_price_chf !== null ? (float) $b->ownerNote->market_price_chf : null,
             ],
+            'fromRevertedImport' => (bool) $b->from_reverted_import,
+            'importQuality' => $b->import_quality,
         ];
     }
 
