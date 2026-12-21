@@ -4,12 +4,12 @@
 # Variables requises (jamais dans le dépôt) :
 #   DEPLOY_HOST         ex. compte@ssh.infomaniak.ch
 #   DEPLOY_PATH         dossier parent du site sur le serveur (contient releases/, shared/, current)
-#   EXPECT_APP_URL      URL attendue de TEST, ex. https://test.exemple.ch
+#   EXPECT_APP_URL      URL de TEST, exactement https://test27.entretemps.ch
 #   EXPECT_DB_DATABASE  nom attendu de la base TEST (doit contenir « test »)
 # Usage : deploy/deploy-test.sh build/entre-temps-<version>.tar.gz
 #
 # Garde-fous, dans l'ordre ; le moindre échec arrête tout AVANT migration ou bascule :
-#   1. cible locale = test, URL https://test.…, base « …test… » ;
+#   1. cible locale = test, URL exacte https://test27.entretemps.ch (PROD refusée), base « …test… » ;
 #   2. empreinte SHA-256 de l'artefact vérifiée après transfert ;
 #   3. marqueur $DEPLOY_PATH/.entre-temps-cible contenant exactement « test » ;
 #   4. shared/.env présent (droits 600) avec une APP_KEY valide ;

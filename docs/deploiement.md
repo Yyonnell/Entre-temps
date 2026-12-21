@@ -9,11 +9,11 @@
 
 ## Première installation sur TEST (manuelle, une fois)
 
-1. Créer le site `test.<domaine>` dans le Manager, PHP 8.5, racine `…/current/public`, certificat Let’s Encrypt.
-2. Créer la base MariaDB TEST (son nom doit contenir `test`) et son utilisateur.
+1. Site TEST : `test27.entretemps.ch` (Manager Infomaniak), PHP 8.5, racine `…/current/public`, certificat Let’s Encrypt, redirection HTTPS. PRODUCTION (`entretemps.ch`) est un site distinct, jamais visé par ces scripts.
+2. Créer la base MariaDB TEST (son nom doit contenir `test`) et **son propre utilisateur**, sans droit sur la base de PRODUCTION.
 3. En SSH, dans le dossier de déploiement :
    - créer le marqueur de cible : `echo test > .entre-temps-cible`. Les scripts refusent tout dossier sans ce marqueur, ce qui empêche un déploiement TEST de viser par erreur un autre dossier ;
-   - créer `shared/.env` à partir de `.env.example` : `APP_ENV=test`, `APP_DEBUG=false`, `SESSION_SECURE_COOKIE=true`, `APP_URL=https://test.<domaine>`, accès à la base ;
+   - créer `shared/.env` à partir de `.env.example` : `APP_ENV=test`, `APP_DEBUG=false`, `SESSION_SECURE_COOKIE=true`, `SESSION_DOMAIN=` (vide), `APP_URL=https://test27.entretemps.ch`, accès à la base ;
    - puis `chmod 600 shared/.env`.
 4. **Clé APP_KEY** : elle est générée **une seule fois, avant le premier déploiement**, directement sur le serveur :
    `echo "APP_KEY=base64:$(openssl rand -base64 32)" >> shared/.env`
@@ -22,18 +22,18 @@
    - La mise en cache de la configuration (`config:cache`) n’a lieu qu’**après** la vérification `app:deploy-check`. La clé est donc lue depuis `shared/.env` au moment de la mise en cache.
    - Une copie hors ligne de la clé est conservée par Lionel avec les sauvegardes.
 5. Déployer (§ suivant), puis `php artisan db:seed --class=DemoSeeder --force` (données fictives) et `php artisan admin:create <email>` depuis `current/`.
-6. Prototype WebCron : générer un mot de passe de 32 caractères, le mettre dans `CRON_PROBE_USER` / `CRON_PROBE_PASSWORD`, créer une tâche WebCron toutes les 15 min vers `https://test.<domaine>/internal/cron` avec ces identifiants ; après 24 h, `php artisan cron:report`.
+6. Prototype WebCron : générer un mot de passe de 32 caractères, le mettre dans `CRON_PROBE_USER` / `CRON_PROBE_PASSWORD`, créer une tâche WebCron toutes les 15 min vers `https://test27.entretemps.ch/internal/cron` avec ces identifiants ; après 24 h, `php artisan cron:report`.
 
 ## Déployer sur TEST
 
 ```
-DEPLOY_HOST=… DEPLOY_PATH=… EXPECT_APP_URL=https://test.<domaine> EXPECT_DB_DATABASE=<base_test> \
+DEPLOY_HOST=… DEPLOY_PATH=… EXPECT_APP_URL=https://test27.entretemps.ch EXPECT_DB_DATABASE=<base_test> \
   deploy/deploy-test.sh build/entre-temps-<version>.tar.gz
 ```
 
 Les étapes se succèdent dans cet ordre. Au moindre échec, le script s’arrête **avant** toute migration ou bascule, et la version partiellement installée est supprimée.
 
-1. **Contrôles locaux :** cible `test`, URL commençant par `https://test.`, nom de base contenant `test`, chemin absolu.
+1. **Contrôles locaux :** cible `test`, URL exactement `https://test27.entretemps.ch` (constante de `deploy/lib-test.sh` ; `entretemps.ch`, `www.` et `http://` refusés), nom de base contenant `test`, chemin absolu.
 2. **Intégrité de l’artefact :** son empreinte SHA-256 est vérifiée après le transfert.
 3. **Marqueur de cible :** `.entre-temps-cible` doit contenir `test`. `shared/.env` doit exister avec les droits 600 et une `APP_KEY` valide.
 4. **`php artisan app:deploy-check`**, depuis la nouvelle version et avec la configuration réelle :
@@ -105,9 +105,17 @@ Les essais réels sur le serveur TEST Infomaniak restent à faire dès que l’h
 
 Essai local du 20.12.2026 : sauvegarde de la base de démonstration (23 tables), restauration dans `entretemps_restauration`, comparaison des 23 tables identique. Une empreinte falsifiée est refusée, de même qu'une base d'essai égale à la base courante.
 
+## Isolation TEST / PRODUCTION
+
+Les deux sites partagent l'hébergement et le domaine parent `entretemps.ch`. `app:deploy-check` refuse, en TEST comme en PRODUCTION : `APP_DEBUG=true`, une `APP_URL` hors HTTPS, un `SESSION_DOMAIN` renseigné (le cookie serait partagé avec les sous-domaines), `SESSION_SECURE_COOKIE` différent de `true`, un identifiant de passkey différent de l'hôte exact.
+
+Séparés par construction : dossier de déploiement (marqueur `.entre-temps-cible`), `shared/.env` et `APP_KEY`, base et utilisateur MariaDB, `shared/storage` (photos, exports), clés SSH de déploiement, tâche WebCron et ses identifiants.
+
+Non-indexation : en-tête `X-Robots-Tag: noindex, nofollow` sur toutes les réponses, balise `robots` dans les pages et `robots.txt` `Disallow: /` (testés).
+
 ## Clés d'accès (passkeys) par environnement
 
-- Une clé est liée au domaine de `APP_URL` : une clé inscrite sur `test.<domaine>` ne fonctionne pas en PRODUCTION, et inversement. HTTPS est obligatoire.
+- Une clé est liée au domaine de `APP_URL` : une clé inscrite sur `test27.entretemps.ch` ne fonctionne pas en PRODUCTION, et inversement. HTTPS est obligatoire.
 - Sur TEST : se connecter par mot de passe + code, confirmer (mot de passe + code), puis Gestion › Sécurité › « Inscrire une clé sur cet appareil ». Essais à faire sur iPhone (Face ID), Mac (Touch ID) et Android (empreinte).
 - En PRODUCTION : inscrire les clés définitives seulement une fois le domaine fixé ; ne jamais changer `APP_KEY` (elle dérive l'identifiant anonyme de l'administrateur dans les clés).
 

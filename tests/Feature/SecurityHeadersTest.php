@@ -24,6 +24,16 @@ class SecurityHeadersTest extends TestCase
         $response->assertHeader('X-Frame-Options', 'DENY');
     }
 
+    public function test_no_page_is_indexed_by_search_engines(): void
+    {
+        foreach (['/', '/gestion/connexion'] as $path) {
+            $this->assertStringContainsString('noindex', (string) $this->get($path)->headers->get('X-Robots-Tag'), $path);
+        }
+        $robots = (string) file_get_contents(public_path('robots.txt'));
+        $this->assertMatchesRegularExpression('/^User-agent: \*$/m', $robots);
+        $this->assertMatchesRegularExpression('/^Disallow: \/$/m', $robots);
+    }
+
     public function test_card_api_is_never_cached(): void
     {
         $this->getJson('/api/card/bottles')->assertHeader('Cache-Control', 'max-age=0, no-store, private');

@@ -14,5 +14,5 @@
 | 8 | Accès SSH (WebSSH ou clé) avec `php` en ligne de commande | Hébergement → SSH | ☐ |
 | 9 | Liens symboliques autorisés (déploiement par `current`) | test en SSH : `ln -s` | ☐ |
 | 10 | WebCron : URL protégée par mot de passe, fréquence minimale | Hébergement → Tâches planifiées | ☐ fréquence : |
-| 11 | Sous-domaine TEST disponible (`test.<domaine>`) + certificat | Domaines | ☐ |
+| 11 | Sous-domaine TEST `test27.entretemps.ch` (site distinct de `entretemps.ch`) + certificat | Domaines | ✔ site créé |
 | 12 | Adresse e-mail incluse utilisable en SMTP authentifié (lot 3) | Service Mail | ☐ |
