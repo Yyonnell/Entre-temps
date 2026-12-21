@@ -126,6 +126,18 @@ describe('format d’import ETIF v1 (1.0 à 1.2)', () => {
     expect(run(dir).out).not.toMatch(/catégorie|vermouths/);
   });
 
+  it('ETIF 1.2 : caractéristiques facultatives des vermouths', () => {
+    const dir = copy();
+    edit(dir, r1, (j) => {
+      j.format_version = '1.2.0';
+      j.identity.category = 'vermouths-et-aperitifs';
+      j.identity.type_details = { vermouth_style: 'rosso', base_wine: 'Trebbiano', botanicals: ['absinthe', 'orange amère'], bitterness: 'marked', sweetness: 'medium' };
+    });
+    expect(run(dir).out).not.toMatch(/type_details|incohérente/);
+    edit(dir, r1, (j) => (j.identity.type_details = { bitterness: 'forte' }));
+    expect(run(dir).out).toMatch(/bitterness/);
+  });
+
   it('une fiche 1.0 reste valide dans un dossier 1.1', () => {
     const m = JSON.parse(readFileSync(join(example, 'manifest.json'), 'utf8')) as Json;
     const old = JSON.parse(readFileSync(join(example, 'records/rhum-anse-claire-vieux.json'), 'utf8')) as Json;

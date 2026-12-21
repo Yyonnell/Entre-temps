@@ -76,7 +76,7 @@ final class ImportAnalyzer
 
         return $this->examine($item->batch->package_kind, $item->batch->package_id, [
             'file' => '', 'data' => $item->payload ?: null, 'errors' => $v['errors'], 'warnings' => $v['warnings'],
-        ]);
+        ], $item->checks['chosen_target'] ?? null);
     }
 
     /**
@@ -93,7 +93,7 @@ final class ImportAnalyzer
         if ($check['data'] !== null && ($check['data']['record_id'] ?? null) !== $item->record_id) {
             $check['errors'][] = 'record_id ne peut pas changer';
         }
-        $fresh = $this->examine($batch->package_kind, $batch->package_id, ['file' => ''] + $check);
+        $fresh = $this->examine($batch->package_kind, $batch->package_id, ['file' => ''] + $check, $item->checks['chosen_target'] ?? null);
         $item->update([
             'payload' => $check['data'] ?? $item->payload,
             'status' => $fresh['status'], 'checks' => $fresh['checks'], 'matches' => $fresh['matches'],
@@ -108,11 +108,11 @@ final class ImportAnalyzer
      * @param  array{file: string, data: array<string, mixed>|null, errors: list<string>, warnings: list<string>}  $r
      * @return array<string, mixed> colonnes d'import_items
      */
-    private function examine(string $kind, ?string $packageId, array $r): array
+    private function examine(string $kind, ?string $packageId, array $r, ?string $chosen = null): array
     {
         // Résultat du contrôle de format, gardé à part : la fiche peut être réexaminée sans relire le dossier.
         $checks = ['errors' => $r['errors'], 'warnings' => $r['warnings'], 'info' => [],
-            'validation' => ['errors' => $r['errors'], 'warnings' => $r['warnings']]];
+            'validation' => ['errors' => $r['errors'], 'warnings' => $r['warnings']], 'chosen_target' => $chosen];
         $rec = $r['data'];
         $base = ['payload' => $rec ?? [], 'checks' => $checks, 'matches' => null, 'diff' => null, 'decision' => null, 'bottle_id' => null];
         if ($rec === null || $r['errors']) {
@@ -142,9 +142,21 @@ final class ImportAnalyzer
         $base['matches'] = $matches;
         $status = $rec['preparation_status'] === 'draft' ? 'draft' : 'pending';
 
+        // Cible choisie par Lionel (y compris parmi plusieurs correspondances probables ou voisines).
+        $all = array_merge($matches['certain'], $matches['probable'], $matches['similar']);
+        $picked = $chosen !== null ? (collect($all)->firstWhere('id', $chosen)) : null;
+        if ($chosen !== null && $picked === null) {
+            $base['checks']['chosen_target'] = null;
+            $base['checks']['warnings'][] = 'la bouteille cible choisie n’est plus une correspondance : choisir à nouveau';
+        }
         // Fiche déjà importée (même dossier, même fiche) : mise à jour proposée champ par champ.
-        $known = $matches['certain'][0] ?? null;
-        if ($known !== null) {
+        $known = $picked ?? ($matches['certain'][0] ?? null);
+        if ($picked !== null) {
+            $bottle = Bottle::query()->where('uuid', $picked['id'])->first();
+            $base['bottle_id'] = $bottle?->id;
+            $base['diff'] = $bottle ? $this->diff($bottle, $attrs) : null;
+            $base['decision'] = $bottle ? 'update' : null;
+        } elseif ($known !== null) {
             $bottle = Bottle::query()->where('uuid', $known['id'])->first();
             $base['bottle_id'] = $bottle?->id;
             $base['diff'] = $bottle ? $this->diff($bottle, $attrs) : null;
@@ -266,12 +278,83 @@ final class ImportAnalyzer
         return $v === null || $v === '' || $v === [];
     }
 
+    /**
+     * Égalité de valeurs : zéro, null et chaîne vide restent distincts ; 12 et « 12.0 »
+     * sont égaux ; tableaux comparés élément par élément avec les mêmes règles.
+     */
     public static function same(mixed $a, mixed $b): bool
     {
+        if ($a === null || $b === null || $a === '' || $b === '') {
+            return $a === $b;
+        }
+        if (is_bool($a) || is_bool($b)) {
+            return $a === $b;
+        }
         if (is_numeric($a) && is_numeric($b)) {
             return abs((float) $a - (float) $b) < 0.0001;
         }
+        if (is_array($a) && is_array($b)) {
+            if (array_keys($a) !== array_keys($b)) {
+                return false;
+            }
+            foreach ($a as $k => $v) {
+                if (! self::same($v, $b[$k])) {
+                    return false;
+                }
+            }
 
-        return $a == $b;
+            return true;
+        }
+
+        return $a === $b;
+    }
+
+    /**
+     * Empreinte de ce que Lionel a revu (fiche, bouteille cible, valeurs actuelles et
+     * proposées). Si elle change avant l'application, la fiche est à revoir.
+     */
+    public static function token(ImportItem $item): string
+    {
+        return hash('sha256', json_encode([$item->payload, $item->bottle_id, $item->diff, $item->decision, $item->status]));
+    }
+
+    /**
+     * Bouteille cible choisie explicitement parmi les correspondances (certaine,
+     * probable ou voisine) ; null retire le choix. La fiche est réexaminée.
+     */
+    public function target(ImportItem $item, ?string $bottleUuid): ImportItem
+    {
+        if (in_array($item->status, ['validated', 'skipped', 'reverted'], true) || $item->batch->package_kind !== 'catalogue') {
+            throw new \RuntimeException('Cible modifiable seulement pour une fiche de catalogue en attente.');
+        }
+        $candidates = collect(['certain', 'probable', 'similar'])->flatMap(fn ($k) => array_column($item->matches[$k] ?? [], 'id'))->all();
+        if ($bottleUuid !== null && ! in_array($bottleUuid, $candidates, true)) {
+            throw new \RuntimeException('Cette bouteille ne fait pas partie des correspondances proposées.');
+        }
+        $item->checks = ['chosen_target' => $bottleUuid] + ($item->checks ?? []);
+        $fresh = $this->reexamine($item);
+        $item->update(['status' => $fresh['status'], 'checks' => $fresh['checks'], 'matches' => $fresh['matches'],
+            'diff' => $fresh['diff'], 'bottle_id' => $fresh['bottle_id'], 'decision' => $fresh['decision']]);
+        AuditLog::record('import.target', $item->batch, ['record' => $item->record_id, 'bottle' => $bottleUuid]);
+
+        return $item;
+    }
+
+    /**
+     * Réanalyse des fiches non traitées d'un dossier (après import du catalogue ou
+     * correction d'une bouteille cible). Le résultat du contrôle de format est conservé.
+     *
+     * @return array<string, int> nombre de fiches par statut après réanalyse
+     */
+    public function refresh(ImportBatch $batch): array
+    {
+        foreach ($batch->items()->whereIn('status', ['pending', 'blocked', 'draft'])->get() as $item) {
+            $fresh = $this->reexamine($item);
+            $item->update(['status' => $fresh['status'], 'checks' => $fresh['checks'], 'matches' => $fresh['matches'],
+                'diff' => $fresh['diff'], 'bottle_id' => $fresh['bottle_id'], 'decision' => $fresh['decision']]);
+        }
+        AuditLog::record('import.refreshed', $batch, []);
+
+        return $batch->items()->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status')->map(fn ($n) => (int) $n)->all();
     }
 }

@@ -371,7 +371,7 @@
         "raw_material": { "enum": ["molasses", "cane_juice", "cane_honey", "cane_syrup"], "description": "rhum" },
         "added_sugar": { "enum": ["none", "added"], "description": "rhum. Douceur perçue ≠ sucre ajouté." },
         "gin_style": { "enum": ["london_dry", "distilled", "compound", "old_tom", "navy_strength", "other"], "description": "gin" },
-        "botanicals": { "type": "array", "maxItems": 30, "items": { "type": "string", "minLength": 1, "maxLength": 80 }, "description": "gin" },
+        "botanicals": { "type": "array", "maxItems": 30, "items": { "type": "string", "minLength": 1, "maxLength": 80 }, "description": "gin, vermouths-et-aperitifs" },
         "tequila_class": { "enum": ["blanco", "joven", "reposado", "anejo", "extra_anejo", "cristalino"], "description": "tequila" },
         "mezcal_category": { "enum": ["mezcal", "artesanal", "ancestral"], "description": "mezcal" },
         "agave_species": { "type": "array", "maxItems": 10, "items": { "type": "string", "minLength": 1, "maxLength": 80 }, "description": "tequila, mezcal" },
@@ -381,7 +381,11 @@
         "appellation": { "enum": ["bas_armagnac", "tenareze", "haut_armagnac", "armagnac", "calvados", "pays_d_auge", "domfrontais"], "description": "armagnac (4 premières valeurs), calvados (3 dernières)" },
         "fruit": { "type": "string", "minLength": 1, "maxLength": 120, "description": "eaux-de-vie" },
         "base_material": { "type": "string", "minLength": 1, "maxLength": 120, "description": "vodka" },
-        "base_spirit": { "type": "string", "minLength": 1, "maxLength": 120, "description": "liqueurs" }
+        "base_spirit": { "type": "string", "minLength": 1, "maxLength": 120, "description": "liqueurs" },
+        "vermouth_style": { "enum": ["rosso", "bianco", "extra_dry", "rose", "ambre", "quinquina", "americano", "bitter", "other"], "description": "vermouths-et-aperitifs (1.2)" },
+        "base_wine": { "type": "string", "minLength": 1, "maxLength": 120, "description": "vermouths-et-aperitifs (1.2) : vin de base (cépage, région)" },
+        "bitterness": { "enum": ["none", "light", "marked", "intense"], "description": "vermouths-et-aperitifs (1.2) : amertume" },
+        "sweetness": { "enum": ["dry", "off_dry", "medium", "sweet"], "description": "vermouths-et-aperitifs (1.2) : douceur perçue (≠ sucre ajouté)" }
       }
     },
     "axisValue": {

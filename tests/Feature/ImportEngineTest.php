@@ -603,23 +603,107 @@ class ImportEngineTest extends TestCase
         $this->assertSame('blocked', app(ImportAnalyzer::class)->revise($other, $bad)->status);
         $this->assertSame($other->payload, ImportItem::query()->find($other->id)->payload);
     }
-}
 
-/** Sauvegarde simulée : comptée, ou en échec pour vérifier que rien n'est écrit. */
-class FakeImportSafety extends ImportSafety
-{
-    /** @var list<string> */
-    public array $backups = [];
-
-    public bool $failBackup = false;
-
-    protected function backup(string $reason): string
+    public function test_values_distinguish_zero_null_and_empty_string(): void
     {
-        if ($this->failBackup) {
-            throw new RuntimeException('Sauvegarde de la base impossible : rien n’a été modifié.');
-        }
-        $this->backups[] = $reason;
+        $this->assertFalse(ImportAnalyzer::same(0, null));
+        $this->assertFalse(ImportAnalyzer::same('', null));
+        $this->assertFalse(ImportAnalyzer::same(0, ''));
+        $this->assertFalse(ImportAnalyzer::same('0', null));
+        $this->assertFalse(ImportAnalyzer::same(false, 0));
+        $this->assertTrue(ImportAnalyzer::same(12, '12.0'));
+        $this->assertTrue(ImportAnalyzer::same(null, null));
+        $this->assertFalse(ImportAnalyzer::same(['a' => null], ['a' => '']));
+        $this->assertTrue(ImportAnalyzer::same(['a' => 1], ['a' => '1']));
+    }
 
-        return 'fictive';
+    public function test_an_explicit_target_can_be_chosen_among_probable_matches(): void
+    {
+        $b = $this->importCatalogue();
+        $b->forceFill(['import_package_id' => null, 'import_record_id' => null, 'cask' => null])->save();
+        Media::query()->update(['source_sha256' => null]);
+        $batch = $this->analyze($this->copy(self::CATALOGUE));
+        $item = $batch->items()->where('record_id', self::VAL)->first();
+        $this->assertNull($item->bottle_id);
+
+        try {
+            app(ImportAnalyzer::class)->target($item, (string) Str::uuid());
+            $this->fail('cible hors des correspondances acceptée');
+        } catch (RuntimeException) {
+        }
+        $item = app(ImportAnalyzer::class)->target($item, $b->uuid);
+        $this->assertSame('update', $item->decision);
+        $this->assertSame($b->id, $item->bottle_id);
+        $this->assertContains('cask', array_column($item->diff, 'field'));
+
+        $out = $this->apply($batch, ['tokens' => [self::VAL => ImportAnalyzer::token($item)]], [self::VAL]);
+        $this->assertSame([self::VAL], $out['applied'], json_encode($out, JSON_UNESCAPED_UNICODE));
+        $this->assertSame(1, Bottle::query()->count());
+        $this->assertNotNull($b->refresh()->cask);
+    }
+
+    public function test_replacement_needs_a_new_review_when_the_target_value_changed(): void
+    {
+        $b = $this->importCatalogue();
+        $b->forceFill(['cask' => 'Fût choisi par Lionel'])->save();
+        $batch = $this->analyze($this->copy(self::CATALOGUE));
+        $item = $batch->items()->where('record_id', self::VAL)->first();
+        $token = ImportAnalyzer::token($item);
+        $b->forceFill(['cask' => 'Modifié entre la revue et l’application'])->save();
+
+        $options = ['tokens' => [self::VAL => $token], 'accept_fields' => [self::VAL => ['cask']]];
+        $out = $this->apply($batch, $options, [self::VAL]);
+        $this->assertStringContainsString('ont changé depuis la revue', $out['refused'][self::VAL]);
+        $this->assertSame('Modifié entre la revue et l’application', $b->refresh()->cask);
+
+        $item->refresh();
+        $this->assertSame('Modifié entre la revue et l’application', collect($item->diff)->firstWhere('field', 'cask')['current']);
+        $out = $this->apply($batch, ['tokens' => [self::VAL => ImportAnalyzer::token($item)]] + $options, [self::VAL]);
+        $this->assertSame([self::VAL], $out['applied']);
+        $this->assertNotSame('Modifié entre la revue et l’application', $b->refresh()->cask);
+    }
+
+    public function test_a_correction_invalidates_the_previous_review(): void
+    {
+        $batch = $this->analyze($this->copy(self::CATALOGUE));
+        $item = $batch->items()->where('record_id', self::VAL)->first();
+        $token = ImportAnalyzer::token($item);
+        $payload = $item->payload;
+        $payload['story']['text'] = 'Histoire corrigée après la revue.';
+        app(ImportAnalyzer::class)->revise($item, $payload);
+
+        $out = $this->apply($batch, ['tokens' => [self::VAL => $token], 'validate_story' => [self::VAL]], [self::VAL]);
+        $this->assertArrayHasKey(self::VAL, $out['refused']);
+        $this->assertSame(0, Bottle::query()->count());
+    }
+
+    public function test_pending_notes_are_reanalysed_after_the_catalogue_import(): void
+    {
+        $notes = $this->analyze($this->copy(self::NOTES));
+        $this->assertSame('blocked', $notes->items()->first()->status);
+        $this->importCatalogue();
+        $counts = app(ImportAnalyzer::class)->refresh($notes);
+        $this->assertSame(['pending' => 1], $counts);
+        $this->assertSame('attach', $notes->items()->first()->decision);
+    }
+
+    public function test_reverting_keeps_a_source_reused_by_a_later_import(): void
+    {
+        $b = $this->importCatalogue();
+        Source::query()->where('bottle_id', $b->id)->delete();
+        $second = $this->analyze($this->copy(self::CATALOGUE));
+        $this->apply($second);
+        $sources = Source::query()->where('bottle_id', $b->id)->pluck('id')->all();
+        $this->assertNotEmpty($sources);
+
+        $this->apply($this->analyze($this->copy(self::CATALOGUE)), ['accept_external_ratings' => [self::VAL]]);
+        $used = ExternalRating::query()->where('bottle_id', $b->id)->whereNotNull('source_id')->pluck('source_id')->all();
+        $this->assertNotEmpty($used, 'avis externe rattaché à une source existante');
+
+        $plan = app(ImportReverter::class)->revert($second);
+        $this->assertNotEmpty(array_filter($plan['keep_rows'], fn ($r) => str_contains($r, 'réutilisée')));
+        foreach ($used as $id) {
+            $this->assertNotNull(Source::query()->find($id), 'source réutilisée conservée');
+        }
     }
 }

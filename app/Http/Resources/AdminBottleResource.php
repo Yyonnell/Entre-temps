@@ -74,6 +74,7 @@ class AdminBottleResource extends JsonResource
                 'kind' => $m->kind,
                 'variant' => $m->variant,
                 'guestVisible' => $m->guest_visible,
+                'needsReview' => (bool) $m->needs_owner_review,
                 'primary' => $m->is_primary,
                 'origin' => $m->origin,
                 'processing' => $m->processing_method,

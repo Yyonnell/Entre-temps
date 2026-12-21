@@ -35,9 +35,10 @@ const SUPPORTED_MINOR = 2;
 const TYPE_DETAIL_CATEGORIES = {
     whisky_style: ['whisky'], peat_level: ['whisky'], cask_strength: ['whisky'], non_chill_filtered: ['whisky'], natural_colour: ['whisky'],
     still_type: ['whisky', 'rhum', 'armagnac'], raw_material: ['rhum'], added_sugar: ['rhum'],
-    gin_style: ['gin'], botanicals: ['gin'],
+    gin_style: ['gin'], botanicals: ['gin', 'vermouths-et-aperitifs'],
     tequila_class: ['tequila'], mezcal_category: ['mezcal'], agave_species: ['tequila', 'mezcal'], agave_cooking: ['tequila', 'mezcal'], additive_free: ['tequila'],
     cru: ['cognac'], appellation: ['armagnac', 'calvados'], fruit: ['eaux-de-vie'], base_material: ['vodka'], base_spirit: ['liqueurs'],
+    vermouth_style: ['vermouths-et-aperitifs'], base_wine: ['vermouths-et-aperitifs'], bitterness: ['vermouths-et-aperitifs'], sweetness: ['vermouths-et-aperitifs'],
 };
 
 const errors = [];

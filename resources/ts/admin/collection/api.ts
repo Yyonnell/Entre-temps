@@ -102,7 +102,7 @@ export interface AdminBottle {
   archivedAt: string | null;
   card: PublicBottle;
   form: BottleForm;
-  photos: { id: string; kind: string; variant: string; guestVisible: boolean; url: string; width: number | null; height: number | null }[];
+  photos: { id: string; kind: string; variant: string; guestVisible: boolean; needsReview: boolean; url: string; width: number | null; height: number | null }[];
   private: {
     acquisitions: Acquisition[];
     ratings: Rating[];
@@ -152,6 +152,7 @@ export const api = {
       `${base}/bottles/${id}/deletion-impact`,
     ),
   destroy: (id: string, confirmName: string) => requestJson('DELETE', `${base}/bottles/${id}`, { confirm_name: confirmName }),
+  approveVisual: (id: string, media: string) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/visuals/${media}/approve`, {}),
   removePhoto: (id: string) => requestJson<{ bottle: AdminBottle }>('DELETE', `${base}/bottles/${id}/photo`),
   rating: (id: string, body: unknown, ratingId?: number) =>
     requestJson<{ bottle: AdminBottle }>(ratingId ? 'PUT' : 'POST', `${base}/bottles/${id}/ratings${ratingId ? `/${ratingId}` : ''}`, body),

@@ -105,6 +105,21 @@ final class CategoryFields
             'liqueurs' => [
                 'base_spirit' => ['label' => 'Base', 'type' => 'text'],
             ],
+            'vermouths-et-aperitifs' => [
+                'vermouth_style' => ['label' => 'Style', 'type' => 'enum', 'options' => [
+                    'rosso' => 'Rosso (rouge)', 'bianco' => 'Bianco (blanc)', 'extra_dry' => 'Extra dry', 'rose' => 'Rosé',
+                    'ambre' => 'Ambré', 'quinquina' => 'Quinquina', 'americano' => 'Americano', 'bitter' => 'Bitter apéritif', 'other' => 'Autre',
+                ]],
+                'base_wine' => ['label' => 'Vin de base', 'type' => 'text'],
+                'botanicals' => ['label' => 'Principales botaniques', 'type' => 'list'],
+                'bitterness' => ['label' => 'Amertume', 'type' => 'enum', 'options' => [
+                    'none' => 'Absente', 'light' => 'Légère', 'marked' => 'Marquée', 'intense' => 'Intense',
+                ]],
+                // Douceur perçue ≠ sucre ajouté.
+                'sweetness' => ['label' => 'Douceur', 'type' => 'enum', 'options' => [
+                    'dry' => 'Sec', 'off_dry' => 'Demi-sec', 'medium' => 'Moelleux', 'sweet' => 'Doux',
+                ]],
+            ],
         ];
     }
 

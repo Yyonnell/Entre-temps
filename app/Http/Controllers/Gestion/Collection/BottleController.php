@@ -151,6 +151,24 @@ class BottleController extends Controller
         return response()->json(['bottle' => new AdminBottleResource($bottle->refresh()->load(AdminBottleResource::WITH))]);
     }
 
+    /**
+     * Validation ultérieure d'un visuel harmonisé importé (retouche générative) :
+     * ses trois tailles deviennent visibles des invités ; il devient principal s'il n'y en a pas.
+     */
+    public function approveVisual(Bottle $bottle, string $media): JsonResponse
+    {
+        $one = $bottle->media()->where('uuid', $media)->where('kind', 'harmonized')->where('needs_owner_review', true)->firstOrFail();
+        $group = $bottle->media()->where('kind', 'harmonized')->where('needs_owner_review', true)
+            ->where('source_sha256', $one->source_sha256)->get();
+        $primary = ! $bottle->media()->where('is_primary', true)->where('guest_visible', true)->exists();
+        foreach ($group as $m) {
+            $m->forceFill(['guest_visible' => true, 'needs_owner_review' => false, 'is_primary' => $primary])->save();
+        }
+        AuditLog::record('bottle.visual_approved', $bottle, ['media' => $one->uuid]);
+
+        return response()->json(['bottle' => new AdminBottleResource($bottle->refresh()->load(AdminBottleResource::WITH))]);
+    }
+
     /** Vérification à la volée pendant la saisie (avant envoi). */
     public function checkDuplicates(Request $request): JsonResponse
     {

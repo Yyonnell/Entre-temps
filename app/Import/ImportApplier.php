@@ -82,6 +82,12 @@ final class ImportApplier
 
                 continue;
             }
+            // Ce que Lionel a revu doit être ce qui sera appliqué : sinon, revoir et confirmer à nouveau.
+            if (isset($options['tokens']) && ! hash_equals(ImportAnalyzer::token($item), (string) ($options['tokens'][$item->record_id] ?? ''))) {
+                $out['refused'][$item->record_id] = 'la fiche, sa bouteille cible ou les valeurs actuelles ont changé depuis la revue : revoir puis confirmer';
+
+                continue;
+            }
             $decision = $options['decisions'][$item->record_id] ?? $item->decision;
             $refusal = $this->refusal($item, $decision, $recordIds !== null);
             if ($refusal !== null) {
