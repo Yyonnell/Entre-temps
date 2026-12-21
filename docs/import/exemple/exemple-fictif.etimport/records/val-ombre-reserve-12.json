@@ -1,0 +1,268 @@
+{
+  "$schema": "../../../schema/v1/record.schema.json",
+  "record_id": "val-ombre-reserve-12",
+  "format_version": "1.1.0",
+  "preparation_status": "ready",
+  "prepared_at": "2026-12-20T10:30:00+01:00",
+  "prepared_by": {
+    "tool": "claude",
+    "model": "claude-opus-5-5",
+    "notes": "Exemple entièrement fictif, pour illustrer le format."
+  },
+  "identification": {
+    "method": "photo",
+    "confidence": "haute",
+    "alternatives": [
+      {
+        "label": "Val d'Ombre Réserve 12 ans, édition 2019 (étiquette dorée)",
+        "reason": "Étiquette proche ; la mention « Batch 7 » visible écarte cette édition."
+      }
+    ],
+    "notes": "Étiquette avant lisible, contre-étiquette non photographiée."
+  },
+  "identity": {
+    "category": "whisky",
+    "subcategory": "Single malt",
+    "name": "Val d'Ombre Réserve 12 ans",
+    "brand": "Val d'Ombre",
+    "expression": "Réserve",
+    "producer": "Distillerie du Val d'Ombre",
+    "distillery": "Distillerie du Val d'Ombre",
+    "bottler_type": "officiel",
+    "country_code": "CH",
+    "region": "Jura (fictif)",
+    "abv": 46,
+    "age_years": 12,
+    "age_statement": "12 ans",
+    "batch": "Batch 7",
+    "cask": "Fûts de chêne ex-bourbon, finition fût de vin de paille",
+    "volume_ml": 700,
+    "type_details": {
+      "whisky_style": "single_malt",
+      "peat_level": "none",
+      "non_chill_filtered": true
+    }
+  },
+  "collection": {
+    "status": "available",
+    "publish_on_validation": true
+  },
+  "tasting": {
+    "description": "Single malt fictif, rond et fruité, à la finale boisée et légèrement épicée.",
+    "character": "fruité · miel · chêne doux",
+    "nose": "Poire mûre, miel de fleurs, vanille légère.",
+    "palate": "Ronde, abricot sec, épices douces, chêne toasté.",
+    "finish": "Moyenne à longue, noisette et poivre blanc."
+  },
+  "aromas": {
+    "families": [
+      "fruite",
+      "gourmand",
+      "boise"
+    ],
+    "tags": [
+      "poire",
+      "miel",
+      "vanille",
+      "abricot sec"
+    ]
+  },
+  "axes": {
+    "fruite": {
+      "value": 4,
+      "certainty": "sourced",
+      "confidence": "moyenne",
+      "source_ids": [
+        "s1"
+      ]
+    },
+    "boise": {
+      "value": 3,
+      "certainty": "estimated",
+      "confidence": "moyenne",
+      "note": "Déduit des notes de dégustation du producteur."
+    },
+    "douceur": {
+      "value": 3,
+      "certainty": "estimated",
+      "confidence": "faible"
+    },
+    "epices": {
+      "value": 2,
+      "certainty": "estimated",
+      "confidence": "moyenne"
+    },
+    "fume": {
+      "value": 0,
+      "certainty": "sourced",
+      "confidence": "haute",
+      "source_ids": [
+        "s1"
+      ],
+      "note": "Malt non tourbé selon le producteur."
+    },
+    "intensite": {
+      "value": 3,
+      "certainty": "estimated",
+      "confidence": "moyenne"
+    },
+    "complexite": {
+      "value": null,
+      "certainty": "unknown",
+      "confidence": "faible"
+    },
+    "fraicheur": {
+      "value": null,
+      "certainty": "unknown",
+      "confidence": "faible"
+    }
+  },
+  "story": {
+    "title": "Un nom venu de la combe",
+    "text": "La distillerie tire son nom de la combe ombragée où se trouvait l'ancienne scierie du village. Le premier alambic y a été installé dans le bâtiment même de la scierie, dont les poutres d'origine sont toujours visibles dans le chai.",
+    "source_ids": [
+      "s1",
+      "s2"
+    ],
+    "confidence": "moyenne"
+  },
+  "external_ratings": [
+    {
+      "score": 88,
+      "scale_max": 100,
+      "reviewer": "Guide fictif des spiritueux",
+      "publication": "Édition 2025",
+      "rated_on": "2025-03-01",
+      "source_id": "s3"
+    }
+  ],
+  "provenance": {
+    "identity.abv": {
+      "certainty": "sourced",
+      "confidence": "haute",
+      "source_ids": [
+        "s4"
+      ],
+      "note": "Lu sur l’étiquette."
+    },
+    "identity.age_years": {
+      "certainty": "sourced",
+      "confidence": "haute",
+      "source_ids": [
+        "s4"
+      ]
+    },
+    "identity.cask": {
+      "certainty": "sourced",
+      "confidence": "moyenne",
+      "source_ids": [
+        "s1"
+      ]
+    },
+    "identity.region": {
+      "certainty": "estimated",
+      "confidence": "moyenne"
+    },
+    "tasting.nose": {
+      "certainty": "sourced",
+      "confidence": "moyenne",
+      "source_ids": [
+        "s1"
+      ],
+      "note": "Reformulé à partir des notes du producteur."
+    },
+    "tasting.palate": {
+      "certainty": "sourced",
+      "confidence": "moyenne",
+      "source_ids": [
+        "s1"
+      ]
+    },
+    "tasting.finish": {
+      "certainty": "estimated",
+      "confidence": "faible"
+    }
+  },
+  "sources": [
+    {
+      "id": "s1",
+      "type": "officielle",
+      "title": "Fiche produit Réserve 12 ans (fictive)",
+      "url": "https://distillerie.example.invalid/reserve-12",
+      "publisher": "Distillerie du Val d'Ombre",
+      "language": "fr",
+      "retrieved_at": "2026-12-20",
+      "excerpt": "Malt non tourbé, vieilli 12 ans, finition vin de paille."
+    },
+    {
+      "id": "s2",
+      "type": "specialisee",
+      "title": "Portrait de la distillerie (fictif)",
+      "url": "https://magazine.example.invalid/val-ombre",
+      "publisher": "Magazine fictif",
+      "language": "fr",
+      "retrieved_at": "2026-12-20"
+    },
+    {
+      "id": "s3",
+      "type": "specialisee",
+      "title": "Guide fictif des spiritueux 2025",
+      "url": "https://guide.example.invalid/2025/val-ombre-12",
+      "publisher": "Guide fictif",
+      "retrieved_at": "2026-12-20"
+    },
+    {
+      "id": "s4",
+      "type": "etiquette",
+      "title": "Étiquette avant (photo m1)"
+    }
+  ],
+  "media": [
+    {
+      "id": "m1",
+      "file": "media/val-ombre-reserve-12/original-1.jpg",
+      "kind": "original",
+      "mime": "image/jpeg",
+      "origin": "photo_lionel",
+      "sha256": "782ebe883d8de05ad7357beaacfbf9e1beebb8a6b589b5349f707e35fbc0bab3",
+      "bytes": 15725,
+      "width": 551,
+      "height": 508,
+      "notes": "Photo personnelle (ici : image fictive)."
+    },
+    {
+      "id": "m2",
+      "file": "media/val-ombre-reserve-12/harmonise.webp",
+      "kind": "harmonized",
+      "primary": true,
+      "mime": "image/webp",
+      "origin": "derive",
+      "derived_from": "m1",
+      "sha256": "a8306c69df5b86319c716fe60c6aaa6b17f37365f4fefc31152baa8f5b6d1aa6",
+      "bytes": 8446,
+      "width": 444,
+      "height": 555,
+      "processing": {
+        "method": "segmentation_composite",
+        "tool": "outil de détourage (exemple)",
+        "template": "et-harmonise-v1",
+        "checks": {
+          "label_text_preserved": true,
+          "shape_and_proportions_preserved": true,
+          "liquid_color_preserved": true,
+          "no_invented_elements": true,
+          "not_cropped_or_stretched": true
+        }
+      }
+    }
+  ],
+  "quality": {
+    "missing_fields": [
+      "identity.vintage"
+    ],
+    "warnings": [
+      "Contre-étiquette non photographiée : fût de finition à confirmer."
+    ],
+    "notes_for_lionel": "Vérifier le numéro de batch sur la bouteille."
+  }
+}

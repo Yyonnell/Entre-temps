@@ -1,0 +1,20 @@
+{
+  "format": "entre-temps-import",
+  "format_version": "1.1.0",
+  "package_kind": "notes",
+  "package_id": "0193b3a2-5c1e-7d2a-9f10-3e5b8c7a1d42",
+  "title": "Exemple fictif : notes personnelles rattachées",
+  "created_at": "2026-12-20T15:30:00+01:00",
+  "producer": {
+    "tool": "chatgpt",
+    "notes": "Données entièrement fictives."
+  },
+  "contains_private_data": true,
+  "records": [
+    {
+      "record_id": "notes-val-ombre-reserve-12",
+      "file": "notes/notes-val-ombre-reserve-12.json",
+      "sha256": "3f053326cd6665ea23c814867120b0dbda7ed2f4ed65d832bbfcd90e79a41ace"
+    }
+  ]
+}
