@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AuditLog;
 use App\Services\CardAccess;
+use App\Support\AdminPassword;
 use App\Support\AdminSessions;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -236,6 +237,16 @@ class AdminSecurityTest extends TestCase
         $this->post('/gestion/login', ['email' => 'admin@test.invalid', 'password' => 'mauvais-secret-tape'])
             ->assertSessionHasErrors(['email' => 'Identifiants incorrects.']);
         $this->assertStringNotContainsString('auth.', __('auth.throttle', ['seconds' => 60]));
+
+        // Messages de la console de création du compte (mot de passe trop faible ou non confirmé).
+        $errors = validator(
+            ['email' => 'pas-une-adresse', 'password' => 'abcdefghijklmn', 'password_confirmation' => 'autre'],
+            ['email' => ['email'], 'password' => AdminPassword::rules()],
+        )->errors()->all();
+        foreach ($errors as $message) {
+            $this->assertStringNotContainsString('validation.', $message);
+        }
+        $this->assertGreaterThanOrEqual(3, count($errors));
     }
 
     public function test_logins_are_journaled_without_typed_credentials(): void
