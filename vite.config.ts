@@ -10,6 +10,7 @@ export default defineConfig({
         'resources/css/base.css',
         'resources/ts/guest/main.tsx',
         'resources/ts/admin/main.tsx',
+        'resources/ts/admin/passkey-auth.ts',
         'resources/images/marque/logo-principal-F.svg',
         'resources/images/marque/icone-application.svg',
       ],

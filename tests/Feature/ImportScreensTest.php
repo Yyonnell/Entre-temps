@@ -241,7 +241,7 @@ class ImportScreensTest extends TestCase
     {
         $back = '/gestion/imports/00000000-0000-4000-8000-000000000000';
         $this->actingAs($this->admin)->get('/gestion/confirmer?retour='.urlencode($back))->assertOk()
-            ->assertSessionHas('url.intended', $back);
+            ->assertSessionHas('url.intended', url($back));
     }
 
     public function test_apply_requires_the_review_tokens(): void

@@ -4,6 +4,8 @@ import logo from '../../images/marque/logo-horizontal-C.svg';
 import { HttpError, requestJson } from '../shared/http';
 import { extractAccessToken } from './access';
 import { CardView } from './CardView';
+import { Compare } from './Compare';
+import { clearSelection, loadSelection, MAX_COMPARE, saveSelection, toggleSelected } from './compare';
 import { Fiche } from './Fiche';
 import { ficheFromUrl } from './navigation';
 import { clearDeviceData, pushRecent } from './prefs';
@@ -72,6 +74,13 @@ function App() {
   const [navIds, setNavIds] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [recentVersion, setRecentVersion] = useState(0);
+  const [selection, setSelection] = useState<string[]>(loadSelection);
+  const [selecting, setSelecting] = useState(false);
+  /** Comparaison ouverte ; `back` = fiche à rouvrir en la quittant (null : retour à la carte). */
+  const [comparing, setComparing] = useState<{ back: string | null } | null>(null);
+  const [ficheFromCompare, setFicheFromCompare] = useState(false);
+  /** Référence demandée depuis une fiche alors que la comparaison est complète. */
+  const [pendingAdd, setPendingAdd] = useState<string | null>(null);
   const pushed = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   const openRef = useRef<string | null>(null);
@@ -87,6 +96,13 @@ function App() {
       if (result.kind === 'unauthorized') {
         // Accès expiré ou révoqué : plus aucune donnée de la carte en mémoire ni sur l'appareil.
         clearDeviceData();
+        clearSelection();
+        setSelection([]);
+        setSelecting(false);
+        setComparing(null);
+        setFicheFromCompare(false);
+        setPendingAdd(null);
+        setNavIds([]);
         setOpenId(null);
         setState({ kind: initial ? 'denied' : 'expired' });
         return;
@@ -98,6 +114,9 @@ function App() {
       }
       const ids = new Set(result.catalog.bottles.map((b) => b.id));
       setState({ kind: 'ready', catalog: result.catalog });
+      // Références retirées de la carte (terminées, dépubliées) : purgées de la sélection gardée.
+      setSelection((list) => (list.every((id) => ids.has(id)) ? list : list.filter((id) => ids.has(id))));
+      setPendingAdd((id) => (id && ids.has(id) ? id : null));
       if (initial) {
         // Fiche demandée dans l'URL (lien direct ou rechargement).
         const id = ficheFromUrl(window.location.search);
@@ -158,15 +177,20 @@ function App() {
     openRef.current = openId;
   }, [openId]);
 
-  // Pas de défilement de la page derrière la fiche : la position est conservée au retour.
   useEffect(() => {
-    if (!openId) return;
+    saveSelection(selection);
+  }, [selection]);
+
+  // Pas de défilement de la page derrière la fiche ou la comparaison : la position est conservée au retour.
+  const overlay = openId !== null || comparing !== null;
+  useEffect(() => {
+    if (!overlay) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = previous;
     };
-  }, [openId]);
+  }, [overlay]);
 
   useEffect(() => {
     if (!notice) return;
@@ -208,11 +232,48 @@ function App() {
 
   const liveNavIds = navIds.filter((id) => byId.has(id));
   const open = openId ? byId.get(openId) : undefined;
+  // Seules les références encore à la carte restent comparées (une bouteille terminée ou retirée en sort).
+  const liveSelection = selection.filter((id) => byId.has(id));
+  const selected = liveSelection.map((id) => byId.get(id)!);
+
+  const toggleCompare = (id: string) => {
+    const r = toggleSelected(liveSelection, id);
+    if (r.full) setNotice(`${MAX_COMPARE} références au plus : retirez-en une pour en ajouter une autre.`);
+    setSelection(r.list);
+  };
+  const compareFromFiche = (id: string) => {
+    if (!liveSelection.includes(id)) {
+      if (liveSelection.length >= MAX_COMPARE) setPendingAdd(id);
+      else setSelection([id, ...liveSelection]);
+    }
+    close();
+    setNotice(null);
+    setComparing({ back: id });
+  };
+  const leaveCompare = () => {
+    const back = comparing?.back ?? null;
+    setComparing(null);
+    setFicheFromCompare(false);
+    setPendingAdd(null);
+    if (back && byId.has(back)) openFiche(back, liveSelection.length ? liveSelection : bottles.map((b) => b.id));
+  };
+  const ficheFromComparison = (id: string) => {
+    setFicheFromCompare(true);
+    openFiche(id, liveSelection);
+  };
+  const closeFiche = () => {
+    close();
+    if (!ficheFromCompare) {
+      setComparing(null);
+      setPendingAdd(null);
+    }
+    setFicheFromCompare(false);
+  };
 
   return (
     <>
       <Header />
-      <main className="card-wrap" aria-hidden={open ? true : undefined}>
+      <main className={selecting ? 'card-wrap with-tray' : 'card-wrap'} aria-hidden={open || comparing ? true : undefined}>
         {state.kind === 'loading' && (
           <p className="muted" role="status">
             Chargement de la carte…
@@ -235,12 +296,75 @@ function App() {
             <p>La carte est momentanément indisponible. Réessayez dans un instant.</p>
           </div>
         )}
-        {state.kind === 'ready' && <CardView catalog={state.catalog} onOpen={openFiche} recentVersion={recentVersion} />}
+        {state.kind === 'ready' && (
+          <CardView
+            catalog={state.catalog}
+            onOpen={openFiche}
+            recentVersion={recentVersion}
+            compare={{ selecting, selected: liveSelection, onMode: () => setSelecting((v) => !v), onToggle: toggleCompare }}
+          />
+        )}
       </main>
       {notice && (
         <p className="toast" role="status">
           {notice}
         </p>
+      )}
+      {state.kind === 'ready' && selecting && !open && !comparing && (
+        <div className="compare-tray" role="region" aria-label="Sélection à comparer">
+          <ul className="compare-slots">
+            {Array.from({ length: MAX_COMPARE }, (_, i) => selected[i]).map((b, i) =>
+              b ? (
+                <li key={b.id} className="compare-slot">
+                  <span>{b.name}</span>
+                  <button type="button" className="round small" aria-label={`Retirer ${b.name}`} onClick={() => toggleCompare(b.id)}>
+                    ×
+                  </button>
+                </li>
+              ) : (
+                <li key={`vide-${i}`} className="compare-slot empty" aria-hidden="true">
+                  {i < 2 ? 'Choisir' : 'Facultatif'}
+                </li>
+              ),
+            )}
+          </ul>
+          <div className="compare-tray-actions">
+            <button type="button" className="btn" onClick={() => setSelecting(false)}>
+              Terminer
+            </button>
+            <button type="button" className="btn btn-primary" disabled={selected.length < 2} onClick={() => (setNotice(null), setComparing({ back: null }))}>
+              Comparer ({selected.length})
+            </button>
+          </div>
+        </div>
+      )}
+      {state.kind === 'ready' && comparing && !open && (
+        <Compare
+          bottles={selected}
+          pool={bottles}
+          axes={state.catalog.axes}
+          backLabel={comparing.back ? 'Retour à la fiche' : 'Retour à la carte'}
+          onAdd={(id) => setSelection([...liveSelection.filter((x) => x !== id), id].slice(0, MAX_COMPARE))}
+          onReplace={(index, id) => setSelection(liveSelection.map((x, i) => (i === index ? id : x)).filter((x, i, a) => a.indexOf(x) === i))}
+          onRemove={(id) => {
+            setSelection(liveSelection.filter((x) => x !== id));
+            setPendingAdd(null);
+          }}
+          onOpenFiche={ficheFromComparison}
+          onClose={leaveCompare}
+          pending={
+            pendingAdd && byId.has(pendingAdd) && liveSelection.length >= MAX_COMPARE && !liveSelection.includes(pendingAdd)
+              ? {
+                  bottle: byId.get(pendingAdd)!,
+                  onReplace: (index) => {
+                    setSelection(liveSelection.map((x, i) => (i === index ? pendingAdd : x)));
+                    setPendingAdd(null);
+                  },
+                  onCancel: () => setPendingAdd(null),
+                }
+              : null
+          }
+        />
       )}
       {state.kind === 'ready' && open && (
         <Fiche
@@ -249,7 +373,12 @@ function App() {
           axes={state.catalog.axes}
           families={state.catalog.families}
           onNavigate={navigate}
-          onClose={close}
+          onClose={closeFiche}
+          compare={
+            ficheFromCompare && comparing
+              ? { label: '← Retour à la comparaison', onClick: closeFiche }
+              : { label: '⇄ Comparer', onClick: () => compareFromFiche(open.id) }
+          }
         />
       )}
     </>

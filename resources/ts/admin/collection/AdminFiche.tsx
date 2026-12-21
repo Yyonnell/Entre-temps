@@ -13,10 +13,12 @@ interface Props {
   onArchived: (row: { id: string; name: string }) => void;
   onChanged: () => void;
   onClose: () => void;
+  /** Fiche ouverte depuis la comparaison : bouton de retour. */
+  compare?: { label: string; onClick: () => void };
 }
 
 /** La fiche de l'invité, enrichie en bas des données privées de Lionel. */
-export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchived, onChanged, onClose }: Props) {
+export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchived, onChanged, onClose, compare }: Props) {
   const [loaded, setLoaded] = useState<AdminBottle | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,6 +57,7 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
       families={meta.families}
       onNavigate={onNavigate}
       onClose={onClose}
+      compare={compare}
       extra={
         <PrivatePanel
           bottle={bottle}

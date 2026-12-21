@@ -86,8 +86,9 @@ test('fiche : ordre des sections, navigation sans boucle, retour sans perte (R5,
   await expect(fiche.getByRole('meter', { name: 'Fumé' })).toHaveAttribute('aria-valuetext', 'Absent');
   await expect(fiche.getByText('88 / 100')).toBeVisible();
 
-  // Aucun bouton inactif ou factice en 1b-A.
-  for (const name of ['Favori', 'Comparer', 'Partager', 'Me conseiller', 'M’aider à choisir']) {
+  // Aucun bouton inactif ou factice : « Comparer » existe depuis 1b-C et fonctionne (comparateur.spec.ts).
+  await expect(fiche.getByRole('button', { name: '⇄ Comparer' })).toBeEnabled();
+  for (const name of ['Favori', 'Partager', 'Me conseiller', 'M’aider à choisir']) {
     await expect(page.getByRole('button', { name })).toHaveCount(0);
   }
   await shot(page, 'fiche');
