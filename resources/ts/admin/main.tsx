@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import logo from '../../images/marque/logo-horizontal-C.svg';
 import { AccessPage } from './AccessPage';
+import { SecurityPage } from './SecurityPage';
 import { CollectionPage } from './collection/CollectionPage';
 import { PlusPage } from './collection/PlusPage';
 import { navigate, usePath } from './router';
@@ -10,7 +11,7 @@ import { navigate, usePath } from './router';
 function App({ logoutUrl }: { logoutUrl: string }) {
   const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
   const path = usePath();
-  const section = path.startsWith('/gestion/plus') || path.startsWith('/gestion/acces') ? 'plus' : 'collection';
+  const section = path.startsWith('/gestion/plus') || path.startsWith('/gestion/acces') || path.startsWith('/gestion/securite') ? 'plus' : 'collection';
 
   const link = (to: string, label: string, active: boolean) => (
     <a
@@ -39,14 +40,14 @@ function App({ logoutUrl }: { logoutUrl: string }) {
         </form>
       </header>
       <main className="admin-wrap">
-        {path.startsWith('/gestion/acces') ? (
+        {path.startsWith('/gestion/acces') || path.startsWith('/gestion/securite') ? (
           <>
             <p>
               <a href="/gestion/plus" onClick={(e) => (e.preventDefault(), navigate('/gestion/plus'))}>
                 ← Plus
               </a>
             </p>
-            <AccessPage />
+            {path.startsWith('/gestion/securite') ? <SecurityPage /> : <AccessPage />}
           </>
         ) : section === 'plus' ? (
           <PlusPage />

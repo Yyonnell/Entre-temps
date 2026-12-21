@@ -10,6 +10,7 @@
         "bacon/bacon-qr-code": "^3.1",
         "laravel/fortify": "^1.45",
         "laravel/framework": "^13.17",
+        "laravel/passkeys": "^0.3.1",
         "laravel/tinker": "^3.0",
         "opis/json-schema": "^2.4"
     },
