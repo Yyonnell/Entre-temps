@@ -364,3 +364,14 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .form-grid .field textarea, .form-grid .field select { width: 100%; min-width: 0; }
 .visual-review { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 10px 0; }
 .visual-review figure { margin: 0; } .visual-review img { width: 96px; aspect-ratio: 4 / 5; object-fit: contain; border-radius: 8px; background: #121115; }
+/* Sauvegarde (1b-D) */
+.success { padding: 10px 12px; border: 1px solid var(--gold); border-radius: var(--radius); background: var(--surface-2); }
+.export-form { display: grid; gap: 4px; max-width: 420px; }
+.export-form .field input { width: 100%; }
+.export-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+.export-list li:first-child { border-top: 0; }
+.export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sauvegarde code { overflow-wrap: anywhere; }
+.export-missing { padding: 10px 12px; margin-bottom: 12px; border: 1px solid var(--danger); border-radius: var(--radius); }
+.export-missing ul { margin: 6px 0; padding-left: 18px; }
+.badge-incomplete { margin-left: 6px; padding: 1px 8px; border: 1px solid var(--danger); border-radius: 999px; color: var(--danger); font-size: 13px; }

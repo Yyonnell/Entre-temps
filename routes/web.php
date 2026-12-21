@@ -9,6 +9,7 @@ use App\Http\Controllers\Gestion\Collection\BottleController;
 use App\Http\Controllers\Gestion\Collection\BulkController;
 use App\Http\Controllers\Gestion\Collection\OwnerDataController;
 use App\Http\Controllers\Gestion\Collection\ReferenceController;
+use App\Http\Controllers\Gestion\ExportController;
 use App\Http\Controllers\Gestion\ImportController;
 use App\Http\Controllers\Gestion\PasskeyController;
 use App\Http\Controllers\MediaController;
@@ -38,7 +39,7 @@ require __DIR__.'/gestion-auth.php';
 
 Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(function () {
     Route::get('/{page?}', AdminPageController::class)
-        ->where('page', 'acces|collection|plus|securite|imports')
+        ->where('page', 'acces|collection|plus|securite|imports|sauvegarde')
         ->middleware('no-store')
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
@@ -93,6 +94,14 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('{batch}/apply', [ImportController::class, 'apply'])->middleware('password.confirm');
             Route::get('{batch}/revert', [ImportController::class, 'revertPreview']);
             Route::post('{batch}/revert', [ImportController::class, 'revert'])->middleware('password.confirm');
+        });
+
+        // Sauvegarde (sous-lot 1b-D) : tout exige une confirmation récente ; journalisé.
+        Route::prefix('exports')->middleware('password.confirm')->group(function () {
+            Route::get('/', [ExportController::class, 'index']);
+            Route::post('/', [ExportController::class, 'store']);
+            Route::get('{name}', [ExportController::class, 'download'])->where('name', '[A-Za-z0-9.-]+');
+            Route::delete('{name}', [ExportController::class, 'destroy'])->where('name', '[A-Za-z0-9.-]+');
         });
 
         Route::get('card-links', [CardLinkController::class, 'index']);
