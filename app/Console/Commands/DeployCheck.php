@@ -15,7 +15,7 @@ class DeployCheck extends Command
 {
     protected $signature = 'app:deploy-check
         {--env= : Environnement attendu (APP_ENV), p. ex. test}
-        {--url= : URL attendue (APP_URL), p. ex. https://test.exemple.ch}
+        {--url= : URL attendue (APP_URL), p. ex. https://test27.entretemps.ch}
         {--database= : Nom attendu de la base de données}
         {--path= : Dossier de déploiement attendu (parent de releases/)}';
 
@@ -41,8 +41,8 @@ class DeployCheck extends Command
         $this->expect('APP_ENV', app()->environment(), $this->option('env'));
         $this->expect('APP_URL', rtrim((string) config('app.url'), '/'), rtrim((string) $this->option('url'), '/'));
 
-        if (app()->environment('test', 'production') && config('app.debug')) {
-            $this->failures[] = 'APP_DEBUG doit valoir false';
+        if (app()->environment('test', 'production')) {
+            $this->checkIsolation();
         }
 
         $key = (string) config('app.key');
@@ -91,6 +91,35 @@ class DeployCheck extends Command
         }
 
         return false;
+    }
+
+    /**
+     * TEST (test27.entretemps.ch) et PRODUCTION (entretemps.ch) partagent le domaine parent :
+     * cookies limités à l'hôte exact, HTTPS obligatoire, passkeys liées à l'hôte exact.
+     */
+    private function checkIsolation(): void
+    {
+        if (config('app.debug')) {
+            $this->failures[] = 'APP_DEBUG doit valoir false';
+        }
+
+        $url = (string) config('app.url');
+        $host = (string) parse_url($url, PHP_URL_HOST);
+        if (! str_starts_with($url, 'https://') || $host === '') {
+            $this->failures[] = 'APP_URL doit être en https://';
+        }
+
+        if (! in_array(config('session.domain'), [null, ''], true)) {
+            $this->failures[] = 'SESSION_DOMAIN doit rester vide (cookie limité à l\'hôte, jamais partagé entre TEST et PRODUCTION)';
+        }
+
+        if (config('session.secure') !== true) {
+            $this->failures[] = 'SESSION_SECURE_COOKIE doit valoir true';
+        }
+
+        if (config('fortify.passkeys.relying_party_id') !== $host) {
+            $this->failures[] = 'identifiant de passkey différent de l\'hôte exact de APP_URL';
+        }
     }
 
     private function expect(string $label, string $actual, mixed $expected): void

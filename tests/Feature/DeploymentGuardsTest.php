@@ -73,6 +73,54 @@ class DeploymentGuardsTest extends TestCase
         $this->artisan('app:deploy-check', $this->checkOptions(['--env' => 'test']))->assertFailed();
     }
 
+    public function test_deploy_check_enforces_test_and_production_isolation(): void
+    {
+        $this->app['env'] = 'test';
+        $url = 'https://test27.entretemps.ch';
+        $safe = [
+            'app.debug' => false,
+            'app.url' => $url,
+            'session.domain' => null,
+            'session.secure' => true,
+            'fortify.passkeys.relying_party_id' => 'test27.entretemps.ch',
+        ];
+        config($safe);
+        $this->artisan('app:deploy-check', $this->checkOptions(['--env' => 'test', '--url' => $url]))->assertSuccessful();
+
+        foreach ([
+            ['session.domain' => '.entretemps.ch'],
+            ['session.secure' => false],
+            ['fortify.passkeys.relying_party_id' => 'entretemps.ch'],
+        ] as $unsafe) {
+            config(array_merge($safe, $unsafe));
+            $this->artisan('app:deploy-check', $this->checkOptions(['--env' => 'test', '--url' => $url]))->assertFailed();
+        }
+
+        config(array_merge($safe, ['app.url' => 'http://test27.entretemps.ch']));
+        $this->artisan('app:deploy-check', $this->checkOptions(['--env' => 'test', '--url' => 'http://test27.entretemps.ch']))->assertFailed();
+    }
+
+    public function test_deploy_scripts_accept_only_the_exact_test_url(): void
+    {
+        $check = function (string $url, string $database = 'entretemps_test', string $path = '/srv/test27'): int {
+            $script = 'source '.escapeshellarg(base_path('deploy/lib-test.sh')).' && check_local_target';
+            $env = 'DEPLOY_HOST=h DEPLOY_PATH='.escapeshellarg($path).' EXPECT_APP_URL='.escapeshellarg($url)
+                .' EXPECT_DB_DATABASE='.escapeshellarg($database);
+            exec("env -i PATH=/usr/bin:/bin {$env} bash -c ".escapeshellarg($script).' 2>/dev/null', $out, $code);
+
+            return $code;
+        };
+
+        $this->assertSame(0, $check('https://test27.entretemps.ch'));
+        foreach (['https://entretemps.ch', 'https://www.entretemps.ch', 'https://entretemps.ch/', 'http://test27.entretemps.ch',
+            'https://test.entretemps.ch', 'https://test27.entretemps.ch.evil.invalid', 'https://test27.entretemps.ch/'] as $url) {
+            $this->assertNotSame(0, $check($url), $url);
+        }
+        $this->assertNotSame(0, $check('https://test27.entretemps.ch', 'entretemps_prod'));
+        $this->assertNotSame(0, $check('https://test27.entretemps.ch', 'entretemps_test', 'relatif'));
+        $this->assertNotSame(0, $check('https://test27.entretemps.ch', 'entretemps_test', '/srv/test27/../prod'));
+    }
+
     public function test_backup_is_private_verified_and_fingerprinted(): void
     {
         if ((new ExecutableFinder)->find('mariadb-dump') === null && (new ExecutableFinder)->find('mysqldump') === null) {

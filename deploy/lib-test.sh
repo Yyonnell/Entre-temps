@@ -3,6 +3,10 @@
 
 die() { echo "✖ $*" >&2; exit 1; }
 
+# Seule URL de TEST admise (versionnée : la changer passe par une PR).
+# PRODUCTION (entretemps.ch, www.entretemps.ch) est explicitement refusée.
+readonly TEST_APP_URL="https://test27.entretemps.ch"
+
 # Contrôles côté poste de travail, avant toute connexion au serveur.
 check_local_target() {
   [[ "${APP_TARGET:-test}" == "test" ]] || die "Ces scripts ne visent que TEST."
@@ -10,7 +14,11 @@ check_local_target() {
   : "${DEPLOY_PATH:?DEPLOY_PATH manquant}"
   : "${EXPECT_APP_URL:?EXPECT_APP_URL manquant}"
   : "${EXPECT_DB_DATABASE:?EXPECT_DB_DATABASE manquant}"
-  [[ "$EXPECT_APP_URL" =~ ^https://test\. ]] || die "EXPECT_APP_URL doit commencer par https://test."
+  case "${EXPECT_APP_URL%/}" in
+    https://entretemps.ch|https://www.entretemps.ch|http://*) die "URL de PRODUCTION ou non chiffrée refusée : $EXPECT_APP_URL" ;;
+  esac
+  [[ "$EXPECT_APP_URL" == "$TEST_APP_URL" ]] || die "EXPECT_APP_URL doit valoir exactement $TEST_APP_URL"
+  [[ "$DEPLOY_PATH" != *..* ]] || die "DEPLOY_PATH ne doit pas contenir « .. »."
   [[ "$EXPECT_DB_DATABASE" == *test* ]] || die "EXPECT_DB_DATABASE doit désigner une base de TEST."
   [[ "$DEPLOY_PATH" == /* ]] || die "DEPLOY_PATH doit être absolu."
 }
