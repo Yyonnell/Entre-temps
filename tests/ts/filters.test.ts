@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeCount, applyFilters, availableOptions, EMPTY_FILTERS, sortBottles } from '../../resources/ts/guest/filters';
+import { activeCount, activeCriteria, ageKind, applyFilters, availableOptions, EMPTY_FILTERS, pruneFilters, sortBottles } from '../../resources/ts/guest/filters';
 import { ficheFromUrl, position, swipeDirection } from '../../resources/ts/guest/navigation';
 import type { PublicBottle } from '../../resources/ts/guest/types';
 
@@ -18,7 +18,7 @@ const list = [
   bottle({ name: 'Zéphyr', categoryKey: 'rhum', country: 'Jamaïque', abv: 46, addedAt: '2026-12-01', aromaFamilies: ['fruite', 'epice'] }),
   bottle({ name: 'alpha', categoryKey: 'whisky', country: 'Écosse', abv: 43, age: '18 ans', ageYears: 18, addedAt: '2026-11-01', aromaFamilies: ['fruite'],
     typeDetails: [{ key: 'peat_level', label: 'Tourbe', value: 'Non tourbé', code: 'none' }] }),
-  bottle({ name: 'Brume', categoryKey: 'whisky', country: 'Écosse', abv: 57.1, addedAt: '2026-12-10',
+  bottle({ name: 'Brume', categoryKey: 'whisky', country: 'Écosse', abv: 57.1, age: 'NAS', addedAt: '2026-12-10',
     typeDetails: [{ key: 'peat_level', label: 'Tourbe', value: 'Fortement tourbé', code: 'heavy' }] }),
   bottle({ name: 'Éclat', categoryKey: 'gin', country: 'Suisse', abv: 40, age: null }),
 ];
@@ -34,7 +34,8 @@ describe('filtres « Affiner »', () => {
     expect(names(applyFilters(list, { ...EMPTY_FILTERS, families: ['fruite', 'epice'] }))).toEqual(['Zéphyr']);
     expect(names(applyFilters(list, { ...EMPTY_FILTERS, styles: ['peat_level:heavy'] }))).toEqual(['Brume']);
     expect(names(applyFilters(list, { ...EMPTY_FILTERS, age: 'with' }))).toEqual(['alpha']);
-    expect(names(applyFilters(list, { ...EMPTY_FILTERS, category: 'whisky', age: 'without' }))).toEqual(['Brume']);
+    expect(names(applyFilters(list, { ...EMPTY_FILTERS, age: 'nas' }))).toEqual(['Brume']);
+    expect(names(applyFilters(list, { ...EMPTY_FILTERS, age: 'unknown' }))).toEqual(['Zéphyr', 'Éclat']);
   });
 
   it('compte les filtres secondaires actifs', () => {
@@ -47,8 +48,35 @@ describe('filtres « Affiner »', () => {
     expect(o.countries).toEqual(['Écosse']);
     expect(o.abv).toEqual(['40to46', 'gt46']);
     expect(o.styles.map((s) => s.label)).toEqual(['Fortement tourbé', 'Non tourbé']);
-    expect(o.age).toBe(true);
-    expect(availableOptions([list[3]]).age).toBe(false);
+    expect(o.ages).toEqual(['with', 'nas']);
+    expect(availableOptions([list[3]]).ages).toEqual(['unknown']);
+  });
+});
+
+describe('âge inconnu ou sans mention', () => {
+  it('distingue une mention, « NAS » déclaré et un âge non renseigné', () => {
+    expect(ageKind(bottle({ age: 'XO' }))).toBe('with');
+    expect(ageKind(bottle({ ageYears: 12 }))).toBe('with');
+    for (const age of ['NAS', 'n.a.s.', 'Sans mention d’âge', 'sans âge']) expect(ageKind(bottle({ age }))).toBe('nas');
+    expect(ageKind(bottle({ age: '  ' }))).toBe('unknown');
+    expect(ageKind(bottle({ age: null }))).toBe('unknown');
+  });
+});
+
+describe('critères invisibles et critères actifs', () => {
+  it('retire après un changement de catégorie les critères qui ne sont plus proposés', () => {
+    const f = { ...EMPTY_FILTERS, category: 'gin', countries: ['Écosse'], styles: ['peat_level:heavy'], abv: 'gt46' as const, age: 'nas' as const };
+    expect(pruneFilters(f, availableOptions(list.filter((b) => b.categoryKey === 'gin')))).toEqual({ ...EMPTY_FILTERS, category: 'gin' });
+    const whisky = { ...EMPTY_FILTERS, category: 'whisky', styles: ['peat_level:heavy'], abv: 'gt46' as const };
+    expect(pruneFilters(whisky, availableOptions(list.filter((b) => b.categoryKey === 'whisky')))).toEqual(whisky);
+  });
+
+  it('liste chaque critère actif avec son retrait individuel', () => {
+    const f = { ...EMPTY_FILTERS, countries: ['Écosse'], families: ['fruite'], styles: ['peat_level:heavy'], abv: 'gt46' as const, age: 'nas' as const };
+    const c = activeCriteria(f, [{ key: 'fruite', label: 'Fruité' }], [{ value: 'peat_level:heavy', label: 'Fortement tourbé' }]);
+    expect(c.map((x) => x.label)).toEqual(['Écosse', 'Fruité', 'Fortement tourbé', 'Plus de 46 %', 'Sans mention d’âge']);
+    expect(c[0].remove(f).countries).toEqual([]);
+    expect(c[4].remove(f).age).toBe('all');
   });
 });
 

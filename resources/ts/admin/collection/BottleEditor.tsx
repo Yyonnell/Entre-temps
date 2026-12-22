@@ -69,6 +69,15 @@ interface Props {
 type TextKey = { [K in keyof BottleForm]: BottleForm[K] extends string | null ? K : never }[keyof BottleForm];
 type NumKey = { [K in keyof BottleForm]: BottleForm[K] extends number | null ? K : never }[keyof BottleForm];
 
+class PhotoFailed extends Error {
+  constructor(
+    message: string,
+    readonly held: boolean,
+  ) {
+    super(message);
+  }
+}
+
 /** Saisie manuelle complète, sans IA : photo d'abord, essentiel visible, le reste replié. */
 export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
   const [form, setForm] = useState<BottleForm | null>(id ? null : emptyForm(meta.categories[0]?.key));
@@ -79,6 +88,8 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
   const [tagText, setTagText] = useState('');
+  // Fiche déjà créée lors d'une tentative précédente (photo en échec) : les essais suivants la mettent à jour.
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [loadedStory, setLoadedStory] = useState<{ title: string | null; text: string | null } | null>(null);
 
   useEffect(() => {
@@ -154,8 +165,21 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
     setErrors([]);
     try {
       const payload = { ...form, tags: tagText.split(',').map((t) => t.trim()).filter(Boolean) };
-      let { bottle } = await api.save(id, payload, confirmDuplicate);
-      if (photo) bottle = await uploadPhoto(bottle.id, photo);
+      const target = id ?? createdId;
+      // Avec une photo, la fiche reste non publiée tant que la photo n'est pas enregistrée :
+      // un échec d'envoi ne publie jamais une fiche incomplète.
+      const holdPublication = photo !== null && payload.published;
+      let { bottle } = await api.save(target, holdPublication ? { ...payload, published: false } : payload, confirmDuplicate || (!id && createdId !== null));
+      if (!id) setCreatedId(bottle.id);
+      if (photo) {
+        try {
+          bottle = await uploadPhoto(bottle.id, photo);
+        } catch (e) {
+          setChanged(true);
+          throw new PhotoFailed(explain(e), holdPublication);
+        }
+        if (holdPublication) ({ bottle } = await api.save(bottle.id, payload, true));
+      }
       setChanged(true);
       onSaved(bottle.card.name);
       if (next) {
@@ -164,12 +188,18 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
         setTagText('');
         setDuplicates(null);
         setMustConfirm(false);
+        setCreatedId(null);
         window.scrollTo({ top: 0 });
       } else {
         onClose(true);
       }
     } catch (e) {
-      if (e instanceof HttpError && e.status === 409) {
+      if (e instanceof PhotoFailed) {
+        setErrors([
+          `Fiche enregistrée${e.held ? ' sans publication' : ''}, mais la photo n'a pas pu être envoyée (${e.message}). ` +
+            'Réessayez : la même fiche sera complétée, sans doublon.',
+        ]);
+      } else if (e instanceof HttpError && e.status === 409) {
         setDuplicates(e.body.duplicates as Duplicates);
         setMustConfirm(true);
       } else if (e instanceof HttpError && e.status === 422 && e.body.errors) {

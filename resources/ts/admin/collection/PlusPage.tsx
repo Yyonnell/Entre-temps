@@ -10,6 +10,14 @@ const SETTINGS: [string, string, string][] = [
   ['show_owner_comments', 'Afficher mes commentaires sur la carte', 'Le commentaire de la dernière évaluation apparaît dans la fiche.'],
 ];
 
+/** Navigation progressive : une ligne par écran, le détail s’ouvre sur sa propre page. */
+const LINKS: [string, string, string][] = [
+  ['/gestion/sauvegarde', 'Sauvegarde', 'Export chiffré complet (7-Zip, Keka), restauration contrôlée.'],
+  ['/gestion/imports', 'Imports', 'Fiches préparées par ChatGPT : revue, visuels, application, annulation.'],
+  ['/gestion/acces', 'Accès et QR', 'Liens privés de la carte, QR à imprimer, révocation.'],
+  ['/gestion/securite', 'Sécurité', 'Clés d’accès (passkeys), codes de secours.'],
+];
+
 /** « Plus » : réglages de visibilité, aperçu invité, accès et QR, catégories, mots-clés et synonymes. */
 export function PlusPage() {
   const [settings, setSettings] = useState<Record<string, boolean> | null>(null);
@@ -51,7 +59,7 @@ export function PlusPage() {
 
       <section className="plus-block" aria-labelledby="vis-titre">
         <h2 id="vis-titre">Ce que voient les invités</h2>
-        <p className="muted">Masqués par défaut. Le changement s’applique à la prochaine ouverture ou actualisation de la carte.</p>
+        <p className="muted">Masqués par défaut. Réglages indépendants : sur une carte déjà ouverte, le changement s’applique dès son retour au premier plan, et au plus tard en 10 minutes.</p>
         {settings &&
           SETTINGS.map(([key, label, help]) => (
             <label key={key} className="check">
@@ -71,37 +79,21 @@ export function PlusPage() {
         </button>
       </section>
 
-      <section className="plus-block" aria-labelledby="sauvegarde-lien">
-        <h2 id="sauvegarde-lien">Sauvegarde</h2>
-        <p className="muted">Export complet chiffré de la collection (fiches, photos, notes), à garder hors de l’hébergement ; restauration contrôlée.</p>
-        <a className="btn" href="/gestion/sauvegarde" onClick={(e) => (e.preventDefault(), navigate('/gestion/sauvegarde'))}>
-          Ouvrir la sauvegarde
-        </a>
-      </section>
-
-      <section className="plus-block" aria-labelledby="imports-lien">
-        <h2 id="imports-lien">Imports</h2>
-        <p className="muted">Reprendre des fiches préparées par ChatGPT : revue, validation des visuels, application groupée, annulation.</p>
-        <a className="btn" href="/gestion/imports" onClick={(e) => (e.preventDefault(), navigate('/gestion/imports'))}>
-          Ouvrir les imports
-        </a>
-      </section>
-
-      <section className="plus-block" aria-labelledby="acces-lien">
-        <h2 id="acces-lien">Accès et QR</h2>
-        <p className="muted">Liens privés de la carte, QR à imprimer, révocation.</p>
-        <a className="btn" href="/gestion/acces" onClick={(e) => (e.preventDefault(), navigate('/gestion/acces'))}>
-          Gérer les accès
-        </a>
-      </section>
-
-      <section className="plus-block" aria-labelledby="securite-lien">
-        <h2 id="securite-lien">Sécurité</h2>
-        <p className="muted">Clés d’accès (passkeys), codes de secours.</p>
-        <a className="btn" href="/gestion/securite" onClick={(e) => (e.preventDefault(), navigate('/gestion/securite'))}>
-          Gérer la sécurité
-        </a>
-      </section>
+      <nav aria-label="Autres réglages" className="plus-nav">
+        <ul>
+          {LINKS.map(([href, title, help]) => (
+            <li key={href}>
+              <a href={href} onClick={(e) => (e.preventDefault(), navigate(href))}>
+                <strong>{title}</strong>
+                <span className="muted small">{help}</span>
+                <span className="chevron" aria-hidden="true">
+                  ›
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
 
       {meta && <CategoriesBlock meta={meta} onMeta={setMeta} run={run} />}
       {meta && <TagsBlock meta={meta} onMeta={setMeta} run={run} />}
@@ -118,8 +110,10 @@ function CategoriesBlock({ meta, onMeta, run }: { meta: Meta; onMeta: (m: Meta) 
   const [parent, setParent] = useState('');
   const roots = meta.categories.filter((c) => !c.parent);
   return (
-    <section className="plus-block" aria-labelledby="cat-titre">
-      <h2 id="cat-titre">Catégories</h2>
+    <details className="plus-block plus-fold">
+      <summary>
+        <h2 id="cat-titre">Catégories</h2>
+      </summary>
       <ul className="plain-list">
         {roots.map((c) => (
           <li key={c.key}>
@@ -168,7 +162,7 @@ function CategoriesBlock({ meta, onMeta, run }: { meta: Meta; onMeta: (m: Meta) 
           Ajouter
         </button>
       </form>
-    </section>
+    </details>
   );
 }
 
@@ -200,8 +194,10 @@ function TagsBlock({ meta, onMeta, run }: { meta: Meta; onMeta: (m: Meta) => voi
   const [filter, setFilter] = useState('');
   const tags = meta.tags.filter((t) => t.label.toLowerCase().includes(filter.toLowerCase()));
   return (
-    <section className="plus-block" aria-labelledby="tag-titre">
-      <h2 id="tag-titre">Mots-clés et synonymes</h2>
+    <details className="plus-block plus-fold">
+      <summary>
+        <h2 id="tag-titre">Mots-clés et synonymes</h2>
+      </summary>
       <p className="muted">
         Les synonymes servent à la recherche des invités (ex. « PX » trouve « Pedro Ximénez »). La famille rattache un descripteur à la signature
         aromatique.
@@ -246,7 +242,7 @@ function TagsBlock({ meta, onMeta, run }: { meta: Meta; onMeta: (m: Meta) => voi
           </li>
         ))}
       </ul>
-    </section>
+    </details>
   );
 }
 

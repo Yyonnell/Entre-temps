@@ -2,7 +2,7 @@
 
 Projet : L’Entre-Temps, carte privée de spiritueux de Lionel. Langue du projet : français.
 
-- Référentiel fonctionnel : `docs/cadrage/Cahier_des_charges_v0.15.md` ; décisions d’architecture : `docs/cadrage/Mission_0_Ajustements_v1.1.md` (prévaut sur la v1.0) et `docs/decisions/`.
+- Référentiel fonctionnel : `docs/cadrage/Cahier_des_charges_v0.16.md` (v0.15 conservée pour l’historique) ; décisions d’architecture : `docs/cadrage/Mission_0_Ajustements_v1.1.md` (prévaut sur la v1.0) et `docs/decisions/`.
 - Une branche et une PR par lot ; pas de fusion automatique ; pas de déploiement PRODUCTION ni de service payant sans accord explicite de Lionel.
 - Aucun secret, aucune clé API, aucune donnée réelle dans le dépôt.
 - Toute donnée exposée à la carte passe par `App\Http\Resources\PublicBottleResource` (liste blanche). Un nouveau champ est privé par défaut et doit être couvert par un test.

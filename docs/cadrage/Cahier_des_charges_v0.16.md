@@ -1,0 +1,260 @@
+# Cahier des charges — Carte privée des spiritueux
+
+**Version 0.16 — 20 décembre 2026**  
+**Porteur du projet : Lionel Emery**  
+Nom de l'application : **L’Entre-Temps — L’harmonie des sens**.  
+Statut : référentiel fonctionnel en cours de développement. Évolution v0.16 validée : connexion biométrique par passkey et carnet de dégustation individuel des invités.
+
+## 1. Vision et objectifs
+
+Créer le prolongement numérique d'un bar privé, pour une collection personnelle d'environ 80 bouteilles de spiritueux. L'application doit remplir deux fonctions centrales :
+
+1. Pour les invités : une carte attractive et immédiatement consultable, permettant de connaître les bouteilles disponibles, d'explorer leurs caractéristiques et de choisir selon ses préférences.
+2. Pour Lionel : un outil rapide de gestion de sa collection, d'enrichissement des fiches et de conservation de ses évaluations.
+
+L'organisation de dégustations et l'accompagnement par IA sont des compléments, pas le point d'entrée obligatoire. Aucun parcours, compte ou questionnaire ne doit être imposé pour consulter la carte. L'application n'est ni un commerce ni une plateforme ouverte à d'autres collectionneurs.
+
+**Hors périmètre :** suivi des volumes, niveaux de remplissage, quantités restantes, inventaire en centilitres, ventes, commandes, paiement, réseau social public, gestion multi-collectionneurs.
+
+## 2. Utilisateurs, accès et confidentialité
+
+| Rôle | Accès | Droits |
+|---|---|---|
+| Visiteur | QR code ou lien vers la carte | Consulter, rechercher, filtrer, demander une suggestion, voir les fiches autorisées. Aucun compte requis. |
+| Invité identifié | Accès personnel sécurisé | Mêmes fonctions, plus ses propres notes, commentaires, favoris, historique et éventuelles dégustations organisées. |
+| Administrateur (Lionel) | Authentification sécurisée | Gérer toute la collection, les fiches, évaluations personnelles, invités, événements, paramètres, exports et IA. |
+
+- L'accès carte doit ouvrir directement sur la collection, sans écran d'accueil intermédiaire.
+- La carte est destinée aux invités adultes de Lionel. Prévoir par défaut un lien non indexé, révocable ; proposer une protection supplémentaire (code d'accès) au choix de Lionel. Le non-référencement ne constitue pas une protection d'accès.
+- L'identification des invités n'intervient qu'au moment où ils souhaitent conserver ou retrouver leurs données personnelles ; connexion sans mot de passe par lien personnel envoyé par e-mail, à usage unique et à durée limitée. Après identification, proposer facultativement une passkey pour les visites suivantes ; récupération par e-mail sur un nouvel appareil. La carte reste consultable sans identification ; aucune adresse e-mail n'est demandée pour consulter, comparer ou obtenir un conseil ponctuel. La session d'identité invitée ne remplace pas l'autorisation d'accès à la carte privée.
+- Lorsque l'invité enregistre une dégustation, un avis ou un commentaire, préciser que Lionel pourra consulter son historique et ses retours ; aucun autre invité ne peut y accéder, même par URL directe ou appel API. Aucun partage public ni classement. Ne pas créer automatiquement un historique à partir de la seule consultation d'une fiche.
+- **Accès administrateur :** URL dédiée (/gestion), aucun lien/bouton côté invités. Après une authentification forte réussie, Lionel peut inscrire une ou plusieurs clés d'accès (WebAuthn/passkeys) permettant une connexion avec l'empreinte digitale, Face ID/Touch ID ou Windows Hello selon l'appareil. Exiger la vérification de l'utilisateur ; ne pas stocker de données biométriques. Maintenir le parcours mot de passe + TOTP et les codes de secours ; pas de contournement du second facteur via une session ou une récupération moins sûre. Prévoir liste et révocation des clés, confirmation récente pour leur inscription/suppression, invalidation des sessions compromises. Raccourci installable vers l'espace admin ; aucune obligation d'installation. Le bouton « Vue invités » reste uniquement dans l'administration.
+- Les informations personnelles et financières de Lionel restent privées ; aucun prix d'achat ni valeur globale ne doit apparaître dans l'API destinée aux visiteurs, même si l'interface les masque.
+- Lionel peut choisir d'afficher ses propres évaluations et/ou commentaires sur la carte, idéalement via deux réglages globaux indépendants (afficher/masquer les notes ; afficher/masquer les commentaires), dans Plus. Appliquer à toutes les bouteilles, sans exception ni réglage unitaire. Par défaut : non affichés.
+- Les avis externes et les descriptions gustatives doivent être identifiés comme tels, distincts des faits techniques ; aucune note externe inventée ou présentée comme vérité objective.
+
+## 3. Expérience des invités : la carte en priorité (P0)
+
+### 3.1 Carte et navigation
+
+- Vue mobile en premier, adaptée aussi à tablette et ordinateur.
+- Carte de bouteilles comportant photo, nom, catégorie, pays ou région et quelques mots-clés gustatifs ; afficher les données disponibles sans espaces vides inutiles.
+- Les catégories principales comprennent whisky, rhum, gin, cognac, armagnac, tequila, mezcal, vodka, autres spiritueux et liqueurs. Catégories et sous-catégories modifiables.
+- Recherche rapide insensible à la casse et aux accents, mots partiels ; recherche par nom, marque, distillerie, origine, arômes, caractéristiques, mots-clés et description.
+- **UX progressive :** la carte affiche uniquement la recherche, un sélecteur dynamique des catégories présentes dans la collection et un bouton « Affiner ». Les filtres secondaires et les tris sont repliés par défaut, disponibles à la demande, et actualisent les résultats sans validation. Réduire les textes et contrôles redondants afin de montrer les bouteilles rapidement, notamment sur smartphone.
+- Filtres combinables : catégorie, origine, degré d'alcool, familles aromatiques, style, âge ou mention sans âge, selon pertinence de la catégorie.
+- Tri alphabétique, par catégorie, éventuellement récemment ajoutées ; autres tris selon données réellement disponibles.
+- Résultats immédiats ; état vide utile et réinitialisation facile des filtres ; tolérance aux fautes de frappe, synonymes gustatifs et abréviations. Choix galerie (par défaut des invités) ou liste compacte, sans ajouter de menu. Retrouver les dernières fiches consultées.
+- Seules les bouteilles disponibles apparaissent sur la carte, dans les résultats et les suggestions des invités. Les bouteilles terminées sont archivées.
+
+### 3.2 Fiche bouteille
+
+La fiche présente :
+- photo principale, éventuellement photo de l'étiquette ou de la contre-étiquette ;
+- nom exact, marque, expression, distillerie/producteur/embouteilleur si connus ;
+- catégorie, sous-catégorie, origine, région, titre alcoométrique, âge/millésime, édition ou batch, maturation et fût, selon données disponibles ;
+- descriptif synthétique et lisible, caractère général, profil gustatif (nez, bouche, finale) ;
+- signature aromatique (présentation B + C validée) : échelles horizontales compactes pour les axes gustatifs documentés, de très faible à très marqué, complétées par des pictogrammes originaux ambrés pour les familles aromatiques présentes (fruité, boisé, gourmand, épicé, fumé, floral, végétal, minéral, etc.). Les valeurs signalent une intensité perçue, pas une note de qualité. Ne pas inventer de valeur ; masquer/indiquer les inconnues. Identifier les estimations et citer les sources lorsqu'elles sont disponibles. Pas de diagramme radar dans la version initiale ;
+- histoire/anecdote courte si pertinente et vérifiable ; encadré « L’histoire de cette bouteille » directement visible après le nez, la bouche et la finale, avant le profil gustatif, sans onglet ni clic supplémentaire, pour les invités comme pour Lionel ; privilégier une histoire de la distillerie, du nom, de la création, d’une édition ou d’une particularité de fabrication ; 2 à 4 phrases, source identifiable, validation par Lionel ; masquer l’encadré si aucune anecdote fiable et intéressante n’est disponible ; aucun récit inventé sur une référence réelle ;
+- évaluations externes sourcées, si disponibles, distinctes des données factuelles ; date et échelle d'origine cohérentes ;
+- notes de Lionel uniquement lorsqu'il autorise leur publication ;
+- actions secondaires : enregistrer un favori et, dans la zone d'appréciation en bas de fiche, ajouter explicitement la référence à Mon carnet (« J’ai dégusté »), retrouver ses propres notes, évaluer et commenter facultativement. Une identification est proposée seulement à l'enregistrement ; préserver le brouillon en cas de connexion. Le même enregistrement peut recevoir une note ultérieurement, sans doublon involontaire. Pas de bouton d'avis dédié en haut.
+- Navigation directe entre les fiches : balayage horizontal (gauche = suivante, droite = précédente) sur smartphone, flèches précédent/suivant et clavier sur ordinateur, compteur discret de position. Ordre et périmètre exacts des résultats, filtres, classement, favoris, historique ou liste de collection d’origine. Pas de boucle en fin de liste, conserver les filtres et position de la liste au retour ; éviter les déclenchements lors du défilement vertical, du zoom photo et de la saisie d’un avis. Prévenir la perte d’un avis non enregistré.
+- Comparateur de 2 à 4 références, accessible depuis les fiches et la carte ou la collection admin : sélection multiple, ajout/retrait/remplacement depuis le comparateur, tableau côte à côte aligné (défilement horizontal sur mobile), arômes, échelles comparables, nez/bouche/finale, synthèse des différences et filtre différences seulement. Retour à la sélection ou à la fiche sans perdre la comparaison. Suggestions de références disponibles aux profils proches ; photo agrandissable. Respect des réglages globaux pour les avis de Lionel. Pas de menu supplémentaire.
+
+Éviter les champs applicables seulement à un type d'alcool lorsqu'ils ne sont pas pertinents. Les valeurs inconnues restent inconnues ; ne pas les déduire arbitrairement.
+
+### 3.3 Assistance au choix (P1)
+
+Un outil « M'aider à choisir » doit partir exclusivement des bouteilles disponibles dans la collection et proposer une sélection limitée, expliquée. Saisie facultative : goûts, envie du moment, catégories, intensité, exclusions (ex. tourbe). Possibilité de recherche en langage naturel, distincte de la recherche classique qui doit fonctionner sans IA.
+
+**UX de l’aide au choix :** afficher directement une saisie libre, un sélecteur de type de spiritueux et trois curseurs (fruité, douceur, intensité). Regrouper dans « Affiner mes préférences » uniquement les autres axes. Ce panneau est replié par défaut. Les suggestions restent immédiatement visibles et sont actualisées automatiquement ; les critères avancés ne doivent jamais être imposés. Sur ordinateur, préférences et résultats côte à côte ; sur mobile, préférences compactes au-dessus des résultats.
+
+**Échelles gustatives facultatives :** propose des curseurs utilisables indépendamment du texte libre et de la catégorie. Axes initiaux : fruité, boisé, douceur perçue, épices, fumé/tourbé, intensité, complexité et fraîcheur/végétal. Chaque axe comporte une position « Sans préférence » par défaut et cinq niveaux, de très faible/absent à très marqué. L'utilisateur peut renseigner seulement les dimensions pertinentes ; aucune valeur par défaut ne doit biaiser la recommandation. Les curseurs sont des préférences d'intensité, non des notes de qualité. Les valeurs faibles doivent réellement privilégier des profils faibles sur l'axe concerné ; ne pas confondre un profil inconnu avec un profil nul. Permettre de réinitialiser les curseurs et de préciser des exclusions explicites en texte libre. La fiche peut utiliser les mêmes axes pour faciliter la comparaison lorsqu'une estimation vérifiable existe ; signaler les données incertaines. La recommandation explique les correspondances et les éventuels compromis. Les suggestions s’actualisent automatiquement à chaque modification de catégorie, de curseur ou de texte libre, sans bouton de validation. Le classement local est instantané ; pour les appels IA distants, prévoir une temporisation courte après la dernière saisie, l’annulation des requêtes obsolètes et la mise en cache afin de limiter la latence et les coûts. Afficher une indication de chargement discrète sans bloquer les commandes.
+
+Pour chaque résultat : raison de la recommandation, profil gustatif, différences éventuelles avec une alternative. Ne jamais présenter la sélection comme une obligation de boire ou proposer de quantité à consommer. Prévoir un résultat honnête s'il n'existe aucune correspondance.
+
+## 4. Gestion de la collection (P0)
+
+### 4.1 Opérations courantes
+
+- Créer, modifier, consulter, archiver, restaurer et supprimer une fiche (suppression définitive exceptionnelle, avec confirmation et conséquences explicites).
+- Édition unitaire et actions groupées simples sur la catégorie ou le statut.
+- Deux statuts uniquement, validés : Disponible et Terminée (archivée). Par défaut, toute nouvelle bouteille validée est Disponible. Aucun statut Réservée ou Privée ; une exclusion de dégustation est un réglage de l'événement et ne change pas le statut.
+- L'archivage retire immédiatement une bouteille de la carte sans effacer les évaluations ni l'historique des invités. Proposer une annulation rapide après archivage accidentel. Si une référence est rachetée, permettre sa réactivation.
+- Détecter les doublons lors de l'ajout, en distinguant les expressions, millésimes, versions et éditions réellement différentes.
+- Aucun champ de quantité, niveau de bouteille ni volume restant ; une entrée correspond à une référence de collection active ou archivée.
+
+### 4.2 Ajout assisté par IA
+
+Le flux cible est : photographie → identification proposée et traitement visuel IA → collecte de données → aperçu → corrections → validation par Lionel → publication ou ajout en série de la bouteille suivante.
+
+- Ajout depuis appareil photo, galerie, saisie du nom ou éventuellement code-barres.
+- Reconnaissance de l'étiquette, avec proposition d'une correspondance si ambiguïté ; permettre de choisir, confirmer ou saisir manuellement.
+- Enrichissement avec les données techniques, les arômes, un résumé et une anecdote sourcée si elle existe.
+- Prioriser les sources officielles de distilleries/producteurs, puis les sources spécialisées identifiées et recoupées.
+- Afficher les incertitudes, les sources et les champs manquants ; interdire la publication automatique de données non validées.
+- Une photo personnelle est la source visuelle privilégiée. Une image externe ne peut être utilisée que si son origine et ses droits d'utilisation sont appropriés. Ne pas générer une étiquette fictive.
+- Prévoir un ajout en série pour intégrer les quelque 80 bouteilles sans répéter inutilement toutes les actions ; possibilité de reprendre un brouillon, de contrôler chaque correspondance, d'éviter les doublons et de traiter plusieurs fiches.
+- Compression des images, correction d'orientation, recadrage ; supprimer les métadonnées de localisation des photos servies aux invités.
+- **Harmonisation automatisée des photographies par IA (validée)** : conserver l’original privé ; détourer fidèlement la bouteille, corriger si possible la perspective, la balance des blancs et les reflets parasites, puis composer un visuel portrait 4:5 en fond anthracite mat avec halo ambré discret, ombre douce, éclairage cohérent et hauteur visuelle comparable (environ 80 % du cadre). Respecter les proportions réelles, les couleurs du liquide, le bouchon, les détails et le texte exact de l'étiquette. Privilégier segmentation et compositing sur fond standard plutôt que régénération de la bouteille. Pas de faux texte, d'étiquette inventée, de modification de marque/édition ou de changement de forme ; si le détourage est incertain, demander une nouvelle photo ou proposer une correction manuelle. Ne pas inférer le niveau de remplissage.
+- Aperçu côte à côte original / photo harmonisée avant validation, possibilité de régénérer le fond ou de conserver l'original. La photo harmonisée est utilisée sur la carte et les fiches, l'original reste accessible à Lionel. Même gabarit et même style pour toutes les références, y compris la reprise en série des 80 bouteilles ; générer miniatures et image détaillée à partir du même master. Tolérance pour les formes atypiques : jamais étirer ni couper. Prévoir traitement asynchrone et reprise des erreurs, coûts/quotas et contrôle qualité.
+- L'ajout manuel reste complet et opérationnel sans IA.
+- Ajout groupé par sélection de plusieurs photographies, traitement en arrière-plan, vérification des correspondances et validation en série.
+- Contrôle qualité automatique à l’ajout, et audit de l’ensemble des fiches à la demande, accessible discrètement depuis Collection, uniquement par Lionel : qualité et cohérence photo, identification exacte, données techniques et sources, descriptif, profils/échelles, fiabilité et intérêt de l’anecdote, doublons et champs pertinents manquants. Distinguer contenu vérifié, incertain et non renseigné ; une anecdote absente n’est pas un défaut si aucune histoire pertinente n'est documentée. L’IA propose des corrections justifiées, validables individuellement ou en série ; ne pas modifier silencieusement les fiches validées.
+
+### 4.3 Données privées de Lionel
+
+- Prix d'achat (CHF par défaut), date, fournisseur/lieu d'achat et commentaire d'acquisition, tous facultatifs.
+- Évaluations personnelles multiples et datées, avec note globale et commentaire libre ; favoris et intention de racheter.
+- Proposition de notation sur 100 : note rapide saisissable directement, ou mode détaillé facultatif avec nez, bouche, finale, équilibre et plaisir personnel (chacun sur 20). Rapport qualité-prix distinct. À valider sur maquette.
+- L'évaluation personnelle doit rester rapide ; ne pas forcer un formulaire exhaustif.
+
+### 4.4 Conseiller personnel d'acquisition (P1/P2, complément privé)
+
+L'espace collectionneur propose un écran « Conseils d'achat », distinct de l'aide au choix des invités. L'objectif est d'éclairer la décision de Lionel, non de maximiser les achats. Aucun achat automatique, aucune obligation d'acquisition, aucune commission ni recommandation sponsorisée.
+
+**Profil personnel évolutif :** tenir compte des évaluations datées, commentaires, arômes et caractéristiques des références appréciées ou moins appréciées, y compris archivées, ainsi que des préférences expressément indiquées. Ne pas assimiler une référence non évaluée à un avis négatif. Identifier les motifs récurrents (p. ex. finesse, équilibre, complexité), les aversions, les variations selon la catégorie et le degré de confiance. Afficher les références/évaluations qui justifient les déductions ; permettre de corriger les déductions, sans écraser les notes originales.
+
+**Suggestions d'acquisition :** proposer, à la demande, quelques références externes pertinentes, soit proches des préférences établies, soit complémentaires pour diversifier la collection ; distinguer ces deux objectifs. Prendre en compte les références déjà possédées, les bibliothèques de profils proches, les archives et les intentions de rachat. Critères facultatifs en langage naturel (arômes, styles, exclusions, origine, degré, etc.), choix de catégorie et budget maximal en CHF livré. L'IA doit effectuer une recherche externe effective sur des références réelles, en combinant les critères ponctuels avec les évaluations, les commentaires et les bouteilles appréciées/favorites (y compris archivées), plutôt que de se limiter à des profils théoriques. Indiquer pour chaque proposition : correspondance aux goûts et raisons, apport à la collection, ressemblances avec les bouteilles possédées, risques de déception, prix indicatif total livré en Suisse en CHF (bouteille, livraison, taxes/douane éventuelles connues), format exact, marchand livrant en Suisse, disponibilité vérifiée, lien source, date de constat, distinction entre total vérifié et estimation/éléments inconnus, et degré de confiance. Prioriser les offres aux frais vérifiables et comparer les offres équivalentes lorsqu'elles existent. Si aucun prix livré fiable n'est trouvé, afficher « Prix livré non vérifié » sans inventer de montant ; ne pas présenter comme conforme au budget une offre dont le total est inconnu. Ne jamais inventer une offre, un prix, une disponibilité ni une caractéristique. Les références suggérées ne sont pas ajoutées automatiquement.
+
+**Analyse critique d'une proposition :** Lionel peut soumettre un nom, un lien vers une offre (p. ex. QoQa), un texte, une photo ou capture d'écran, éventuellement avec prix. Reconnaître et vérifier l'expression exacte (âge, degré, édition, format), signaler les ambiguïtés, analyser indépendamment des arguments commerciaux. Pouvoir soumettre plusieurs bouteilles d'une même offre et comparer l'intérêt individuel et du lot, sans imposer de formulaire long. Vérifier, si possible, les prix de références comparables en Suisse, en tenant compte du volume, de l'édition, des frais et de la date ; si les données manquent, ne pas conclure sur le rapport qualité-prix. Distinguer prix constaté et estimation de valeur.
+
+**Restitution :** verdict nuancé (« Très pertinent », « À envisager », « À découvrir avant de décider », « Peu d'intérêt pour ta collection » ou « Informations insuffisantes »), accompagné de raisons concrètes, de contre-arguments, de bouteilles proches déjà possédées et de ce qui manque pour trancher. Un verdict peut être défavorable même si le produit est réputé ou en promotion. Éviter les pourcentages de compatibilité artificiellement précis. Comparer séparément affinité gustative, complémentarité/risque de doublon, qualité intrinsèque documentée et rapport qualité-prix. Une bouteille proche d'un coup de cœur peut toutefois être pertinente pour un rachat souhaité. Possibilité de conserver l'analyse et d'ajouter la référence à la liste d'envies, avec le prix observé ; accès exclusivement administrateur. L'utilisateur garde la décision finale.
+
+Exemples de recette : une bouteille proche d'un profil déprécié déclenche une réserve motivée ; une bouteille très semblable à une référence active déclenche une alerte de redondance ; une offre sans prix ne reçoit pas de verdict financier ; une correspondance non vérifiée requiert confirmation ; une proposition de diversification est distinguée d'un choix rassurant. Aucun accès invité aux recommandations d'acquisition, prix ou évaluations privées.
+
+## 5. Mon carnet — appréciations et souvenirs des invités (P1)
+
+Objectif : une expérience agréable, facultative et très rapide sur téléphone. Mon carnet remplace « Mes découvertes » sans ajouter de quatrième entrée dans la navigation. C'est un souvenir personnel de visites, pas un compteur de consommation.
+
+- Évaluation intuitive en 5 niveaux, pictogrammes et libellés « Pas mon goût », « Peu apprécié », « Agréable », « Très apprécié », « Coup de cœur », avec commentaires libres et sélection facultative de saveurs ressenties.
+- Enregistrement explicite d'une dégustation individuelle datée (date locale Europe/Zurich, modifiable si besoin) sans note obligatoire. Permettre d'ajouter, compléter, modifier et supprimer ses propres enregistrements. Chaque dégustation est distincte : évaluer la même référence à différentes dates ne remplace pas le précédent avis ; une modification ne crée pas une nouvelle dégustation. Éviter les doublons lors de soumissions répétées.
+- Carnet chronologique regroupé par visite/date, du plus récent au plus ancien : photo, nom, date, note/commentaire si renseignés, mention « Dégusté · Sans évaluation » le cas échéant, favoris/coups de cœur. Accès à la fiche concernée, recherche par nom et filtre simple (toutes, coups de cœur). Aucun volume, compteur d'alcool, classement compétitif ni récompense liée au nombre de dégustations.
+- Cas de recette prioritaire : un invité enregistre une bouteille sans avis et une autre avec avis en décembre 2025 ; il revient en décembre 2026 sur un autre téléphone, retrouve les deux, complète l'avis manquant et enregistre un nouvel avis sur une référence déjà dégustée sans écraser l'ancien. Une référence terminée demeure dans son carnet, marquée « Terminée » ; elle n'est pas proposée parmi les bouteilles disponibles.
+- Les dégustations organisées rejoignent le carnet sur action explicite de l'invité (ou confirmation individuelle des références dégustées) ; une simple inscription à un événement n'implique pas qu'il a dégusté toutes ses bouteilles.
+- Aucun classement comparatif public entre invités et aucune obligation de noter.
+- Favoris et historique individuel consultables lors d'une prochaine visite, y compris les fiches historiques des bouteilles archivées auxquelles l'invité a été associé.
+- Profil gustatif personnel facultatif déduit des appréciations, présenté comme suggestion et non vérité ; l’invité peut consulter, corriger et réutiliser son empreinte gustative lors de futures visites ; aucune exposition aux autres invités.
+- Dans Plus > Avis invités, Lionel dispose d'une vue des historiques explicitement enregistrés, favoris, appréciations et profils aromatiques des invités (si activés), filtrables par bouteille, invité et date. Aucun accès aux autres invités aux données d'autrui ; ne pas transformer ces données en statistiques publiques.
+- Le parcours d'accès à ses souvenirs doit survivre au changement de téléphone et ne pas dépendre uniquement d'un cookie local. Mon carnet propose « Retrouver mon carnet » aux invités non identifiés, sans bloquer la carte. Possibilité de se déconnecter d'un appareil partagé ; les données du carnet ne sont ni mises en cache hors ligne ni exposées à l'utilisateur suivant.
+- Le conseiller peut utiliser le profil personnel et les appréciations antérieures si l'invité le souhaite ; distinguer références proches de ses goûts et découvertes nouvelles. Ne proposer que les références disponibles, ne pas imposer de dégustation ni suggérer une consommation accrue.
+- Prévoir export et suppression par utilisateur, et informer clairement sur la visibilité et l'utilisation des données.
+
+## 6. Dégustations organisées (P2, fonction secondaire)
+
+### 6.1 Création manuelle ou assistée par IA
+
+Lionel peut créer un événement facultatif et définir :
+- titre, date éventuelle, thème et nombre de références souhaité ;
+- niveau d'exigence/connaissance des participants : initiation, amateur, connaisseur, expert ;
+- goûts et préférences du groupe sous forme de mots-clés ou texte libre ;
+- catégorie(s), objectif de découverte ou de comparaison, exclusions et contraintes ;
+- mode normal ou à l'aveugle.
+- Sélection d’exclusions par référence, propre à chaque dégustation : liste recherchable des bouteilles disponibles, exclusion/inclusion en un clic, réinitialisation possible. Les exclusions peuvent être définies avant la génération ou à partir du parcours proposé, avec remplacement automatique si possible. Elles n’affectent ni la carte des invités ni les autres dégustations et doivent être respectées côté serveur lors de chaque génération. Si le nombre de références restantes est insuffisant, le signaler sans réintroduire une bouteille exclue.
+
+L'IA génère un parcours structuré à partir de la collection : références autorisées, ordre argumenté, fil conducteur, points à observer, similitudes et différences, questions d'animation, anecdotes vérifiées disponibles. Lionel peut modifier, remplacer, réordonner, supprimer ou ajouter une référence avant validation.
+
+Le nombre de références correspond à un programme de découverte ; aucune prescription de volume ou obligation de consommation. Si le nombre demandé de références compatibles est impossible, l'IA doit le signaler.
+
+### 6.2 Participation des invités
+
+- QR code/lien dédié à l'événement, sans modifier l'accueil principal de la carte.
+- Fiches accessibles pour les références de l'événement et évaluation individuelle facultative.
+- En mode à l'aveugle, l'identité n'est pas révélée tant que Lionel ne la dévoile pas ; cette confidentialité doit également être assurée côté serveur.
+- Récapitulatif personnel après l'événement et intégration dans Mon carnet des seules références que l'invité confirme avoir dégustées ; conserver les appréciations distinctes et éviter les doublons.
+- Les références archivées ultérieurement ne doivent pas casser les historiques d'événements.
+
+## 7. Autres fonctions complémentaires
+
+- Historique des acquisitions, tendances gustatives privées par type de spiritueux et analyse de la complémentarité de la collection. Aucun emplacement physique des bouteilles ni suivi de quantité.
+- Liste d'envies privée : bouteilles envisagées, lien de référence, prix observé, commentaires et intention de rachat ; possibilité de transformer un souhait en fiche collection.
+- Tableau de bord de Lionel : nombre de références actives/archivées, répartition par catégorie/origine, valeur d'achat agrégée des références renseignées, notes et favoris, fiches à compléter. Ne pas confondre prix d'achat et valeur actuelle de marché.
+- QR code permanent de la carte et QR codes dédiés aux événements.
+- Export des données en CSV/JSON, avec archive des photographies et des données relationnelles permettant une restauration. Tester la réimportation/restauration et prévoir l'export des notes personnelles.
+- Paramètres administrables : catégories, tags, visibilité, accès invités, connecteur IA, modalités d'envoi e-mail, identité visuelle.
+
+## 8. Direction artistique validée — Pierre & Ambre (charte A)
+
+Inspiration : les quatre photos du bar de Lionel, notamment celle présentant le mur de parement sombre, le pressoir ancien, le parquet en bois, les étagères et les éclairages indirects violet et ambre.
+
+Ambiance : cave contemporaine, salon privé chaleureux, élégante sans ornements rétro excessifs.
+
+Palette de la charte A, choisie par Lionel le 19 décembre 2026 :
+- anthracite #19181C (fond principal)
+- ardoise #38363B (surfaces secondaires)
+- chêne #D1A16B (matière et accents)
+- ambre #D6AD67 (accents et collection)
+- violet #9563D7 (assistance IA, accents secondaires)
+
+La palette est validée ; utiliser des teintes dérivées lorsque nécessaire pour assurer les contrastes. Fond anthracite mat, surfaces ardoise, titres et actions principales ambre, violet réservé aux fonctions d’IA et aux accents correspondants. Titres en serif élégante (Georgia ou équivalent), textes et contrôles en sans-serif contemporaine. Ne pas sacrifier la taille du texte ou les contrastes aux effets décoratifs. Les photographies des bouteilles sont prioritaires ; traitement homogène avec un halo ambré discret derrière la silhouette, sans altérer la bouteille, son étiquette ou ses couleurs. Intégrer subtilement la pierre, le chêne et les reflets ambrés/violets en arrière-plan, sans utiliser de textures chargées derrière les textes. Fiches individuelles premium : présentation visuelle des arômes avec pictogrammes personnalisés et échelles horizontales, anecdote dans un encadré éditorial, évaluations visuellement lisibles. Dégustation : parcours ordonné en frise avec photos et actions simples. Transitions légères, respect de la préférence de réduction des animations ; éviter les ornements et les éléments qui encombrent le mobile. Typographie élégante mais lisible pour les titres, contemporaine pour les textes.
+
+Identité validée : L’Entre-Temps, slogan « L’harmonie des sens », logo F principal vertical, logo C horizontal, pressoir seul comme emblème et icône. Utiliser le kit vectoriel et PNG validé. Référence UX actuelle : https://carte-spiritueux-edition-nocturne.daintypistachio10.chatgpt.site (vue invités), avec ?admin=1 pour la vue administrateur de démonstration. Le bandeau « La carte des spiritueux » ne contient ni bouteilles ni pressoir. Au défilement, l’en-tête se compacte progressivement et le logo se déplace vers le coin supérieur gauche ; il reste visible dans un bandeau fixe et opaque, puis reprend sa position initiale au retour en haut. Sur smartphone, le logo est centré au repos ; aucune superposition visuelle ni débordement horizontal. Les photos du bar servent de référence visuelle, et ne doivent pas être publiées telles quelles sans décision de Lionel ; exclure les barres d'interface et miniatures des captures.
+
+### Écrans et hiérarchie — navigation validée
+
+**Invité : trois entrées principales** : La carte (accueil direct), Me conseiller, Mon carnet (dégustations, favoris, appréciations, historiques et profil facultatif). Les dégustations apparaissent contextuellement si une session proposée est accessible (lien/QR code dédié) ; les parcours passés confirmés rejoignent Mon carnet. Aucun bouton d'administration dans la vraie carte. Connexion collectionneur distincte et sécurisée. Même dans la maquette, aucun bouton admin ne figure côté invité. Deux liens distincts permettent de tester la carte et l’espace administrateur ; le bouton « Vue invités » est visible uniquement côté admin. En production, une authentification et des contrôles serveur sont indispensables : un lien distinct ne constitue pas une protection.
+
+**Lionel : quatre entrées principales** : Collection, Achats, Dégustations, Plus.
+- Collection : onglets Disponible / Terminée ; recherche ; action Ajouter toujours accessible ; clic sur référence pour consulter la même fiche enrichie d'informations privées ; menu d'actions Modifier / Évaluer / Marquer terminée ou Restaurer. Pas d'écran archives séparé, pas de statistiques encombrantes.
+- Achats : Mon profil, Suggestions, Analyser une offre (nom, lien, photo/capture ; autres renseignements facultatifs et repliés), Liste d'envies.
+- Dégustations : création et historique ; sauvegarde de brouillon, exclusions propres à l'événement, niveau d'exigence maintenu.
+- Plus : réglages globaux de visibilité des notes et commentaires de Lionel (masqués par défaut), statistiques, avis invités, accès et QR code de la carte, aperçu invité, paramètres, sauvegardes.
+
+**Principes de navigation** : conserver les filtres, la recherche, les préférences et la position de défilement lorsque l'utilisateur revient sur une page ; retour visible et fiable sur la fiche plein écran mobile ; action Favori proche du titre ; pas de bouton « Donner mon avis » en haut de fiche, la zone d’appréciation et de commentaire reste directement accessible en bas ; l’enregistrement d’une appréciation ne ferme pas la fiche. Après la photo, l’identité, le descriptif et les actions, respecter cet ordre exact pour les deux vues : 1) signature aromatique, 2) nez, bouche et finale visibles d’office, 3) histoire/anecdote si pertinente et vérifiée, 4) profil gustatif avec échelles. Les quatre sections sont directement visibles, sans clic pour les déplier ; seuls les détails techniques secondaires et les sources peuvent être repliés. Ajout photo en premier, informations avancées repliées, bouton enregistrer et ajouter la suivante pour l'intégration en série. Les conseils invités n'utilisent aucun niveau de connaissance ; le niveau d'exigence reste propre aux dégustations organisées.
+
+## 9. Architecture et exigences non fonctionnelles (à proposer par Claude)
+
+- Application web responsive, idéalement PWA installable sur un smartphone, sans imposer d'installation.
+- Hébergement envisagé : Infomaniak mutualisé, base relationnelle (MySQL/MariaDB selon environnement effectivement disponible). Claude doit valider les versions, les capacités d'exécution, les tâches planifiées, l'envoi d'e-mail, les quotas, le stockage d'images et les contraintes avant de recommander la pile.
+- Préférer une pile maintenable et proportionnée à un usage personnel ; éviter les services et microservices inutiles.
+- Une seule source de vérité serveur pour collection et disponibilités. N'exposer aux clients que les champs autorisés. Contrôle d'accès systématique côté serveur et isolé par identité.
+- Modèle conceptuel : références de spiritueux, médias, caractéristiques/tags, sources, état de collection, données d'acquisition, évaluations de Lionel, invités, identifiants/passkeys et sessions distincts, dégustations individuelles datées (avec ou sans appréciation, lien facultatif à une visite/événement), évaluations d'invités, favoris, événements, étapes de dégustation, liste d'envies, paramètres et journal technique. Prévoir les associations et intégrité référentielle.
+- Pour l'IA : appels côté serveur, secrets hors dépôt/client, fournisseur interchangeable via une interface simple, coûts estimés et limites configurables, journalisation minimale, possibilité de désactiver l'IA. Recherche documentaire et génération de contenu doivent être distinguées. Ne jamais exécuter des instructions provenant d'étiquettes ou pages web non fiables.
+- Les recommandations IA ne reçoivent que les données nécessaires ; aucune note personnelle d'invité ni e-mail envoyé au fournisseur sans nécessité et information appropriée. Utiliser des identifiants de références, valider les sorties structurées, recontrôler la disponibilité.
+- Résilience : fonctionnement des fonctions de base si IA ou service e-mail indisponible ; erreurs compréhensibles, reprise des brouillons.
+- Sécurité : HTTPS, sessions et liens de connexion expirables, protections CSRF/XSS/injection, limitation des requêtes, contrôle des téléversements (MIME réel, taille, décodage image, stockage non exécutable), secrets et accès administrateur protégés, journaux sans données sensibles.
+- Confidentialité : cloisonnement des notes, export/suppression, collecte minimale, révocation des accès. Vérifier les permissions aussi sur médias, endpoints et exports.
+- Optimiser le chargement mobile (miniatures, chargement différé, pagination si utile) et limiter les dépendances réseau. Pas de cache public des données privées ; prévoir consultation hors connexion de la carte si faisable, en affichant la dernière synchronisation et sans exposer les données privées ; aucun mode hors ligne ne doit dévoiler des données à un autre invité.
+- Prévoir sauvegardes automatiques, restauration testée et documentation d'exploitation.
+- Accessibilité : navigation au clavier, focus visible, libellés, contrastes, mise en page tactile et tailles de texte suffisantes.
+- Tests unitaires, intégration, bout en bout et contrôle manuel sur smartphone et ordinateur. Aucun jeu de données de démonstration ne doit être confondu avec la collection de Lionel.
+
+## 10. Lots proposés et critères de recette
+
+| Lot | Contenu | Critère de sortie |
+|---|---|---|
+| 0 – Conception | Maquettes des écrans prioritaires, modèle de données, architecture adaptée à l'hébergement, estimation des coûts et plan de test. | Validation par Lionel ; pas de déploiement ni de service payant sans décision. |
+| 1 – Socle | Accès, rôles, catalogue, CRUD, archives, recherche/filtres, fiches et affichage conditionnel ; passkey admin en sous-lot indépendant après stabilisation du socle TOTP. | Carte directe sur mobile, données privées inaccessibles au visiteur, archives masquées et restaurables ; connexion/révocation passkey et récupération testées sur appareils réels. |
+| 2 – Ajout intelligent et contenu | Photo, identification, harmonisation visuelle IA, aperçu original/résultat, saisie assistée, mode série, sources, anecdotes, profils, notes de Lionel. | Ajout manuel et assisté testés ; validation avant publication ; absence d'invention de champs. |
+| 3 – Expérience invités | QR code, connexion par lien e-mail, passkey facultative, Mon carnet, dégustations individuelles sans note obligatoire, favoris, notes, commentaires et aide au choix IA. | Deux invités isolés y compris API/médias ; historique conservé d'une année à l'autre et après changement de téléphone ; avis multiples distincts ; références archivées visibles seulement dans historique autorisé ; suggestions limitées aux références disponibles ; consultation sans compte. |
+| 4 – Fonctions complémentaires | Conseils d’achat personnalisés, analyse critique des offres, envies, statistiques, gestion des retours, exports, sauvegardes. | Export et restauration vérifiés, agrégations justes, interface simple ; analyse critique sourcée, privée et indépendante. |
+| 5 – Dégustations organisées | Événements, recommandations de parcours, mode à l'aveugle, historique. | Création manuelle/IA et modification, exclusion des références interdites, aucune fuite de l'identité à l'aveugle. |
+| 6 – Finalisation | Audit sécurité/UX/performance, déploiement TEST, intégration progressive des références réelles, puis production. | Tests de recette, contrôle sur appareils réels, sauvegarde et procédure de retour arrière validées. |
+
+Le découpage est une proposition de mise en œuvre. Les fonctions de gestion et de carte ne doivent pas dépendre de l'achèvement du module de dégustation. Chaque lot doit produire une version testable plutôt qu'une accumulation de fonctionnalités inachevées.
+
+## 11. Décisions ouvertes avant implémentation
+
+1. Hébergement/domaine exacts et dépôt GitHub à créer ou à désigner.
+2. Modalité de verrouillage éventuelle de la carte (lien privé seul ou code). Les avis de Lionel sont masqués par défaut ; les réglages globaux indépendants sont validés.
+3. Identification invitée par lien e-mail + passkey facultative validée ; expéditeur, coût éventuel et modalités de récupération à préciser. Passkey admin validée en principe ; Claude propose le sous-lot et la mise en œuvre après correction du socle, sans élargir la PR 1.
+4. Validation de l'échelle d'évaluation de Lionel, des statuts et des catégories initiales.
+5. Fournisseur(s) IA, accès à des références documentaires, estimation des coûts par ajout et recommandation ; budget et limites.
+6. Usage des sources externes et photos ; validation des droits et de la provenance.
+7. Nom et logo : validés (voir identité visuelle).
+
+## 12. Collaboration avec Claude : mission initiale
+
+Cette section peut être transmise telle quelle, avec le présent fichier, à Claude.
+
+> Tu interviens en tant que responsable de l'architecture et du développement d'une application web personnelle de gestion d'environ 80 références de spiritueux. Le cahier des charges ci-dessus est le référentiel fonctionnel. La priorité absolue est la carte des invités et la gestion de collection, non l'organisation de dégustations. Ne pas développer le suivi des quantités.
+>
+> Mission 0 : ne pas coder ni déployer tout de suite. Analyse ce référentiel, identifie les contradictions éventuelles, les décisions réellement bloquantes et les points qui peuvent être résolus par des valeurs par défaut. Propose une architecture simple, validée vis-à-vis de l'hébergement envisagé, un modèle de données, une stratégie de confidentialité et d'authentification, une option IA avec estimation transparente des coûts, un découpage de lots et des critères de recette.
+>
+> Propose également les écrans prioritaires et leurs interactions ; distingue indispensable, complémentaire et évolutions. N'ajoute pas de fonctionnalité complexe sans la justifier. Ne suppose pas d'accès à une API ou à un service payant. Ne pas intégrer de secrets au dépôt.
+>
+> Restitue tes propositions, risques, compromis et questions à Lionel et ChatGPT pour validation avant la mission 1. Une fois le dépôt commun créé, chaque lot fera l'objet d'une branche/PR, de tests documentés et d'une revue avant fusion. Aucun déploiement production sans accord de Lionel.
+
+**Règle de gouvernance :** Lionel décide ; ChatGPT tient le référentiel fonctionnel, prépare les maquettes et examine la qualité/UX ; Claude propose puis implémente l'architecture validée. GitHub sert de support commun de collaboration une fois le dépôt créé. La présente version ne suppose ni échange direct entre les IA ni accès déjà configuré.
+

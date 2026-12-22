@@ -6,7 +6,7 @@ test.use({ storageState: ADMIN_STATE });
 
 test('créer un export chiffré, le télécharger puis le supprimer', async ({ page, isMobile }) => {
   await page.goto('/gestion/plus');
-  await page.getByRole('link', { name: 'Ouvrir la sauvegarde' }).click();
+  await page.getByRole('link', { name: /^Sauvegarde/ }).click();
   await expect(page.getByRole('heading', { name: 'Sauvegarde', level: 1 })).toBeVisible();
 
   await page.getByLabel(/Mot de passe de l’export/).fill('phrase-e2e-export-2026');

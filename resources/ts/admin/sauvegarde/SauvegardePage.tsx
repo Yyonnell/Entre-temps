@@ -112,6 +112,10 @@ export function SauvegardePage() {
           empreintes de contrôle. L’archive est chiffrée par le mot de passe choisi ici : sans lui, elle est illisible. Elle ne contient ni votre
           mot de passe de connexion, ni vos passkeys, ni les liens des invités.
         </p>
+        <p className="muted small">
+          Chiffrement ZIP AES-256 : l’explorateur de Windows et l’utilitaire d’archive de macOS ne savent pas l’ouvrir. Utilisez 7-Zip (Windows) ou
+          Keka (Mac), puis saisissez le mot de passe de l’export.
+        </p>
         <form onSubmit={(e) => void create(e)} className="export-form">
           <label className="field">
             <span>Mot de passe de l’export ({min} caractères au moins)</span>

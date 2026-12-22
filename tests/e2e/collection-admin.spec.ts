@@ -106,6 +106,34 @@ test.describe('Collection de Lionel (1b-B)', () => {
   });
 });
 
+test('échec d’envoi de la photo : ni doublon ni publication involontaire (recette 22.12)', async ({ browser, baseURL, isMobile }) => {
+  test.skip(isMobile, 'Parcours admin vérifié sur ordinateur');
+  const name = 'E2E Photo en échec';
+  const page = await adminPage(browser, baseURL!);
+  const rows = page.getByTestId('collection-row');
+  let failures = 1;
+  await page.route('**/gestion/api/collection/bottles/*/photo', (route) => (failures-- > 0 ? route.fulfill({ status: 500, body: '{}' }) : route.continue()));
+
+  await page.getByRole('button', { name: '+ Ajouter' }).click();
+  const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
+  await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+  await editor.getByLabel('Catégorie *').selectOption('gin');
+  await editor.getByLabel('Nom *').fill(name);
+  await editor.getByLabel(/Publier sur la carte/).check();
+  await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(editor).toContainText('sans publication');
+
+  // Nouvelle tentative : la même fiche est complétée, puis publiée.
+  await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+  await expect(rows.filter({ hasText: name })).toHaveCount(1);
+
+  const row = rows.filter({ hasText: name });
+  await row.getByLabel(`Actions pour ${name}`).click();
+  await row.getByRole('button', { name: 'Marquer terminée' }).click();
+  await expect(rows.filter({ hasText: name })).toHaveCount(0);
+});
+
 test.describe('Collection de Lionel sur téléphone (1b-B)', () => {
   test.skip(({ isMobile }) => !isMobile, 'Parcours téléphone');
   test.use({ storageState: ADMIN_STATE });

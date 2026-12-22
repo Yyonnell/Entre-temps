@@ -1,6 +1,18 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { AROMA_ICONS } from './aromas';
-import { ABV_LABELS, activeCount, applyFilters, availableOptions, EMPTY_FILTERS, sortBottles, type Filters, type SortKey } from './filters';
+import {
+  ABV_LABELS,
+  activeCount,
+  activeCriteria,
+  AGE_LABELS,
+  applyFilters,
+  availableOptions,
+  EMPTY_FILTERS,
+  pruneFilters,
+  sortBottles,
+  type Filters,
+  type SortKey,
+} from './filters';
 import { loadRecent, loadView, saveView, type ViewMode } from './prefs';
 import { buildSynonyms, indexBottle, search } from './search';
 import type { Catalog, PublicBottle } from './types';
@@ -51,20 +63,19 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
 
   // Une catégorie disparue de la carte (dernière bouteille archivée) n'est plus sélectionnée.
   const category = filters.category && categoryOrder.includes(filters.category) ? filters.category : null;
-  const effective = { ...filters, category };
-
   const inCategory = useMemo(
     () => (category ? catalog.bottles.filter((b) => b.categoryKey === category) : catalog.bottles),
     [catalog.bottles, category],
   );
   const options = useMemo(() => availableOptions(inCategory), [inCategory]);
+  // Jamais de critère actif invisible : seuls les choix affichés pour la catégorie courante s'appliquent.
+  const effective = useMemo(() => pruneFilters({ ...filters, category }, options), [filters, category, options]);
 
   const results = useMemo(() => {
     const found = new Set(search(index, deferredQuery, synonyms).map((b) => b.id));
     const filtered = applyFilters(catalog.bottles, effective).filter((b) => found.has(b.id));
     return sortBottles(filtered, sort, categoryOrder);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, deferredQuery, synonyms, catalog.bottles, category, filters, sort, categoryOrder]);
+  }, [index, deferredQuery, synonyms, catalog.bottles, effective, sort, categoryOrder]);
 
   const recent = useMemo(() => {
     const byId = new Map(catalog.bottles.map((b) => [b.id, b]));
@@ -74,7 +85,8 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog.bottles, recentVersion]);
 
-  const extra = activeCount(filters);
+  const extra = activeCount(effective);
+  const criteria = activeCriteria(effective, catalog.families, options.styles);
   const pristine = query.trim() === '' && extra === 0 && category === null;
   const ids = results.map((b) => b.id);
 
@@ -87,6 +99,11 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
     saveView(mode);
   };
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
+  const changeCategory = (key: string | null) => {
+    const scope = key ? catalog.bottles.filter((b) => b.categoryKey === key) : catalog.bottles;
+    setFilters((f) => pruneFilters({ ...f, category: key }, availableOptions(scope)));
+  };
+  const clearCriteria = () => setFilters({ ...EMPTY_FILTERS, category: filters.category });
 
   return (
     <>
@@ -114,7 +131,7 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
         <div className="toolbar-row">
           <label className="select">
             <span className="sr-only">Catégorie</span>
-            <select value={category ?? ''} onChange={(e) => set({ category: e.target.value || null, styles: [] })}>
+            <select value={category ?? ''} onChange={(e) => changeCategory(e.target.value || null)}>
               <option value="">Toutes catégories</option>
               {catalog.categories.map((c) => (
                 <option key={c.key} value={c.key}>
@@ -145,7 +162,7 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
                 <legend>Origine</legend>
                 <div className="chips">
                   {options.countries.map((c) => (
-                    <Chip key={c} pressed={filters.countries.includes(c)} onClick={() => set({ countries: toggle(filters.countries, c) })}>
+                    <Chip key={c} pressed={effective.countries.includes(c)} onClick={() => set({ countries: toggle(effective.countries, c) })}>
                       {c}
                     </Chip>
                   ))}
@@ -159,7 +176,7 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
                   {catalog.families
                     .filter((f) => options.families.includes(f.key))
                     .map((f) => (
-                      <Chip key={f.key} pressed={filters.families.includes(f.key)} onClick={() => set({ families: toggle(filters.families, f.key) })}>
+                      <Chip key={f.key} pressed={effective.families.includes(f.key)} onClick={() => set({ families: toggle(effective.families, f.key) })}>
                         {AROMA_ICONS[f.key] && <img src={AROMA_ICONS[f.key]} alt="" width={20} height={20} />}
                         {f.label}
                       </Chip>
@@ -172,7 +189,7 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
                 <legend>Style et caractère</legend>
                 <div className="chips">
                   {options.styles.map((s) => (
-                    <Chip key={s.value} pressed={filters.styles.includes(s.value)} onClick={() => set({ styles: toggle(filters.styles, s.value) })}>
+                    <Chip key={s.value} pressed={effective.styles.includes(s.value)} onClick={() => set({ styles: toggle(effective.styles, s.value) })}>
                       {s.label}
                     </Chip>
                   ))}
@@ -184,31 +201,39 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
                 <legend>Degré</legend>
                 <div className="chips">
                   {options.abv.map((r) => (
-                    <Chip key={r} pressed={filters.abv === r} onClick={() => set({ abv: filters.abv === r ? 'all' : r })}>
+                    <Chip key={r} pressed={effective.abv === r} onClick={() => set({ abv: effective.abv === r ? 'all' : r })}>
                       {ABV_LABELS[r]}
                     </Chip>
                   ))}
                 </div>
               </fieldset>
             )}
-            {options.age && (
+            {options.ages.length > 1 && (
               <fieldset>
                 <legend>Âge</legend>
                 <div className="chips">
-                  <Chip pressed={filters.age === 'with'} onClick={() => set({ age: filters.age === 'with' ? 'all' : 'with' })}>
-                    Avec mention d’âge
-                  </Chip>
-                  <Chip pressed={filters.age === 'without'} onClick={() => set({ age: filters.age === 'without' ? 'all' : 'without' })}>
-                    Sans mention d’âge
-                  </Chip>
+                  {options.ages.map((k) => (
+                    <Chip key={k} pressed={effective.age === k} onClick={() => set({ age: effective.age === k ? 'all' : k })}>
+                      {AGE_LABELS[k]}
+                    </Chip>
+                  ))}
                 </div>
               </fieldset>
             )}
-            {extra > 0 && (
-              <button type="button" className="link-button" onClick={() => setFilters({ ...EMPTY_FILTERS, category: filters.category })}>
-                Effacer les filtres
+          </div>
+        )}
+
+        {criteria.length > 0 && (
+          <div className="criteria" aria-label="Critères actifs">
+            {criteria.map((c) => (
+              <button key={c.key} type="button" className="criterion" onClick={() => setFilters(c.remove(effective))} aria-label={`Retirer le critère ${c.label}`}>
+                {c.label}
+                <span aria-hidden="true">×</span>
               </button>
-            )}
+            ))}
+            <button type="button" className="link-button" onClick={clearCriteria}>
+              Tout effacer
+            </button>
           </div>
         )}
       </div>

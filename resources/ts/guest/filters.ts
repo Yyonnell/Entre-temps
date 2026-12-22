@@ -2,7 +2,8 @@
 import type { PublicBottle } from './types';
 
 export type AbvRange = 'all' | 'le40' | '40to46' | 'gt46';
-export type AgeFilter = 'all' | 'with' | 'without';
+/** with : âge ou mention (12 ans, XO…) · nas : « sans mention d’âge » déclarée · unknown : non renseigné. */
+export type AgeFilter = 'all' | 'with' | 'nas' | 'unknown';
 export type SortKey = 'name' | 'category' | 'recent';
 
 export interface Filters {
@@ -38,9 +39,22 @@ export function styleOptions(b: PublicBottle): StyleOption[] {
   return out;
 }
 
-export function hasAgeStatement(b: PublicBottle): boolean {
-  return b.ageYears !== null || /\d/.test(b.age ?? '');
+const NAS = /^\s*(nas|n\.a\.s\.?|sans (mention d[’']\s?)?âge|non âgé)\s*$/i;
+
+export type AgeKind = Exclude<AgeFilter, 'all'>;
+
+/** Distingue un âge inconnu (rien de renseigné) d’une absence de mention d’âge déclarée (NAS). */
+export function ageKind(b: PublicBottle): AgeKind {
+  const text = (b.age ?? '').trim();
+  if (b.ageYears !== null || (text !== '' && !NAS.test(text))) return 'with';
+  return text !== '' ? 'nas' : 'unknown';
 }
+
+export const AGE_LABELS: Record<AgeKind, string> = {
+  with: 'Avec mention d’âge',
+  nas: 'Sans mention d’âge',
+  unknown: 'Âge non renseigné',
+};
 
 function inAbv(abv: number | null, range: AbvRange): boolean {
   if (range === 'all') return true;
@@ -58,7 +72,7 @@ export function applyFilters(bottles: PublicBottle[], f: Filters): PublicBottle[
       inAbv(b.abv, f.abv) &&
       f.families.every((fam) => b.aromaFamilies.includes(fam)) &&
       (f.styles.length === 0 || styleOptions(b).some((s) => f.styles.includes(s.value))) &&
-      (f.age === 'all' || (f.age === 'with') === hasAgeStatement(b)),
+      (f.age === 'all' || ageKind(b) === f.age),
   );
 }
 
@@ -88,13 +102,52 @@ export function availableOptions(bottles: PublicBottle[]) {
   const styles = new Map<string, string>();
   for (const b of bottles) for (const s of styleOptions(b)) styles.set(s.value, s.label);
   const abv = (Object.keys(ABV_LABELS) as Exclude<AbvRange, 'all'>[]).filter((r) => bottles.some((b) => inAbv(b.abv, r)));
-  const withAge = bottles.some(hasAgeStatement);
-  const withoutAge = bottles.some((b) => !hasAgeStatement(b));
+  const ages = (Object.keys(AGE_LABELS) as AgeKind[]).filter((k) => bottles.some((b) => ageKind(b) === k));
   return {
     countries,
     families,
     styles: [...styles.entries()].map(([value, label]) => ({ value, label })).sort((a, b) => collator.compare(a.label, b.label)),
     abv,
-    age: withAge && withoutAge,
+    ages,
   };
+}
+
+type Options = ReturnType<typeof availableOptions>;
+
+/**
+ * Retire les critères devenus invisibles (absents de la catégorie courante, ou groupe masqué
+ * faute de choix) : aucun filtre ne reste actif sans être affiché.
+ */
+export function pruneFilters(f: Filters, o: Options): Filters {
+  const keep = (values: string[], allowed: string[]) => (allowed.length > 1 ? values.filter((v) => allowed.includes(v)) : []);
+  return {
+    ...f,
+    countries: keep(f.countries, o.countries),
+    families: keep(f.families, o.families),
+    styles: keep(
+      f.styles,
+      o.styles.map((s) => s.value),
+    ),
+    abv: o.abv.length > 1 && f.abv !== 'all' && o.abv.includes(f.abv) ? f.abv : 'all',
+    age: o.ages.length > 1 && f.age !== 'all' && o.ages.includes(f.age) ? f.age : 'all',
+  };
+}
+
+export interface ActiveCriterion {
+  key: string;
+  label: string;
+  remove: (f: Filters) => Filters;
+}
+
+/** Critères actifs, affichés en permanence sous la barre de recherche. */
+export function activeCriteria(f: Filters, families: { key: string; label: string }[], styles: StyleOption[]): ActiveCriterion[] {
+  const out: ActiveCriterion[] = [];
+  for (const c of f.countries) out.push({ key: `c:${c}`, label: c, remove: (x) => ({ ...x, countries: x.countries.filter((v) => v !== c) }) });
+  for (const k of f.families)
+    out.push({ key: `f:${k}`, label: families.find((x) => x.key === k)?.label ?? k, remove: (x) => ({ ...x, families: x.families.filter((v) => v !== k) }) });
+  for (const s of f.styles)
+    out.push({ key: `s:${s}`, label: styles.find((x) => x.value === s)?.label ?? s, remove: (x) => ({ ...x, styles: x.styles.filter((v) => v !== s) }) });
+  if (f.abv !== 'all') out.push({ key: 'abv', label: ABV_LABELS[f.abv], remove: (x) => ({ ...x, abv: 'all' }) });
+  if (f.age !== 'all') out.push({ key: 'age', label: AGE_LABELS[f.age], remove: (x) => ({ ...x, age: 'all' }) });
+  return out;
 }
