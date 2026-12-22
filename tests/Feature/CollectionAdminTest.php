@@ -369,6 +369,26 @@ class CollectionAdminTest extends TestCase
         }
     }
 
+    /** Recette 22.12 : un remplacement en échec laisse la fiche publiée et son ancienne photo intactes. */
+    public function test_failed_replacement_keeps_published_bottle_and_previous_photo(): void
+    {
+        $b = $this->create();
+        $url = "/gestion/api/collection/bottles/{$b->uuid}/photo";
+        $this->actingAs($this->admin)->post($url, ['photo' => UploadedFile::fake()->image('b.png', 400, 600)], ['Accept' => 'application/json'])->assertOk();
+        $b->forceFill(['published_at' => now()])->save();
+        $before = Media::query()->orderBy('id')->pluck('path', 'id')->all();
+
+        $this->actingAs($this->admin)->post($url, [
+            'photo' => UploadedFile::fake()->createWithContent('photo.jpg', 'pas une image'),
+        ], ['Accept' => 'application/json'])->assertUnprocessable();
+
+        $this->assertSame($before, Media::query()->orderBy('id')->pluck('path', 'id')->all());
+        foreach ($before as $path) {
+            Storage::disk('local')->assertExists($path);
+        }
+        $this->assertNotNull($b->refresh()->published_at);
+    }
+
     public function test_non_image_upload_is_refused(): void
     {
         $b = $this->create();

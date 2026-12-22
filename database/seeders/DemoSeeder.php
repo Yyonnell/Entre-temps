@@ -31,6 +31,13 @@ class DemoSeeder extends Seeder
             throw new RuntimeException('Le jeu de démonstration est interdit en production.');
         }
 
+        // Idempotent : un second lancement ne duplique pas les références fictives.
+        if (Bottle::query()->where('is_demo', true)->exists()) {
+            $this->command?->warn('Jeu de démonstration déjà présent : rien à ajouter.');
+
+            return;
+        }
+
         $this->call(ReferenceDataSeeder::class);
 
         $axisIds = Axis::query()->orderBy('sort_order')->pluck('id')->all();

@@ -4,7 +4,7 @@ Carte privée des spiritueux de Lionel (≈ 80 références) et outil de gestion
 
 - **Pile :** Laravel 13 (PHP 8.3+, cible 8.5), MariaDB 10.11, React 19 + TypeScript (Vite).
 - **Hébergement visé :** Infomaniak Hébergement Web, environnements TEST et PRODUCTION séparés.
-- **Cadrage :** [`docs/cadrage/`](docs/cadrage/) (cahier des charges v0.15, proposition d’architecture, ajustements v1.1, revue de ChatGPT, plan de la mission 1a).
+- **Cadrage :** [`docs/cadrage/`](docs/cadrage/) (cahier des charges v0.16 (v0.15 pour l’historique), proposition d’architecture, ajustements v1.1, revue de ChatGPT, plan de la mission 1a).
 - **Maquette de référence UX** (données fictives, aucune valeur de sécurité) : [`docs/maquette/`](docs/maquette/).
 
 ## Règles du projet

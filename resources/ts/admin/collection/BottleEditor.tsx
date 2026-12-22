@@ -69,6 +69,16 @@ interface Props {
 type TextKey = { [K in keyof BottleForm]: BottleForm[K] extends string | null ? K : never }[keyof BottleForm];
 type NumKey = { [K in keyof BottleForm]: BottleForm[K] extends number | null ? K : never }[keyof BottleForm];
 
+class PhotoFailed extends Error {
+  constructor(
+    message: string,
+    readonly held: boolean,
+    readonly replacing: boolean,
+  ) {
+    super(message);
+  }
+}
+
 /** Saisie manuelle complète, sans IA : photo d'abord, essentiel visible, le reste replié. */
 export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
   const [form, setForm] = useState<BottleForm | null>(id ? null : emptyForm(meta.categories[0]?.key));
@@ -79,6 +89,10 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
   const [tagText, setTagText] = useState('');
+  // Fiche déjà créée lors d'une tentative précédente (photo en échec) : les essais suivants la mettent à jour.
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  // Fiche déjà sur la carte à l'ouverture : un remplacement de photo ne la retire jamais de la carte.
+  const [loadedPublished, setLoadedPublished] = useState(false);
   const [loadedStory, setLoadedStory] = useState<{ title: string | null; text: string | null } | null>(null);
 
   useEffect(() => {
@@ -90,6 +104,7 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
         if (cancelled) return;
         setForm({ ...emptyForm(), ...d.bottle.form, sources: d.bottle.form.sources ?? [] });
         setTagText(d.bottle.form.tags.join(', '));
+        setLoadedPublished(d.bottle.form.published);
         setLoadedStory({ title: d.bottle.form.story_title, text: d.bottle.form.story_text });
       })
       .catch((e: unknown) => !cancelled && setErrors([explain(e)]));
@@ -154,8 +169,23 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
     setErrors([]);
     try {
       const payload = { ...form, tags: tagText.split(',').map((t) => t.trim()).filter(Boolean) };
-      let { bottle } = await api.save(id, payload, confirmDuplicate);
-      if (photo) bottle = await uploadPhoto(bottle.id, photo);
+      const target = id ?? createdId;
+      // Avec une photo, une fiche pas encore publiée le reste tant que la photo n'est pas enregistrée :
+      // un échec d'envoi ne publie jamais une fiche incomplète. Une fiche déjà publiée reste publiée,
+      // avec son ancienne photo (le serveur ne la remplace qu'une fois la nouvelle enregistrée).
+      const replacing = id !== null && loadedPublished;
+      const holdPublication = photo !== null && payload.published && !replacing;
+      let { bottle } = await api.save(target, holdPublication ? { ...payload, published: false } : payload, confirmDuplicate || (!id && createdId !== null));
+      if (!id) setCreatedId(bottle.id);
+      if (photo) {
+        try {
+          bottle = await uploadPhoto(bottle.id, photo);
+        } catch (e) {
+          setChanged(true);
+          throw new PhotoFailed(explain(e), holdPublication, replacing);
+        }
+        if (holdPublication) ({ bottle } = await api.save(bottle.id, payload, true));
+      }
       setChanged(true);
       onSaved(bottle.card.name);
       if (next) {
@@ -164,12 +194,20 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
         setTagText('');
         setDuplicates(null);
         setMustConfirm(false);
+        setCreatedId(null);
         window.scrollTo({ top: 0 });
       } else {
         onClose(true);
       }
     } catch (e) {
-      if (e instanceof HttpError && e.status === 409) {
+      if (e instanceof PhotoFailed) {
+        setErrors([
+          e.replacing
+            ? `Fiche enregistrée et toujours sur la carte, avec son ancienne photo : la nouvelle n'a pas pu être envoyée (${e.message}). Réessayez.`
+            : `Fiche enregistrée${e.held ? ' sans publication' : ''}, mais la photo n'a pas pu être envoyée (${e.message}). ` +
+              'Réessayez : la même fiche sera complétée, sans doublon. Si vous fermez, elle reste dans la collection, non publiée.',
+        ]);
+      } else if (e instanceof HttpError && e.status === 409) {
         setDuplicates(e.body.duplicates as Duplicates);
         setMustConfirm(true);
       } else if (e instanceof HttpError && e.status === 422 && e.body.errors) {

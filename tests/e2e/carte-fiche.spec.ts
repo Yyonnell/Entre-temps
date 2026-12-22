@@ -54,8 +54,20 @@ test('catégories présentes, « Affiner » et affichage en liste mémorisé', a
   await page.getByRole('button', { name: 'Japon', exact: true }).click();
   await expect(page.locator('article.bottle')).toHaveCount(1);
   await expect(page.getByRole('button', { name: /Affiner\s*1/ })).toBeVisible();
+  const japon = page.getByRole('button', { name: 'Retirer le critère Japon' });
+  await expect(japon).toBeVisible();
   await shot(page, 'carte-affiner');
-  await page.getByRole('button', { name: 'Effacer les filtres' }).click();
+
+  // Recette 22.12 : un critère absent de la nouvelle catégorie ne reste pas actif en silence.
+  await page.getByRole('combobox', { name: 'Catégorie' }).selectOption('gin');
+  await expect(japon).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Affiner', exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Catégorie' }).selectOption('whisky');
+  await expect(page.locator('article.bottle')).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Japon', exact: true }).click();
+  await expect(page.locator('article.bottle')).toHaveCount(1);
+  await japon.click();
   await expect(page.locator('article.bottle')).toHaveCount(2);
 
   await page.getByRole('button', { name: /Liste/ }).click();

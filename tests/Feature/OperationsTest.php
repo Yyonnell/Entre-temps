@@ -34,6 +34,16 @@ class OperationsTest extends TestCase
         }
     }
 
+    public function test_demo_seeder_is_idempotent(): void
+    {
+        $this->seed(DemoSeeder::class);
+        $count = DB::table('bottles')->count();
+        $this->assertGreaterThan(0, $count);
+
+        $this->seed(DemoSeeder::class);
+        $this->assertSame($count, DB::table('bottles')->count());
+    }
+
     public function test_assert_no_demo_command(): void
     {
         $this->artisan('app:assert-no-demo')->assertSuccessful();
