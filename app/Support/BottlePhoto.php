@@ -37,7 +37,7 @@ final class BottlePhoto
         $written = [];
 
         try {
-            return DB::transaction(function () use ($bottle, $image, $old, &$written) {
+            $primary = DB::transaction(function () use ($bottle, $image, $old, &$written) {
                 $original = self::save($bottle, $image, 'original', 'master', guest: false, quality: 92, written: $written);
                 $primary = null;
                 foreach (self::SIZES as $variant => [$cw, $ch]) {
@@ -46,7 +46,6 @@ final class BottlePhoto
                     $primary ??= $m;
                 }
                 foreach ($old as $m) {
-                    Storage::disk('local')->delete($m->path);
                     $m->delete();
                 }
 
@@ -58,6 +57,12 @@ final class BottlePhoto
             }
             throw $e;
         }
+
+        // L'ancienne photo n'est effacée du disque qu'une fois la nouvelle validée (commit) :
+        // un échec la laisse intacte, fiche et carte comprises.
+        Storage::disk('local')->delete($old->pluck('path')->all());
+
+        return $primary;
     }
 
     /**

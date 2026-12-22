@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { ADMIN_STATE } from './support';
+import { ADMIN_STATE, artisan } from './support';
 
 const NAME = 'E2E Rhum fictif 10 ans';
 
@@ -106,32 +106,120 @@ test.describe('Collection de Lionel (1b-B)', () => {
   });
 });
 
-test('échec d’envoi de la photo : ni doublon ni publication involontaire (recette 22.12)', async ({ browser, baseURL, isMobile }) => {
-  test.skip(isMobile, 'Parcours admin vérifié sur ordinateur');
-  const name = 'E2E Photo en échec';
-  const page = await adminPage(browser, baseURL!);
-  const rows = page.getByTestId('collection-row');
-  let failures = 1;
-  await page.route('**/gestion/api/collection/bottles/*/photo', (route) => (failures-- > 0 ? route.fulfill({ status: 500, body: '{}' }) : route.continue()));
+/** Ce que voit un invité, par un lien de carte neuf (aucune session d'administration). */
+async function guestCatalog(browser: Browser, baseURL: string): Promise<{ name: string; photo: { thumb: string | null } }[]> {
+  const context = await browser.newContext({ baseURL });
+  const page = await context.newPage();
+  await page.goto(artisan('card:link', 'E2E recette photo').replace(/^https?:\/\/[^/]+/, ''));
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+  const catalog = await page.evaluate(async () => (await (await fetch('/api/card/bottles', { headers: { Accept: 'application/json' } })).json()) as { bottles: unknown[] });
+  await context.close();
+  return catalog.bottles as { name: string; photo: { thumb: string | null } }[];
+}
 
-  await page.getByRole('button', { name: '+ Ajouter' }).click();
-  const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
-  await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
-  await editor.getByLabel('Catégorie *').selectOption('gin');
-  await editor.getByLabel('Nom *').fill(name);
-  await editor.getByLabel(/Publier sur la carte/).check();
-  await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-  await expect(editor).toContainText('sans publication');
+test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
+  test.skip(({ isMobile }) => isMobile, 'Parcours admin vérifié sur ordinateur');
 
-  // Nouvelle tentative : la même fiche est complétée, puis publiée.
-  await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
-  await expect(rows.filter({ hasText: name })).toHaveCount(1);
+  test('nouvelle fiche : ni doublon ni publication avant la photo, absente puis présente sur la carte', async ({ browser, baseURL }) => {
+    const name = 'E2E Photo en échec';
+    const page = await adminPage(browser, baseURL!);
+    const rows = page.getByTestId('collection-row');
+    let failures = 1;
+    await page.route('**/gestion/api/collection/bottles/*/photo', (route) => (failures-- > 0 ? route.fulfill({ status: 500, body: '{}' }) : route.continue()));
 
-  const row = rows.filter({ hasText: name });
-  await row.getByLabel(`Actions pour ${name}`).click();
-  await row.getByRole('button', { name: 'Marquer terminée' }).click();
-  await expect(rows.filter({ hasText: name })).toHaveCount(0);
+    await page.getByRole('button', { name: '+ Ajouter' }).click();
+    const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
+    await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+    await editor.getByLabel('Catégorie *').selectOption('gin');
+    await editor.getByLabel('Nom *').fill(name);
+    await editor.getByLabel(/Publier sur la carte/).check();
+    await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await expect(editor).toContainText('sans publication');
+    expect((await guestCatalog(browser, baseURL!)).map((b) => b.name)).not.toContain(name);
+
+    // Nouvelle tentative : la même fiche est complétée, puis publiée.
+    await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+    await expect(rows.filter({ hasText: name })).toHaveCount(1);
+    const onCard = (await guestCatalog(browser, baseURL!)).find((b) => b.name === name);
+    expect(onCard?.photo.thumb).toBeTruthy();
+
+    const row = rows.filter({ hasText: name });
+    await row.getByLabel(`Actions pour ${name}`).click();
+    await row.getByRole('button', { name: 'Marquer terminée' }).click();
+    await expect(rows.filter({ hasText: name })).toHaveCount(0);
+  });
+
+  test('fermeture après l’échec : fiche gardée non publiée, doublon détecté à la ressaisie', async ({ browser, baseURL }) => {
+    const name = 'E2E Photo puis fermeture';
+    const page = await adminPage(browser, baseURL!);
+    const rows = page.getByTestId('collection-row');
+    await page.route('**/gestion/api/collection/bottles/*/photo', (route) => route.fulfill({ status: 500, body: '{}' }));
+
+    const add = async () => {
+      await page.getByRole('button', { name: '+ Ajouter' }).click();
+      const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
+      await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+      await editor.getByLabel('Catégorie *').selectOption('gin');
+      await editor.getByLabel('Nom *').fill(name);
+      await editor.getByLabel(/Publier sur la carte/).check();
+      await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+      return editor;
+    };
+    const editor = await add();
+    await expect(editor).toContainText('reste dans la collection, non publiée');
+    await editor.getByRole('button', { name: 'Fermer' }).click();
+
+    // Après actualisation : la fiche est là, hors carte ; la ressaisir signale un doublon.
+    await page.reload();
+    const row = rows.filter({ hasText: name });
+    await expect(row).toHaveCount(1);
+    await expect(row).not.toContainText('Sur la carte');
+    expect((await guestCatalog(browser, baseURL!)).map((b) => b.name)).not.toContain(name);
+    const again = await add();
+    await expect(again.getByTestId('duplicates')).toContainText(name);
+    await again.getByRole('button', { name: 'Annuler' }).click();
+    await expect(rows.filter({ hasText: name })).toHaveCount(1);
+
+    await row.getByLabel(`Actions pour ${name}`).click();
+    await row.getByRole('button', { name: 'Marquer terminée' }).click();
+    await expect(rows.filter({ hasText: name })).toHaveCount(0);
+  });
+
+  test('remplacement sur une fiche publiée : elle reste sur la carte avec son ancienne photo', async ({ browser, baseURL }) => {
+    test.setTimeout(60_000);
+    const name = 'E2E Photo remplacée';
+    const page = await adminPage(browser, baseURL!);
+    const rows = page.getByTestId('collection-row');
+
+    await page.getByRole('button', { name: '+ Ajouter' }).click();
+    const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
+    await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+    await editor.getByLabel('Catégorie *').selectOption('gin');
+    await editor.getByLabel('Nom *').fill(name);
+    await editor.getByLabel(/Publier sur la carte/).check();
+    await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+    const before = (await guestCatalog(browser, baseURL!)).find((b) => b.name === name);
+    expect(before?.photo.thumb).toBeTruthy();
+
+    await page.route('**/gestion/api/collection/bottles/*/photo', (route) => route.fulfill({ status: 500, body: '{}' }));
+    const row = rows.filter({ hasText: name });
+    await row.getByLabel(`Actions pour ${name}`).click();
+    await row.getByRole('button', { name: 'Modifier' }).click();
+    const edit = page.getByRole('dialog', { name: /Modifier/ });
+    await edit.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+    await edit.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await expect(edit).toContainText('toujours sur la carte, avec son ancienne photo');
+    const after = (await guestCatalog(browser, baseURL!)).find((b) => b.name === name);
+    expect(after?.photo.thumb).toBe(before?.photo.thumb);
+    await edit.getByRole('button', { name: 'Fermer' }).click();
+    await page.reload();
+
+    await row.getByLabel(`Actions pour ${name}`).click();
+    await row.getByRole('button', { name: 'Marquer terminée' }).click();
+    await expect(rows.filter({ hasText: name })).toHaveCount(0);
+  });
 });
 
 test.describe('Collection de Lionel sur téléphone (1b-B)', () => {
