@@ -126,7 +126,7 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
             onChoose={choose}
           />
         ) : (
-          <div className="compare-scroll" style={style}>
+          <div className="compare-scroll" style={style} data-cols={bottles.length}>
             {pending && (
               <div className="compare-pending" role="alert">
                 <p>
@@ -151,13 +151,14 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
                     <button type="button" className="compare-open" onClick={() => onOpenFiche(b.id)} aria-label={`Voir la fiche de ${b.name}`}>
                       <Thumb bottle={b} />
                       <strong>{b.name}</strong>
+                      <span className="compare-meta">{[b.category, b.country].filter(Boolean).join(' · ')}</span>
                     </button>
                     <span className="compare-actions">
-                      <button type="button" className="round small" onClick={() => setPicking({ mode: 'replace', index: i })} aria-label={`Remplacer ${b.name}`} title="Remplacer">
-                        ⇄
+                      <button type="button" className="chip-action" onClick={() => setPicking({ mode: 'replace', index: i })} aria-label={`Remplacer ${b.name}`}>
+                        Remplacer
                       </button>
-                      <button type="button" className="round small" onClick={() => onRemove(b.id)} aria-label={`Retirer ${b.name}`} title="Retirer">
-                        ×
+                      <button type="button" className="chip-action" onClick={() => onRemove(b.id)} aria-label={`Retirer ${b.name}`}>
+                        Retirer
                       </button>
                     </span>
                   </div>
@@ -167,7 +168,7 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
               <div className="compare-tools">
                 {bottles.length < MAX_COMPARE && (
                   <button type="button" className="btn btn-primary" onClick={() => setPicking({ mode: 'add' })}>
-                    ＋ Ajouter
+                    ＋ Ajouter une référence
                   </button>
                 )}
                 <label className="check">
@@ -178,7 +179,15 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
 
               <section className="compare-summary" aria-labelledby="coup-doeil">
                 <h3 id="coup-doeil">En un coup d’œil</h3>
-                <p>{sum.differences.length ? sum.differences.join(' · ') : 'Pas d’écart marqué sur les profils documentés.'}</p>
+                {sum.differences.length ? (
+                  <ul className="glance">
+                    {sum.differences.map((d) => (
+                      <li key={d}>{d}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>Pas d’écart marqué sur les profils documentés.</p>
+                )}
                 {sum.common.length > 0 && (
                   <p>
                     En commun :{' '}

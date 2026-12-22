@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react';
 import { AROMA_ICONS } from './aromas';
 import { position, swipeDirection } from './navigation';
+import { photoLoaded } from './photo';
 import type { Certainty, PublicBottle, RefItem } from './types';
 
 const LEVELS = ['Absent', 'Très léger', 'Léger', 'Moyen', 'Marqué', 'Intense'];
@@ -168,8 +169,8 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
           {/* 1. Photo, identité, descriptif */}
           <div className="fiche-hero" data-section="identite">
             {b.photo.detail || b.photo.thumb ? (
-              <button type="button" className="fiche-photo" onClick={() => setZoom(true)} aria-label={`Agrandir la photo de ${b.name}`}>
-                <img src={b.photo.detail ?? b.photo.thumb ?? ''} alt="" decoding="async" />
+              <button key={b.id} type="button" className="fiche-photo loading-photo" onClick={() => setZoom(true)} aria-label={`Agrandir la photo de ${b.name}`}>
+                <img src={b.photo.detail ?? b.photo.thumb ?? ''} alt="" decoding="async" onLoad={photoLoaded} onError={photoLoaded} />
               </button>
             ) : (
               <div className="fiche-photo empty" aria-hidden="true">

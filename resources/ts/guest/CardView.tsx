@@ -13,6 +13,7 @@ import {
   type Filters,
   type SortKey,
 } from './filters';
+import { photoLoaded } from './photo';
 import { loadRecent, loadView, saveView, type ViewMode } from './prefs';
 import { buildSynonyms, indexBottle, search } from './search';
 import type { Catalog, PublicBottle } from './types';
@@ -42,8 +43,12 @@ function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
 
 function Photo({ bottle, size }: { bottle: PublicBottle; size: 'thumb' | 'list' }) {
   return (
-    <span className={size === 'thumb' ? 'bottle-photo' : 'row-photo'}>
-      {bottle.photo.thumb ? <img src={bottle.photo.thumb} alt="" loading="lazy" decoding="async" /> : <span aria-hidden="true">◈</span>}
+    <span className={`${size === 'thumb' ? 'bottle-photo' : 'row-photo'}${bottle.photo.thumb ? ' loading-photo' : ''}`}>
+      {bottle.photo.thumb ? (
+        <img src={bottle.photo.thumb} alt="" loading="lazy" decoding="async" onLoad={photoLoaded} onError={photoLoaded} />
+      ) : (
+        <span aria-hidden="true">◈</span>
+      )}
     </span>
   );
 }
