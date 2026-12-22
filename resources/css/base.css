@@ -299,15 +299,17 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
 .compare-row { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 10px; }
 .compare-row > div { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
 .compare-head { position: sticky; top: 0; z-index: 3; padding: 10px 0; background: #232227; border-bottom: 1px solid var(--line); }
-.compare-card { display: grid; gap: 4px; text-align: center; }
+.compare-card { display: grid; gap: 4px; align-content: start; text-align: center; }
 .compare-open { display: grid; justify-items: center; gap: 6px; padding: 0; border: 0; background: none; text-align: center; }
 .compare-open strong { font-family: var(--serif); font-weight: 400; font-size: 16px; line-height: 1.2; }
 .compare-photo { position: relative; display: grid; place-items: center; width: 100%; height: 132px; border-radius: 10px; overflow: hidden; background: radial-gradient(ellipse 60% 55% at 50% 62%, #5a3f2155, transparent 70%), #222126; }
 /* Bouteille entière, jamais recadrée ni déformée. */
-.compare-photo img, .bottle-photo img, .fiche-photo img { mix-blend-mode: lighten; }
+/* Photos jamais fusionnées avec le halo : couleurs des bouteilles et des étiquettes intactes ; le halo reste autour. */
+.bottle-photo, .fiche-photo { padding: 7%; box-sizing: border-box; }
+.bottle-photo img, .fiche-photo img, .compare-photo img { mix-blend-mode: normal; filter: none; }
 .compare-photo img { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); object-fit: contain; }
 .compare-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-.chip-action { min-height: 34px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface-2); color: var(--champagne); font-size: 12.5px; }
+.chip-action { min-height: 34px; padding: 4px 10px; white-space: nowrap; overflow-wrap: normal; border-radius: 99px; border: 1px solid var(--line); background: var(--surface-2); color: var(--champagne); font-size: 12.5px; }
 .chip-action:hover, .chip-action:focus-visible { border-color: var(--gold); }
 .compare-meta { font-size: 11.5px; letter-spacing: .03em; color: var(--muted); }
 .glance { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
@@ -320,7 +322,9 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
   .compare-scroll[data-cols="4"] .compare-open strong { font-size: 13.5px; }
   .compare-scroll[data-cols="4"] .compare-row > div { font-size: 12.5px; }
   .compare-scroll[data-cols="4"] .compare-meta { display: none; }
-  .compare-scroll[data-cols="4"] .chip-action { padding: 3px 7px; font-size: 11.5px; }
+  .compare-scroll[data-cols="4"] .chip-action { padding: 3px 5px; font-size: 11px; letter-spacing: -.01em; }
+  .compare-scroll[data-cols="4"] .compare-row { gap: 4px; }
+  .compare-scroll[data-cols="4"] { padding-inline: 10px; }
   .compare-scroll[data-cols="4"] .compare-meter .scale span { min-width: 0; }
 }
 .compare-actions .link-button { min-height: 36px; }

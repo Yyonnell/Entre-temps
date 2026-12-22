@@ -195,3 +195,61 @@ test('collection : la comparaison survit à la fiche et toutes les références 
   await expect(three).toContainText('Glen d’Or 18 ans');
   await context.close();
 });
+
+for (const width of [320, 360]) {
+  test(`quatre références sur un écran de ${width} px : aucun débordement, textes et échelles lisibles (recette 22.12)`, async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'Contrôle smartphone');
+    const long = 'Glen d’Or Réserve exceptionnelle Single Cask Édition du fondateur';
+    // Nom très long injecté dans la seule réponse de ce test : la base partagée n'est pas modifiée.
+    await page.route('**/api/card/bottles', async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as { bottles: { name: string }[] };
+      for (const b of body.bottles) if (b.name === 'Glen d’Or 18 ans') b.name = long;
+      await route.fulfill({ response, json: body });
+    });
+    await page.setViewportSize({ width, height: 740 });
+    await openCard(page);
+    const tray = await select(page, [long, 'Kumo Harmony', 'Port Royal', 'Sylve Botanique']);
+    await tray.getByRole('button', { name: 'Comparer (4)' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Comparaison · 4 références');
+
+    const issues = await dialog.evaluate((d) => {
+      const scroll = d.querySelector<HTMLElement>('.compare-scroll')!;
+      const found: string[] = [];
+      if (scroll.scrollWidth > scroll.clientWidth + 1) found.push(`défilement horizontal ${scroll.scrollWidth}/${scroll.clientWidth}`);
+      if (document.documentElement.scrollWidth > window.innerWidth) found.push('page plus large que l’écran');
+      for (const card of d.querySelectorAll<HTMLElement>('.compare-card')) {
+        const box = card.getBoundingClientRect();
+        for (const el of card.querySelectorAll<HTMLElement>('button, strong')) {
+          const r = el.getBoundingClientRect();
+          if (r.left < box.left - 1 || r.right > box.right + 1) found.push(`débordement : ${el.textContent?.trim()}`);
+          if (el.scrollWidth > el.clientWidth + 1) found.push(`texte coupé : ${el.textContent?.trim()}`);
+        }
+      }
+      for (const cell of d.querySelectorAll<HTMLElement>('.compare-row > div')) {
+        if (cell.scrollWidth > cell.clientWidth + 1) found.push(`cellule tronquée : ${cell.textContent?.slice(0, 30)}`);
+      }
+      const segments = [...d.querySelectorAll<HTMLElement>('.compare-meter .scale > span')].map((s) => s.getBoundingClientRect().width);
+      if (segments.length === 0 || Math.min(...segments) < 6) found.push(`échelles trop fines (${Math.min(...segments)} px)`);
+      const fonts = [...d.querySelectorAll<HTMLElement>('.compare-row > div, .chip-action, .compare-open strong')].map((e) => parseFloat(getComputedStyle(e).fontSize));
+      if (Math.min(...fonts) < 11) found.push(`texte trop petit (${Math.min(...fonts)} px)`);
+      for (const b of d.querySelectorAll<HTMLElement>('.chip-action')) {
+        const h = b.getBoundingClientRect().height;
+        if (h < 30) found.push('boutons trop petits');
+        const range = document.createRange();
+        range.selectNodeContents(b);
+        if (range.getClientRects().length > 1 || b.scrollWidth > b.clientWidth + 1) found.push(`libellé coupé : ${b.textContent}`);
+      }
+      // Fidélité des couleurs : aucune photo fusionnée avec le halo ni filtrée.
+      for (const img of d.querySelectorAll<HTMLImageElement>('.compare-photo img')) {
+        const cs = getComputedStyle(img);
+        if (cs.mixBlendMode !== 'normal' || cs.filter !== 'none') found.push('photo altérée par un effet');
+      }
+      return found;
+    });
+    expect(issues).toEqual([]);
+    await expect(dialog.locator('.compare-open strong', { hasText: long })).toBeVisible();
+    await page.screenshot({ path: `storage/e2e-results/comparer-4-${width}px-${test.info().project.name}.png` });
+  });
+}
