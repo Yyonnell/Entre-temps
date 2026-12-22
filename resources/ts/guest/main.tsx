@@ -40,18 +40,52 @@ function urlWithFiche(id: string | null): string {
   return window.location.pathname + (qs ? `?${qs}` : '');
 }
 
+/** Distance de défilement sur laquelle l'en-tête passe de l'état « repos » à l'état compact. */
+const COMPACT_RANGE = 120;
+
+/**
+ * En-tête fixe et opaque, compacté progressivement : logo centré au repos sur smartphone,
+ * qui rapetisse et glisse vers la gauche au fil du défilement (aucun saut, aucun recouvrement).
+ */
 function Header() {
-  const [compact, setCompact] = useState(false);
+  const ref = useRef<HTMLElement>(null);
+  const img = useRef<HTMLImageElement>(null);
   useEffect(() => {
-    const onScroll = () => setCompact(window.scrollY > 24);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const header = ref.current;
+      const logo = img.current;
+      if (!header || !logo) return;
+      const p = Math.min(1, Math.max(0, window.scrollY / COMPACT_RANGE));
+      header.style.setProperty('--p', p.toFixed(3));
+      const centred = getComputedStyle(header).getPropertyValue('--centred').trim() === '1';
+      const pad = parseFloat(getComputedStyle(header).paddingLeft) || 0;
+      const shift = centred ? Math.max(0, (header.clientWidth - 2 * pad - logo.getBoundingClientRect().width) / 2) * (1 - p) : 0;
+      logo.style.transform = `translateX(${shift.toFixed(1)}px)`;
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    const logo = img.current;
+    logo?.addEventListener('load', update);
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      logo?.removeEventListener('load', update);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+    };
   }, []);
   return (
-    <header className={`card-top${compact ? ' compact' : ''}`}>
-      <img src={logo} alt="L’Entre-Temps — L’harmonie des sens" />
-    </header>
+    <>
+      <header className="card-top" ref={ref}>
+        <img ref={img} src={logo} alt="L’Entre-Temps — L’harmonie des sens" />
+      </header>
+      <div className="card-top-spacer" aria-hidden="true" />
+    </>
   );
 }
 

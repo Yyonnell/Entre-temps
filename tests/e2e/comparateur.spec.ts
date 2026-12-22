@@ -180,7 +180,7 @@ test('collection : la comparaison survit à la fiche et toutes les références 
   const dialog = page.getByRole('dialog', { name: /Comparaison · 2 références/ });
 
   // Référence ajoutée depuis la réserve : relue par la gestion (note de Lionel présente).
-  await dialog.getByRole('button', { name: '＋ Ajouter' }).click();
+  await dialog.getByRole('button', { name: '＋ Ajouter une référence' }).click();
   await page.getByRole('dialog').getByRole('searchbox').fill('port royal');
   await page.getByRole('dialog').getByRole('button', { name: /Port Royal Réserve/ }).click();
   const three = page.getByRole('dialog', { name: /Comparaison · 3 références/ });
