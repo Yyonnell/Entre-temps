@@ -100,13 +100,11 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
 .bottle-open { display: flex; flex-direction: column; width: 100%; height: 100%; padding: 0; border: 0; background: none; text-align: left; }
 .card-list .bottle-open { flex-direction: row; align-items: center; gap: 12px; padding: 6px 12px 6px 6px; }
 /* Halo ambré discret derrière la bouteille (maquette « Pierre & Ambre »). */
-.bottle-photo, .fiche-photo { position: relative; background: radial-gradient(ellipse at 50% 46%, #7b512e75 0%, #64432346 33%, #2e2727 65%, #222126 100%); }
-.bottle-photo { display: grid; place-items: center; aspect-ratio: 1 / 1.05; width: 100%; }
 /* Indicateur discret pendant le chargement de la photo. */
 .loading-photo::after { content: ''; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px solid #c19b6333; border-top-color: var(--gold); animation: spin .9s linear infinite; }
 .loading-photo img { opacity: 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.bottle-photo img, .row-photo img { width: 100%; height: 100%; object-fit: contain; }
+.row-photo img { width: 100%; height: 100%; object-fit: contain; }
 .row-photo { display: grid; place-items: center; flex: none; width: 44px; height: 54px; border-radius: 8px; overflow: hidden; background: #222126; }
 .bottle-body { display: grid; gap: 4px; padding: 10px 12px 12px; border-top: 1px solid #3a3438; width: 100%; }
 .card-list .bottle-body { border-top: 0; padding: 0; grid-template-columns: 1fr auto; align-items: center; }
@@ -134,11 +132,10 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
 .round { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 24px; line-height: 1; }
 .round:disabled { opacity: .35; cursor: default; }
 .fiche-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 18px 18px 32px; }
-.fiche-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 16px; }
-@media (max-width: 560px) { .fiche-hero { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 12px; } .fiche-identity h2 { font-size: 24px; } .facts { gap: 6px 14px; } .facts dd { font-size: 15px; } .fiche-description { font-size: 15px; } }
-.fiche-photo { display: grid; place-items: center; width: 100%; aspect-ratio: .95; padding: 0; border: 0; border-radius: 12px; cursor: zoom-in; overflow: hidden; box-shadow: inset 0 0 0 1px #ffffff0a; }
-.fiche-photo img { width: 100%; height: 100%; object-fit: contain; }
+.fiche-hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 560px) { .fiche-hero { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 12px; } .fiche-identity h2 { font-size: 24px; } .facts { gap: 6px 14px; } .facts dd { font-size: 15px; } .fiche-description { font-size: 15px; } }
 .fiche-photo.empty { cursor: default; font-size: 48px; color: #ae8b57; }
+.fiche-photo.empty::before { display: none; }
 .kicker { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--gold); font-weight: 600; margin: 0 0 6px; }
 .fiche-identity h2 { font-size: clamp(26px, 6vw, 34px); line-height: 1.15; overflow-wrap: anywhere; }
 .facts { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 14px 0 0; }
@@ -302,12 +299,25 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
 .compare-card { display: grid; gap: 4px; align-content: start; text-align: center; }
 .compare-open { display: grid; justify-items: center; gap: 6px; padding: 0; border: 0; background: none; text-align: center; }
 .compare-open strong { font-family: var(--serif); font-weight: 400; font-size: 16px; line-height: 1.2; }
-.compare-photo { position: relative; display: grid; place-items: center; width: 100%; height: 132px; border-radius: 10px; overflow: hidden; background: radial-gradient(ellipse 60% 55% at 50% 62%, #5a3f2155, transparent 70%), #222126; }
-/* Bouteille entière, jamais recadrée ni déformée. */
-/* Photos jamais fusionnées avec le halo : couleurs des bouteilles et des étiquettes intactes ; le halo reste autour. */
-.bottle-photo, .fiche-photo { padding: 7%; box-sizing: border-box; }
-.bottle-photo img, .fiche-photo img, .compare-photo img { mix-blend-mode: normal; filter: none; }
-.compare-photo img { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); object-fit: contain; }
+/*
+ * Visuels des bouteilles (recette 22.12) : grands, sans cadre, proportions naturelles.
+ * L'image garde ses dimensions propres (jamais recadrée ni déformée, ni fusionnée ni filtrée :
+ * couleurs intactes) ; seuls ses bords se fondent dans le halo ambré qui l'entoure.
+ */
+.bottle-photo, .fiche-photo, .compare-photo { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; isolation: isolate; }
+.bottle-photo::before, .fiche-photo::before, .compare-photo::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(farthest-side, #8a5a3058, #6b472624 55%, transparent 100%); }
+.bottle-photo > span, .compare-photo > span, .fiche-photo.empty { position: absolute; inset: 0; display: grid; place-items: center; }
+.fiche-photo.empty { position: relative; aspect-ratio: 4 / 5; }
+.bottle-photo img, .fiche-photo img, .compare-photo img {
+  position: absolute; inset: 0; margin: auto; width: auto; height: auto; max-width: 100%; max-height: 100%;
+  mix-blend-mode: normal; filter: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 16%, #000 84%, transparent), linear-gradient(transparent, #000 5%, #000 95%, transparent);
+  -webkit-mask-composite: source-in; mask-image: linear-gradient(to right, transparent, #000 16%, #000 84%, transparent), linear-gradient(transparent, #000 5%, #000 95%, transparent); mask-composite: intersect;
+}
+.bottle-photo { aspect-ratio: 4 / 5; overflow: hidden; background: radial-gradient(ellipse 70% 60% at 50% 52%, #6b472640, transparent 75%); }
+.bottle-photo::before { display: none; }
+.fiche-photo { aspect-ratio: 4 / 5; cursor: zoom-in; }
+.compare-photo { height: 170px; }
 .compare-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .chip-action { min-height: 34px; padding: 4px 10px; white-space: nowrap; overflow-wrap: normal; border-radius: 99px; border: 1px solid var(--line); background: var(--surface-2); color: var(--champagne); font-size: 12.5px; }
 .chip-action:hover, .chip-action:focus-visible { border-color: var(--gold); }
@@ -318,7 +328,7 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
 /* 4 références sur smartphone : tout reste visible, sans défilement horizontal. */
 @media (max-width: 560px) {
   .compare-scroll[data-cols="3"] .compare-row, .compare-scroll[data-cols="4"] .compare-row { gap: 6px; }
-  .compare-scroll[data-cols="4"] .compare-photo { height: 118px; }
+  .compare-scroll[data-cols="4"] .compare-photo { height: 130px; }
   .compare-scroll[data-cols="4"] .compare-open strong { font-size: 13.5px; }
   .compare-scroll[data-cols="4"] .compare-row > div { font-size: 12.5px; }
   .compare-scroll[data-cols="4"] .compare-meta { display: none; }
@@ -357,7 +367,7 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .compare-row { gap: 8px; }
 .compare-tools, .compare-summary, .compare-scroll h3, .compare-scroll .footnote, .compare-line h4, .compare-near { position: sticky; left: 0; max-width: calc(100vw - 28px); }
 .compare-summary { box-sizing: border-box; }
-@media (max-width: 480px) { .compare-row > div { font-size: 13px; } .compare-photo { height: 150px; } .compare-open strong { font-size: 15px; } }
+@media (max-width: 480px) { .compare-row > div { font-size: 13px; }   .compare-photo { height: 160px; } .compare-open strong { font-size: 15px; } }
 .compare-pending { position: sticky; left: 0; max-width: calc(100vw - 28px); margin: 0 0 12px; padding: 12px; border: 1px solid var(--gold); border-radius: var(--radius); background: var(--surface-2); }
 .compare-pending p { margin: 0 0 8px; }
 .compare-pending-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
