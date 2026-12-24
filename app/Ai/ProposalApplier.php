@@ -60,6 +60,9 @@ final class ProposalApplier
                     throw ValidationException::withMessages(['accept' => "« {$field} » est vérifié par vous : il n’est pas remplacé."]);
                 }
                 if ($rules) {
+                    if ($bottle->draft_source === Bottle::DRAFT_SIMULATION) {
+                        throw ValidationException::withMessages(['accept' => 'Brouillon simulé : l’audit ne s’y applique pas.']);
+                    }
                     // Correction mécanique : refusée si la fiche a changé depuis l'audit ; la
                     // provenance du champ (sourcé, vérifié…) reste celle de la donnée d'origine.
                     if (! AuditRules::stillValid($bottle, $field, $p->value)) {

@@ -22,6 +22,11 @@ final class AuditRules
     /** @return list<array{field: string, value: mixed, source_label: string, confidence: float, estimate: bool}> */
     public static function proposals(Bottle $bottle): array
     {
+        // Un brouillon simulé n'est jamais audité : une correction mécanique ne doit pas faire
+        // passer une valeur fictive pour une valeur remplacée.
+        if ($bottle->draft_source === Bottle::DRAFT_SIMULATION) {
+            return [];
+        }
         $verified = FieldProvenance::query()->where('bottle_id', $bottle->id)->where('certainty', 'verified_by_owner')
             ->pluck('field')->map(fn (string $f) => Str::after($f, '.'))->all();
         $out = [];

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Ai\AiSettings;
 use App\Ai\AuditRules;
 use App\Models\AiJob;
 use App\Models\Bottle;
@@ -11,6 +12,7 @@ use App\Support\RecentAuth;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /** Audit qualité par règles (lot 2d) : corrections mécaniques proposées, jamais appliquées seules. */
@@ -95,5 +97,37 @@ class AiAuditTest extends TestCase
         $this->assertSame(Bottle::query()->whereNull('archived_at')->count(), $r->json('audited'));
         $this->assertGreaterThanOrEqual(1, $r->json('with_proposals'));
         $this->admin()->postJson('/gestion/api/ia/audit', ['bottles' => ['pas-un-uuid']])->assertUnprocessable();
+    }
+
+    public function test_simulated_drafts_are_never_audited_and_a_mechanical_change_is_not_a_replacement(): void
+    {
+        AiSettings::put(['enabled' => true]);
+        $draft = Bottle::query()->orderBy('id')->firstOrFail()->replicate();
+        $draft->forceFill(['uuid' => (string) Str::uuid7(), 'name' => 'À identifier', 'draft_source' => Bottle::DRAFT_PHOTO, 'published_at' => null])->save();
+        $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $draft->uuid, 'kind' => 'identification'])->assertCreated();
+        $this->admin()->postJson('/gestion/api/ia/envois')->assertJsonPath('sent', 1);
+        $sim = AiJob::query()->where('bottle_id', $draft->id)->latest('id')->firstOrFail();
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$sim->uuid}/decisions", ['accept' => ['name'], 'refuse' => ['country', 'abv', 'character', 'description']])->assertOk();
+        $draft->refresh();
+        $this->assertSame(Bottle::DRAFT_SIMULATION, $draft->draft_source);
+
+        // Valeur simulée « salie » d'espaces : jamais auditée.
+        $simulated = $draft->name;
+        $draft->forceFill(['name' => '  '.str_replace(' ', '   ', $simulated).' '])->save();
+        $this->assertSame([], AuditRules::proposals($draft->fresh()));
+        $this->admin()->postJson('/gestion/api/ia/audit', ['bottles' => [$draft->uuid]])->assertJsonPath('with_proposals', 0);
+
+        // Une ancienne revue d'audit (avant la simulation) est refusée sous verrou de fiche.
+        $old = AiJob::query()->create(['uuid' => (string) Str::uuid7(), 'bottle_id' => $draft->id, 'kind' => 'audit', 'provider' => AuditRules::NAME, 'status' => AiJob::DONE, 'attempts' => 1, 'estimated_cost_chf' => 0]);
+        $old->proposals()->create(['bottle_id' => $draft->id, 'field' => 'name', 'value' => $simulated, 'source_label' => AuditRules::SOURCE, 'confidence' => 1, 'is_estimate' => true, 'status' => 'proposee']);
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$old->uuid}/decisions", ['accept' => ['name'], 'refuse' => []])
+            ->assertUnprocessable()->assertJsonPath('errors.accept.0', fn ($m) => str_contains($m, 'simulé'));
+
+        // Un changement purement mécanique n'est pas un remplacement : ni sortie ni publication.
+        $this->admin()->postJson("/gestion/api/ia/brouillons/{$draft->uuid}/sortie-simulation")
+            ->assertUnprocessable()->assertJsonPath('errors.bottle.0', fn ($m) => str_contains($m, 'name'));
+        $this->admin()->putJson("/gestion/api/collection/bottles/{$draft->uuid}", ['category' => $draft->category->slug, 'name' => $draft->fresh()->name, 'published' => true])->assertUnprocessable();
+        $this->assertNull($draft->fresh()->published_at);
+        $this->assertSame(Bottle::DRAFT_SIMULATION, $draft->fresh()->draft_source);
     }
 }

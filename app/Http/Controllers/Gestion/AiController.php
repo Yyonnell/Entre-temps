@@ -242,7 +242,7 @@ class AiController extends Controller
                 throw ValidationException::withMessages(['bottle' => 'Valeurs simulées sans preuve de remplacement ('.implode(', ', $unproven).', file IA effacée par une restauration) : cette fiche reste privée ; recréez une fiche réelle.']);
             }
             $still = $marked->filter(fn (string $f) => $accepted->get($f)->contains(
-                fn (AiProposal $p) => (string) $bottle->getAttribute($f) === (string) $p->value || (is_numeric($p->value) && is_numeric($bottle->getAttribute($f)) && (float) $bottle->getAttribute($f) === (float) $p->value)
+                fn (AiProposal $p) => AuditRules::clean((string) $bottle->getAttribute($f)) === AuditRules::clean((string) $p->value) || (is_numeric($p->value) && is_numeric($bottle->getAttribute($f)) && (float) $bottle->getAttribute($f) === (float) $p->value)
             ))->values()->all();
             if ($still) {
                 throw ValidationException::withMessages(['bottle' => 'Valeurs encore simulées à remplacer : '.implode(', ', $still).'.']);
