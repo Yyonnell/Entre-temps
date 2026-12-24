@@ -124,7 +124,9 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('photos', [AiController::class, 'photos'])->middleware('throttle:10,1,ia-photos');
             Route::get('demandes/{job}', [AiController::class, 'show'])->whereUuid('job');
             Route::post('demandes/{job}/decisions', [AiController::class, 'decide'])->whereUuid('job');
+            Route::post('demandes/{job}/visuel/validation', [AiController::class, 'approveVisual'])->whereUuid('job');
             Route::post('demandes/{job}/visuel/refus', [AiController::class, 'refuseVisual'])->whereUuid('job');
+            Route::post('brouillons/{bottle}/sortie-simulation', [AiController::class, 'leaveSimulation'])->whereUuid('bottle');
             Route::middleware('password.confirm')->group(function () {
                 Route::put('reglages', [AiController::class, 'updateSettings']);
                 Route::put('demandes/{job}/cout-reel', [AiController::class, 'actualCost'])->whereUuid('job');

@@ -85,6 +85,12 @@ Date : 25.12.2026. Statut : proposé, en revue ChatGPT. Le cadre est l'accord de
   - ne jamais réduire un engagement encore incertain ;
   - obtenir l'accord de Lionel sur les conditions d'usage et l'absence de surcoût.
 
+## 2b : corrections de la revue ChatGPT 1/2
+
+1. **Simulation isolée.** Les valeurs du moteur simulé ne s'appliquent qu'à un brouillon photo non publié (`draft_source` = `photo_ia`) ; toute autre fiche (publiée, réelle, démonstration) est refusée, refus des propositions toujours possible. Une fois appliquées, la fiche passe à `draft_source = simulation` : provenance toujours « estimée / faible », source fictive « SIMULATION » sans URL. Garde-fou dans le modèle `Bottle` (aucune publication, quel que soit le chemin) et exclusion de `onCard()` (carte et médias invités). Sortie explicite `POST gestion/api/ia/brouillons/{bouteille}/sortie-simulation` : refusée tant qu'un champ garde sa valeur simulée ; retire provenances, source et visuels simulés, rend la photo principale à la dernière photo réelle, puis la fiche redevient un brouillon photo publiable normalement.
+2. **Visuel lié à sa demande.** Groupe = visuels en attente dont `processing.ai_job` = la demande. Revue, validation et refus ne portent que sur ce groupe et exigent l'empreinte de source vue (`source`) : décision obsolète refusée (422) ; autres demandes et visuels importés conservés. `POST …/visuel/validation` promeut les trois tailles en photo principale (visibles, plus en attente, autres harmonisées non principales) sans publier la fiche. La validation générique de la collection ignore les visuels de la saisie assistée.
+3. **Intégrité des fichiers.** `BottlePhoto::put` vérifie le retour de `put`, la présence et la taille du fichier, sinon efface et lève une erreur (aucune ligne sans fichier). Les anciens fichiers ne sont effacés qu'après le commit définitif (`DB::afterCommit`, transaction englobante comprise), dans `VisualProposal` et `BottlePhoto`. Tests : disque dont `put` renvoie false (aucune perte, aucun média fantôme) et transaction englobante annulée (ancien groupe intact).
+
 ## Reporté
 
 - **2b réel :** consigne versionnée de la tâche (`ai/skills/ajout-bouteille/`) et déverrouillage, après accord de Lionel.

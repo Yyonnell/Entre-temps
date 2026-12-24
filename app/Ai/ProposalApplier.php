@@ -5,6 +5,7 @@ namespace App\Ai;
 use App\Models\AiJob;
 use App\Models\AiProposal;
 use App\Models\AuditLog;
+use App\Models\Bottle;
 use App\Models\FieldProvenance;
 use App\Models\Source;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +38,10 @@ final class ProposalApplier
                 throw ValidationException::withMessages(['accept' => 'La demande n’est pas terminée : ses propositions ne peuvent pas encore être appliquées.']);
             }
             $bottle = $job->bottle()->lockForUpdate()->firstOrFail();
+            $simulated = $job->provider === SimulatedProvider::NAME;
+            if ($simulated && $accept) {
+                self::assertSimulationTarget($bottle);
+            }
             $pending = $job->proposals()->where('status', 'proposee')->get()->keyBy('field');
             foreach ([...$accept, ...$refuse] as $field) {
                 if (! $pending->has($field)) {
@@ -54,18 +59,24 @@ final class ProposalApplier
                     throw ValidationException::withMessages(['accept' => "« {$field} » est vérifié par vous : il n’est pas remplacé."]);
                 }
                 $bottle->setAttribute($field, $p->value);
-                $source = $this->source($bottle->id, $p);
+                $source = $simulated ? $this->simulationSource($bottle->id) : $this->source($bottle->id, $p);
                 $fp = FieldProvenance::query()->firstOrNew(['bottle_id' => $bottle->id, 'field' => $key]);
-                $fp->fill([
-                    'certainty' => $p->is_estimate ? 'estimated' : 'sourced',
-                    'confidence' => $p->confidence >= 0.8 ? 'high' : ($p->confidence >= 0.5 ? 'medium' : 'low'),
-                    'note' => 'Proposition IA acceptée ('.$job->provider.')',
-                ])->save();
+                $fp->fill($simulated
+                    // Une donnée simulée n'est jamais « sourcée », quelle que soit la proposition.
+                    ? ['certainty' => 'estimated', 'confidence' => 'low', 'note' => self::SIMULATION_NOTE]
+                    : [
+                        'certainty' => $p->is_estimate ? 'estimated' : 'sourced',
+                        'confidence' => $p->confidence >= 0.8 ? 'high' : ($p->confidence >= 0.5 ? 'medium' : 'low'),
+                        'note' => 'Proposition IA acceptée ('.$job->provider.')',
+                    ])->save();
                 $fp->sources()->sync([$source->id]);
                 $p->forceFill(['status' => 'acceptee', 'decided_at' => now()])->save();
                 $applied[] = $field;
             }
             if ($applied) {
+                if ($simulated) {
+                    $bottle->draft_source = Bottle::DRAFT_SIMULATION;
+                }
                 $bottle->save();
             }
             foreach ($refuse as $field) {
@@ -75,6 +86,29 @@ final class ProposalApplier
 
             return ['applied' => $applied, 'refused' => array_values($refuse)];
         });
+    }
+
+    public const SIMULATION_NOTE = 'Donnée SIMULÉE (moteur simulé) : à remplacer avant publication';
+
+    public const SIMULATION_SOURCE = 'SIMULATION — donnée fictive, aucune source réelle';
+
+    /**
+     * Le moteur simulé ne touche qu'un brouillon photo non publié : jamais une fiche réelle,
+     * publiée ou de démonstration. La fiche devient un brouillon « simulation », non publiable.
+     */
+    public static function assertSimulationTarget(Bottle $bottle): void
+    {
+        if ($bottle->published_at !== null || ! in_array($bottle->draft_source, [Bottle::DRAFT_PHOTO, Bottle::DRAFT_SIMULATION], true)) {
+            throw ValidationException::withMessages(['accept' => 'Données simulées : applicables seulement à un brouillon créé par photo et non publié.']);
+        }
+    }
+
+    private function simulationSource(int $bottleId): Source
+    {
+        return Source::query()->firstOrCreate(
+            ['bottle_id' => $bottleId, 'title' => self::SIMULATION_SOURCE, 'url' => null],
+            ['type' => 'other', 'notes' => 'Moteur simulé de la saisie assistée'],
+        );
     }
 
     private function provenanceKey(string $field): string

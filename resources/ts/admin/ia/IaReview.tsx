@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { requestJson } from '../../shared/http';
-import { api, explain } from '../collection/api';
+import { explain } from '../collection/api';
 
 interface Proposal {
   field: string;
@@ -14,11 +14,11 @@ interface Proposal {
 
 interface Detail {
   job: { id: string; status: string; provider: string; error: string | null };
-  bottle: { id: string; name: string; category: string | null; draft: boolean; published: boolean };
-  current: Record<string, string | number | null>;
+  bottle: { id: string; name: string; category: string | null; draft: boolean; simulation: boolean; published: boolean };
+  values: Record<string, string | number | null>;
   proposals: Proposal[];
-  photos: { id: string; kind: string; needsReview: boolean; transparent: boolean; url: string }[];
-  original: string | null;
+  current: { url: string; transparent: boolean } | null;
+  visual: { source: string; url: string; transparent: boolean; simulated: boolean } | null;
   duplicates: { same: { id: string; name: string }[]; similar: { id: string; name: string }[] };
 }
 
@@ -95,8 +95,7 @@ export function IaReview({ id, onChanged, onNext }: { id: string; onChanged: () 
 
   const pending = detail.proposals.filter((p) => p.status === 'proposee');
   const accept = pending.filter((p) => chosen[p.field]).map((p) => p.field);
-  const visual = detail.photos.find((p) => p.needsReview);
-  const current = detail.photos.find((p) => p.kind === 'harmonized' && !p.needsReview);
+  const { visual, current } = detail;
   const done = detail.job.status === 'termine';
 
   return (
@@ -112,6 +111,25 @@ export function IaReview({ id, onChanged, onNext }: { id: string; onChanged: () 
         </p>
       )}
       {detail.job.error && <p className="ia-error">{detail.job.error}</p>}
+      {detail.job.provider === 'simule' && (
+        <p className="warnings">
+          Moteur SIMULÉ : valeurs et visuel fictifs. Ils ne s’appliquent qu’à un brouillon créé par photo et non publié ; la fiche reste alors non publiable jusqu’à
+          « Sortir de la simulation ».
+        </p>
+      )}
+      {detail.bottle.simulation && (
+        <p className="ia-actions">
+          <button
+            className="btn"
+            type="button"
+            disabled={busy}
+            onClick={() => void run(async () => (await requestJson('POST', `/gestion/api/ia/brouillons/${detail.bottle.id}/sortie-simulation`), 'Fiche sortie de la simulation : elle peut être complétée puis publiée.'))}
+          >
+            Sortir de la simulation
+          </button>
+          <small>Remplacez d’abord, dans la collection, chaque valeur simulée acceptée.</small>
+        </p>
+      )}
       {(detail.duplicates.same.length > 0 || detail.duplicates.similar.length > 0) && (
         <p className="warnings" role="alert">
           Doublon possible : {[...detail.duplicates.same, ...detail.duplicates.similar].map((d) => d.name).join(', ')}. Vérifiez avant d’accepter le nom.
@@ -122,7 +140,7 @@ export function IaReview({ id, onChanged, onNext }: { id: string; onChanged: () 
         <figure>
           {current ? (
             <button type="button" className="image-button" onClick={() => setZoom(current.url)}>
-              <img src={current.url} alt="Photo actuelle" />
+              <img src={current.url} alt="Photo actuelle" className={current.transparent ? 'cutout' : undefined} />
             </button>
           ) : (
             <div className="ia-empty">Aucune photo</div>
@@ -142,14 +160,21 @@ export function IaReview({ id, onChanged, onNext }: { id: string; onChanged: () 
       </div>
       {visual && (
         <p className="ia-actions">
-          <button className="btn" type="button" disabled={busy} onClick={() => void run(async () => (await api.approveVisual(detail.bottle.id, visual.id), 'Visuel validé.'))}>
+          <button
+            className="btn"
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => (await requestJson('POST', `/gestion/api/ia/demandes/${id}/visuel/validation`, { source: visual.source }), 'Visuel validé : c’est désormais la photo principale de la fiche.'))
+            }
+          >
             Valider le visuel
           </button>
           <button
             className="btn"
             type="button"
             disabled={busy}
-            onClick={() => void run(async () => (await requestJson('POST', `/gestion/api/ia/demandes/${id}/visuel/refus`), 'Visuel refusé.'))}
+            onClick={() => void run(async () => (await requestJson('POST', `/gestion/api/ia/demandes/${id}/visuel/refus`, { source: visual.source }), 'Visuel refusé.'))}
           >
             Refuser le visuel
           </button>
@@ -191,7 +216,7 @@ export function IaReview({ id, onChanged, onNext }: { id: string; onChanged: () 
                   )}
                 </td>
                 <th scope="row">{FIELDS[p.field] ?? p.field}</th>
-                <td>{detail.current[p.field] ?? '—'}</td>
+                <td>{detail.values[p.field] ?? '—'}</td>
                 <td>
                   {String(p.value)}
                   <small>

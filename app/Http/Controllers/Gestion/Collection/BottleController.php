@@ -157,9 +157,11 @@ class BottleController extends Controller
      */
     public function approveVisual(Bottle $bottle, string $media): JsonResponse
     {
-        $one = $bottle->media()->where('uuid', $media)->where('kind', 'harmonized')->where('needs_owner_review', true)->firstOrFail();
+        // Les visuels proposés par la saisie assistée se valident dans leur revue (Plus › IA), liés à leur demande.
+        $one = $bottle->media()->where('uuid', $media)->where('kind', 'harmonized')->where('needs_owner_review', true)
+            ->whereNull('processing->ai_job')->firstOrFail();
         $group = $bottle->media()->where('kind', 'harmonized')->where('needs_owner_review', true)
-            ->where('source_sha256', $one->source_sha256)->get();
+            ->whereNull('processing->ai_job')->where('source_sha256', $one->source_sha256)->get();
         $primary = ! $bottle->media()->where('is_primary', true)->where('guest_visible', true)->exists();
         foreach ($group as $m) {
             $m->forceFill(['guest_visible' => true, 'needs_owner_review' => false, 'is_primary' => $primary])->save();

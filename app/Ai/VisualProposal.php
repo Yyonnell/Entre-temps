@@ -3,18 +3,22 @@
 namespace App\Ai;
 
 use App\Models\AiJob;
+use App\Models\Bottle;
 use App\Models\Media;
 use App\Support\BottlePhoto;
 use GdImage;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Visuel détouré proposé pour la fiche d'une demande : contrôlé (VisualCheck), cadré 4:5 sur
- * fond transparent en trois tailles, PRIVÉ et en attente de validation (needs_owner_review),
- * jamais principal ni visible des invités tant que Lionel ne l'a pas validé.
+ * Visuel détouré proposé par une demande : contrôlé (VisualCheck), cadré 4:5 sur fond
+ * transparent en trois tailles, PRIVÉ et en attente (needs_owner_review), rattaché à SA demande
+ * (processing.ai_job). Revue, validation et refus ne portent que sur ce groupe : les autres
+ * visuels en attente (autre demande, import) sont conservés.
  */
 final class VisualProposal
 {
@@ -29,14 +33,14 @@ final class VisualProposal
         $oldPaths = [];
         try {
             DB::transaction(function () use ($bottle, $image, $source, $engine, $job, &$written, &$oldPaths) {
-                // Une nouvelle proposition remplace la précédente encore en attente.
-                $old = $bottle->media()->where('kind', 'harmonized')->where('needs_owner_review', true)->get();
+                // Une nouvelle proposition de LA MÊME demande remplace la précédente.
+                $old = self::group($job)->get();
                 foreach (BottlePhoto::SIZES as $variant => [$cw, $ch]) {
                     $framed = BottlePhoto::frame($image, $cw, $ch);
                     $bytes = BottlePhoto::webp($framed, 86);
                     $uuid = (string) Str::uuid7();
                     $path = "media/{$bottle->uuid}/{$uuid}.webp";
-                    Storage::disk('local')->put($path, $bytes);
+                    BottlePhoto::put($path, $bytes);
                     $written[] = $path;
                     Media::query()->create([
                         'uuid' => $uuid, 'bottle_id' => $bottle->id, 'kind' => 'harmonized', 'variant' => $variant,
@@ -48,15 +52,70 @@ final class VisualProposal
                     ]);
                 }
                 $oldPaths = $old->pluck('path')->all();
-                $bottle->media()->whereIn('id', $old->pluck('id'))->delete();
+                Media::query()->whereIn('id', $old->pluck('id'))->delete();
             });
         } catch (\Throwable $e) {
             Storage::disk('local')->delete($written);
             throw $e;
         }
-        // Fichiers de l'ancienne proposition effacés seulement après le commit.
-        Storage::disk('local')->delete($oldPaths);
+        // Anciens fichiers effacés seulement après le commit DÉFINITIF (transaction englobante comprise).
+        self::afterCommitDelete($oldPaths);
 
         return $source;
+    }
+
+    /** Visuels en attente de cette demande uniquement. */
+    public static function group(AiJob $job): Builder
+    {
+        return Media::query()->where('bottle_id', $job->bottle_id)->where('kind', 'harmonized')
+            ->where('needs_owner_review', true)->where('processing->ai_job', $job->uuid);
+    }
+
+    /**
+     * Validation explicite du groupe exact (empreinte de source vue dans la revue) : ses trois
+     * tailles deviennent la photo principale de la fiche. La fiche n'est pas publiée pour autant.
+     */
+    public static function approve(AiJob $job, string $source): void
+    {
+        DB::transaction(function () use ($job, $source) {
+            $bottle = Bottle::query()->whereKey($job->bottle_id)->lockForUpdate()->firstOrFail();
+            $group = self::group($job)->where('source_sha256', $source)->lockForUpdate()->get();
+            if ($group->count() !== count(BottlePhoto::SIZES)) {
+                throw ValidationException::withMessages(['visual' => 'Ce visuel n’est plus en attente (revue obsolète) : rechargez la revue.']);
+            }
+            if (($group->first()->processing['engine'] ?? null) === SimulatedProvider::NAME) {
+                ProposalApplier::assertSimulationTarget($bottle);
+                $bottle->forceFill(['draft_source' => Bottle::DRAFT_SIMULATION])->save();
+            }
+            Media::query()->where('bottle_id', $bottle->id)->where('kind', 'harmonized')->whereNotIn('id', $group->pluck('id'))
+                ->update(['is_primary' => false]);
+            foreach ($group as $m) {
+                $m->forceFill(['guest_visible' => true, 'needs_owner_review' => false, 'is_primary' => true])->save();
+            }
+        });
+    }
+
+    /** Refus du groupe exact : ses fichiers sont effacés après le commit ; le reste est conservé. */
+    public static function refuse(AiJob $job, string $source): void
+    {
+        $paths = DB::transaction(function () use ($job, $source) {
+            $group = self::group($job)->where('source_sha256', $source)->lockForUpdate()->get();
+            if ($group->isEmpty()) {
+                throw ValidationException::withMessages(['visual' => 'Ce visuel n’est plus en attente (revue obsolète) : rechargez la revue.']);
+            }
+            Media::query()->whereIn('id', $group->pluck('id'))->delete();
+
+            return $group->pluck('path')->all();
+        });
+        self::afterCommitDelete($paths);
+    }
+
+    /** @param  list<string>|Collection<int, string>  $paths */
+    public static function afterCommitDelete(array|Collection $paths): void
+    {
+        $paths = collect($paths)->values()->all();
+        if ($paths) {
+            DB::afterCommit(fn () => Storage::disk('local')->delete($paths));
+        }
     }
 }

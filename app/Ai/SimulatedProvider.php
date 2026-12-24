@@ -17,6 +17,8 @@ use Illuminate\Validation\ValidationException;
  */
 final class SimulatedProvider implements AiProvider
 {
+    public const NAME = 'simule';
+
     public const SOURCE = 'Moteur simulé (aucune IA, donnée fictive)';
 
     public const SOURCE_URL = 'https://exemple.invalid/simulation';
@@ -25,7 +27,7 @@ final class SimulatedProvider implements AiProvider
 
     public function name(): string
     {
-        return 'simule';
+        return self::NAME;
     }
 
     public function billable(): bool

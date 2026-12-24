@@ -7,19 +7,23 @@ use App\Ai\AiDispatcher;
 use App\Ai\AiLedger;
 use App\Ai\AiSettings;
 use App\Ai\ProposalApplier;
+use App\Ai\SimulatedProvider;
+use App\Ai\VisualProposal;
 use App\Http\Controllers\Controller;
 use App\Models\AiJob;
+use App\Models\AiProposal;
 use App\Models\AiToken;
 use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\Category;
+use App\Models\FieldProvenance;
 use App\Models\Media;
+use App\Models\Source;
 use App\Support\BottlePhoto;
 use App\Support\DuplicateFinder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -147,13 +151,18 @@ class AiController extends Controller
 
         return response()->json([
             'job' => ['id' => $job->uuid, 'status' => $job->status, 'provider' => $job->provider, 'error' => $job->error],
-            'bottle' => ['id' => $bottle->uuid, 'name' => $bottle->name, 'category' => $bottle->category?->slug, 'draft' => $bottle->draft_source !== null, 'published' => $bottle->published_at !== null],
-            'current' => $current,
+            'bottle' => [
+                'id' => $bottle->uuid, 'name' => $bottle->name, 'category' => $bottle->category?->slug, 'draft' => $bottle->draft_source !== null,
+                'simulation' => $bottle->draft_source === Bottle::DRAFT_SIMULATION, 'published' => $bottle->published_at !== null,
+            ],
+            'values' => $current,
             'proposals' => $job->proposals->sortBy('id')->values()->map(fn ($p) => $p->only(['field', 'value', 'source_label', 'source_url', 'confidence', 'is_estimate', 'status']))->all(),
-            'photos' => $bottle->media->whereIn('variant', ['detail'])->values()->map(fn (Media $m) => [
-                'id' => $m->uuid, 'kind' => $m->kind, 'needsReview' => (bool) $m->needs_owner_review, 'transparent' => (bool) $m->has_alpha,
-                'url' => route('media.show', $m),
-            ])->all(),
+            // Photo principale actuelle et visuel en attente de CETTE demande seulement.
+            'current' => ($c = $bottle->media->where('kind', 'harmonized')->where('variant', 'detail')->where('is_primary', true)->where('needs_owner_review', false)->sortByDesc('id')->first())
+                ? ['url' => route('media.show', $c), 'transparent' => (bool) $c->has_alpha] : null,
+            'visual' => ($v = VisualProposal::group($job)->where('variant', 'detail')->first())
+                ? ['source' => $v->source_sha256, 'url' => route('media.show', $v), 'transparent' => (bool) $v->has_alpha, 'simulated' => ($v->processing['engine'] ?? null) === SimulatedProvider::NAME]
+                : null,
             'original' => ($o = $bottle->media->firstWhere('kind', 'original')) ? route('media.show', $o) : null,
             'duplicates' => ['same' => array_map($row, $found['same']), 'similar' => array_map($row, $found['similar'])],
         ]);
@@ -169,17 +178,61 @@ class AiController extends Controller
         return response()->json($applier->decide($job, array_values(array_unique($data['accept'])), array_values(array_unique($data['refuse']))));
     }
 
-    /** Refus du visuel proposé : ses trois tailles sont supprimées (la photo d'origine reste). */
-    public function refuseVisual(AiJob $job): JsonResponse
+    /** Validation du visuel exact de la demande (empreinte vue dans la revue) : il devient la photo principale. */
+    public function approveVisual(Request $request, AiJob $job): JsonResponse
     {
-        $pending = $job->bottle->media()->where('kind', 'harmonized')->where('needs_owner_review', true)->get();
-        if ($pending->isEmpty()) {
-            throw ValidationException::withMessages(['visual' => 'Aucun visuel en attente.']);
-        }
-        $paths = $pending->pluck('path')->all();
-        $job->bottle->media()->whereIn('id', $pending->pluck('id'))->delete();
-        Storage::disk('local')->delete($paths);
+        $data = $request->validate(['source' => ['required', 'string', 'size:64']]);
+        VisualProposal::approve($job, $data['source']);
+        AuditLog::record('ai.visual_approved', $job->bottle, ['job' => $job->uuid]);
+
+        return response()->json(['ok' => true]);
+    }
+
+    /** Refus du visuel exact de la demande : ses trois tailles sont supprimées ; les autres visuels restent. */
+    public function refuseVisual(Request $request, AiJob $job): JsonResponse
+    {
+        $data = $request->validate(['source' => ['required', 'string', 'size:64']]);
+        VisualProposal::refuse($job, $data['source']);
         AuditLog::record('ai.visual_refused', $job->bottle, ['job' => $job->uuid]);
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Sortie explicite de la simulation : refusée tant qu'un champ garde sa valeur simulée.
+     * Les provenances et la source fictives, et les visuels simulés, sont alors retirés ;
+     * la fiche redevient un brouillon photo ordinaire, publiable par le parcours habituel.
+     */
+    public function leaveSimulation(Bottle $bottle): JsonResponse
+    {
+        $removed = DB::transaction(function () use ($bottle) {
+            $bottle = Bottle::query()->whereKey($bottle->id)->lockForUpdate()->firstOrFail();
+            if ($bottle->draft_source !== Bottle::DRAFT_SIMULATION) {
+                throw ValidationException::withMessages(['bottle' => 'Cette fiche ne contient pas de données simulées.']);
+            }
+            $still = AiProposal::query()->where('bottle_id', $bottle->id)->where('status', 'acceptee')
+                ->whereHas('job', fn ($q) => $q->where('provider', SimulatedProvider::NAME))->get()
+                ->filter(fn (AiProposal $p) => (string) $bottle->getAttribute($p->field) === (string) $p->value || (is_numeric($p->value) && (float) $bottle->getAttribute($p->field) === (float) $p->value))
+                ->pluck('field')->unique()->values()->all();
+            if ($still) {
+                throw ValidationException::withMessages(['bottle' => 'Valeurs encore simulées à remplacer : '.implode(', ', $still).'.']);
+            }
+            FieldProvenance::query()->where('bottle_id', $bottle->id)->where('note', ProposalApplier::SIMULATION_NOTE)->delete();
+            Source::query()->where('bottle_id', $bottle->id)->where('title', ProposalApplier::SIMULATION_SOURCE)->delete();
+            $simulated = Media::query()->where('bottle_id', $bottle->id)->where('processing->engine', SimulatedProvider::NAME)->get();
+            Media::query()->whereIn('id', $simulated->pluck('id'))->delete();
+            // Photo principale rendue à la dernière photo réelle visible, s'il n'y en a plus.
+            if (! Media::query()->where('bottle_id', $bottle->id)->where('is_primary', true)->where('guest_visible', true)->exists()) {
+                $latest = Media::query()->where('bottle_id', $bottle->id)->where('kind', 'harmonized')->where('guest_visible', true)->latest('id')->value('source_sha256');
+                $q = Media::query()->where('bottle_id', $bottle->id)->where('kind', 'harmonized')->where('guest_visible', true);
+                $latest !== null ? $q->where('source_sha256', $latest)->update(['is_primary' => true]) : $q->latest('id')->limit(3)->update(['is_primary' => true]);
+            }
+            $bottle->forceFill(['draft_source' => Bottle::DRAFT_PHOTO])->save();
+
+            return $simulated->pluck('path');
+        });
+        VisualProposal::afterCommitDelete($removed);
+        AuditLog::record('ai.simulation_left', $bottle);
 
         return response()->json(['ok' => true]);
     }

@@ -3,21 +3,30 @@
 namespace Tests\Feature;
 
 use App\Ai\AiSettings;
+use App\Ai\ProposalApplier;
 use App\Ai\VisualCheck;
+use App\Ai\VisualProposal;
 use App\Models\AiJob;
 use App\Models\Bottle;
 use App\Models\FieldProvenance;
 use App\Models\Media;
+use App\Models\Source;
 use App\Models\User;
 use App\Support\BottlePhoto;
 use App\Support\RecentAuth;
 use Database\Seeders\DemoSeeder;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use League\Flysystem\Filesystem;
+use League\Flysystem\Local\LocalFilesystemAdapter;
 use Tests\TestCase;
 
 /**
@@ -107,7 +116,7 @@ class AiPhotoTest extends TestCase
 
         $detail = $this->admin()->getJson("/gestion/api/ia/demandes/{$job->uuid}")->assertOk();
         $detail->assertJsonPath('bottle.draft', true)->assertJsonPath('bottle.published', false)->assertJsonCount(5, 'proposals');
-        $this->assertNotEmpty(collect($detail->json('photos'))->where('needsReview', true)->all());
+        $detail->assertJsonPath('visual.transparent', true)->assertJsonPath('visual.simulated', true)->assertJsonPath('visual.source', $master->source_sha256);
     }
 
     public function test_photo_capture_requires_ai_enabled_and_valid_images(): void
@@ -132,10 +141,12 @@ class AiPhotoTest extends TestCase
         $this->assertEquals(43, $bottle->abv);
         $this->assertNull($bottle->country);
         $this->assertNull($bottle->published_at);
+        // Donnée simulée : jamais « sourcée », source fictive explicite et sans URL, fiche marquée.
+        $this->assertSame(Bottle::DRAFT_SIMULATION, $bottle->draft_source);
         $this->assertSame('estimated', FieldProvenance::query()->where('bottle_id', $bottle->id)->where('field', 'identity.name')->value('certainty'));
         $abv = FieldProvenance::query()->where('bottle_id', $bottle->id)->where('field', 'identity.abv')->firstOrFail();
-        $this->assertSame(['sourced', 'high'], [$abv->certainty, $abv->confidence]);
-        $this->assertSame('https://exemple.invalid/simulation', $abv->sources()->value('url'));
+        $this->assertSame(['estimated', 'low', ProposalApplier::SIMULATION_NOTE], [$abv->certainty, $abv->confidence, $abv->note]);
+        $this->assertSame([ProposalApplier::SIMULATION_SOURCE, null], [$abv->sources()->value('title'), $abv->sources()->value('url')]);
         $this->assertSame(['acceptee', 'acceptee', 'refusee', 'refusee', 'refusee'], $job->proposals()->orderByRaw("FIELD(field, 'name', 'abv', 'country', 'character', 'description')")->pluck('status')->all());
         // Plus rien en attente : une nouvelle décision est refusée.
         $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/decisions", ['accept' => ['country'], 'refuse' => []])->assertUnprocessable();
@@ -154,25 +165,181 @@ class AiPhotoTest extends TestCase
         $this->assertStringStartsWith('À identifier', $bottle->fresh()->name);
     }
 
-    public function test_visual_is_published_only_after_explicit_approval_and_can_be_refused(): void
+    public function test_visual_is_promoted_as_primary_only_after_explicit_approval_of_its_own_group(): void
     {
         ['bottle' => $bottle, 'job' => $job] = $this->photoDraft();
-        $pending = Media::query()->where('bottle_id', $bottle->id)->where('needs_owner_review', true)->firstOrFail();
-        $this->admin()->postJson("/gestion/api/collection/bottles/{$bottle->uuid}/visuals/{$pending->uuid}/approve")->assertOk();
-        $this->assertSame(3, Media::query()->where('bottle_id', $bottle->id)->where('source_sha256', $pending->source_sha256)->where('guest_visible', true)->count());
+        $first = VisualProposal::group($job)->firstOrFail();
+        // La validation générique de la collection ne touche pas un visuel de la saisie assistée.
+        $this->admin()->postJson("/gestion/api/collection/bottles/{$bottle->uuid}/visuals/{$first->uuid}/approve")->assertNotFound();
+        // Empreinte inconnue (revue obsolète) : refusé.
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/visuel/validation", ['source' => str_repeat('0', 64)])->assertUnprocessable();
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/visuel/validation", ['source' => $first->source_sha256])->assertOk();
 
-        // Nouvelle demande, nouveau visuel en attente, puis refus : ses fichiers disparaissent.
+        $bottle->refresh();
+        $primary = Media::query()->where('bottle_id', $bottle->id)->where('is_primary', true)->get();
+        $this->assertSame(['detail', 'master', 'thumb'], $primary->pluck('variant')->sort()->values()->all());
+        $this->assertTrue($primary->every(fn (Media $m) => $m->source_sha256 === $first->source_sha256 && $m->guest_visible && ! $m->needs_owner_review && $m->has_alpha));
+        $this->assertSame(0, Media::query()->where('bottle_id', $bottle->id)->where('kind', 'harmonized')->where('is_primary', true)->where('source_sha256', '!=', $first->source_sha256)->count());
+        $this->assertNull($bottle->published_at);
+        $this->assertSame(Bottle::DRAFT_SIMULATION, $bottle->draft_source);
+        $this->admin()->getJson("/gestion/api/ia/demandes/{$job->uuid}")->assertJsonPath('visual', null)->assertJsonPath('current.transparent', true);
+        // Une seconde validation du même groupe est obsolète.
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/visuel/validation", ['source' => $first->source_sha256])->assertUnprocessable();
+    }
+
+    public function test_two_jobs_keep_their_own_visuals_and_refusal_touches_only_its_group(): void
+    {
+        ['bottle' => $bottle, 'job' => $job1] = $this->photoDraft();
+        // Visuel en attente issu d'un import (sans demande) : jamais touché par la revue IA.
+        $imported = Media::query()->create([
+            'uuid' => (string) Str::uuid7(), 'bottle_id' => $bottle->id, 'kind' => 'harmonized', 'variant' => 'detail',
+            'path' => "media/{$bottle->uuid}/import.webp", 'mime' => 'image/webp', 'width' => 10, 'height' => 10, 'has_alpha' => true,
+            'sha256' => str_repeat('a', 64), 'source_sha256' => str_repeat('b', 64), 'guest_visible' => false, 'is_primary' => false,
+            'needs_owner_review' => true, 'origin' => 'external', 'processing_method' => 'none',
+        ]);
         $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $bottle->uuid, 'kind' => 'identification'])->assertCreated();
         $this->admin()->postJson('/gestion/api/ia/envois')->assertJsonPath('sent', 1);
-        $second = AiJob::query()->latest('id')->firstOrFail();
-        $paths = Media::query()->where('bottle_id', $bottle->id)->where('needs_owner_review', true)->pluck('path')->all();
-        $this->assertCount(3, $paths);
-        $this->admin()->postJson("/gestion/api/ia/demandes/{$second->uuid}/visuel/refus")->assertOk();
-        $this->assertSame(0, Media::query()->where('bottle_id', $bottle->id)->where('needs_owner_review', true)->count());
-        foreach ($paths as $p) {
-            Storage::disk('local')->assertMissing($p);
+        $job2 = AiJob::query()->latest('id')->firstOrFail();
+
+        $g1 = VisualProposal::group($job1)->get();
+        $g2 = VisualProposal::group($job2)->get();
+        $this->assertCount(3, $g1);
+        $this->assertCount(3, $g2);
+        $this->admin()->getJson("/gestion/api/ia/demandes/{$job1->uuid}")->assertJsonPath('visual.source', $g1->first()->source_sha256);
+
+        // Décision portant l'empreinte de l'autre demande : obsolète, rien ne bouge.
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job1->uuid}/visuel/refus", ['source' => str_repeat('c', 64)])->assertUnprocessable();
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job1->uuid}/visuel/refus", ['source' => $g1->first()->source_sha256])->assertOk();
+        $this->assertSame(0, VisualProposal::group($job1)->count());
+        $this->assertSame(3, VisualProposal::group($job2)->count());
+        $this->assertNotNull($imported->fresh());
+        foreach ($g1 as $m) {
+            Storage::disk('local')->assertMissing($m->path);
         }
-        $this->admin()->postJson("/gestion/api/ia/demandes/{$second->uuid}/visuel/refus")->assertUnprocessable();
+        foreach ($g2 as $m) {
+            Storage::disk('local')->assertExists($m->path);
+        }
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job1->uuid}/visuel/refus", ['source' => $g1->first()->source_sha256])->assertUnprocessable();
+    }
+
+    public function test_simulation_never_touches_a_published_or_real_sheet(): void
+    {
+        $real = Bottle::query()->whereNotNull('published_at')->whereNull('draft_source')->orderBy('id')->firstOrFail();
+        $real->forceFill(['is_demo' => false])->save();
+        $snapshot = fn () => array_intersect_key($real->fresh()->getRawOriginal(), array_flip(['name', 'abv', 'country', 'published_at', 'draft_source', 'updated_at']));
+        $before = $snapshot();
+        $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $real->uuid, 'kind' => 'identification'])->assertCreated();
+        $this->admin()->postJson('/gestion/api/ia/envois')->assertJsonPath('sent', 1);
+        $job = AiJob::query()->latest('id')->firstOrFail();
+
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/decisions", ['accept' => ['name', 'abv'], 'refuse' => []])
+            ->assertUnprocessable()->assertJsonPath('errors.accept.0', fn ($m) => str_contains($m, 'brouillon'));
+        $visual = VisualProposal::group($job)->first();
+        if ($visual) {
+            $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/visuel/validation", ['source' => $visual->source_sha256])->assertUnprocessable();
+            $this->assertSame(3, VisualProposal::group($job)->count());
+        }
+        $this->assertSame($before, $snapshot());
+        $this->assertSame(0, FieldProvenance::query()->where('bottle_id', $real->id)->where('note', ProposalApplier::SIMULATION_NOTE)->count());
+        // Le refus reste possible : il ne modifie aucune valeur.
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/decisions", ['accept' => [], 'refuse' => ['name', 'abv', 'country', 'character', 'description']])->assertOk();
+    }
+
+    public function test_simulated_draft_cannot_be_published_until_explicit_exit(): void
+    {
+        ['bottle' => $bottle, 'job' => $job] = $this->photoDraft();
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/decisions", ['accept' => ['name', 'abv'], 'refuse' => ['country', 'character', 'description']])->assertOk();
+        $visual = VisualProposal::group($job)->firstOrFail();
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/visuel/validation", ['source' => $visual->source_sha256])->assertOk();
+        $bottle->refresh();
+
+        // Publication refusée par tous les chemins : API de la collection, puis modèle.
+        $this->admin()->putJson("/gestion/api/collection/bottles/{$bottle->uuid}", ['category' => 'whisky', 'name' => 'Nom réel', 'published' => true])
+            ->assertUnprocessable()->assertJsonPath('errors.published.0', fn ($m) => str_contains($m, 'simulées'));
+        $this->assertNull($bottle->fresh()->published_at);
+        try {
+            $bottle->forceFill(['published_at' => now()])->save();
+            $this->fail('Publication d’un brouillon simulé acceptée.');
+        } catch (ValidationException) {
+        }
+        // Même forcé en base, il reste hors carte.
+        Bottle::query()->whereKey($bottle->id)->update(['published_at' => now(), 'status' => Bottle::STATUS_AVAILABLE]);
+        $this->assertFalse(Bottle::query()->onCard()->whereKey($bottle->id)->exists());
+        Bottle::query()->whereKey($bottle->id)->update(['published_at' => null]);
+
+        // Sortie refusée tant que des valeurs simulées restent.
+        $this->admin()->postJson("/gestion/api/ia/brouillons/{$bottle->uuid}/sortie-simulation")
+            ->assertUnprocessable()->assertJsonPath('errors.bottle.0', fn ($m) => str_contains($m, 'name') && str_contains($m, 'abv'));
+        $bottle->refresh()->forceFill(['name' => 'Nom vérifié', 'abv' => 46])->save();
+        $this->admin()->postJson("/gestion/api/ia/brouillons/{$bottle->uuid}/sortie-simulation")->assertOk();
+
+        $bottle->refresh();
+        $this->assertSame(Bottle::DRAFT_PHOTO, $bottle->draft_source);
+        $this->assertSame(0, FieldProvenance::query()->where('bottle_id', $bottle->id)->where('note', ProposalApplier::SIMULATION_NOTE)->count());
+        $this->assertSame(0, Media::query()->where('bottle_id', $bottle->id)->where('processing->engine', 'simule')->count());
+        Storage::disk('local')->assertMissing($visual->path);
+        $this->assertSame(0, Source::query()->where('bottle_id', $bottle->id)->where('title', ProposalApplier::SIMULATION_SOURCE)->count());
+        // La photo réelle redevient principale, puis la publication suit le parcours habituel.
+        $this->assertTrue(Media::query()->where('bottle_id', $bottle->id)->where('is_primary', true)->where('guest_visible', true)->exists());
+        $bottle->forceFill(['published_at' => now()])->save();
+        $this->assertNotNull($bottle->fresh()->published_at);
+        $this->admin()->postJson("/gestion/api/ia/brouillons/{$bottle->uuid}/sortie-simulation")->assertUnprocessable();
+    }
+
+    public function test_failed_image_write_leaves_no_phantom_media_and_keeps_the_previous_group(): void
+    {
+        ['bottle' => $bottle, 'job' => $job] = $this->photoDraft();
+        $before = Media::query()->where('bottle_id', $bottle->id)->orderBy('id')->get(['id', 'path']);
+        $files = collect(Storage::disk('local')->allFiles())->sort()->values()->all();
+
+        // Disque dont l'écriture échoue sans exception (comportement par défaut, throw = false).
+        $root = config('filesystems.disks.local.root');
+        $adapter = new LocalFilesystemAdapter($root);
+        $failing = new class(new Filesystem($adapter), $adapter, ['root' => $root]) extends FilesystemAdapter
+        {
+            public function put($path, $contents, $options = [])
+            {
+                return false;
+            }
+        };
+        Storage::set('local', $failing);
+
+        $job->forceFill(['status' => AiJob::RUNNING])->save();
+        try {
+            VisualProposal::store($job, $this->image(transparent: true), 'simule');
+            $this->fail('Écriture en échec non détectée.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Écriture', $e->getMessage());
+        }
+        // Nouvelle photo de la collection : même garantie.
+        $this->admin()->post("/gestion/api/collection/bottles/{$bottle->uuid}/photo", ['photo' => $this->upload($this->image())], ['Accept' => 'application/json'])
+            ->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'Écriture'));
+
+        Storage::forgetDisk('local');
+        $this->assertEquals($before->toArray(), Media::query()->where('bottle_id', $bottle->id)->orderBy('id')->get(['id', 'path'])->toArray());
+        $this->assertSame($files, collect(Storage::disk('local')->allFiles())->sort()->values()->all());
+        foreach ($before as $m) {
+            Storage::disk('local')->assertExists($m->path);
+        }
+    }
+
+    public function test_old_files_are_deleted_only_after_the_outer_commit(): void
+    {
+        ['bottle' => $bottle, 'job' => $job] = $this->photoDraft();
+        $old = VisualProposal::group($job)->pluck('path')->all();
+        $job->forceFill(['status' => AiJob::RUNNING])->save();
+        try {
+            DB::transaction(function () use ($job) {
+                VisualProposal::store($job, $this->image(transparent: true, box: [140, 40, 260, 560]), 'simule');
+                throw new \RuntimeException('échec après coup');
+            });
+        } catch (\RuntimeException) {
+        }
+        // Transaction englobante annulée : l'ancien groupe est intact, lignes ET fichiers.
+        $this->assertSame($old, VisualProposal::group($job)->pluck('path')->all());
+        foreach ($old as $p) {
+            Storage::disk('local')->assertExists($p);
+        }
     }
 
     public function test_visual_check_refuses_doubtful_cutouts(): void
