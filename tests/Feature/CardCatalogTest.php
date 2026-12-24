@@ -55,6 +55,15 @@ class CardCatalogTest extends TestCase
         }
     }
 
+    /** Sous-clés exactes de la photo : aucun chemin, aucune donnée privée du média (décision 0015). */
+    public function test_photo_exposes_only_urls_and_transparency_flag(): void
+    {
+        foreach ($this->catalog()->json('bottles') as $bottle) {
+            $this->assertSame(['thumb', 'detail', 'transparent'], array_keys($bottle['photo']));
+            $this->assertIsBool($bottle['photo']['transparent']);
+        }
+    }
+
     public function test_type_details_are_filtered_and_labelled(): void
     {
         $glen = $this->bottle('Glen d’Or 18 ans');

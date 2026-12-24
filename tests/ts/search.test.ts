@@ -9,7 +9,7 @@ function bottle(over: Partial<PublicBottle>): PublicBottle {
     age: null, ageYears: null, vintage: null, bottledYear: null, edition: null, batch: null, cask: null, volumeMl: null,
     character: null, description: null, nose: null, palate: null, finish: null, story: null, storyTitle: null,
     typeDetails: [], tags: [], aromaFamilies: [], signature: [], axes: {}, certainty: {}, sources: [], externalRatings: [],
-    addedAt: null, photo: { thumb: null, detail: null }, ...over,
+    addedAt: null, photo: { thumb: null, detail: null, transparent: false }, ...over,
   };
 }
 

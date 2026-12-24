@@ -244,7 +244,9 @@ for (const width of [320, 360]) {
       // Fidélité des couleurs : aucune photo fusionnée avec le halo ni filtrée.
       for (const img of d.querySelectorAll<HTMLImageElement>('.compare-photo img')) {
         const cs = getComputedStyle(img);
-        if (cs.mixBlendMode !== 'normal' || cs.filter !== 'none') found.push('photo altérée par un effet');
+        // Seule une ombre portée (hors de la bouteille) est admise ; jamais de fondu sur un visuel détouré.
+        if (cs.mixBlendMode !== 'normal' || !(cs.filter === 'none' || /^drop-shadow\(/.test(cs.filter))) found.push('photo altérée par un effet');
+        if (img.parentElement?.classList.contains('cutout') && cs.maskImage !== 'none' && cs.webkitMaskImage !== 'none') found.push('fondu sur un visuel détouré');
       }
       return found;
     });

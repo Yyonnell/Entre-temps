@@ -14,6 +14,7 @@ use App\Models\Media;
 use App\Models\OwnerRating;
 use App\Models\Source;
 use App\Models\Tag;
+use App\Support\BottlePhoto;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -34,6 +35,10 @@ class DemoSeeder extends Seeder
         // Idempotent : un second lancement ne duplique pas les références fictives.
         if (Bottle::query()->where('is_demo', true)->exists()) {
             $this->command?->warn('Jeu de démonstration déjà présent : rien à ajouter.');
+            $refreshed = $this->refreshPhotos();
+            if ($refreshed > 0) {
+                $this->command?->info("Photos de démonstration mises à jour : {$refreshed}.");
+            }
 
             return;
         }
@@ -124,6 +129,31 @@ class DemoSeeder extends Seeder
         ]);
     }
 
+    /**
+     * Remplace les photos fictives des bouteilles de démonstration par la version livrée
+     * (visuels détourés, décision 0015). Ne touche qu'aux médias `is_demo`, sans rien créer d'autre.
+     */
+    private function refreshPhotos(): int
+    {
+        $count = 0;
+        foreach ($this->bottles() as $n => $d) {
+            $source = database_path('seeders/demo/bottle-'.($n + 1).'.webp');
+            $bytes = (string) file_get_contents($source);
+            $sha = hash('sha256', $bytes);
+            $alpha = BottlePhoto::hasTransparency(imagecreatefromstring($bytes));
+            $media = Media::query()->where('is_demo', true)
+                ->whereHas('bottle', fn ($q) => $q->where('is_demo', true)->where('name', $d['name']))
+                ->where('sha256', '!=', $sha)->get();
+            foreach ($media as $m) {
+                Storage::disk('local')->put($m->path, $bytes);
+                $m->forceFill(['sha256' => $sha, 'has_alpha' => $alpha])->save();
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
     private function attachPhoto(Bottle $bottle, int $n): void
     {
         $source = database_path("seeders/demo/bottle-{$n}.webp");
@@ -140,6 +170,7 @@ class DemoSeeder extends Seeder
                 'path' => $path, 'mime' => 'image/webp', 'width' => $w, 'height' => $h,
                 'sha256' => hash('sha256', $bytes), 'guest_visible' => true, 'is_primary' => true,
                 'origin' => 'derived', 'processing_method' => 'none', 'is_demo' => true,
+                'has_alpha' => BottlePhoto::hasTransparency(imagecreatefromstring($bytes)),
             ]);
         }
     }

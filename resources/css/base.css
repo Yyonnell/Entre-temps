@@ -314,9 +314,15 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
   -webkit-mask-image: linear-gradient(to right, transparent, #000 16%, #000 84%, transparent), linear-gradient(transparent, #000 5%, #000 95%, transparent);
   -webkit-mask-composite: source-in; mask-image: linear-gradient(to right, transparent, #000 16%, #000 84%, transparent), linear-gradient(transparent, #000 5%, #000 95%, transparent); mask-composite: intersect;
 }
+/* Visuel détouré (fond transparent, décision 0015) : jamais de fondu, il atténuerait les contours ; halo CSS seul, bouteille posée avec une ombre douce. */
+.cutout img { -webkit-mask-image: none; mask-image: none; filter: drop-shadow(0 14px 18px #0009); }
+.fiche-photo.cutout::before, .compare-photo.cutout::before { background: radial-gradient(farthest-side, #9a663a66, #6b47262e 50%, transparent 100%); }
+.bottle-photo.cutout { background: radial-gradient(ellipse 62% 56% at 50% 52%, #8a5a3055, #6b472622 55%, transparent 80%); }
 .bottle-photo { aspect-ratio: 4 / 5; overflow: hidden; background: radial-gradient(ellipse 70% 60% at 50% 52%, #6b472640, transparent 75%); }
 .bottle-photo::before { display: none; }
 .fiche-photo { aspect-ratio: 4 / 5; cursor: zoom-in; }
+/* Visuel détouré : silhouette plus haute, sans cadre, l'espace autour sert au halo. */
+.fiche-photo.cutout { aspect-ratio: 5 / 8; }
 .compare-photo { height: 170px; }
 .compare-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .chip-action { min-height: 34px; padding: 4px 10px; white-space: nowrap; overflow-wrap: normal; border-radius: 99px; border: 1px solid var(--line); background: var(--surface-2); color: var(--champagne); font-size: 12.5px; }

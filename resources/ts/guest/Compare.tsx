@@ -26,7 +26,7 @@ type Picking = { mode: 'add' } | { mode: 'replace'; index: number } | null;
 
 function Thumb({ bottle }: { bottle: PublicBottle }) {
   return (
-    <span className="compare-photo">{bottle.photo.thumb ? <img src={bottle.photo.thumb} alt="" loading="lazy" /> : <span aria-hidden="true">🥃</span>}</span>
+    <span className={bottle.photo.transparent ? 'compare-photo cutout' : 'compare-photo'}>{bottle.photo.thumb ? <img src={bottle.photo.thumb} alt="" loading="lazy" /> : <span aria-hidden="true">🥃</span>}</span>
   );
 }
 

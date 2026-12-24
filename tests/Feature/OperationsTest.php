@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Media;
 use Database\Seeders\DemoSeeder;
 use Database\Seeders\E2eSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -42,6 +43,20 @@ class OperationsTest extends TestCase
 
         $this->seed(DemoSeeder::class);
         $this->assertSame($count, DB::table('bottles')->count());
+    }
+
+    /** Décision 0015 : relancé, le jeu de démonstration met à jour ses seules photos (détourées), sans rien dupliquer. */
+    public function test_demo_seeder_refreshes_demo_photos_only(): void
+    {
+        $this->seed(DemoSeeder::class);
+        $this->assertTrue(Media::query()->where('is_demo', true)->get()->every('has_alpha'));
+        DB::table('media')->where('is_demo', true)->update(['sha256' => str_repeat('0', 64), 'has_alpha' => false]);
+        $media = DB::table('media')->count();
+
+        $this->seed(DemoSeeder::class);
+        $this->assertSame($media, DB::table('media')->count());
+        $this->assertSame(0, DB::table('media')->where('sha256', str_repeat('0', 64))->count());
+        $this->assertTrue(Media::query()->where('is_demo', true)->get()->every('has_alpha'));
     }
 
     public function test_assert_no_demo_command(): void

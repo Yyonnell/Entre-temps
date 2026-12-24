@@ -156,16 +156,21 @@ class PublicBottleResource extends JsonResource
         return $url !== null && preg_match('#^https?://#i', $url) ? $url : null;
     }
 
-    /** @return array{thumb: string|null, detail: string|null} */
+    /** @return array{thumb: string|null, detail: string|null, transparent: bool} */
     private function photo(Bottle $b): array
     {
         $visible = $b->media->where('kind', 'harmonized')->where('guest_visible', true)
             ->sortByDesc(fn (Media $m) => $m->is_primary ? 1 : 0);
         $url = fn (?Media $m) => $m ? route('media.show', $m) : null;
 
+        $thumb = $visible->firstWhere('variant', 'thumb');
+        $detail = $visible->firstWhere('variant', 'detail');
+
         return [
-            'thumb' => $url($visible->firstWhere('variant', 'thumb')),
-            'detail' => $url($visible->firstWhere('variant', 'detail')),
+            'thumb' => $url($thumb),
+            'detail' => $url($detail),
+            // Visuel détouré (décision 0015) : affiché sans fondu des bords, le halo reste en CSS.
+            'transparent' => (bool) ($detail ?? $thumb)?->has_alpha,
         ];
     }
 }

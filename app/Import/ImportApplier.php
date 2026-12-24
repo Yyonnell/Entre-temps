@@ -427,7 +427,7 @@ final class ImportApplier
         $this->written[] = $path;
         $media = Media::query()->create($attrs + [
             'uuid' => $uuid, 'path' => $path, 'mime' => 'image/webp', 'width' => imagesx($img), 'height' => imagesy($img),
-            'sha256' => hash('sha256', $bytes),
+            'has_alpha' => BottlePhoto::hasTransparency($img), 'sha256' => hash('sha256', $bytes),
         ]);
         $this->log($media, 'created');
 
