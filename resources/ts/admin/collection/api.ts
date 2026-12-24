@@ -175,7 +175,7 @@ export const api = {
   deleteSynonym: (id: number) => requestJson<Meta>('DELETE', `${base}/synonyms/${id}`),
 };
 
-/** Envoi de la photo (multipart) : l'original reste privé, l'image publiable est recadrée en 4:5. */
+/** Envoi de la photo (multipart) : l'original reste privé, l'image publiable est cadrée en 4:5 (bouteille entière, sans recadrage). */
 export async function uploadPhoto(id: string, file: File): Promise<AdminBottle> {
   const body = new FormData();
   body.append('photo', file);

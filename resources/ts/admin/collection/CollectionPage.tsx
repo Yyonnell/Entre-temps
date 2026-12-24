@@ -262,7 +262,7 @@ export function CollectionPage() {
             <li key={r.id} className="admin-row" data-testid="collection-row">
               <input type="checkbox" aria-label={`Sélectionner ${r.name}`} checked={selected.includes(r.id)} onChange={() => toggle(r.id)} />
               <button type="button" className="admin-row-open" onClick={() => setViewing({ id: r.id })}>
-                <span className="row-photo">{r.thumb ? <img src={r.thumb} alt="" loading="lazy" /> : <span aria-hidden="true">◈</span>}</span>
+                <span className="admin-thumb">{r.thumb ? <img src={r.thumb} alt="" loading="lazy" /> : <span aria-hidden="true">◈</span>}</span>
                 <span className="admin-row-body">
                   <span className="bottle-meta">
                     {[r.category, r.country, r.age ?? r.vintage].filter(Boolean).join(' · ')}
