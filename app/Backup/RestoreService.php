@@ -81,11 +81,51 @@ class RestoreService
      */
     public function analyse(string $source, string $id, string $path, string $password): array
     {
+        // Contrôle de l'archive (long) hors verrou ; bilan et jeton ensuite, sous les verrous.
+        $sha = (string) hash_file('sha256', $path);
         $preview = (new Restorer(DB::connection()))->analyse($path, $password);
-        $preview['currentMissing'] = count($this->currentMissing());
-        $preview['token'] = $this->token($source, $id, $path, time());
 
-        return $preview;
+        return $this->locked(function () use ($preview, $source, $id, $path, $sha) {
+            if (! hash_equals($sha, (string) hash_file('sha256', $path))) {
+                throw new StalePreview('La sauvegarde a changé pendant son contrôle : relancez le contrôle.');
+            }
+            foreach ($preview['tables'] as &$t) {
+                $t['current'] = DB::table($t['table'])->count();
+            }
+            unset($t);
+            $preview['currentMissing'] = count($this->currentMissing());
+            $preview['token'] = $this->token($source, $id, $sha, time());
+
+            return $preview;
+        });
+    }
+
+    /**
+     * Verrous des écritures de l'administration et des imports : rien ne change pendant
+     * l'aperçu (bilan + jeton) ni entre sa revalidation et la fin du remplacement.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $work
+     * @return T
+     */
+    private function locked(callable $work): mixed
+    {
+        if (! WriteLock::acquire()) {
+            throw new RestoreRefused('Une autre opération est en cours : réessayez dans un instant.');
+        }
+        try {
+            if ((int) (DB::selectOne('SELECT GET_LOCK(?, 0) AS ok', [ImportSafety::LOCK])->ok ?? 0) !== 1) {
+                throw new RestoreRefused('Un import est en cours d’application ou d’annulation : réessayez dans un instant.');
+            }
+            try {
+                return $work();
+            } finally {
+                DB::selectOne('SELECT RELEASE_LOCK(?) AS ok', [ImportSafety::LOCK]);
+            }
+        } finally {
+            WriteLock::release();
+        }
     }
 
     /**
@@ -97,43 +137,53 @@ class RestoreService
     public function apply(string $source, string $id, string $path, string $password, string $token, string $label): array
     {
         @set_time_limit(1800);
-        // Aucune écriture de l'administration ne peut s'intercaler jusqu'à la fin du remplacement.
-        if (! WriteLock::acquire()) {
-            throw new RestoreRefused('Une autre opération est en cours : réessayez dans un instant.');
-        }
+        $copy = null;
         try {
-            $this->checkToken($source, $id, $path, $token);
-            // Mot de passe vérifié sur la source avant la sauvegarde préalable (chiffrée avec lui).
-            try {
-                (new ExportReader($path, $password))->close();
-            } catch (\Throwable $e) {
-                throw new RestoreRefused($e->getMessage(), 0, $e);
-            }
-            try {
-                $result = $this->safety->run('avant-restauration', function () use ($path, $password) {
-                    // Sauvegarde préalable COMPLÈTE de l'état actuel, avec le même mot de passe : sans elle, rien n'est fait.
-                    try {
-                        $snapshot = (new Exporter)->create($password, null, false);
-                    } catch (IncompleteExport $e) {
-                        throw new RestoreRefused(count($e->missing).' photo(s) de la collection actuelle sont absentes de l’hébergement : la sauvegarde préalable serait incomplète, le retour arrière ne serait pas garanti. Restauration refusée.');
-                    }
-                    try {
-                        $report = (new Restorer(DB::connection()))->replace($path, $password, requireComplete: true);
-                    } catch (\Throwable $e) {
-                        $this->quietly(fn () => AuditLog::record('restore.failed', null, ['snapshot' => basename($snapshot['path']), 'error' => mb_substr($e->getMessage(), 0, 300)]));
-                        throw $e;
-                    }
+            $result = $this->locked(function () use ($source, $id, $path, $password, $token, &$copy) {
+                // Copie privée de la source, figée : c'est elle qui est revalidée puis restaurée.
+                $copy = self::uploadDirectory().'/.en-cours-'.bin2hex(random_bytes(8)).'.zip';
+                if (! is_dir(dirname($copy)) && ! mkdir(dirname($copy), 0700, true) && ! is_dir(dirname($copy))) {
+                    throw new RestoreRefused('Dossier des restaurations impossible à créer.');
+                }
+                if (! copy($path, $copy)) {
+                    throw new RestoreRefused('Sauvegarde impossible à lire pour la restauration.');
+                }
+                chmod($copy, 0600);
+                $this->checkToken($source, $id, (string) hash_file('sha256', $copy), $token);
+                // Mot de passe vérifié sur la source avant la sauvegarde préalable (chiffrée avec lui).
+                try {
+                    (new ExportReader($copy, $password))->close();
+                } catch (\Throwable $e) {
+                    throw new RestoreRefused($e->getMessage(), 0, $e);
+                }
+                try {
+                    return $this->safety->run('avant-restauration', function () use ($copy, $password) {
+                        // Sauvegarde préalable COMPLÈTE de l'état actuel, avec le même mot de passe : sans elle, rien n'est fait.
+                        try {
+                            $snapshot = (new Exporter)->create($password, null, false);
+                        } catch (IncompleteExport $e) {
+                            throw new RestoreRefused(count($e->missing).' photo(s) de la collection actuelle sont absentes de l’hébergement : la sauvegarde préalable serait incomplète, le retour arrière ne serait pas garanti. Restauration refusée.');
+                        }
+                        try {
+                            $report = (new Restorer(DB::connection()))->replace($copy, $password, requireComplete: true);
+                        } catch (\Throwable $e) {
+                            $this->quietly(fn () => AuditLog::record('restore.failed', null, ['snapshot' => basename($snapshot['path']), 'error' => mb_substr($e->getMessage(), 0, 300)]));
+                            throw $e;
+                        }
 
-                    return ['snapshot' => basename($snapshot['path']), 'report' => $report];
-                });
-            } catch (RestoreRefused|StalePreview $e) {
-                throw $e;
-            } catch (\Throwable $e) {
-                // Avant le commit : la transaction a tout annulé, les fichiers copiés ont été retirés.
-                throw new RestoreRefused($e->getMessage(), 0, $e);
-            }
+                        return ['snapshot' => basename($snapshot['path']), 'report' => $report];
+                    });
+                } catch (RestoreRefused|StalePreview $e) {
+                    throw $e;
+                } catch (\Throwable $e) {
+                    // Avant le commit : la transaction a tout annulé, les fichiers copiés ont été retirés.
+                    throw new RestoreRefused($e->getMessage(), 0, $e);
+                }
+            });
         } finally {
-            WriteLock::release();
+            if ($copy !== null) {
+                @unlink($copy);
+            }
         }
 
         // Après le commit : ces étapes ne doivent jamais faire croire à un échec de la restauration.
@@ -144,7 +194,7 @@ class RestoreService
             'files' => $result['report']['files'],
             'complete' => $result['report']['complete'],
         ]));
-        if (str_starts_with($path, self::uploadDirectory().'/')) {
+        if (str_starts_with($path, self::uploadDirectory().'/') && ! str_contains(basename($path), '.en-cours-')) {
             $this->quietly(fn () => unlink($path));
         }
 
@@ -171,40 +221,35 @@ class RestoreService
             ->values()->all();
     }
 
-    /** Empreinte de l'état de la collection : nombre de lignes, plus grand identifiant, dernière modification. */
+    /**
+     * Empreinte exacte de la collection : contenu complet et ordonné de chaque table exportée
+     * (TableDump, comme l'export), donc sensible à toute modification, même dans la même seconde
+     * ou dans une table sans horodatage. Le journal d'audit en est exclu : la confirmation
+     * d'identité ou un refus l'alimentent entre l'aperçu et l'application sans rien changer
+     * à la collection (il reste dans la sauvegarde préalable).
+     */
     private function state(): string
     {
-        $schema = DB::connection()->getSchemaBuilder();
-        $parts = [];
-        foreach (ExportFormat::TABLES as $table) {
-            if (! $schema->hasTable($table)) {
-                continue;
-            }
-            $columns = $schema->getColumnListing($table);
-            $select = ['COUNT(*) AS n'];
-            if (in_array('id', $columns, true)) {
-                $select[] = 'MAX(id) AS i';
-            }
-            if (in_array('updated_at', $columns, true)) {
-                $select[] = 'MAX(updated_at) AS u';
-            }
-            $parts[$table] = (array) DB::table($table)->selectRaw(implode(', ', $select))->first();
+        $dump = new TableDump(DB::connection(), storage_path('app/private'));
+        $ctx = hash_init('sha256');
+        foreach (array_diff($dump->exportedTables(), ['audit_log']) as $table) {
+            hash_update($ctx, $table."\n".$dump->json($table));
         }
 
-        return hash('sha256', json_encode($parts, JSON_THROW_ON_ERROR));
+        return hash_final($ctx);
     }
 
-    private function token(string $source, string $id, string $path, int $at): string
+    private function token(string $source, string $id, string $sourceSha, int $at): string
     {
-        $mac = hash_hmac('sha256', implode('|', [$at, $source, $id, hash_file('sha256', $path), $this->state()]), (string) config('app.key'));
+        $mac = hash_hmac('sha256', implode('|', [$at, $source, $id, $sourceSha, $this->state()]), (string) config('app.key'));
 
         return $at.'.'.$mac;
     }
 
-    private function checkToken(string $source, string $id, string $path, string $token): void
+    private function checkToken(string $source, string $id, string $sourceSha, string $token): void
     {
         [$at] = explode('.', $token, 2) + [''];
-        if (! ctype_digit($at) || time() - (int) $at > self::PREVIEW_TTL || ! hash_equals($this->token($source, $id, $path, (int) $at), $token)) {
+        if (! ctype_digit($at) || time() - (int) $at > self::PREVIEW_TTL || ! hash_equals($this->token($source, $id, $sourceSha, (int) $at), $token)) {
             throw new StalePreview('La sauvegarde ou la collection a changé depuis le contrôle, ou le contrôle date de plus de 15 minutes : contrôlez à nouveau avant de restaurer.');
         }
     }

@@ -353,10 +353,58 @@ class RestoreAdminTest extends TestCase
         $this->assertSame([], $this->safety->backups);
     }
 
+    public function test_preview_detects_any_change_even_in_the_same_second_or_without_timestamp(): void
+    {
+        $name = $this->exportName();
+        $body = ['source' => 'export', 'id' => $name, 'password' => self::PASSWORD, 'confirmation' => 'RESTAURER'];
+        $analyse = fn () => $this->admin()->postJson('/gestion/api/restaurations/analyse', ['source' => 'export', 'id' => $name, 'password' => self::PASSWORD])->assertOk()->json('preview.token');
+
+        // Même seconde : nombre de lignes, identifiant maximal et horodatage inchangés.
+        $bottle = DB::table('bottles')->orderBy('id')->first();
+        $token = $analyse();
+        DB::table('bottles')->where('id', $bottle->id)->update(['name' => 'Même seconde', 'updated_at' => $bottle->updated_at]);
+        $this->admin()->postJson('/gestion/api/restaurations', $body + ['preview' => $token])->assertStatus(409)->assertJsonPath('error', 'stale_preview');
+
+        // Table sans horodatage, cardinalité constante.
+        $axis = DB::table('axes')->orderBy('id')->first();
+        $this->assertNotNull($axis);
+        $token = $analyse();
+        DB::table('axes')->where('id', $axis->id)->update(['label' => $axis->label.' modifié']);
+        $this->admin()->postJson('/gestion/api/restaurations', $body + ['preview' => $token])->assertStatus(409);
+
+        // Le journal d'audit (confirmation d'identité, refus…) ne périme pas l'aperçu.
+        $token = $analyse();
+        AuditLog::record('auth.recent_confirmed', null, []);
+        $this->restore('export', $name)->assertOk();
+        $this->assertSame(1, count($this->safety->backups));
+    }
+
+    public function test_preview_is_built_under_the_write_and_import_locks(): void
+    {
+        Config::set('entretemps.write_lock_wait', 0);
+        $name = $this->exportName();
+        Config::set('database.connections.concurrente', config('database.connections.'.DB::getDefaultConnection()));
+        $other = DB::connection('concurrente');
+        $analyse = fn () => $this->admin()->postJson('/gestion/api/restaurations/analyse', ['source' => 'export', 'id' => $name, 'password' => self::PASSWORD]);
+        foreach ([WriteLock::NAME => 'autre opération est en cours', ImportSafety::LOCK => 'import est en cours'] as $lock => $message) {
+            $this->assertSame(1, (int) $other->selectOne('SELECT GET_LOCK(?, 0) AS ok', [$lock])->ok);
+            try {
+                // Écriture ou import en cours : pas de bilan ni de jeton sur un état mouvant.
+                $analyse()->assertUnprocessable()->assertJsonMissingPath('preview')
+                    ->assertJsonPath('errors.password.0', fn ($m) => str_contains($m, $message));
+            } finally {
+                $other->selectOne('SELECT RELEASE_LOCK(?) AS ok', [$lock]);
+            }
+        }
+        $other->disconnect();
+        $analyse()->assertOk()->assertJsonPath('preview.complete', true);
+    }
+
     public function test_admin_writes_wait_for_a_restore_and_never_interleave(): void
     {
         Config::set('entretemps.write_lock_wait', 0);
         $name = $this->exportName();
+        $token = $this->admin()->postJson('/gestion/api/restaurations/analyse', ['source' => 'export', 'id' => $name, 'password' => self::PASSWORD])->assertOk()->json('preview.token');
         Config::set('database.connections.concurrente', config('database.connections.'.DB::getDefaultConnection()));
         $other = DB::connection('concurrente');
         // Une restauration en cours (autre requête) détient le verrou des écritures.
@@ -365,7 +413,8 @@ class RestoreAdminTest extends TestCase
             $this->admin()->postJson('/gestion/api/collection/bottles', ['name' => 'Saisie pendant la restauration'])
                 ->assertStatus(503)->assertJsonPath('error', 'restore_in_progress');
             $this->assertSame(0, DB::table('bottles')->where('name', 'Saisie pendant la restauration')->count());
-            $this->restore('export', $name)->assertUnprocessable()->assertJsonPath('errors.password.0', fn ($m) => str_contains($m, 'autre opération est en cours'));
+            $this->admin()->postJson('/gestion/api/restaurations', ['source' => 'export', 'id' => $name, 'password' => self::PASSWORD, 'confirmation' => 'RESTAURER', 'preview' => $token])
+                ->assertUnprocessable()->assertJsonPath('errors.password.0', fn ($m) => str_contains($m, 'autre opération est en cours'));
             $this->assertSame([], $this->safety->backups);
         } finally {
             $other->selectOne('SELECT RELEASE_LOCK(?) AS ok', [WriteLock::NAME]);
