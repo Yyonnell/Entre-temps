@@ -1,0 +1,41 @@
+# 0017 — Socle de la saisie assistée (lot 2a)
+
+Date : 25.12.2026. Statut : proposé, en revue ChatGPT. Le cadre est l'accord de Lionel du 24.12 (« enchaîne avec le lot 2 selon les instructions de ChatGPT, aucun coût supplémentaire sans mon accord ») et le plan opérationnel du lot 2 (D1 à D6).
+
+## Décision
+
+1. **L'IA propose, Lionel décide.** Un moteur n'écrit que des propositions (`ai_proposals`), champ par champ, avec une source, une confiance et la mention « estimation ». Une valeur sans adresse de source est toujours une estimation. La fiche n'est jamais modifiée par le moteur. La revue et l'application à la fiche viennent avec le sous-lot 2b. L'ajout manuel reste complet sans IA.
+2. **Coupée par défaut et coût nul.** Les valeurs par défaut sont : saisie assistée désactivée, moteur simulé, plafond facturable mensuel de 0 CHF, plafond par demande de 0 CHF.
+   - Le moteur simulé (`SimulatedProvider`) ne fait ni appel réseau ni appel IA. Il produit des propositions fictives et marquées, pour éprouver tout le parcours sur TEST.
+3. **Moteurs.** Les moteurs sont `AiProvider` : `SimulatedProvider` et `ClaudeTaskProvider`. Ce dernier passe par la tâche planifiée Claude Code (`/fire`, research preview, en-tête `experimental-cc-routine-2026-04-01`). Il est indisponible tant que `AI_TASK_FIRE_URL` et `AI_TASK_FIRE_TOKEN` ne sont pas renseignés dans le `.env` de l'hébergement ; ces valeurs ne sont jamais dans le dépôt ni en base.
+   - Aucun moteur facturable n'est proposé. En ajouter un exige l'accord de Lionel.
+   - Il n'y a jamais de basculement automatique d'un moteur à l'autre : si l'envoi échoue, les demandes restent en file.
+4. **Garde-fou des coûts (`AiBudget`).** L'arrêt est dur et se fait *avant* l'envoi :
+   - pour tout envoi facturable qui dépasserait le plafond par demande ;
+   - pour tout envoi qui dépasserait le plafond mensuel. Le coût engagé du mois est le coût réel quand il est saisi, sinon le coût estimé.
+   - Une alerte s'affiche au seuil configuré (80 % par défaut).
+   - Le coût estimé et le coût réel restent distincts (le coût réel est saisi à partir d'une facture).
+   - Les demandes sont plafonnées par jour (10) et par envoi groupé (5). Les réessais sont plafonnés (2 tentatives), et un envoi refusé ne compte ni dans le jour ni dans les coûts.
+   - Les envois sont lancés à la main seulement. Une seule demande ouverte est permise par bouteille : pas de doublon.
+5. **Tâche planifiée et abonnement.** D'après la documentation lue le 24.12, une tâche consomme le quota de l'abonnement et ses déclenchements sont limités (30 par heure par tâche, 100 par heure par compte).
+   - Quand le quota est atteint, une facture n'est possible que si les **crédits d'usage** (« usage credits ») sont activés sur le compte. Avant toute activation, Lionel vérifie qu'ils sont désactivés et choisit un modèle qui n'en exige pas.
+   - Le moteur est estimé à 0 CHF. Toute facture constatée se saisit en coût réel.
+   - Les conditions d'usage d'un abonnement pour une application restent à confirmer avant le premier usage réel (2b) : un abonnement de développement ne vaut pas droit d'usage en production.
+6. **API de la tâche (`/api/ia/*`).** Elle fonctionne hors du groupe web : pas de session, pas de cookie, pas de CSRF.
+   - Elle exige un jeton porteur. Seule son empreinte SHA-256 est gardée. Il est affiché une seule fois, un seul est actif à la fois, et il est révocable.
+   - Elle exige aussi que la saisie assistée soit activée.
+   - Elle ne permet que trois choses sur les demandes ouvertes : lire les demandes envoyées, lire la photo et déposer des propositions. Une demande close ou inconnue renvoie 404, car un UUID n'est jamais une autorisation.
+   - Les propositions sont strictement validées : liste blanche `AiPayload::PROPOSABLE`, clés inconnues refusées, types et longueurs contrôlés, URL en https uniquement, confiance entre 0 et 1. L'écriture est idempotente, avec une proposition par champ et par demande.
+7. **Données transmises (D6).** Seuls les champs descriptifs de `AiPayload::FIELDS`, la catégorie et la photo sont transmis.
+   - Ne sont jamais transmis : les invités, les acquisitions et prix d'achat, les notes et évaluations personnelles, le prix de marché, l'histoire, la publication.
+   - La consigne envoyée par `/fire` se limite aux identifiants des demandes. La tâche reçoit ce texte comme une donnée non fiable.
+8. **Sécurité de l'administration.** Plus › IA s'affiche sous la session administrateur avec TOTP confirmé. Les réglages, la saisie d'un coût réel et la gestion du jeton exigent en plus une confirmation récente. Les actions sont journalisées : `ai.settings`, `ai.dispatched`, `ai.dispatch_failed`, `ai.token_*`.
+9. **Sauvegarde.** `ai_jobs`, `ai_proposals` et `ai_tokens` sont exclues de l'export : ce sont une file de travail et un secret.
+   - Une restauration vide `ai_jobs` et `ai_proposals`, qui décrivent l'état remplacé (`ExportFormat::PURGED_ON_RESTORE`).
+   - Le jeton est conservé, comme le compte administrateur.
+
+## Reporté
+
+- **2b :** capture photo (HEIC si prévu), brouillons, consigne versionnée de la tâche, revue côte à côte, application champ par champ, doublons, visuel détouré déposé par la tâche avec contrôle automatique.
+- **2c :** MCP.
+- **2d :** audit.

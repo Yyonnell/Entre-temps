@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -351,6 +352,16 @@ class RestoreAdminTest extends TestCase
         $this->admin()->postJson('/gestion/api/restaurations', $body + ['preview' => $otherToken])->assertStatus(409);
         $this->assertSame(1, DB::table('bottles')->where('name', 'Modifiée après l’aperçu')->count());
         $this->assertSame([], $this->safety->backups);
+    }
+
+    public function test_restore_empties_the_ai_queue_bound_to_the_replaced_state(): void
+    {
+        $name = $this->exportName();
+        $bottle = DB::table('bottles')->orderBy('id')->first();
+        $job = DB::table('ai_jobs')->insertGetId(['uuid' => (string) Str::uuid(), 'bottle_id' => $bottle->id, 'kind' => 'identification', 'status' => 'en_cours', 'provider' => 'simule', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('ai_proposals')->insert(['ai_job_id' => $job, 'bottle_id' => $bottle->id, 'field' => 'description', 'value' => '"x"', 'source_label' => 'test', 'confidence' => 0.5, 'created_at' => now(), 'updated_at' => now()]);
+        $this->restore('export', $name)->assertOk();
+        $this->assertSame([0, 0], [DB::table('ai_jobs')->count(), DB::table('ai_proposals')->count()]);
     }
 
     public function test_preview_detects_any_change_even_in_the_same_second_or_without_timestamp(): void

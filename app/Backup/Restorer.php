@@ -258,6 +258,11 @@ class Restorer
         $this->db->statement('SET FOREIGN_KEY_CHECKS=0');
         try {
             return $this->db->transaction(function () use ($reader, $dump, $check) {
+                foreach (ExportFormat::PURGED_ON_RESTORE as $table) {
+                    if ($this->db->getSchemaBuilder()->hasTable($table)) {
+                        $this->db->table($table)->delete();
+                    }
+                }
                 foreach (array_keys($reader->manifest['tables']) as $table) {
                     $columns = $dump->columns($table);
                     $rows = $reader->rows($table);

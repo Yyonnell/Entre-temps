@@ -12,6 +12,7 @@ const SETTINGS: [string, string, string][] = [
 
 /** Navigation progressive : une ligne par écran, le détail s’ouvre sur sa propre page. */
 const LINKS: [string, string, string][] = [
+  ['/gestion/ia', 'Saisie assistée (IA)', 'Propositions de fiche par un moteur IA, toujours validées par vous. Coupée par défaut, plafonds de coût.'],
   ['/gestion/sauvegarde', 'Sauvegarde et restauration', 'Copie chiffrée de toute la collection ; restauration qui la remplace entièrement, avec retour arrière.'],
   ['/gestion/imports', 'Imports (ETIF)', 'Ajouter des fiches préparées par ChatGPT : revue, visuels, application, annulation. Ne remplace rien.'],
   ['/gestion/acces', 'Accès et QR', 'Liens privés de la carte, QR à imprimer, révocation.'],
