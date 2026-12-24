@@ -13,18 +13,21 @@ use Illuminate\Validation\ValidationException;
  */
 final class ProposalWriter
 {
-    /** @param  list<array<string, mixed>>  $items */
-    public function store(AiJob $job, array $items): int
+    /**
+     * État revérifié dans la transaction, ligne verrouillée : une annulation, une fin ou une
+     * restauration concurrente ne laisse passer aucune proposition tardive.
+     *
+     * @param  list<array<string, mixed>>  $items
+     */
+    public function store(AiJob $job, array $items, ?string $provider = null): int
     {
-        if (! in_array($job->status, [AiJob::SENT, AiJob::RUNNING], true)) {
-            throw ValidationException::withMessages(['proposals' => 'Cette demande n’accepte plus de propositions.']);
-        }
         $rows = [];
         foreach (array_values($items) as $i => $item) {
             $rows[] = $this->validated($item, $i);
         }
 
-        return DB::transaction(function () use ($job, $rows) {
+        return DB::transaction(function () use ($job, $rows, $provider) {
+            $job = $this->lockOpen($job, $provider, 'proposals', 'Cette demande n’accepte plus de propositions.');
             foreach ($rows as $row) {
                 AiProposal::query()->updateOrCreate(
                     ['ai_job_id' => $job->id, 'field' => $row['field']],
@@ -39,17 +42,28 @@ final class ProposalWriter
         });
     }
 
-    public function finish(AiJob $job, ?string $error, ?float $actualCost = null): void
+    public function finish(AiJob $job, ?string $error, ?float $actualCost = null, ?string $provider = null): void
     {
-        if (! in_array($job->status, [AiJob::SENT, AiJob::RUNNING], true)) {
-            throw ValidationException::withMessages(['status' => 'Cette demande est déjà close.']);
+        DB::transaction(function () use ($job, $error, $actualCost, $provider) {
+            $job = $this->lockOpen($job, $provider, 'status', 'Cette demande est déjà close.');
+            $job->forceFill([
+                'status' => $error === null ? AiJob::DONE : AiJob::FAILED,
+                'error' => $error === null ? null : mb_substr($error, 0, 500),
+                'actual_cost_chf' => $actualCost,
+                'finished_at' => now(),
+            ])->save();
+        });
+    }
+
+    private function lockOpen(AiJob $job, ?string $provider, string $key, string $message): AiJob
+    {
+        $fresh = AiJob::query()->whereKey($job->id)->lockForUpdate()->first();
+        if (! $fresh || ! in_array($fresh->status, [AiJob::SENT, AiJob::RUNNING], true) || ($provider !== null && $fresh->provider !== $provider)) {
+            throw ValidationException::withMessages([$key => $message]);
         }
-        $job->forceFill([
-            'status' => $error === null ? AiJob::DONE : AiJob::FAILED,
-            'error' => $error === null ? null : mb_substr($error, 0, 500),
-            'actual_cost_chf' => $actualCost,
-            'finished_at' => now(),
-        ])->save();
+        $job->setRawAttributes($fresh->getAttributes(), true);
+
+        return $job;
     }
 
     /**

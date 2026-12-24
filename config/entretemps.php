@@ -26,6 +26,9 @@ return [
     // Saisie assistée (lot 2a) : tâche planifiée Claude Code déclenchée par /fire. Secrets dans .env
     // uniquement (jamais dans le dépôt ni en base). Vides = moteur « tâche Claude » indisponible.
     'ai' => [
+        // Verrou du moteur réel : FIGÉ à false (pas de variable d'environnement). Le lever exige
+        // une PR revue et la validation explicite de Lionel (décision 0017).
+        'task_unlocked' => false,
         'task_fire_url' => env('AI_TASK_FIRE_URL', ''),
         'task_fire_token' => env('AI_TASK_FIRE_TOKEN', ''),
     ],

@@ -360,8 +360,13 @@ class RestoreAdminTest extends TestCase
         $bottle = DB::table('bottles')->orderBy('id')->first();
         $job = DB::table('ai_jobs')->insertGetId(['uuid' => (string) Str::uuid(), 'bottle_id' => $bottle->id, 'kind' => 'identification', 'status' => 'en_cours', 'provider' => 'simule', 'created_at' => now(), 'updated_at' => now()]);
         DB::table('ai_proposals')->insert(['ai_job_id' => $job, 'bottle_id' => $bottle->id, 'field' => 'description', 'value' => '"x"', 'source_label' => 'test', 'confidence' => 0.5, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('ai_ledger')->insert(['job_uuid' => (string) Str::uuid(), 'provider' => 'simule', 'entry' => 'reservation', 'amount_chf' => 0.25, 'created_at' => now()]);
+        $this->admin()->postJson('/gestion/api/restaurations/analyse', ['source' => 'export', 'id' => $name, 'password' => self::PASSWORD])
+            ->assertOk()->assertJsonPath('preview.aiPurge', ['jobs' => 1, 'proposals' => 1]);
         $this->restore('export', $name)->assertOk();
         $this->assertSame([0, 0], [DB::table('ai_jobs')->count(), DB::table('ai_proposals')->count()]);
+        // Le registre des coûts n'est ni exporté ni effacé : les plafonds restent durables.
+        $this->assertSame(1, DB::table('ai_ledger')->count());
     }
 
     public function test_preview_detects_any_change_even_in_the_same_second_or_without_timestamp(): void

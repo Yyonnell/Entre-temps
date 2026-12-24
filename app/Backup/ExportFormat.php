@@ -47,6 +47,7 @@ final class ExportFormat
         'ai_tokens' => 'jeton de la tâche IA (empreinte) : à recréer dans Plus › IA',
         'ai_jobs' => 'file des demandes IA, liée à l\'état de la collection : vidée à la restauration',
         'ai_proposals' => 'propositions IA non validées, liées à l\'état de la collection : vidées à la restauration',
+        'ai_ledger' => 'registre des coûts IA : conservé tel quel à la restauration (jamais effacé, plafonds durables)',
     ];
 
     /** Tables vidées lors d'une restauration : elles décrivent l'état remplacé. */

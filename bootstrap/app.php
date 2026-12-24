@@ -26,7 +26,8 @@ return Application::configure(basePath: dirname(__DIR__))
             Route::get('internal/cron', CronProbeController::class)
                 ->middleware([SecurityHeaders::class, NoStore::class, 'throttle:10,1']);
             // API de la tâche IA (lot 2a) : jeton porteur, ni session ni cookie, propositions seulement.
-            Route::prefix('api/ia')->middleware([SecurityHeaders::class, NoStore::class, 'throttle:120,1,ia-tache', RequireAiToken::class])
+            // serialize.writes AVANT le jeton : les contrôles d'une écriture se font sous le verrou des écritures.
+            Route::prefix('api/ia')->middleware([SecurityHeaders::class, NoStore::class, 'throttle:120,1,ia-tache', SerializeAdminWrites::class, RequireAiToken::class])
                 ->group(function () {
                     Route::get('demandes', [TaskApiController::class, 'index']);
                     Route::get('demandes/{job}', [TaskApiController::class, 'show'])->whereUuid('job');

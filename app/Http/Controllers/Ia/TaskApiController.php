@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Ia;
 
 use App\Ai\AiPayload;
+use App\Ai\ClaudeTaskProvider;
 use App\Ai\ProposalWriter;
 use App\Http\Controllers\Controller;
 use App\Models\AiJob;
@@ -22,7 +23,7 @@ class TaskApiController extends Controller
 
     public function index(): JsonResponse
     {
-        $jobs = AiJob::query()->whereIn('status', [AiJob::SENT, AiJob::RUNNING])->with('bottle.category')->orderBy('id')->limit(20)->get();
+        $jobs = AiJob::query()->where('provider', ClaudeTaskProvider::NAME)->whereIn('status', [AiJob::SENT, AiJob::RUNNING])->with('bottle.category')->orderBy('id')->limit(20)->get();
 
         return response()->json(['jobs' => $jobs->map(fn (AiJob $j) => $this->present($j))->all()]);
     }
@@ -51,7 +52,7 @@ class TaskApiController extends Controller
     public function proposals(Request $request, string $job): JsonResponse
     {
         $request->validate(['proposals' => ['required', 'array', 'min:1', 'max:30']]);
-        $count = $this->writer->store($this->open($job), $request->input('proposals'));
+        $count = $this->writer->store($this->open($job), $request->input('proposals'), ClaudeTaskProvider::NAME);
 
         return response()->json(['stored' => $count]);
     }
@@ -59,15 +60,15 @@ class TaskApiController extends Controller
     public function finish(Request $request, string $job): JsonResponse
     {
         $data = $request->validate(['error' => ['nullable', 'string', 'max:500']]);
-        $this->writer->finish($this->open($job), $data['error'] ?? null);
+        $this->writer->finish($this->open($job), $data['error'] ?? null, null, ClaudeTaskProvider::NAME);
 
         return response()->json(['ok' => true]);
     }
 
-    /** Demande ouverte (envoyée ou en cours), sinon 404 : un identifiant seul ne donne rien. */
+    /** Demande ouverte (envoyée ou en cours) du moteur externe, sinon 404 : un identifiant seul ne donne rien. */
     private function open(string $uuid): AiJob
     {
-        return AiJob::query()->where('uuid', $uuid)->whereIn('status', [AiJob::SENT, AiJob::RUNNING])->with('bottle.category')->firstOrFail();
+        return AiJob::query()->where('uuid', $uuid)->where('provider', ClaudeTaskProvider::NAME)->whereIn('status', [AiJob::SENT, AiJob::RUNNING])->with('bottle.category')->firstOrFail();
     }
 
     /** @return array<string, mixed> */

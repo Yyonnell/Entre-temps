@@ -64,16 +64,19 @@ final class AiDispatcher
         if ($room === 0) {
             return ['sent' => 0, 'failed' => 0, 'left' => (clone $pending)->count(), 'message' => 'Limite du jour atteinte ('.$s['daily_jobs'].' demandes).'];
         }
+        // Appelé sous le verrou des écritures (middleware serialize.writes) : contrôle du plafond
+        // et réservation de la borne de coût sont atomiques vis-à-vis des autres écritures.
         $jobs = [];
         $message = null;
         foreach ((clone $pending)->with('bottle.category')->limit(min($room, $s['batch_size']))->get() as $job) {
-            // Le moteur peut avoir changé depuis la création de la demande : nouvelle estimation.
+            // Le moteur peut avoir changé depuis la création de la demande : nouvelle borne de coût.
             $job->provider = $provider->name();
             $job->estimated_cost_chf = $provider->estimate($job);
             if ($refusal = AiBudget::refusal($provider, $job->estimated_cost_chf)) {
                 $message = $refusal;
                 break;
             }
+            AiLedger::reserve($job, $job->estimated_cost_chf);
             $job->forceFill(['status' => AiJob::SENT, 'dispatched_at' => now(), 'attempts' => $job->attempts + 1, 'error' => null])->save();
             $jobs[] = $job;
         }
@@ -84,16 +87,17 @@ final class AiDispatcher
                 $provider->dispatch($jobs);
                 $sent = count($jobs);
                 AuditLog::record('ai.dispatched', null, ['provider' => $provider->name(), 'jobs' => $sent]);
-            } catch (\Throwable $e) {
+            } catch (DispatchRefused $e) {
+                // Refus certain : réservation libérée, la demande retourne en file (ou en échec).
                 $message = mb_substr($e->getMessage(), 0, 300);
                 foreach ($jobs as $job) {
                     $job->refresh();
                     if ($job->status !== AiJob::SENT) {
                         continue;
                     }
+                    AiLedger::release($job, $message);
                     $exhausted = $job->attempts >= $s['max_attempts'];
                     $failed += $exhausted ? 1 : 0;
-                    // Un envoi refusé ne compte ni dans le jour ni dans les coûts engagés.
                     $job->forceFill([
                         'status' => $exhausted ? AiJob::FAILED : AiJob::PENDING,
                         'dispatched_at' => null,
@@ -102,6 +106,15 @@ final class AiDispatcher
                     ])->save();
                 }
                 AuditLog::record('ai.dispatch_failed', null, ['provider' => $provider->name(), 'error' => $message]);
+            } catch (\Throwable $e) {
+                // Incertain (délai dépassé, connexion coupée) : l'appel a pu être pris en compte.
+                // La réservation reste engagée et la demande reste « envoyée » : pas de nouvel essai
+                // automatique, qui risquerait un double appel. Lionel peut l'annuler.
+                $message = 'Envoi incertain : '.mb_substr($e->getMessage(), 0, 250).' La réservation de coût est maintenue ; annulez la demande si la tâche ne répond pas.';
+                foreach ($jobs as $job) {
+                    $job->forceFill(['error' => $message])->save();
+                }
+                AuditLog::record('ai.dispatch_uncertain', null, ['provider' => $provider->name(), 'error' => mb_substr($e->getMessage(), 0, 300)]);
             }
         }
 

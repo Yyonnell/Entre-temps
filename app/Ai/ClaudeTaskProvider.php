@@ -4,7 +4,6 @@ namespace App\Ai;
 
 use App\Models\AiJob;
 use Illuminate\Support\Facades\Http;
-use RuntimeException;
 
 /**
  * Tâche planifiée Claude Code (anciennement « routine ») du compte de Lionel, déclenchée par
@@ -12,17 +11,21 @@ use RuntimeException;
  * Le texte envoyé se limite aux identifiants des demandes : la tâche lit la fiche et la photo
  * par l'API à jeton de l'application et ne peut que déposer des propositions.
  *
- * Coût : consomme le quota de l'abonnement, sans facture tant que les crédits d'usage
- * (« usage credits ») restent désactivés sur le compte claude.ai — condition vérifiée par
- * Lionel avant activation. Estimé à 0 CHF ; toute facture réelle se saisit en coût réel.
+ * VERROUILLÉ (revue ChatGPT 1/2, lot 2a) : indisponible quels que soient les identifiants
+ * présents, tant que `entretemps.ai.task_unlocked` est faux. Cette valeur est figée dans
+ * config/entretemps.php (ni .env, ni base, ni restauration) : seul un changement de code revu,
+ * après validation explicite de Lionel des conditions d'usage et de l'absence de surcoût
+ * (crédits d'usage désactivés), peut la lever. Aucun appel réel en 2a.
  */
 final class ClaudeTaskProvider implements AiProvider
 {
     public const BETA = 'experimental-cc-routine-2026-04-01';
 
+    public const NAME = 'tache_claude';
+
     public function name(): string
     {
-        return 'tache_claude';
+        return self::NAME;
     }
 
     public function billable(): bool
@@ -37,6 +40,9 @@ final class ClaudeTaskProvider implements AiProvider
 
     public function unavailableReason(): ?string
     {
+        if (config('entretemps.ai.task_unlocked') !== true) {
+            return 'Moteur « tâche Claude » verrouillé jusqu’à la validation de Lionel (conditions d’usage, absence de surcoût).';
+        }
         $url = (string) config('entretemps.ai.task_fire_url');
         if ($url === '' || (string) config('entretemps.ai.task_fire_token') === '') {
             return 'Tâche Claude non configurée sur l’hébergement (AI_TASK_FIRE_URL et AI_TASK_FIRE_TOKEN).';
@@ -51,8 +57,9 @@ final class ClaudeTaskProvider implements AiProvider
     public function dispatch(array $jobs): void
     {
         if ($reason = $this->unavailableReason()) {
-            throw new RuntimeException($reason);
+            throw new DispatchRefused($reason);
         }
+        // Délai dépassé ou connexion coupée : erreur incertaine (l'appel a pu être pris en compte).
         $response = Http::timeout(20)
             ->withToken((string) config('entretemps.ai.task_fire_token'))
             ->withHeaders(['anthropic-beta' => self::BETA, 'anthropic-version' => '2023-06-01'])
@@ -60,7 +67,7 @@ final class ClaudeTaskProvider implements AiProvider
                 'text' => 'demandes: '.implode(',', array_map(fn (AiJob $j) => $j->uuid, $jobs)),
             ]);
         if (! $response->successful()) {
-            throw new RuntimeException('Tâche Claude : envoi refusé (HTTP '.$response->status().').');
+            throw new DispatchRefused('Tâche Claude : envoi refusé (HTTP '.$response->status().').');
         }
     }
 }

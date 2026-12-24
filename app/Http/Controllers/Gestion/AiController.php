@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Gestion;
 
 use App\Ai\AiBudget;
 use App\Ai\AiDispatcher;
+use App\Ai\AiLedger;
 use App\Ai\AiSettings;
 use App\Http\Controllers\Controller;
 use App\Models\AiJob;
@@ -12,6 +13,7 @@ use App\Models\AuditLog;
 use App\Models\Bottle;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -95,10 +97,13 @@ class AiController extends Controller
 
     public function cancel(AiJob $job): JsonResponse
     {
-        if (! in_array($job->status, AiJob::OPEN, true)) {
-            throw ValidationException::withMessages(['job' => 'Demande déjà close.']);
-        }
-        $job->forceFill(['status' => AiJob::CANCELLED, 'finished_at' => now()])->save();
+        DB::transaction(function () use ($job) {
+            $fresh = AiJob::query()->whereKey($job->id)->lockForUpdate()->firstOrFail();
+            if (! in_array($fresh->status, AiJob::OPEN, true)) {
+                throw ValidationException::withMessages(['job' => 'Demande déjà close.']);
+            }
+            $job->forceFill(['status' => AiJob::CANCELLED, 'finished_at' => now()])->save();
+        });
 
         return response()->json(['status' => $job->status]);
     }
@@ -108,6 +113,7 @@ class AiController extends Controller
     {
         $data = $request->validate(['actual_cost_chf' => ['required', 'numeric', 'min:0', 'max:1000']]);
         $job->forceFill(['actual_cost_chf' => $data['actual_cost_chf']])->save();
+        AiLedger::actual($job, (float) $data['actual_cost_chf']);
 
         return response()->json(['actual_cost_chf' => $job->actual_cost_chf]);
     }

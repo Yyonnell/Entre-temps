@@ -7,6 +7,7 @@ use App\Ai\AiPayload;
 use App\Ai\AiProvider;
 use App\Ai\AiSettings;
 use App\Ai\ClaudeTaskProvider;
+use App\Ai\ProposalWriter;
 use App\Ai\SimulatedProvider;
 use App\Backup\ExportFormat;
 use App\Models\Acquisition;
@@ -16,12 +17,16 @@ use App\Models\AiToken;
 use App\Models\Bottle;
 use App\Models\User;
 use App\Support\RecentAuth;
+use App\Support\WriteLock;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 /**
@@ -61,34 +66,20 @@ class AiSocleTest extends TestCase
         return $this->admin()->postJson('/gestion/api/ia/jetons', ['name' => 'Tâche TEST'])->assertCreated()->json('token');
     }
 
-    /** Demande créée puis envoyée à une tâche externe simulée par un moteur qui ne fait rien. */
+    /** Déverrouillage réservé aux tests : en production, `task_unlocked` est figé à false. */
+    private function unlockTask(): void
+    {
+        Config::set('entretemps.ai.task_unlocked', true);
+        Config::set('entretemps.ai.task_fire_url', 'https://api.anthropic.com/v1/claude_code/routines/trig_01TEST/fire');
+        Config::set('entretemps.ai.task_fire_token', 'jeton-fictif-de-test');
+    }
+
+    /** Demande envoyée à la tâche externe (appel /fire simulé par Http::fake). */
     private function sentJob(): AiJob
     {
-        $this->enable();
-        $this->app->instance(SimulatedProvider::class, new class implements AiProvider
-        {
-            public function name(): string
-            {
-                return 'simule';
-            }
-
-            public function billable(): bool
-            {
-                return false;
-            }
-
-            public function estimate(AiJob $job): float
-            {
-                return 0.0;
-            }
-
-            public function unavailableReason(): ?string
-            {
-                return null;
-            }
-
-            public function dispatch(array $jobs): void {}
-        });
+        $this->enable(['provider' => 'tache_claude']);
+        $this->unlockTask();
+        Http::fake(['api.anthropic.com/*' => Http::response(['type' => 'routine_fire'], 200)]);
         $id = $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $this->bottle()->uuid, 'kind' => 'identification'])->assertCreated()->json('id');
         $this->admin()->postJson('/gestion/api/ia/envois')->assertOk()->assertJsonPath('sent', 1);
 
@@ -202,8 +193,7 @@ class AiSocleTest extends TestCase
     public function test_failed_dispatch_is_retried_a_bounded_number_of_times_without_fallback(): void
     {
         $this->enable(['provider' => 'tache_claude', 'max_attempts' => 2]);
-        Config::set('entretemps.ai.task_fire_url', 'https://api.anthropic.com/v1/claude_code/routines/trig_01TEST/fire');
-        Config::set('entretemps.ai.task_fire_token', 'jeton-fictif-de-test');
+        $this->unlockTask();
         Http::fake(['api.anthropic.com/*' => Http::response(['error' => 'x'], 500)]);
         $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $this->bottle()->uuid, 'kind' => 'identification'])->assertCreated();
 
@@ -212,16 +202,35 @@ class AiSocleTest extends TestCase
         $job = AiJob::query()->firstOrFail();
         $this->assertSame([AiJob::FAILED, 2, null], [$job->status, $job->attempts, $job->dispatched_at]);
         $this->assertSame(0, AiJob::query()->where('provider', '!=', 'tache_claude')->count());
+        // Refus certains : réservations libérées, rien ne compte dans le jour ni dans les coûts.
         $this->assertSame(0, AiBudget::jobsToday());
+        $this->assertSame(['reservation', 'release', 'reservation', 'release'], DB::table('ai_ledger')->orderBy('id')->pluck('entry')->all());
         Http::assertSentCount(2);
         Http::assertSent(fn ($r) => $r->hasHeader('anthropic-beta', ClaudeTaskProvider::BETA)
             && $r->hasHeader('Authorization', 'Bearer jeton-fictif-de-test')
             && preg_match('/^demandes: [0-9a-f-]{36}$/', $r['text']) === 1);
     }
 
+    public function test_real_engine_stays_locked_whatever_the_credentials(): void
+    {
+        $this->assertFalse(config('entretemps.ai.task_unlocked'));
+        $this->enable(['provider' => 'tache_claude']);
+        Config::set('entretemps.ai.task_fire_url', 'https://api.anthropic.com/v1/claude_code/routines/trig_01TEST/fire');
+        Config::set('entretemps.ai.task_fire_token', 'jeton-fictif-de-test');
+        Http::fake();
+        $this->admin()->getJson('/gestion/api/ia')->assertJsonPath('provider.unavailable', fn ($m) => str_contains($m, 'verrouillé'));
+        $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $this->bottle()->uuid, 'kind' => 'identification'])->assertCreated();
+        $this->admin()->postJson('/gestion/api/ia/envois')->assertUnprocessable()->assertJsonPath('errors.launch.0', fn ($m) => str_contains($m, 'verrouillé'));
+        // L'API de la tâche reste fermée elle aussi, même avec un jeton valide.
+        $this->withToken($this->token())->getJson('/api/ia/demandes')->assertForbidden();
+        Http::assertNothingSent();
+        $this->assertSame(0, DB::table('ai_ledger')->count());
+    }
+
     public function test_claude_task_is_unavailable_until_configured(): void
     {
         $this->enable(['provider' => 'tache_claude']);
+        Config::set('entretemps.ai.task_unlocked', true);
         Config::set('entretemps.ai.task_fire_url', '');
         Http::fake();
         $this->admin()->getJson('/gestion/api/ia')->assertJsonPath('provider.unavailable', fn ($m) => str_contains($m, 'non configurée'));
@@ -331,6 +340,123 @@ class AiSocleTest extends TestCase
         $this->admin()->putJson('/gestion/api/ia/reglages', ['enabled' => true] + $settings)->assertOk()->assertJsonPath('settings.enabled', true);
         Auth::forgetGuards();
         $this->getJson('/gestion/api/ia')->assertUnauthorized();
+    }
+
+    public function test_committed_costs_survive_bottle_deletion_and_queue_purge(): void
+    {
+        $this->enable(['monthly_cap_chf' => 1.0, 'job_cap_chf' => 0.5]);
+        $this->app->instance(SimulatedProvider::class, new class implements AiProvider
+        {
+            public function name(): string
+            {
+                return 'simule';
+            }
+
+            public function billable(): bool
+            {
+                return true;
+            }
+
+            public function estimate(AiJob $job): float
+            {
+                return 0.4;
+            }
+
+            public function unavailableReason(): ?string
+            {
+                return null;
+            }
+
+            public function dispatch(array $jobs): void {}
+        });
+        $bottles = Bottle::query()->whereNull('archived_at')->orderBy('id')->limit(3)->get();
+        $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $bottles[0]->uuid, 'kind' => 'identification'])->assertCreated();
+        $this->admin()->postJson('/gestion/api/ia/envois')->assertJsonPath('sent', 1);
+        $this->assertEqualsWithDelta(0.4, AiBudget::monthSpent(), 0.001);
+
+        // Suppression de la bouteille (la demande disparaît en cascade) puis purge de la file
+        // (comme une restauration) : le coût engagé reste, les plafonds aussi.
+        DB::table('bottles')->where('id', $bottles[0]->id)->delete();
+        DB::table('ai_proposals')->delete();
+        DB::table('ai_jobs')->delete();
+        $this->assertEqualsWithDelta(0.4, AiBudget::monthSpent(), 0.001);
+        $this->assertSame(1, AiBudget::jobsToday());
+        $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $bottles[1]->uuid, 'kind' => 'identification'])->assertCreated();
+        $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $bottles[2]->uuid, 'kind' => 'identification'])->assertCreated();
+        $this->admin()->postJson('/gestion/api/ia/envois')->assertJsonPath('sent', 1)->assertJsonPath('message', fn ($m) => str_contains($m, 'Plafond mensuel'));
+        $this->assertEqualsWithDelta(0.8, AiBudget::monthSpent(), 0.001);
+    }
+
+    public function test_uncertain_dispatch_keeps_the_reservation_and_is_not_retried(): void
+    {
+        $this->enable(['provider' => 'tache_claude', 'max_attempts' => 3]);
+        $this->unlockTask();
+        $calls = 0;
+        Http::fake(function () use (&$calls) {
+            $calls++;
+            throw new ConnectionException('Délai dépassé');
+        });
+        $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $this->bottle()->uuid, 'kind' => 'identification'])->assertCreated();
+        $this->admin()->postJson('/gestion/api/ia/envois')->assertOk()->assertJsonPath('sent', 0)
+            ->assertJsonPath('message', fn ($m) => str_contains($m, 'incertain'));
+        $job = AiJob::query()->firstOrFail();
+        $this->assertSame([AiJob::SENT, 1], [$job->status, $job->attempts]);
+        $this->assertNotNull($job->dispatched_at);
+        $this->assertSame(['reservation'], DB::table('ai_ledger')->pluck('entry')->all());
+        $this->assertSame(1, AiBudget::jobsToday());
+        // Pas de nouvel essai automatique : la demande n'est plus en file.
+        $this->admin()->postJson('/gestion/api/ia/envois')->assertJsonPath('sent', 0)->assertJsonPath('left', 0);
+        $this->assertSame(1, $calls);
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/annulation")->assertOk();
+        $this->assertSame(1, AiBudget::jobsToday());
+    }
+
+    public function test_task_cannot_read_simulated_jobs_nor_write_late_or_concurrently(): void
+    {
+        $job = $this->sentJob();
+        $token = $this->token();
+        $ok = ['field' => 'description', 'value' => 'Texte.', 'source_label' => 'Producteur', 'confidence' => 0.5];
+        $post = fn () => $this->withToken($token)->postJson("/api/ia/demandes/{$job->uuid}/propositions", ['proposals' => [$ok]]);
+
+        // Écriture pendant une restauration (verrou des écritures détenu ailleurs) : 503, rien n'est écrit.
+        Config::set('entretemps.write_lock_wait', 0);
+        Config::set('database.connections.concurrente', config('database.connections.'.DB::getDefaultConnection()));
+        $other = DB::connection('concurrente');
+        $this->assertSame(1, (int) $other->selectOne('SELECT GET_LOCK(?, 0) AS ok', [WriteLock::NAME])->ok);
+        try {
+            $post()->assertStatus(503);
+        } finally {
+            $other->selectOne('SELECT RELEASE_LOCK(?) AS ok', [WriteLock::NAME]);
+            $other->disconnect();
+        }
+        $this->assertSame(0, AiProposal::query()->count());
+
+        // Objet chargé avant une annulation : l'état est revérifié sous verrou de ligne.
+        $stale = AiJob::query()->findOrFail($job->id);
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/annulation")->assertOk();
+        try {
+            app(ProposalWriter::class)->store($stale, [$ok], ClaudeTaskProvider::NAME);
+            $this->fail('Proposition tardive acceptée.');
+        } catch (ValidationException) {
+        }
+        try {
+            app(ProposalWriter::class)->finish($stale, null, null, ClaudeTaskProvider::NAME);
+            $this->fail('État terminal écrasé.');
+        } catch (ValidationException) {
+        }
+        $this->assertSame(AiJob::CANCELLED, $job->fresh()->status);
+        $post()->assertNotFound();
+
+        // Les demandes du moteur simulé ne sont jamais exposées à la tâche externe.
+        DB::table('ai_jobs')->where('id', $job->id)->update(['status' => AiJob::SENT, 'provider' => 'simule']);
+        $this->withToken($token)->getJson('/api/ia/demandes')->assertOk()->assertJsonCount(0, 'jobs');
+        $this->withToken($token)->getJson("/api/ia/demandes/{$job->uuid}")->assertNotFound();
+        $this->withToken($token)->get("/api/ia/demandes/{$job->uuid}/photo")->assertNotFound();
+        $post()->assertNotFound();
+
+        // Moteur changé dans les réglages : l'API se ferme.
+        AiSettings::put(['provider' => 'simule']);
+        $this->withToken($token)->getJson('/api/ia/demandes')->assertForbidden();
     }
 
     public function test_restore_purges_ai_queue_and_export_excludes_it(): void

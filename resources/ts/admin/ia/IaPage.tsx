@@ -40,7 +40,7 @@ interface Job {
 interface State {
   settings: Settings;
   provider: { name: string; billable: boolean; unavailable: string | null };
-  usage: { month_spent_chf: number; month_estimated_chf: number; month_actual_chf: number; monthly_cap_chf: number; alert: boolean; jobs_today: number; daily_jobs: number };
+  usage: { month_spent_chf: number; month_estimated_chf: number; monthly_cap_chf: number; alert: boolean; jobs_today: number; daily_jobs: number };
   tokens: { id: number; name: string; last_used_at: string | null; created_at: string }[];
   jobs: Job[];
 }
@@ -63,7 +63,7 @@ const FIELDS: Record<string, string> = {
 };
 const PROVIDERS: Record<Settings['provider'], string> = {
   simule: 'Moteur simulé (aucune IA, aucun coût)',
-  tache_claude: 'Tâche Claude Code (abonnement, sans facture)',
+  tache_claude: 'Tâche Claude Code (verrouillée jusqu’à votre validation)',
 };
 
 /** Plus › IA (lot 2a) : interrupteur, moteur, plafonds de coût, jeton de la tâche, file des demandes et propositions. */
@@ -155,7 +155,7 @@ export function IaPage() {
       <div className="plus-block">
         <h2>Coûts du mois</h2>
         <p>
-          Engagé : <strong>{chf(state.usage.month_spent_chf)}</strong> (estimé {chf(state.usage.month_estimated_chf)}, réel saisi {chf(state.usage.month_actual_chf)}) ·
+          Engagé : <strong>{chf(state.usage.month_spent_chf)}</strong> (dont estimé {chf(state.usage.month_estimated_chf)}, le reste ajusté aux coûts réels saisis) ·
           plafond {chf(state.usage.monthly_cap_chf)} · demandes envoyées aujourd’hui {state.usage.jobs_today} / {state.usage.daily_jobs}
         </p>
         {state.usage.alert && <p role="alert">Seuil d’alerte atteint : aucun envoi facturable au-delà du plafond.</p>}

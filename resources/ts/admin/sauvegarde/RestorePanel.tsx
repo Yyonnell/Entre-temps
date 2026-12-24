@@ -15,6 +15,7 @@ interface Preview {
   files: number;
   skipped: number;
   currentMissing: number;
+  aiPurge?: { jobs: number; proposals: number };
   token: string;
   tables: { table: string; label: string; current: number; restored: number }[];
 }
@@ -252,6 +253,12 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
                   <p className="warnings" role="alert">
                     {preview.currentMissing} photo(s) de la collection actuelle sont absentes de l’hébergement : la sauvegarde préalable serait
                     incomplète et le retour arrière ne serait pas garanti. Restauration impossible.
+                  </p>
+                )}
+                {preview.aiPurge && (preview.aiPurge.jobs > 0 || preview.aiPurge.proposals > 0) && (
+                  <p className="warnings">
+                    Saisie assistée : {preview.aiPurge.jobs} demande(s) en cours et {preview.aiPurge.proposals} proposition(s) non appliquée(s) seront supprimées,
+                    car elles concernent la collection remplacée. Le registre des coûts est conservé.
                   </p>
                 )}
                 <div className="restore-table-wrap">

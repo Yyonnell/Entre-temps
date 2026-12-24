@@ -34,6 +34,23 @@ Date : 25.12.2026. Statut : proposé, en revue ChatGPT. Le cadre est l'accord de
    - Une restauration vide `ai_jobs` et `ai_proposals`, qui décrivent l'état remplacé (`ExportFormat::PURGED_ON_RESTORE`).
    - Le jeton est conservé, comme le compte administrateur.
 
+## Corrections de la revue ChatGPT 1/2
+
+1. **Moteur réel verrouillé.** `ClaudeTaskProvider` est indisponible tant que `entretemps.ai.task_unlocked` est faux. Cette valeur est figée dans `config/entretemps.php` : ni `.env`, ni base, ni restauration ne la changent, et les identifiants ne suffisent pas. Seule une PR revue peut la lever, après validation explicite de Lionel des conditions d'usage et de l'absence de surcoût.
+   - L'API `/api/ia/*` reste fermée (403) tant que le moteur est verrouillé.
+   - Aucun appel réel n'a lieu en 2a.
+2. **Plafonds durables.**
+   - Le coût engagé vient du registre `ai_ledger`, tenu en ajout seul. Il n'a pas de clé étrangère, est exclu de l'export et n'est pas vidé à la restauration.
+   - La borne de coût est réservée avant l'appel, sous le verrou des écritures. Elle n'est libérée qu'après un **refus certain** (`DispatchRefused`, réponse reçue).
+   - Un délai dépassé ou une connexion coupée est une erreur incertaine : la réservation est maintenue et la demande reste « envoyée », sans nouvel essai automatique. Lionel peut l'annuler.
+   - Les envois du jour sont comptés dans le registre.
+   - Aucun moteur payant n'est prévu tant qu'une borne de coût garantie n'existe pas.
+3. **Concurrence et portée.**
+   - Les écritures de `/api/ia/*` passent par `serialize.writes` avant le contrôle du jeton. Jeton, activation et moteur sont donc revérifiés sous le verrou des écritures, ce qui les sérialise avec la restauration, la révocation, la désactivation et l'annulation.
+   - `ProposalWriter` et l'annulation revérifient l'état sous verrou de ligne (`lockForUpdate`).
+   - L'API n'expose que les demandes du moteur externe, et seulement si c'est le moteur choisi. Les demandes simulées ne sont jamais exposées.
+4. **Restauration.** L'aperçu indique combien de demandes en cours et de propositions non appliquées seront supprimées.
+
 ## Reporté
 
 - **2b :** capture photo (HEIC si prévu), brouillons, consigne versionnée de la tâche, revue côte à côte, application champ par champ, doublons, visuel détouré déposé par la tâche avec contrôle automatique.
