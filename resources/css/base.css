@@ -452,7 +452,10 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .restore-steps ul { margin: 0; padding-left: 18px; }
 .restore-steps form { display: grid; gap: 8px; }
 .restore-last { margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
-.restore-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.restore-table-wrap { max-width: 100%; overflow-x: auto; }
+.restore-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.restore-table col, .restore-table th:not(:first-child), .restore-table td { width: 26%; }
+.restore-table th[scope="row"] { overflow-wrap: anywhere; }
 .restore-table th, .restore-table td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right; }
 .restore-table th[scope="row"], .restore-table thead th:first-child { text-align: left; font-weight: normal; }
 .restore-table tr.differs td:last-child { color: var(--gold); font-weight: 600; }

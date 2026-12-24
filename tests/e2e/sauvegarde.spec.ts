@@ -74,8 +74,14 @@ test('restaurer une sauvegarde puis revenir en arrière', async ({ page, isMobil
     await expect(go).toBeDisabled();
     await preview.getByLabel(/Pour confirmer/).fill('RESTAURER');
     await page.screenshot({ path: `storage/e2e-results/restauration-${test.info().project.name}.png`, fullPage: true });
+    // Débordement horizontal : la liste des éléments fautifs figure dans le message d'échec.
+    const wide = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('section.restore *'))
+        .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
+        .map((el) => `${el.tagName.toLowerCase()}.${el.className}:${Math.round(el.getBoundingClientRect().right - window.innerWidth)}`),
+    );
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    expect(overflow).toBeLessThanOrEqual(1);
+    expect(overflow, wide.join(', ')).toBeLessThanOrEqual(1);
     // Rien ne déborde du bloc « Restaurer » (tableau, textes, bouton), même sur téléphone.
     const spill = await restore.evaluate((block) => {
       const edge = block.getBoundingClientRect().right;

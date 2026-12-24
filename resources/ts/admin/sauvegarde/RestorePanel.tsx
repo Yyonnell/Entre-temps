@@ -236,12 +236,13 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
                 {!preview.complete && (
                   <p className="warnings">Sauvegarde INCOMPLÈTE : {preview.missing} photo(s) manquaient déjà lors de l’export.</p>
                 )}
+                <div className="restore-table-wrap">
                 <table className="restore-table">
                   <thead>
                     <tr>
                       <th scope="col">Données</th>
-                      <th scope="col">Actuellement</th>
-                      <th scope="col">Après restauration</th>
+                      <th scope="col">Actuel</th>
+                      <th scope="col">Après</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -254,6 +255,7 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
                     ))}
                   </tbody>
                 </table>
+                </div>
                 <ul className="muted small">
                   <li>Les données actuelles seront remplacées ; celles créées depuis la sauvegarde seront retirées de la collection.</li>
                   <li>Avant tout changement : sauvegarde de la base, puis sauvegarde préalable complète (même mot de passe) pour revenir en arrière.</li>
