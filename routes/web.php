@@ -45,7 +45,8 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
 
-    Route::prefix('api')->middleware('no-store')->group(function () {
+    // Écritures sérialisées avec la restauration (décision 0016) : rien ne s'intercale pendant un remplacement.
+    Route::prefix('api')->middleware(['no-store', 'serialize.writes'])->group(function () {
         // Collection (sous-lot 1b-B). Toutes les routes : administrateur avec TOTP confirmé.
         Route::prefix('collection')->group(function () {
             Route::get('meta', [ReferenceController::class, 'meta']);

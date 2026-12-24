@@ -45,9 +45,9 @@ class Restorer
      *
      * @return array{created_at: string, complete: bool, tables: list<array{table: string, rows: int, ok: bool}>, files: int, skipped: int, missing: list<string>}
      */
-    public function replace(string $path, string $password): array
+    public function replace(string $path, string $password, bool $requireComplete = false): array
     {
-        return $this->run($path, $password, true);
+        return $this->run($path, $password, true, $requireComplete);
     }
 
     /**
@@ -88,11 +88,14 @@ class Restorer
     }
 
     /** @return array{created_at: string, complete: bool, tables: list<array{table: string, rows: int, ok: bool}>, files: int, skipped: int, missing: list<string>} */
-    private function run(string $path, string $password, bool $replace): array
+    private function run(string $path, string $password, bool $replace, bool $requireComplete = false): array
     {
         $reader = new ExportReader($path, $password);
         try {
             $m = $reader->manifest;
+            if ($requireComplete && (! ($m['complete'] ?? true) || $m['missing_files'] !== [])) {
+                throw new RuntimeException('Sauvegarde incomplète ('.count($m['missing_files']).' photo(s) manquaient dès l’export) : elle ne peut pas remplacer la collection.');
+            }
             $this->checkRoot();
             $this->checkSchema($m);
             if (! $replace) {

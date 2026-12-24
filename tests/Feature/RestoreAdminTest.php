@@ -8,6 +8,7 @@ use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\CardAccess;
 use App\Support\RecentAuth;
+use App\Support\WriteLock;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -15,6 +16,7 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 use ZipArchive;
@@ -72,6 +74,17 @@ class RestoreAdminTest extends TestCase
         return $this->actingAs($this->admin)->withSession($session);
     }
 
+    /** Contrôle puis application, comme l'écran : le jeton d'aperçu accompagne la confirmation. */
+    private function restore(string $source, string $id, array $extra = []): TestResponse
+    {
+        $token = $this->admin()->postJson('/gestion/api/restaurations/analyse', ['source' => $source, 'id' => $id, 'password' => self::PASSWORD])
+            ->assertOk()->json('preview.token');
+
+        return $this->admin()->postJson('/gestion/api/restaurations', $extra + [
+            'source' => $source, 'id' => $id, 'password' => self::PASSWORD, 'confirmation' => 'RESTAURER', 'preview' => $token,
+        ]);
+    }
+
     /** @return array<string, int> */
     private function counts(): array
     {
@@ -110,9 +123,7 @@ class RestoreAdminTest extends TestCase
         DB::table('owner_ratings')->where('id', DB::table('owner_ratings')->min('id'))->delete();
         $changed = DB::table('bottles')->orderBy('id')->pluck('name')->all();
 
-        $r = $this->admin()->postJson('/gestion/api/restaurations', [
-            'source' => 'export', 'id' => $name, 'password' => self::PASSWORD, 'confirmation' => 'RESTAURER',
-        ])->assertOk();
+        $r = $this->restore('export', $name)->assertOk();
 
         $this->assertSame($exported, DB::table('bottles')->orderBy('id')->pluck('name')->all());
         $this->assertSame($ratings, DB::table('owner_ratings')->count());
@@ -131,9 +142,7 @@ class RestoreAdminTest extends TestCase
         $this->assertSame('restore.applied', AuditLog::query()->latest('id')->value('action'));
 
         // Retour arrière : la sauvegarde préalable remet l'état d'avant la restauration.
-        $this->admin()->postJson('/gestion/api/restaurations', [
-            'source' => 'export', 'id' => $snapshot, 'password' => self::PASSWORD, 'confirmation' => 'RESTAURER',
-        ])->assertOk();
+        $this->restore('export', $snapshot)->assertOk();
         $this->assertSame($changed, DB::table('bottles')->orderBy('id')->pluck('name')->all());
         $this->assertSame($ratings - 1, DB::table('owner_ratings')->count());
         $this->assertSame(1, DB::table('users')->count());
@@ -160,12 +169,17 @@ class RestoreAdminTest extends TestCase
         $before = $this->counts();
         $apply = fn (array $b) => $this->admin()->postJson('/gestion/api/restaurations', $b + ['source' => 'export', 'id' => $name, 'password' => self::PASSWORD, 'confirmation' => 'RESTAURER']);
 
-        $apply(['password' => 'mauvais-mot-de-passe'])->assertUnprocessable();
         $analyse = fn (array $b) => $this->admin()->postJson('/gestion/api/restaurations/analyse', $b + ['source' => 'export', 'password' => self::PASSWORD]);
         foreach (['../secret.zip', 'entretemps-export-1.zip', 'secret.txt'] as $bad) {
             $analyse(['id' => $bad])->assertUnprocessable();
         }
         $analyse(['source' => 'upload', 'id' => str_repeat('a', 32)])->assertUnprocessable();
+        $analyse(['id' => $name, 'password' => 'mauvais-mot-de-passe'])->assertUnprocessable();
+        $token = $analyse(['id' => $name])->assertOk()->json('preview.token');
+        $exports = count(glob(Exporter::directory().'/*.zip') ?: []);
+        $apply(['password' => 'mauvais-mot-de-passe', 'preview' => $token])->assertUnprocessable()
+            ->assertJsonPath('errors.password.0', fn ($m) => str_contains($m, 'Mot de passe incorrect') && str_contains($m, 'Rien n’a été modifié'));
+        $this->assertCount($exports, glob(Exporter::directory().'/*.zip') ?: [], 'aucune sauvegarde préalable avec un mauvais mot de passe');
 
         // Archive altérée (une photo modifiée) : refusée à l'aperçu comme à l'application.
         $zip = new ZipArchive;
@@ -177,7 +191,9 @@ class RestoreAdminTest extends TestCase
         $zip->setEncryptionName($photo, ZipArchive::EM_AES_256, self::PASSWORD);
         $zip->close();
         $analyse(['id' => $name])->assertUnprocessable()->assertJsonPath('errors.password.0', fn ($m) => str_contains($m, 'altéré'));
-        $apply([])->assertUnprocessable()->assertJsonPath('errors.password.0', fn ($m) => str_contains($m, 'Rien n’a été modifié'));
+        // L'aperçu obtenu avant l'altération est périmé : l'archive n'est plus celle qui a été contrôlée.
+        $apply(['preview' => $token])->assertStatus(409)->assertJsonPath('error', 'stale_preview');
+        $apply([])->assertUnprocessable()->assertJsonValidationErrors('preview');
 
         $this->assertSame($before, $this->counts());
         $this->assertSame(1, DB::table('bottles')->where('name', 'État actuel')->count());
@@ -195,9 +211,7 @@ class RestoreAdminTest extends TestCase
         $stored = $this->tmp.'/storage/app/private/restaurations/'.$token.'.zip';
         $this->assertSame(0600, fileperms($stored) & 0777);
 
-        $this->admin(false)->postJson('/gestion/api/restaurations/analyse', ['source' => 'upload', 'id' => $token, 'password' => self::PASSWORD])->assertOk();
-        $this->admin()->postJson('/gestion/api/restaurations', ['source' => 'upload', 'id' => $token, 'password' => self::PASSWORD, 'confirmation' => 'RESTAURER'])
-            ->assertOk()->assertJsonPath('last.source', 'archive téléversée');
+        $this->restore('upload', $token)->assertOk()->assertJsonPath('last.source', 'archive téléversée');
         $this->assertSame(0, DB::table('bottles')->where('name', 'Avant téléversement')->count());
         $this->assertFileDoesNotExist($stored);
     }
@@ -217,6 +231,148 @@ class RestoreAdminTest extends TestCase
             ->assertCreated()->json('token');
         $this->admin(false)->postJson('/gestion/api/restaurations/analyse', ['source' => 'upload', 'id' => $token, 'password' => self::PASSWORD])
             ->assertUnprocessable()->assertJsonPath('errors.password.0', fn ($m) => str_contains($m, 'import ETIF'));
+    }
+
+    /**
+     * Réécrit l'archive : manifeste modifié, entrées ajoutées (chiffrées ou non) ou retirées.
+     *
+     * @param  callable(array<string, mixed>): array<string, mixed>  $manifest
+     * @param  array<string, string>  $add
+     * @param  list<string>  $remove
+     */
+    private function tamper(string $name, callable $manifest, array $add = [], array $remove = [], bool $encrypt = true): void
+    {
+        $zip = new ZipArchive;
+        $zip->open(Exporter::directory().'/'.$name);
+        $zip->setPassword(self::PASSWORD);
+        foreach ($remove as $entry) {
+            if (str_ends_with($entry, '*')) {
+                // Préfixe : toutes les entrées qui commencent ainsi.
+                foreach (range($zip->numFiles - 1, 0) as $i) {
+                    if (str_starts_with((string) $zip->getNameIndex($i), rtrim($entry, '*'))) {
+                        $zip->deleteIndex($i);
+                    }
+                }
+            } else {
+                $zip->deleteName($entry);
+            }
+        }
+        $add['manifeste.json'] = json_encode($manifest(json_decode((string) $zip->getFromName('manifeste.json'), true)));
+        foreach ($add as $entry => $content) {
+            $zip->addFromString($entry, $content);
+            $encrypted = $encrypt || $entry === 'manifeste.json';
+            $zip->setEncryptionName($entry, $encrypted ? ZipArchive::EM_AES_256 : ZipArchive::EM_NONE, $encrypted ? self::PASSWORD : null);
+        }
+        $zip->close();
+    }
+
+    /** @return array<string, array{0: callable(self, string): void, 1: string}> */
+    public static function forgedArchives(): array
+    {
+        return [
+            'table obligatoire omise' => [fn (self $t, string $n) => $t->tamper($n, function ($m) {
+                unset($m['tables']['owner_ratings']);
+
+                return $m;
+            }, [], ['base/owner_ratings.json']), 'table(s) absente(s)'],
+            'fichier hors des dossiers autorisés' => [fn (self $t, string $n) => $t->tamper($n, function ($m) {
+                $m['files'][] = ['path' => 'exports/piege.zip', 'sha256' => hash('sha256', 'x'), 'bytes' => 1];
+
+                return $m;
+            }, ['fichiers/exports/piege.zip' => 'x']), 'Chemin de fichier refusé'],
+            'chemin non canonique' => [fn (self $t, string $n) => $t->tamper($n, function ($m) {
+                $m['files'][] = ['path' => 'media/./piege.webp', 'sha256' => hash('sha256', 'x'), 'bytes' => 1];
+
+                return $m;
+            }, ['fichiers/media/./piege.webp' => 'x']), 'Chemin de fichier refusé'],
+            'fichier déclaré deux fois' => [fn (self $t, string $n) => $t->tamper($n, function ($m) {
+                $m['files'][] = $m['files'][0];
+
+                return $m;
+            }), 'deux fois'],
+            'entrée inattendue' => [fn (self $t, string $n) => $t->tamper($n, fn ($m) => $m, ['base/secrets.json' => '[]']), 'Entrée inattendue'],
+            'entrée non chiffrée' => [fn (self $t, string $n) => $t->tamper($n, fn ($m) => $m, ['tableur/collection.csv' => 'a;b'], [], false), 'non chiffrée'],
+            'photo référencée absente' => [fn (self $t, string $n) => $t->tamper($n, function ($m) {
+                $m['files'] = array_values(array_filter($m['files'], fn ($f) => ! str_starts_with($f['path'], 'media/')));
+
+                return $m;
+            }, [], ['fichiers/media/*']), 'Photo référencée mais absente'],
+        ];
+    }
+
+    #[DataProvider('forgedArchives')]
+    public function test_forged_archive_is_refused_before_any_change(callable $forge, string $expected): void
+    {
+        $name = $this->exportName();
+        $before = $this->counts();
+        $forge($this, $name);
+        $this->admin()->postJson('/gestion/api/restaurations/analyse', ['source' => 'export', 'id' => $name, 'password' => self::PASSWORD])
+            ->assertUnprocessable()->assertJsonPath('errors.password.0', fn ($m) => str_contains($m, $expected));
+        $this->assertSame($before, $this->counts());
+        $this->assertSame([], $this->safety->backups);
+    }
+
+    public function test_incomplete_current_collection_or_source_is_refused_without_writing(): void
+    {
+        $name = $this->exportName();
+        DB::table('bottles')->where('id', DB::table('bottles')->min('id'))->update(['name' => 'État actuel']);
+        $before = $this->counts();
+
+        // Photo actuelle manquante : la sauvegarde préalable serait incomplète.
+        $lost = $this->tmp.'/storage/app/private/'.DB::table('media')->value('path');
+        $bytes = (string) file_get_contents($lost);
+        unlink($lost);
+        $exports = glob(Exporter::directory().'/*.zip') ?: [];
+        $this->restore('export', $name)->assertUnprocessable()->assertJsonPath('errors.password.0', fn ($m) => str_contains($m, 'sauvegarde préalable serait incomplète'));
+        $this->assertSame($exports, glob(Exporter::directory().'/*.zip') ?: []);
+        $this->assertSame($before, $this->counts());
+        $this->assertSame(1, DB::table('bottles')->where('name', 'État actuel')->count());
+
+        // Source incomplète (photo manquante dès l'export) : refusée elle aussi.
+        $incomplete = basename((new Exporter)->create(self::PASSWORD, null, true)['path']);
+        file_put_contents($lost, $bytes);
+        $this->restore('export', $incomplete)->assertUnprocessable()->assertJsonPath('errors.password.0', fn ($m) => str_contains($m, 'Sauvegarde incomplète'));
+        $this->assertSame(1, DB::table('bottles')->where('name', 'État actuel')->count());
+    }
+
+    public function test_preview_is_bound_to_the_source_and_the_collection_state(): void
+    {
+        $name = $this->exportName();
+        $token = $this->admin()->postJson('/gestion/api/restaurations/analyse', ['source' => 'export', 'id' => $name, 'password' => self::PASSWORD])->json('preview.token');
+        $body = ['source' => 'export', 'id' => $name, 'password' => self::PASSWORD, 'confirmation' => 'RESTAURER'];
+
+        // La collection change après l'aperçu (autre onglet, photo, archivage…) : aperçu périmé.
+        DB::table('bottles')->where('id', DB::table('bottles')->min('id'))->update(['name' => 'Modifiée après l’aperçu', 'updated_at' => now()->addMinute()]);
+        $this->admin()->postJson('/gestion/api/restaurations', $body + ['preview' => $token])->assertStatus(409)->assertJsonPath('error', 'stale_preview');
+        // Jeton falsifié, ou d'une autre sauvegarde.
+        $this->admin()->postJson('/gestion/api/restaurations', $body + ['preview' => time().'.'.str_repeat('0', 64)])->assertStatus(409);
+        $other = $this->exportName();
+        $otherToken = $this->admin()->postJson('/gestion/api/restaurations/analyse', ['source' => 'export', 'id' => $other, 'password' => self::PASSWORD])->json('preview.token');
+        $this->admin()->postJson('/gestion/api/restaurations', $body + ['preview' => $otherToken])->assertStatus(409);
+        $this->assertSame(1, DB::table('bottles')->where('name', 'Modifiée après l’aperçu')->count());
+        $this->assertSame([], $this->safety->backups);
+    }
+
+    public function test_admin_writes_wait_for_a_restore_and_never_interleave(): void
+    {
+        Config::set('entretemps.write_lock_wait', 0);
+        $name = $this->exportName();
+        Config::set('database.connections.concurrente', config('database.connections.'.DB::getDefaultConnection()));
+        $other = DB::connection('concurrente');
+        // Une restauration en cours (autre requête) détient le verrou des écritures.
+        $this->assertSame(1, (int) $other->selectOne('SELECT GET_LOCK(?, 0) AS ok', [WriteLock::NAME])->ok);
+        try {
+            $this->admin()->postJson('/gestion/api/collection/bottles', ['name' => 'Saisie pendant la restauration'])
+                ->assertStatus(503)->assertJsonPath('error', 'restore_in_progress');
+            $this->assertSame(0, DB::table('bottles')->where('name', 'Saisie pendant la restauration')->count());
+            $this->restore('export', $name)->assertUnprocessable()->assertJsonPath('errors.password.0', fn ($m) => str_contains($m, 'autre opération est en cours'));
+            $this->assertSame([], $this->safety->backups);
+        } finally {
+            $other->selectOne('SELECT RELEASE_LOCK(?) AS ok', [WriteLock::NAME]);
+            $other->disconnect();
+        }
+        // Verrou libéré : les écritures reprennent (refus de validation, mais plus de 503).
+        $this->admin()->postJson('/gestion/api/collection/bottles', [])->assertUnprocessable();
     }
 
     /** @return list<array{0: string, 1: string}> */

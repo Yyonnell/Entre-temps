@@ -16,6 +16,8 @@ return [
     'import_max_bytes' => (int) env('IMPORT_MAX_BYTES', 600 * 1024 * 1024),
     // Restauration depuis l'administration : taille maximale d'une sauvegarde téléversée.
     'restore_max_bytes' => (int) env('RESTORE_MAX_BYTES', 2048 * 1024 * 1024),
+    // Attente maximale d'une écriture de l'administration pendant une restauration (secondes).
+    'write_lock_wait' => (int) env('WRITE_LOCK_WAIT', 10),
     'import_revert_days' => (int) env('IMPORT_REVERT_DAYS', 90),
 
     // Conservation du journal de sécurité (audit_log), en jours ; purge automatique quotidienne.

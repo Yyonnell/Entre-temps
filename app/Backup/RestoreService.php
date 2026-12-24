@@ -4,6 +4,7 @@ namespace App\Backup;
 
 use App\Import\ImportSafety;
 use App\Models\AuditLog;
+use App\Support\WriteLock;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -17,6 +18,8 @@ use RuntimeException;
  *    listée dans les exports : c'est elle qui permet le retour arrière) ;
  * 3. remplacement contrôlé (Restorer::replace) : tout est vérifié avant, une transaction,
  *    contrôle des empreintes après ; le moindre écart annule tout.
+ * Le tout sous le verrou des écritures (WriteLock) et seulement avec un jeton d'aperçu encore
+ * valide : la source et la collection doivent être celles qui ont été contrôlées.
  */
 class RestoreService
 {
@@ -67,44 +70,143 @@ class RestoreService
         return $token;
     }
 
-    /** @return array<string, mixed> */
-    public function analyse(string $path, string $password): array
+    /** Validité d'un aperçu : au-delà, il faut contrôler à nouveau. */
+    public const PREVIEW_TTL = 900;
+
+    /**
+     * Contrôle complet sans écriture, et jeton d'aperçu lié à la source exacte (empreinte du
+     * fichier) et à l'état de la collection : toute modification de l'une ou de l'autre le périme.
+     *
+     * @return array<string, mixed>
+     */
+    public function analyse(string $source, string $id, string $path, string $password): array
     {
-        return (new Restorer(DB::connection()))->analyse($path, $password);
+        $preview = (new Restorer(DB::connection()))->analyse($path, $password);
+        $preview['currentMissing'] = count($this->currentMissing());
+        $preview['token'] = $this->token($source, $id, $path, time());
+
+        return $preview;
     }
 
     /**
      * @return array{snapshot: string, report: array<string, mixed>}
+     *
+     * @throws RestoreRefused rien n'a été modifié
+     * @throws StalePreview la source ou la collection a changé depuis l'aperçu
      */
-    public function apply(string $path, string $password, string $label): array
+    public function apply(string $source, string $id, string $path, string $password, string $token, string $label): array
     {
         @set_time_limit(1800);
-        $result = $this->safety->run('avant-restauration', function () use ($path, $password) {
-            // Sauvegarde préalable de l'état actuel : même mot de passe, photos absentes signalées.
-            $snapshot = (new Exporter)->create($password, null, true);
+        // Aucune écriture de l'administration ne peut s'intercaler jusqu'à la fin du remplacement.
+        if (! WriteLock::acquire()) {
+            throw new RestoreRefused('Une autre opération est en cours : réessayez dans un instant.');
+        }
+        try {
+            $this->checkToken($source, $id, $path, $token);
+            // Mot de passe vérifié sur la source avant la sauvegarde préalable (chiffrée avec lui).
             try {
-                $report = (new Restorer(DB::connection()))->replace($path, $password);
+                (new ExportReader($path, $password))->close();
             } catch (\Throwable $e) {
-                AuditLog::record('restore.failed', null, ['snapshot' => basename($snapshot['path']), 'error' => mb_substr($e->getMessage(), 0, 300)]);
-                throw $e;
+                throw new RestoreRefused($e->getMessage(), 0, $e);
             }
+            try {
+                $result = $this->safety->run('avant-restauration', function () use ($path, $password) {
+                    // Sauvegarde préalable COMPLÈTE de l'état actuel, avec le même mot de passe : sans elle, rien n'est fait.
+                    try {
+                        $snapshot = (new Exporter)->create($password, null, false);
+                    } catch (IncompleteExport $e) {
+                        throw new RestoreRefused(count($e->missing).' photo(s) de la collection actuelle sont absentes de l’hébergement : la sauvegarde préalable serait incomplète, le retour arrière ne serait pas garanti. Restauration refusée.');
+                    }
+                    try {
+                        $report = (new Restorer(DB::connection()))->replace($path, $password, requireComplete: true);
+                    } catch (\Throwable $e) {
+                        $this->quietly(fn () => AuditLog::record('restore.failed', null, ['snapshot' => basename($snapshot['path']), 'error' => mb_substr($e->getMessage(), 0, 300)]));
+                        throw $e;
+                    }
 
-            return ['snapshot' => basename($snapshot['path']), 'report' => $report];
-        });
+                    return ['snapshot' => basename($snapshot['path']), 'report' => $report];
+                });
+            } catch (RestoreRefused|StalePreview $e) {
+                throw $e;
+            } catch (\Throwable $e) {
+                // Avant le commit : la transaction a tout annulé, les fichiers copiés ont été retirés.
+                throw new RestoreRefused($e->getMessage(), 0, $e);
+            }
+        } finally {
+            WriteLock::release();
+        }
 
-        // Le journal restauré est celui de la sauvegarde : l'opération y est inscrite ensuite.
-        AuditLog::record('restore.applied', null, [
+        // Après le commit : ces étapes ne doivent jamais faire croire à un échec de la restauration.
+        $this->quietly(fn () => AuditLog::record('restore.applied', null, [
             'source' => $label,
             'created_at' => $result['report']['created_at'],
             'snapshot' => $result['snapshot'],
             'files' => $result['report']['files'],
             'complete' => $result['report']['complete'],
-        ]);
+        ]));
         if (str_starts_with($path, self::uploadDirectory().'/')) {
-            @unlink($path);
+            $this->quietly(fn () => unlink($path));
         }
 
         return $result;
+    }
+
+    private function quietly(callable $step): void
+    {
+        try {
+            $step();
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    /** Photos référencées par la collection actuelle mais absentes du disque. @return list<string> */
+    private function currentMissing(): array
+    {
+        $root = storage_path('app/private');
+
+        return DB::table('media')->distinct()->pluck('path')
+            ->map(fn ($p) => ltrim((string) $p, '/'))
+            ->filter(fn (string $p) => $p !== '' && ! is_file($root.'/'.$p))
+            ->values()->all();
+    }
+
+    /** Empreinte de l'état de la collection : nombre de lignes, plus grand identifiant, dernière modification. */
+    private function state(): string
+    {
+        $schema = DB::connection()->getSchemaBuilder();
+        $parts = [];
+        foreach (ExportFormat::TABLES as $table) {
+            if (! $schema->hasTable($table)) {
+                continue;
+            }
+            $columns = $schema->getColumnListing($table);
+            $select = ['COUNT(*) AS n'];
+            if (in_array('id', $columns, true)) {
+                $select[] = 'MAX(id) AS i';
+            }
+            if (in_array('updated_at', $columns, true)) {
+                $select[] = 'MAX(updated_at) AS u';
+            }
+            $parts[$table] = (array) DB::table($table)->selectRaw(implode(', ', $select))->first();
+        }
+
+        return hash('sha256', json_encode($parts, JSON_THROW_ON_ERROR));
+    }
+
+    private function token(string $source, string $id, string $path, int $at): string
+    {
+        $mac = hash_hmac('sha256', implode('|', [$at, $source, $id, hash_file('sha256', $path), $this->state()]), (string) config('app.key'));
+
+        return $at.'.'.$mac;
+    }
+
+    private function checkToken(string $source, string $id, string $path, string $token): void
+    {
+        [$at] = explode('.', $token, 2) + [''];
+        if (! ctype_digit($at) || time() - (int) $at > self::PREVIEW_TTL || ! hash_equals($this->token($source, $id, $path, (int) $at), $token)) {
+            throw new StalePreview('La sauvegarde ou la collection a changé depuis le contrôle, ou le contrôle date de plus de 15 minutes : contrôlez à nouveau avant de restaurer.');
+        }
     }
 
     /** Dernière restauration (journal) : sauvegarde préalable à proposer pour un retour arrière. */

@@ -12,7 +12,11 @@
 4. **Confirmation renforcée** : mot de passe + code TOTP récents (une passkey seule ne suffit pas), saisie de « RESTAURER », mot de passe de la sauvegarde ; limites de fréquence distinctes pour le contrôle et l'application.
 5. **Application** : verrou des imports et sauvegarde SQL vérifiée (`ImportSafety`), puis **sauvegarde préalable complète** de l'état actuel (export chiffré avec le même mot de passe, listé parmi les exports), puis remplacement dans une transaction et contrôle des empreintes après écriture ; le moindre écart annule tout. Aucun fichier existant n'est supprimé ni écrasé.
 6. **Retour arrière** : l'écran propose « Revenir à l'état d'avant cette restauration », qui restaure la sauvegarde préalable par le même parcours (avec sa propre sauvegarde préalable).
-7. Journal : `restore.uploaded`, `restore.refused`, `restore.failed`, `restore.applied` (source, date de la sauvegarde, sauvegarde préalable). Le journal restauré est celui de la sauvegarde ; le journal d'avant reste dans la sauvegarde préalable.
+7. **Après la revue ChatGPT du 24.12 (cycle 1)** :
+   - *Intégrité de l'archive* : les 23 tables de la version 1 sont obligatoires (`ExportFormat::REQUIRED_TABLES_V1`) ; chemins de fichiers canoniques, uniques, limités à `media/` et `imports/` ; aucune entrée inattendue ; toutes les entrées chiffrées sauf `LISEZMOI.txt` ; chaque photo référencée par la table `media` est dans l'archive ou déclarée manquante. S'applique aussi à `app:restore-export`.
+   - *Retour arrière garanti* : refus si la sauvegarde préalable serait incomplète (photo actuelle absente) ou si la source est incomplète ; aucune procédure dégradée sans décision de Lionel. Le mot de passe est vérifié sur la source avant la sauvegarde préalable.
+   - *Cohérence* : l'application exige le jeton de l'aperçu (HMAC sur l'empreinte du fichier source et l'état de la collection, 15 minutes) ; tout changement de l'un ou de l'autre renvoie « contrôlez à nouveau » (409). Toutes les écritures de l'administration sont sérialisées avec la restauration par un verrou MariaDB (`WriteLock`) : pendant une restauration, elles attendent puis sont refusées (503) sans rien écrire. Les étapes postérieures au commit (journal, suppression du téléversement) ne peuvent plus produire un faux « Rien n'a été modifié ».
+8. Journal : `restore.uploaded`, `restore.refused`, `restore.failed`, `restore.applied` (source, date de la sauvegarde, sauvegarde préalable). Le journal restauré est celui de la sauvegarde ; le journal d'avant reste dans la sauvegarde préalable.
 
 ## Limites connues
 

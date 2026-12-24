@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Gestion;
 
 use App\Backup\RestoreService;
+use App\Backup\StalePreview;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Support\RecentAuth;
@@ -55,7 +56,7 @@ class RestoreController extends Controller
     {
         $data = $this->source($request);
         try {
-            $preview = $this->service->analyse(RestoreService::resolve($data['source'], $data['id']), $data['password']);
+            $preview = $this->service->analyse($data['source'], $data['id'], RestoreService::resolve($data['source'], $data['id']), $data['password']);
         } catch (RuntimeException $e) {
             AuditLog::record('restore.refused', null, ['step' => 'analyse', 'error' => mb_substr($e->getMessage(), 0, 300)]);
             throw ValidationException::withMessages(['password' => $e->getMessage()]);
@@ -68,11 +69,15 @@ class RestoreController extends Controller
     {
         $data = $this->source($request, [
             'confirmation' => ['required', 'string', Rule::in([RestoreService::CONFIRMATION])],
+            'preview' => ['required', 'string', 'max:120'],
         ]);
         try {
             $path = RestoreService::resolve($data['source'], $data['id']);
-            $result = $this->service->apply($path, $data['password'], $data['source'] === 'export' ? $data['id'] : 'archive téléversée');
+            $result = $this->service->apply($data['source'], $data['id'], $path, $data['password'], $data['preview'], $data['source'] === 'export' ? $data['id'] : 'archive téléversée');
+        } catch (StalePreview $e) {
+            return response()->json(['message' => $e->getMessage(), 'error' => 'stale_preview'], 409);
         } catch (RuntimeException $e) {
+            // Toute erreur levée ici survient avant le commit : rien n'a été modifié.
             $message = $e->getMessage();
             throw ValidationException::withMessages(['password' => str_contains($message, 'Rien n’a été modifié') ? $message : $message.' Rien n’a été modifié.']);
         }
@@ -82,16 +87,17 @@ class RestoreController extends Controller
 
     /**
      * @param  array<string, mixed>  $extra
-     * @return array{source: string, id: string, password: string}
+     * @return array{source: string, id: string, password: string, preview?: string}
      */
     private function source(Request $request, array $extra = []): array
     {
-        /** @var array{source: string, id: string, password: string} */
+        /** @var array{source: string, id: string, password: string, preview?: string} */
         return $request->validate([
             'source' => ['required', Rule::in(['export', 'upload'])],
             'id' => ['required', 'string', 'max:80'],
             'password' => ['required', 'string', 'max:200'],
         ] + $extra, [
+            'preview.required' => 'Contrôlez la sauvegarde avant de la restaurer.',
             'confirmation.in' => 'Saisissez exactement '.RestoreService::CONFIRMATION.' pour confirmer.',
             'confirmation.required' => 'Saisissez exactement '.RestoreService::CONFIRMATION.' pour confirmer.',
         ]);

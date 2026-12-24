@@ -14,6 +14,8 @@ interface Preview {
   missing: number;
   files: number;
   skipped: number;
+  currentMissing: number;
+  token: string;
   tables: { table: string; label: string; current: number; restored: number }[];
 }
 
@@ -122,6 +124,7 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
         id: source.id,
         password,
         confirmation: typed,
+        preview: preview.token,
       });
       setLast(r.last);
       setDone(`Sauvegarde du ${when(preview.created_at)} restaurée et contrôlée. L’état précédent est conservé dans une sauvegarde préalable (même mot de passe).`);
@@ -132,6 +135,13 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
     } catch (err) {
       if (err instanceof HttpError && err.status === 423) {
         window.location.assign(confirmUrl);
+        return;
+      }
+      if (err instanceof HttpError && (err.status === 409 || err.status === 503) && typeof err.body.message === 'string') {
+        // Aperçu périmé ou opération concurrente : rien n'a été modifié, il faut contrôler à nouveau.
+        setPreview(null);
+        setTyped('');
+        setError(err.body.message);
         return;
       }
       setError(explain(err));
@@ -234,7 +244,15 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
                   Intégrité vérifiée : chaque table et chaque fichier correspondent aux empreintes de la sauvegarde du {when(preview.created_at)}.
                 </p>
                 {!preview.complete && (
-                  <p className="warnings">Sauvegarde INCOMPLÈTE : {preview.missing} photo(s) manquaient déjà lors de l’export.</p>
+                  <p className="warnings" role="alert">
+                    Sauvegarde INCOMPLÈTE : {preview.missing} photo(s) manquaient déjà lors de l’export. Elle ne peut pas remplacer la collection.
+                  </p>
+                )}
+                {preview.currentMissing > 0 && (
+                  <p className="warnings" role="alert">
+                    {preview.currentMissing} photo(s) de la collection actuelle sont absentes de l’hébergement : la sauvegarde préalable serait
+                    incomplète et le retour arrière ne serait pas garanti. Restauration impossible.
+                  </p>
                 )}
                 <div className="restore-table-wrap">
                 <table className="restore-table">
@@ -266,7 +284,7 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
                   <span>Pour confirmer, saisissez « {phrase} »</span>
                   <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="characters" />
                 </label>
-                <button className="btn btn-danger" type="button" disabled={busy !== null || typed !== phrase} onClick={() => void apply()}>
+                <button className="btn btn-danger" type="button" disabled={busy !== null || typed !== phrase || !preview.complete || preview.currentMissing > 0} onClick={() => void apply()}>
                   Remplacer la collection par cette sauvegarde
                 </button>
               </li>

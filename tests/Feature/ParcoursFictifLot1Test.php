@@ -129,8 +129,9 @@ class ParcoursFictifLot1Test extends TestCase
 
     private function restore(string $name): void
     {
-        $this->admin()->postJson('/gestion/api/restaurations/analyse', ['source' => 'export', 'id' => $name, 'password' => self::PASSWORD])->assertOk();
-        $this->admin()->postJson('/gestion/api/restaurations', ['source' => 'export', 'id' => $name, 'password' => self::PASSWORD, 'confirmation' => 'RESTAURER'])->assertOk();
+        $token = $this->admin()->postJson('/gestion/api/restaurations/analyse', ['source' => 'export', 'id' => $name, 'password' => self::PASSWORD])
+            ->assertOk()->json('preview.token');
+        $this->admin()->postJson('/gestion/api/restaurations', ['source' => 'export', 'id' => $name, 'password' => self::PASSWORD, 'confirmation' => 'RESTAURER', 'preview' => $token])->assertOk();
     }
 
     private function valBottle(): ?Bottle

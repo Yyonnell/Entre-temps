@@ -46,19 +46,86 @@ class ExportReader
             $this->zip->close();
             throw new RuntimeException('Version d’export non prise en charge : '.json_encode($manifest['version'] ?? null).'.');
         }
-        foreach ($manifest['files'] ?? [] as $file) {
-            if (! self::safePath((string) ($file['path'] ?? ''))) {
-                $this->zip->close();
-                throw new RuntimeException('Chemin de fichier refusé dans le manifeste.');
-            }
+        try {
+            $this->checkStructure($manifest);
+        } catch (RuntimeException $e) {
+            $this->zip->close();
+            throw $e;
         }
-        foreach (array_keys($manifest['tables'] ?? []) as $table) {
+        $this->manifest = $manifest;
+    }
+
+    /**
+     * Structure attendue, avant toute lecture du contenu : tables obligatoires présentes et
+     * connues, chemins de fichiers canoniques, uniques et limités aux photos et lots d'import,
+     * aucune entrée inattendue dans l'archive, toutes chiffrées sauf LISEZMOI.txt.
+     *
+     * @param  array<string, mixed>  $manifest
+     */
+    private function checkStructure(array $manifest): void
+    {
+        $tables = array_keys((array) ($manifest['tables'] ?? []));
+        foreach ($tables as $table) {
             if (! in_array($table, ExportFormat::TABLES, true)) {
-                $this->zip->close();
                 throw new RuntimeException('Table refusée dans le manifeste : '.$table.'.');
             }
         }
-        $this->manifest = $manifest;
+        $absent = array_diff(ExportFormat::REQUIRED_TABLES_V1, $tables);
+        if ($absent) {
+            throw new RuntimeException('Export incomplet ou altéré : table(s) absente(s) du manifeste ('.implode(', ', array_slice($absent, 0, 3)).').');
+        }
+
+        $paths = [];
+        foreach ((array) ($manifest['files'] ?? []) as $file) {
+            $paths[] = (string) ($file['path'] ?? '');
+        }
+        $missing = array_map('strval', (array) ($manifest['missing_files'] ?? []));
+        foreach (array_merge($paths, $missing) as $path) {
+            if (! self::allowedPath($path)) {
+                throw new RuntimeException('Chemin de fichier refusé dans le manifeste : '.mb_substr($path, 0, 120).'.');
+            }
+        }
+        if (count($paths) !== count(array_unique($paths))) {
+            throw new RuntimeException('Fichier déclaré deux fois dans le manifeste : export altéré.');
+        }
+
+        $expected = ['manifeste.json' => true, ExportFormat::PLAIN_ENTRY => true, 'tableur/collection.csv' => true];
+        foreach ($tables as $table) {
+            $expected["base/{$table}.json"] = true;
+        }
+        foreach ($paths as $path) {
+            $expected['fichiers/'.$path] = true;
+        }
+        for ($i = 0; $i < $this->zip->numFiles; $i++) {
+            $stat = $this->zip->statIndex($i);
+            $name = (string) ($stat['name'] ?? '');
+            if (! isset($expected[$name])) {
+                throw new RuntimeException('Entrée inattendue dans l’archive : '.mb_substr($name, 0, 120).'. Restauration refusée.');
+            }
+            if ($name !== ExportFormat::PLAIN_ENTRY && (int) ($stat['encryption_method'] ?? 0) === ZipArchive::EM_NONE) {
+                throw new RuntimeException('Entrée non chiffrée dans l’archive : '.mb_substr($name, 0, 120).'. Restauration refusée.');
+            }
+        }
+    }
+
+    /** Chemin relatif canonique, sous un dossier autorisé (photos, lots d'import). */
+    public static function allowedPath(string $path): bool
+    {
+        if (! self::safePath($path) || str_ends_with($path, '/')) {
+            return false;
+        }
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                return false;
+            }
+        }
+        foreach (ExportFormat::FILE_PREFIXES as $prefix) {
+            if (str_starts_with($path, $prefix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static function safePath(string $path): bool
@@ -147,6 +214,14 @@ class ExportReader
     {
         foreach (array_keys($this->manifest['tables']) as $table) {
             $this->rows($table);
+        }
+        // Chaque photo référencée par la collection est dans l'archive, ou déclarée manquante.
+        $declared = array_flip(array_merge(array_column($this->manifest['files'], 'path'), $this->manifest['missing_files']));
+        foreach ($this->rows('media') as $media) {
+            $path = ltrim((string) ($media['path'] ?? ''), '/');
+            if ($path !== '' && ! isset($declared[$path])) {
+                throw new RuntimeException('Photo référencée mais absente de l’archive : '.mb_substr($path, 0, 120).'. Export altéré.');
+            }
         }
         foreach ($this->manifest['files'] as $file) {
             $hash = $this->fileHash($file['path']);
