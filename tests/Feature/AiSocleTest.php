@@ -109,8 +109,10 @@ class AiSocleTest extends TestCase
         $job = AiJob::query()->where('uuid', $first)->firstOrFail();
         $this->assertSame(AiJob::DONE, $job->status);
         $this->assertSame(0.0, $job->estimated_cost_chf);
-        $this->assertSame(['character', 'description'], $job->proposals()->orderBy('field')->pluck('field')->all());
-        $this->assertTrue($job->proposals->every(fn (AiProposal $p) => $p->is_estimate && $p->source_label === SimulatedProvider::SOURCE && $p->status === 'proposee'));
+        $this->assertSame(['abv', 'character', 'country', 'description', 'name'], $job->proposals()->orderBy('field')->pluck('field')->all());
+        $this->assertTrue($job->proposals->every(fn (AiProposal $p) => str_starts_with($p->source_label, SimulatedProvider::SOURCE) && $p->status === 'proposee'));
+        // Seule la proposition munie d'une adresse de source peut être « sourcée ».
+        $this->assertSame(['abv'], $job->proposals->where('is_estimate', false)->pluck('field')->values()->all());
         $this->assertSame($before, $bottle->fresh()->getRawOriginal());
 
         $this->admin()->getJson('/gestion/api/ia')->assertOk()

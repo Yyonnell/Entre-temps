@@ -470,3 +470,26 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .ia-proposals dd { margin: 0 0 0 12px; }
 .ia-error { color: #e8a0a0; }
 .ia-token code { overflow-wrap: anywhere; user-select: all; }
+.ia-review { display: grid; gap: 12px; margin-top: 8px; min-width: 0; }
+.ia-visuals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ia-visuals figure { margin: 0; display: grid; gap: 6px; justify-items: center; min-width: 0; }
+.ia-visuals img { height: 220px; width: auto; max-width: 100%; object-fit: contain; object-position: 50% 50%; }
+.ia-visuals figcaption { font-size: .85rem; text-align: center; }
+.ia-empty { height: 220px; display: grid; place-items: center; width: 100%; border: 1px dashed #554f55; border-radius: var(--radius); font-size: .85rem; }
+.ia-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.ia-table th, .ia-table td { text-align: left; vertical-align: top; padding: 6px 4px; border-top: 1px solid #3a363b; overflow-wrap: anywhere; }
+.ia-table th:first-child, .ia-table td:first-child { width: 4.5rem; }
+.ia-table small { display: block; }
+.ia-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ia-zoom { position: fixed; inset: 0; background: rgba(10, 10, 12, .92); display: grid; place-items: center; gap: 12px; padding: 16px; z-index: 50; }
+.ia-zoom img { max-height: 80vh; max-width: 100%; width: auto; object-fit: contain; }
+@media (max-width: 640px) {
+  .ia-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .ia-table, .ia-table tbody, .ia-table tr, .ia-table th, .ia-table td { display: block; width: 100%; }
+  .ia-table tr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding: 10px 0; border-top: 1px solid #3a363b; }
+  .ia-table th, .ia-table td { border-top: 0; padding: 0; }
+  .ia-table th:first-child, .ia-table td:first-child { width: auto; grid-row: span 3; align-self: start; }
+  .ia-table td:nth-child(3)::before { content: "Actuel : "; color: var(--muted, #b8b2b0); }
+  .ia-table td:nth-child(4)::before { content: "Proposé : "; color: var(--muted, #b8b2b0); }
+}
+.field input[type="file"] { max-width: 100%; min-width: 0; }

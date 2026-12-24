@@ -33,6 +33,7 @@ return Application::configure(basePath: dirname(__DIR__))
                     Route::get('demandes/{job}', [TaskApiController::class, 'show'])->whereUuid('job');
                     Route::get('demandes/{job}/photo', [TaskApiController::class, 'photo'])->whereUuid('job');
                     Route::post('demandes/{job}/propositions', [TaskApiController::class, 'proposals'])->whereUuid('job');
+                    Route::post('demandes/{job}/visuel', [TaskApiController::class, 'visual'])->whereUuid('job');
                     Route::post('demandes/{job}/fin', [TaskApiController::class, 'finish'])->whereUuid('job');
                 });
         },

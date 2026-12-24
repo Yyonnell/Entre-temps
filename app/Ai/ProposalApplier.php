@@ -1,0 +1,97 @@
+<?php
+
+namespace App\Ai;
+
+use App\Models\AiJob;
+use App\Models\AiProposal;
+use App\Models\AuditLog;
+use App\Models\FieldProvenance;
+use App\Models\Source;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Décision explicite de Lionel, champ par champ (décision 0017, 2b) : une proposition acceptée
+ * est écrite dans la fiche avec sa source et sa certitude (estimée ou sourcée) ; une
+ * proposition refusée est seulement marquée. Un champ vérifié par Lionel n'est jamais remplacé.
+ * Rien n'est publié : la publication reste un geste séparé.
+ */
+final class ProposalApplier
+{
+    private const TASTING = ['character', 'description', 'nose', 'palate', 'finish'];
+
+    /**
+     * @param  list<string>  $accept
+     * @param  list<string>  $refuse
+     * @return array{applied: list<string>, refused: list<string>}
+     */
+    public function decide(AiJob $job, array $accept, array $refuse): array
+    {
+        if (array_intersect($accept, $refuse)) {
+            throw ValidationException::withMessages(['accept' => 'Un champ ne peut pas être à la fois accepté et refusé.']);
+        }
+
+        return DB::transaction(function () use ($job, $accept, $refuse) {
+            $job = AiJob::query()->whereKey($job->id)->lockForUpdate()->firstOrFail();
+            if ($job->status !== AiJob::DONE) {
+                throw ValidationException::withMessages(['accept' => 'La demande n’est pas terminée : ses propositions ne peuvent pas encore être appliquées.']);
+            }
+            $bottle = $job->bottle()->lockForUpdate()->firstOrFail();
+            $pending = $job->proposals()->where('status', 'proposee')->get()->keyBy('field');
+            foreach ([...$accept, ...$refuse] as $field) {
+                if (! $pending->has($field)) {
+                    throw ValidationException::withMessages(['accept' => "Aucune proposition en attente pour « {$field} »."]);
+                }
+            }
+            $verified = FieldProvenance::query()->where('bottle_id', $bottle->id)->where('certainty', 'verified_by_owner')
+                ->pluck('field')->all();
+            $applied = [];
+            foreach ($accept as $field) {
+                /** @var AiProposal $p */
+                $p = $pending[$field];
+                $key = $this->provenanceKey($field);
+                if (in_array($key, $verified, true)) {
+                    throw ValidationException::withMessages(['accept' => "« {$field} » est vérifié par vous : il n’est pas remplacé."]);
+                }
+                $bottle->setAttribute($field, $p->value);
+                $source = $this->source($bottle->id, $p);
+                $fp = FieldProvenance::query()->firstOrNew(['bottle_id' => $bottle->id, 'field' => $key]);
+                $fp->fill([
+                    'certainty' => $p->is_estimate ? 'estimated' : 'sourced',
+                    'confidence' => $p->confidence >= 0.8 ? 'high' : ($p->confidence >= 0.5 ? 'medium' : 'low'),
+                    'note' => 'Proposition IA acceptée ('.$job->provider.')',
+                ])->save();
+                $fp->sources()->sync([$source->id]);
+                $p->forceFill(['status' => 'acceptee', 'decided_at' => now()])->save();
+                $applied[] = $field;
+            }
+            if ($applied) {
+                $bottle->save();
+            }
+            foreach ($refuse as $field) {
+                $pending[$field]->forceFill(['status' => 'refusee', 'decided_at' => now()])->save();
+            }
+            AuditLog::record('ai.proposals_decided', $bottle, ['job' => $job->uuid, 'applied' => $applied, 'refused' => array_values($refuse)]);
+
+            return ['applied' => $applied, 'refused' => array_values($refuse)];
+        });
+    }
+
+    private function provenanceKey(string $field): string
+    {
+        return (in_array($field, self::TASTING, true) ? 'tasting.' : 'identity.').$field;
+    }
+
+    /** Source réutilisée si la fiche la connaît déjà (même adresse, ou même titre sans adresse). */
+    private function source(int $bottleId, AiProposal $p): Source
+    {
+        $existing = Source::query()->where('bottle_id', $bottleId)
+            ->when($p->source_url, fn ($q) => $q->where('url', $p->source_url), fn ($q) => $q->whereNull('url')->where('title', $p->source_label))
+            ->first();
+
+        return $existing ?? Source::query()->create([
+            'bottle_id' => $bottleId, 'type' => 'other', 'title' => mb_substr($p->source_label, 0, 200),
+            'url' => $p->source_url, 'notes' => 'Proposée par la saisie assistée',
+        ]);
+    }
+}
