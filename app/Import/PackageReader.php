@@ -36,6 +36,11 @@ final class PackageReader
         if ($zip->open($zipPath, ZipArchive::RDONLY) !== true) {
             throw new RuntimeException('Archive illisible.');
         }
+        // Une sauvegarde complète n'est pas un dossier ETIF : elle se restaure, elle ne s'importe pas.
+        if ($zip->locateName('manifeste.json') !== false && $zip->locateName('manifest.json') === false) {
+            $zip->close();
+            throw new RuntimeException('Ce fichier est une sauvegarde complète de L’Entre-Temps, pas un dossier d’import ETIF : restaurez-la depuis Plus › Sauvegarde › Restaurer une sauvegarde.');
+        }
 
         $maxFiles = (int) config('entretemps.import_max_files');
         $maxBytes = (int) config('entretemps.import_max_bytes');

@@ -25,6 +25,13 @@ class ExportReader
         }
         $this->zip->setPassword($password);
 
+        if ($this->zip->locateName('manifeste.json') === false) {
+            $etif = $this->zip->locateName('manifest.json', ZipArchive::FL_NODIR) !== false;
+            $this->zip->close();
+            throw new RuntimeException($etif
+                ? 'Ce fichier est un dossier d’import ETIF, pas une sauvegarde : importez-le depuis Plus › Imports.'
+                : 'Ce fichier n’est pas une sauvegarde de L’Entre-Temps.');
+        }
         $raw = $this->zip->getFromName('manifeste.json');
         if ($raw === false) {
             $this->zip->close();

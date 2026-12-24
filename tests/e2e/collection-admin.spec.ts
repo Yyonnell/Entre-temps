@@ -80,7 +80,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await shot(page, 'admin-plus');
 
     // Terminer, annuler dans les 10 secondes, puis terminer pour de bon.
-    await page.getByRole('link', { name: 'Collection' }).click();
+    await page.getByRole('link', { name: 'Collection', exact: true }).click();
     const row = rows.filter({ hasText: NAME });
     await row.getByLabel(`Actions pour ${NAME}`).click();
     await row.getByRole('button', { name: 'Marquer terminée' }).click();

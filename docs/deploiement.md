@@ -104,6 +104,8 @@ Les essais réels sur le serveur TEST Infomaniak restent à faire dès que l’h
   `APP_CONFIG_CACHE` vers un fichier inexistant : sans lui, la configuration mise en cache au déploiement ignore `DB_DATABASE` et la commande viserait la base TEST elle-même. L'utilisateur MariaDB de TEST doit avoir les droits sur la base d'essai.
   `<dossier_vide>` : hors du stockage de l'application, sans lien symbolique. Toutes les tables doivent être « identique ». Nouvelle installation : `php artisan migrate --force`, `php artisan app:restore-export <export.zip>` (refusé si la base contient déjà des bouteilles), puis `admin:create <email>`, passkeys et liens invités.
 
+- **Restauration depuis l'administration (décision 0016)** : Plus › Sauvegarde › Restaurer une sauvegarde. Contrôle d'intégrité et aperçu, confirmation renforcée (mot de passe + code), « RESTAURER », sauvegarde SQL et sauvegarde préalable complète automatiques, retour arrière proposé à l'écran. Aucune commande serveur n'est nécessaire.
+
 Essai local du 20.12.2026 : sauvegarde de la base de démonstration (23 tables), restauration dans `entretemps_restauration`, comparaison des 23 tables identique. Une empreinte falsifiée est refusée, de même qu'une base d'essai égale à la base courante.
 
 ## Isolation TEST / PRODUCTION

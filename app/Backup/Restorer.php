@@ -24,15 +24,80 @@ class Restorer
         $this->root = rtrim($privateRoot ?? storage_path('app/private'), '/');
     }
 
+    /** Tables résumées dans l'aperçu d'une restauration (libellés pour l'administration). */
+    public const SUMMARY = [
+        'bottles' => 'Bouteilles', 'media' => 'Photos et visuels', 'owner_ratings' => 'Évaluations personnelles',
+        'owner_bottle_notes' => 'Notes personnelles', 'acquisitions' => 'Achats', 'import_batches' => 'Dossiers d’import',
+    ];
+
     /** @return array{created_at: string, complete: bool, tables: list<array{table: string, rows: int, ok: bool}>, files: int, skipped: int, missing: list<string>} */
     public function restore(string $path, string $password): array
+    {
+        return $this->run($path, $password, false);
+    }
+
+    /**
+     * Remplacement de la collection actuelle par une sauvegarde (restauration depuis
+     * l'administration). Mêmes contrôles qu'une restauration neuve, sauf la base vide : les
+     * tables exportées sont vidées puis remplies dans une seule transaction. Le compte
+     * administrateur, les passkeys, les sessions et les liens invités ne sont jamais touchés
+     * (tables non exportées). Aucun fichier existant n'est supprimé ni écrasé.
+     *
+     * @return array{created_at: string, complete: bool, tables: list<array{table: string, rows: int, ok: bool}>, files: int, skipped: int, missing: list<string>}
+     */
+    public function replace(string $path, string $password): array
+    {
+        return $this->run($path, $password, true);
+    }
+
+    /**
+     * Contrôle complet sans aucune écriture : mot de passe, format, schéma, empreinte de
+     * chaque table et de chaque fichier, conflits de fichiers. Renvoie les conséquences.
+     *
+     * @return array{created_at: string, complete: bool, missing: int, files: int, skipped: int, tables: list<array{table: string, label: string, current: int, restored: int}>}
+     */
+    public function analyse(string $path, string $password): array
     {
         $reader = new ExportReader($path, $password);
         try {
             $m = $reader->manifest;
             $this->checkRoot();
             $this->checkSchema($m);
-            $this->checkEmpty();
+            $reader->checkAll();
+            [$toWrite, $skipped] = $this->planFiles($reader);
+            $tables = [];
+            foreach (self::SUMMARY as $table => $label) {
+                $tables[] = [
+                    'table' => $table, 'label' => $label,
+                    'current' => $this->db->table($table)->count(),
+                    'restored' => (int) ($m['tables'][$table]['rows'] ?? 0),
+                ];
+            }
+
+            return [
+                'created_at' => $m['created_at'],
+                'complete' => ($m['complete'] ?? true) && $m['missing_files'] === [],
+                'missing' => count($m['missing_files']),
+                'files' => count($toWrite),
+                'skipped' => $skipped,
+                'tables' => $tables,
+            ];
+        } finally {
+            $reader->close();
+        }
+    }
+
+    /** @return array{created_at: string, complete: bool, tables: list<array{table: string, rows: int, ok: bool}>, files: int, skipped: int, missing: list<string>} */
+    private function run(string $path, string $password, bool $replace): array
+    {
+        $reader = new ExportReader($path, $password);
+        try {
+            $m = $reader->manifest;
+            $this->checkRoot();
+            $this->checkSchema($m);
+            if (! $replace) {
+                $this->checkEmpty();
+            }
             $reader->checkAll();
             [$toWrite, $skipped] = $this->planFiles($reader);
 

@@ -14,6 +14,8 @@ return [
     // Import groupé ETIF (lot 1c) : plafonds de l'archive et durée d'annulation (décision de Lionel : 90 jours).
     'import_max_files' => (int) env('IMPORT_MAX_FILES', 2000),
     'import_max_bytes' => (int) env('IMPORT_MAX_BYTES', 600 * 1024 * 1024),
+    // Restauration depuis l'administration : taille maximale d'une sauvegarde téléversée.
+    'restore_max_bytes' => (int) env('RESTORE_MAX_BYTES', 2048 * 1024 * 1024),
     'import_revert_days' => (int) env('IMPORT_REVERT_DAYS', 90),
 
     // Conservation du journal de sécurité (audit_log), en jours ; purge automatique quotidienne.

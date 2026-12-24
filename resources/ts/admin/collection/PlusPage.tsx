@@ -12,8 +12,8 @@ const SETTINGS: [string, string, string][] = [
 
 /** Navigation progressive : une ligne par écran, le détail s’ouvre sur sa propre page. */
 const LINKS: [string, string, string][] = [
-  ['/gestion/sauvegarde', 'Sauvegarde', 'Export chiffré complet (7-Zip, Keka), restauration contrôlée.'],
-  ['/gestion/imports', 'Imports', 'Fiches préparées par ChatGPT : revue, visuels, application, annulation.'],
+  ['/gestion/sauvegarde', 'Sauvegarde et restauration', 'Copie chiffrée de toute la collection ; restauration qui la remplace entièrement, avec retour arrière.'],
+  ['/gestion/imports', 'Imports (ETIF)', 'Ajouter des fiches préparées par ChatGPT : revue, visuels, application, annulation. Ne remplace rien.'],
   ['/gestion/acces', 'Accès et QR', 'Liens privés de la carte, QR à imprimer, révocation.'],
   ['/gestion/securite', 'Sécurité', 'Clés d’accès (passkeys), codes de secours.'],
 ];
