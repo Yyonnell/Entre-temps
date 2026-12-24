@@ -6,7 +6,9 @@ use App\Ai\AiBudget;
 use App\Ai\AiDispatcher;
 use App\Ai\AiLedger;
 use App\Ai\AiSettings;
+use App\Ai\AuditRules;
 use App\Ai\ProposalApplier;
+use App\Ai\ProposalWriter;
 use App\Ai\SimulatedProvider;
 use App\Ai\VisualProposal;
 use App\Http\Controllers\Controller;
@@ -92,6 +94,23 @@ class AiController extends Controller
         }
 
         return response()->json(['id' => $job->uuid, 'status' => $job->status], $job->wasRecentlyCreated ? 201 : 200);
+    }
+
+    /**
+     * Audit par règles (2d) : gratuit et local, indépendant du moteur et de l'interrupteur IA.
+     * Toutes les fiches non archivées, ou une sélection ; chaque correction reste à valider.
+     */
+    public function audit(Request $request, ProposalWriter $writer): JsonResponse
+    {
+        $data = $request->validate(['bottles' => ['nullable', 'array', 'max:500'], 'bottles.*' => ['uuid']]);
+        $query = Bottle::query()->whereNull('archived_at')->orderBy('id');
+        if (! empty($data['bottles'])) {
+            $query->whereIn('uuid', $data['bottles']);
+        }
+        $result = DB::transaction(fn () => AuditRules::run($query->get(), $writer));
+        AuditLog::record('ai.audit_rules', null, ['audited' => $result['audited'], 'with_proposals' => count($result['jobs'])]);
+
+        return response()->json($result + ['with_proposals' => count($result['jobs'])]);
     }
 
     /**

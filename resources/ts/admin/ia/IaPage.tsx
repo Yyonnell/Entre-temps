@@ -245,6 +245,27 @@ export function IaPage() {
       </div>
 
       <div className="plus-block">
+        <h2>Audit qualité</h2>
+        <p>
+          Contrôle gratuit et immédiat de toutes les fiches, sans IA : seules des corrections mécaniques sont proposées (espaces superflus, mention d’âge déduite de l’âge
+          saisi). Chacune se valide dans sa revue ; rien n’est modifié sans vous.
+        </p>
+        <button
+          className="btn"
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              const r = await requestJson<{ audited: number; with_proposals: number }>('POST', `${base}/audit`, {});
+              return `${r.audited} fiche(s) contrôlée(s) : ${r.with_proposals} avec des corrections à revoir (liste des demandes).`;
+            })
+          }
+        >
+          Lancer l’audit
+        </button>
+      </div>
+
+      <div className="plus-block">
         <h2>Demandes</h2>
         <div className="ia-request">
           <label className="field">
@@ -287,7 +308,7 @@ export function IaPage() {
             {state.jobs.map((j) => (
               <li key={j.id}>
                 <p>
-                  <strong>{j.bottle.name}</strong> · {STATUS[j.status] ?? j.status} · {j.provider} · estimé {chf(j.estimated_cost_chf)}
+                  <strong>{j.bottle.name}</strong> · {j.kind === 'audit' ? 'audit' : 'identification'} · {STATUS[j.status] ?? j.status} · {j.provider} · estimé {chf(j.estimated_cost_chf)}
                   {j.actual_cost_chf !== null && ` · réel ${chf(j.actual_cost_chf)}`}
                   {['en_attente', 'envoye', 'en_cours'].includes(j.status) && (
                     <>
