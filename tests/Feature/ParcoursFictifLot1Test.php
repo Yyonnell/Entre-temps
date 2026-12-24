@@ -31,7 +31,7 @@ class ParcoursFictifLot1Test extends TestCase
 {
     use RefreshDatabase;
 
-    private const PASSWORD = 'phrase-parcours-fictif-2026';
+    private const PASSWORD = 'phrase-de-passe-export-42';
 
     private const VAL = 'val-ombre-reserve-12';
 
