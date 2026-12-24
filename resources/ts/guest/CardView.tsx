@@ -43,7 +43,9 @@ function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
 
 function Photo({ bottle, size }: { bottle: PublicBottle; size: 'thumb' | 'list' }) {
   return (
-    <span className={`${size === 'thumb' ? 'bottle-photo' : 'row-photo'}${bottle.photo.thumb ? ' loading-photo' : ''}`}>
+    <span
+      className={`${size === 'thumb' ? 'bottle-photo' : 'row-photo'}${bottle.photo.thumb ? ' loading-photo' : ''}${bottle.photo.transparent ? ' cutout' : ''}`}
+    >
       {bottle.photo.thumb ? (
         <img src={bottle.photo.thumb} alt="" loading="lazy" decoding="async" onLoad={photoLoaded} onError={photoLoaded} />
       ) : (

@@ -169,7 +169,7 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
           {/* 1. Photo, identité, descriptif */}
           <div className="fiche-hero" data-section="identite">
             {b.photo.detail || b.photo.thumb ? (
-              <button key={b.id} type="button" className="fiche-photo loading-photo" onClick={() => setZoom(true)} aria-label={`Agrandir la photo de ${b.name}`}>
+              <button key={b.id} type="button" className={`fiche-photo loading-photo${b.photo.transparent ? ' cutout' : ''}`} onClick={() => setZoom(true)} aria-label={`Agrandir la photo de ${b.name}`}>
                 <img src={b.photo.detail ?? b.photo.thumb ?? ''} alt="" decoding="async" onLoad={photoLoaded} onError={photoLoaded} />
               </button>
             ) : (

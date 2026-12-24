@@ -167,3 +167,42 @@ test('accès révoqué pendant la session : écran « accès expiré », plus au
   await expect(page.locator('article.bottle')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('et.carte.recentes'))).toBeNull();
 });
+
+test('visuel détouré : fond transparent, halo CSS, aucun fondu des bords ; photo opaque fondue (décision 0015)', async ({ page }) => {
+  // Photos injectées dans la seule réponse de ce test (E2eSeeder n'a pas de photo) : l'une détourée, l'autre opaque.
+  await page.route('**/e2e-photo/**', (route) => route.fulfill({ path: 'database/seeders/demo/bottle-1.webp', contentType: 'image/webp' }));
+  await page.route('**/api/card/bottles', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { bottles: { name: string; photo: object }[] };
+    for (const b of body.bottles) {
+      if (b.name === 'Glen d’Or 18 ans') b.photo = { thumb: '/e2e-photo/a.webp', detail: '/e2e-photo/a.webp', transparent: true };
+      if (b.name === 'Kumo Harmony') b.photo = { thumb: '/e2e-photo/b.webp', detail: '/e2e-photo/b.webp', transparent: false };
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await openCard(page, 'E2E visuels');
+  const mask = (sel: string) => page.locator(sel).first().evaluate((img) => {
+    const cs = getComputedStyle(img);
+    return { mask: cs.maskImage !== 'none' || cs.webkitMaskImage !== 'none', blend: cs.mixBlendMode };
+  });
+  const glen = page.locator('article.bottle', { hasText: 'Glen d’Or' });
+  await expect(glen.locator('.bottle-photo.cutout img')).toBeVisible();
+  expect(await mask('article.bottle:has-text("Glen d’Or") .bottle-photo img')).toEqual({ mask: false, blend: 'normal' });
+  expect(await mask('article.bottle:has-text("Kumo Harmony") .bottle-photo img')).toEqual({ mask: true, blend: 'normal' });
+
+  await glen.getByRole('button').first().click();
+  const photo = page.getByRole('dialog').locator('.fiche-photo');
+  await expect(photo).toHaveClass(/cutout/);
+  expect(await mask('.fiche-photo img')).toEqual({ mask: false, blend: 'normal' });
+  // Fond réellement transparent : le coin du visuel laisse voir le fond de la fiche.
+  const corner = await page.locator('.fiche-photo img').evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    return ctx.getImageData(1, 1, 1, 1).data[3];
+  });
+  expect(corner).toBe(0);
+});

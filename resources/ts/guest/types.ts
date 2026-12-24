@@ -71,7 +71,8 @@ export interface PublicBottle {
   sources: PublicSource[];
   externalRatings: ExternalRating[];
   addedAt: string | null;
-  photo: { thumb: string | null; detail: string | null };
+  /** `transparent` : visuel détouré (décision 0015), affiché sans fondu des bords. */
+  photo: { thumb: string | null; detail: string | null; transparent: boolean };
   owner?: { score: number | null; comment: string | null };
 }
 

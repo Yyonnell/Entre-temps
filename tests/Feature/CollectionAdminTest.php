@@ -9,6 +9,7 @@ use App\Models\FieldProvenance;
 use App\Models\Media;
 use App\Models\Setting;
 use App\Models\User;
+use App\Support\BottlePhoto;
 use Database\Seeders\ReferenceDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -387,6 +388,59 @@ class CollectionAdminTest extends TestCase
             Storage::disk('local')->assertExists($path);
         }
         $this->assertNotNull($b->refresh()->published_at);
+    }
+
+    /** Décision 0015 : un visuel détouré garde son fond transparent dans toutes les variantes. */
+    public function test_transparent_png_keeps_alpha_in_every_variant(): void
+    {
+        $b = $this->create();
+        $img = imagecreatetruecolor(400, 600);
+        imagealphablending($img, false);
+        imagesavealpha($img, true);
+        imagefill($img, 0, 0, imagecolorallocatealpha($img, 0, 0, 0, 127));
+        imagefilledrectangle($img, 150, 50, 250, 550, imagecolorallocatealpha($img, 180, 110, 40, 0));
+        $path = tempnam(sys_get_temp_dir(), 'alpha').'.png';
+        imagepng($img, $path);
+
+        $this->actingAs($this->admin)->post("/gestion/api/collection/bottles/{$b->uuid}/photo", [
+            'photo' => new UploadedFile($path, 'detoure.png', 'image/png', null, true),
+        ], ['Accept' => 'application/json'])->assertOk();
+
+        $media = Media::query()->where('bottle_id', $b->id)->get();
+        $this->assertCount(4, $media);
+        foreach ($media as $m) {
+            $this->assertTrue($m->has_alpha, "{$m->kind}/{$m->variant} sans transparence");
+            $out = imagecreatefromstring(Storage::disk('local')->get($m->path));
+            $this->assertSame(127, (imagecolorat($out, 0, 0) >> 24) & 0x7F, 'coin non transparent');
+            $this->assertSame(0, (imagecolorat($out, intdiv(imagesx($out), 2), intdiv(imagesy($out), 2)) >> 24) & 0x7F, 'bouteille altérée');
+        }
+        @unlink($path);
+    }
+
+    /** Même cadrage pour l'import ETIF (fill 1.0) : la transparence d'un visuel détouré est conservée. */
+    public function test_import_framing_keeps_transparency(): void
+    {
+        $img = imagecreatetruecolor(300, 300);
+        imagealphablending($img, false);
+        imagesavealpha($img, true);
+        imagefill($img, 0, 0, imagecolorallocatealpha($img, 0, 0, 0, 127));
+        imagefilledrectangle($img, 120, 20, 180, 280, imagecolorallocatealpha($img, 200, 120, 50, 0));
+        $framed = BottlePhoto::frame($img, 400, 500, 1.0);
+        $this->assertTrue(BottlePhoto::hasTransparency($framed));
+        $decoded = imagecreatefromstring(BottlePhoto::webp($framed, 86));
+        $this->assertSame(127, (imagecolorat($decoded, 0, 0) >> 24) & 0x7F);
+        // Marges transparentes retirées : la bouteille occupe toute la hauteur du cadre, sans être coupée.
+        $this->assertSame(0, (imagecolorat($framed, 200, 3) >> 24) & 0x7F);
+        $this->assertSame(0, (imagecolorat($framed, 200, 496) >> 24) & 0x7F);
+    }
+
+    public function test_opaque_photo_keeps_anthracite_background(): void
+    {
+        $b = $this->create();
+        $this->actingAs($this->admin)->post("/gestion/api/collection/bottles/{$b->uuid}/photo", [
+            'photo' => UploadedFile::fake()->image('b.jpg', 400, 400),
+        ], ['Accept' => 'application/json'])->assertOk();
+        $this->assertFalse(Media::query()->where('bottle_id', $b->id)->get()->contains('has_alpha', true));
     }
 
     public function test_non_image_upload_is_refused(): void

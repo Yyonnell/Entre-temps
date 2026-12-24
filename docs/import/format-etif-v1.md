@@ -258,6 +258,7 @@ Un champ rempli sans entrée de provenance est considéré comme `estimated`, de
 
 ### 6.2 Visuels harmonisés
 
+- **Gabarit `et-transparent-v1` (préféré, décision 0015) :** bouteille détourée sur fond réellement transparent, WebP (ou PNG) avec canal alpha, portrait 4:5, bouteille à environ 85 % de la hauteur, centrée, sans fond, halo ni ombre incrustés (l'application les apporte), contours nets, proportions, couleurs et étiquette intactes. `processing.method` = `segmentation_composite`.
 - **Gabarit `et-harmonise-v1` :** portrait 4:5, fond anthracite mat, halo ambré discret, ombre douce, bouteille à environ 80 % de la hauteur du cadre, jamais étirée ni coupée. Définition recommandée : au moins 1600 × 2000 px, en WebP ou JPEG de qualité élevée. L'application génère elle-même la miniature et l'image détaillée à partir de ce master.
 - **`processing.method` :**
   - `segmentation_composite` : détourage de la photo d'origine puis composition sur fond standard. C'est la méthode préférée.

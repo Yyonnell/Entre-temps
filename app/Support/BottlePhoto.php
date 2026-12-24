@@ -88,7 +88,43 @@ final class BottlePhoto
             throw new RuntimeException('Image illisible.');
         }
 
-        return $mime === 'image/jpeg' ? self::orient($image, $path) : $image;
+        if ($mime === 'image/jpeg') {
+            return self::orient($image, $path);
+        }
+        // PNG et WebP : le canal alpha est conservé (visuels détourés, décision 0015).
+        imagepalettetotruecolor($image);
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+
+        return $image;
+    }
+
+    /**
+     * Vrai si l'image comporte une transparence réelle (au moins un pixel pas entièrement opaque),
+     * relevée sur une grille de 64 × 64 points au plus et sur les quatre coins.
+     */
+    public static function hasTransparency(GdImage $img): bool
+    {
+        if (imageistruecolor($img) === false) {
+            return imagecolortransparent($img) !== -1;
+        }
+        $w = imagesx($img);
+        $h = imagesy($img);
+        $sx = max(1, intdiv($w, 64));
+        $sy = max(1, intdiv($h, 64));
+        $points = [[0, 0], [$w - 1, 0], [0, $h - 1], [$w - 1, $h - 1]];
+        for ($y = 0; $y < $h; $y += $sy) {
+            for ($x = 0; $x < $w; $x += $sx) {
+                $points[] = [$x, $y];
+            }
+        }
+        foreach ($points as [$x, $y]) {
+            if (((imagecolorat($img, $x, $y) >> 24) & 0x7F) > 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static function sniff(string $path): string
@@ -99,6 +135,7 @@ final class BottlePhoto
     /** Encode en WebP (sans métadonnées). */
     public static function webp(GdImage $img, int $quality): string
     {
+        imagesavealpha($img, true);
         ob_start();
         imagewebp($img, null, $quality);
 
@@ -117,6 +154,7 @@ final class BottlePhoto
         return Media::query()->create([
             'uuid' => $uuid, 'bottle_id' => $bottle->id, 'kind' => $kind, 'variant' => $variant,
             'path' => $path, 'mime' => 'image/webp', 'width' => imagesx($img), 'height' => imagesy($img),
+            'has_alpha' => self::hasTransparency($img),
             'sha256' => hash('sha256', $bytes), 'guest_visible' => $guest, 'is_primary' => $kind === 'harmonized',
             'origin' => $kind === 'original' ? 'owner_photo' : 'derived',
             'processing_method' => $kind === 'harmonized' ? 'none' : null,
@@ -124,11 +162,27 @@ final class BottlePhoto
         ]);
     }
 
-    /** Cadrage 4:5 « contain » sur fond anthracite : rien n'est coupé ni déformé. */
+    /**
+     * Cadrage 4:5 « contain » : rien n'est coupé ni déformé. Fond anthracite pour une photo opaque ;
+     * fond transparent conservé pour un visuel détouré (le halo est apporté par l'interface).
+     */
     public static function frame(GdImage $src, int $cw, int $ch, float $fill = 0.9): GdImage
     {
         $canvas = imagecreatetruecolor($cw, $ch);
-        imagefill($canvas, 0, 0, imagecolorallocate($canvas, 0x22, 0x21, 0x26));
+        if (self::hasTransparency($src)) {
+            // Marges transparentes retirées : la bouteille détourée occupe la hauteur prévue (rien d'elle n'est coupé).
+            $trimmed = imagecropauto($src, IMG_CROP_THRESHOLD, 0.5, imagecolorallocatealpha($src, 0, 0, 0, 127));
+            if ($trimmed instanceof GdImage) {
+                imagealphablending($trimmed, false);
+                imagesavealpha($trimmed, true);
+                $src = $trimmed;
+            }
+            imagealphablending($canvas, false);
+            imagesavealpha($canvas, true);
+            imagefill($canvas, 0, 0, imagecolorallocatealpha($canvas, 0, 0, 0, 127));
+        } else {
+            imagefill($canvas, 0, 0, imagecolorallocate($canvas, 0x22, 0x21, 0x26));
+        }
         $sw = imagesx($src);
         $sh = imagesy($src);
         $scale = min($cw * $fill / $sw, $ch * $fill / $sh);
