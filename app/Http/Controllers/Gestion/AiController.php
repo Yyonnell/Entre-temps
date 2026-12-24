@@ -210,10 +210,21 @@ class AiController extends Controller
             if ($bottle->draft_source !== Bottle::DRAFT_SIMULATION) {
                 throw ValidationException::withMessages(['bottle' => 'Cette fiche ne contient pas de données simulées.']);
             }
-            $still = AiProposal::query()->where('bottle_id', $bottle->id)->where('status', 'acceptee')
-                ->whereHas('job', fn ($q) => $q->where('provider', SimulatedProvider::NAME))->get()
-                ->filter(fn (AiProposal $p) => (string) $bottle->getAttribute($p->field) === (string) $p->value || (is_numeric($p->value) && (float) $bottle->getAttribute($p->field) === (float) $p->value))
-                ->pluck('field')->unique()->values()->all();
+            // Preuve durable : les provenances « SIMULÉE » (sauvegardées et restaurées avec la fiche).
+            // Chaque champ marqué doit avoir sa proposition simulée acceptée (file IA, vidée par une
+            // restauration) pour vérifier que sa valeur a été remplacée ; sans preuve, la fiche reste
+            // définitivement privée.
+            $marked = FieldProvenance::query()->where('bottle_id', $bottle->id)->where('note', ProposalApplier::SIMULATION_NOTE)->pluck('field')
+                ->map(fn (string $f) => Str::after($f, '.'))->unique()->values();
+            $accepted = AiProposal::query()->where('bottle_id', $bottle->id)->where('status', 'acceptee')
+                ->whereHas('job', fn ($q) => $q->where('provider', SimulatedProvider::NAME))->get()->groupBy('field');
+            $unproven = $marked->reject(fn (string $f) => $accepted->has($f))->all();
+            if ($unproven) {
+                throw ValidationException::withMessages(['bottle' => 'Valeurs simulées sans preuve de remplacement ('.implode(', ', $unproven).', file IA effacée par une restauration) : cette fiche reste privée ; recréez une fiche réelle.']);
+            }
+            $still = $marked->filter(fn (string $f) => $accepted->get($f)->contains(
+                fn (AiProposal $p) => (string) $bottle->getAttribute($f) === (string) $p->value || (is_numeric($p->value) && is_numeric($bottle->getAttribute($f)) && (float) $bottle->getAttribute($f) === (float) $p->value)
+            ))->values()->all();
             if ($still) {
                 throw ValidationException::withMessages(['bottle' => 'Valeurs encore simulées à remplacer : '.implode(', ', $still).'.']);
             }

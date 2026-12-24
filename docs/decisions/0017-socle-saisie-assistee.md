@@ -91,6 +91,8 @@ Date : 25.12.2026. Statut : proposé, en revue ChatGPT. Le cadre est l'accord de
 2. **Visuel lié à sa demande.** Groupe = visuels en attente dont `processing.ai_job` = la demande. Revue, validation et refus ne portent que sur ce groupe et exigent l'empreinte de source vue (`source`) : décision obsolète refusée (422) ; autres demandes et visuels importés conservés. `POST …/visuel/validation` promeut les trois tailles en photo principale (visibles, plus en attente, autres harmonisées non principales) sans publier la fiche. La validation générique de la collection ignore les visuels de la saisie assistée.
 3. **Intégrité des fichiers.** `BottlePhoto::put` vérifie le retour de `put`, la présence et la taille du fichier, sinon efface et lève une erreur (aucune ligne sans fichier). Les anciens fichiers ne sont effacés qu'après le commit définitif (`DB::afterCommit`, transaction englobante comprise), dans `VisualProposal` et `BottlePhoto`. Tests : disque dont `put` renvoie false (aucune perte, aucun média fantôme) et transaction englobante annulée (ancien groupe intact).
 
+Revue 2/2 : la preuve de remplacement doit être durable. Les provenances « SIMULÉE » (sauvegardées et restaurées avec la fiche) désignent les champs marqués ; chacun doit avoir sa proposition simulée acceptée dans la file IA (vidée par une restauration). Sans cette preuve, la sortie est refusée et la fiche reste définitivement privée : il faut recréer une fiche réelle. Le moteur simulé ne propose plus que des estimations, sans adresse de source.
+
 ## Reporté
 
 - **2b réel :** consigne versionnée de la tâche (`ai/skills/ajout-bouteille/`) et déverrouillage, après accord de Lionel.

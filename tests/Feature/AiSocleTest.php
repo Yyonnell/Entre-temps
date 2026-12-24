@@ -111,8 +111,8 @@ class AiSocleTest extends TestCase
         $this->assertSame(0.0, $job->estimated_cost_chf);
         $this->assertSame(['abv', 'character', 'country', 'description', 'name'], $job->proposals()->orderBy('field')->pluck('field')->all());
         $this->assertTrue($job->proposals->every(fn (AiProposal $p) => str_starts_with($p->source_label, SimulatedProvider::SOURCE) && $p->status === 'proposee'));
-        // Seule la proposition munie d'une adresse de source peut être « sourcée ».
-        $this->assertSame(['abv'], $job->proposals->where('is_estimate', false)->pluck('field')->values()->all());
+        // Moteur simulé : toutes les propositions sont des estimations, sans adresse de source.
+        $this->assertTrue($job->proposals->every(fn (AiProposal $p) => $p->is_estimate && $p->source_url === null));
         $this->assertSame($before, $bottle->fresh()->getRawOriginal());
 
         $this->admin()->getJson('/gestion/api/ia')->assertOk()

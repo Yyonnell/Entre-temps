@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Ai\AiSettings;
+use App\Ai\ProposalApplier;
 use App\Backup\Exporter;
 use App\Import\ImportSafety;
 use App\Models\AuditLog;
+use App\Models\Bottle;
 use App\Models\User;
 use App\Services\CardAccess;
 use App\Support\RecentAuth;
@@ -367,6 +370,40 @@ class RestoreAdminTest extends TestCase
         $this->assertSame([0, 0], [DB::table('ai_jobs')->count(), DB::table('ai_proposals')->count()]);
         // Le registre des coûts n'est ni exporté ni effacé : les plafonds restent durables.
         $this->assertSame(1, DB::table('ai_ledger')->count());
+    }
+
+    public function test_simulated_draft_stays_private_after_export_and_restore(): void
+    {
+        // Simulation : brouillon photo, valeurs simulées acceptées.
+        AiSettings::put(['enabled' => true]);
+        $img = imagecreatetruecolor(400, 600);
+        imagefill($img, 0, 0, imagecolorallocate($img, 240, 240, 236));
+        imagefilledrectangle($img, 150, 60, 250, 550, imagecolorallocate($img, 70, 40, 20));
+        $file = $this->tmp.'/photo.png';
+        imagepng($img, $file);
+        $r = $this->admin()->post('/gestion/api/ia/photos', ['photos' => [new UploadedFile($file, 'photo.png', 'image/png', null, true)], 'category' => 'whisky'], ['Accept' => 'application/json'])->assertCreated();
+        $this->admin()->postJson('/gestion/api/ia/envois')->assertJsonPath('sent', 1);
+        $uuid = $r->json('created.0.bottle');
+        $job = $r->json('created.0.job');
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job}/decisions", ['accept' => ['name', 'abv'], 'refuse' => ['country', 'character', 'description']])->assertOk();
+
+        // Export puis restauration : la fiche et ses marqueurs reviennent, la file IA (preuve) est vidée.
+        $this->restore('export', $this->exportName())->assertOk();
+        $bottle = Bottle::query()->where('uuid', $uuid)->firstOrFail();
+        $this->assertSame(Bottle::DRAFT_SIMULATION, $bottle->draft_source);
+        $this->assertSame(0, DB::table('ai_proposals')->count());
+
+        // Valeurs simulées encore en place : ni sortie ni publication.
+        $this->admin()->postJson("/gestion/api/ia/brouillons/{$uuid}/sortie-simulation")
+            ->assertUnprocessable()->assertJsonPath('errors.bottle.0', fn ($m) => str_contains($m, 'sans preuve'));
+        $this->admin()->putJson("/gestion/api/collection/bottles/{$uuid}", ['category' => 'whisky', 'name' => $bottle->name, 'published' => true])->assertUnprocessable();
+        // Même après remplacement : sans preuve durable, la fiche reste définitivement privée.
+        $bottle->forceFill(['name' => 'Nom vérifié', 'abv' => 46])->save();
+        $this->admin()->postJson("/gestion/api/ia/brouillons/{$uuid}/sortie-simulation")->assertUnprocessable();
+        $this->assertSame(Bottle::DRAFT_SIMULATION, $bottle->fresh()->draft_source);
+        $this->assertSame(2, DB::table('field_provenance')->where('bottle_id', $bottle->id)->where('note', ProposalApplier::SIMULATION_NOTE)->count());
+        $this->assertNull($bottle->fresh()->published_at);
+        $this->assertFalse(Bottle::query()->onCard()->whereKey($bottle->id)->exists());
     }
 
     public function test_preview_detects_any_change_even_in_the_same_second_or_without_timestamp(): void

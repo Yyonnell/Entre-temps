@@ -21,8 +21,6 @@ final class SimulatedProvider implements AiProvider
 
     public const SOURCE = 'Moteur simulé (aucune IA, donnée fictive)';
 
-    public const SOURCE_URL = 'https://exemple.invalid/simulation';
-
     public function __construct(private ProposalWriter $writer) {}
 
     public function name(): string
@@ -52,7 +50,7 @@ final class SimulatedProvider implements AiProvider
             $this->writer->store($job, [
                 ['field' => 'name', 'value' => 'Bouteille simulée ('.$label.')', 'source_label' => self::SOURCE, 'confidence' => 0.2, 'estimate' => true],
                 ['field' => 'country', 'value' => 'Pays fictif', 'source_label' => self::SOURCE, 'confidence' => 0.2, 'estimate' => true],
-                ['field' => 'abv', 'value' => 43, 'source_label' => self::SOURCE.' : étiquette', 'source_url' => self::SOURCE_URL, 'confidence' => 0.9, 'estimate' => false],
+                ['field' => 'abv', 'value' => 43, 'source_label' => self::SOURCE, 'confidence' => 0.2, 'estimate' => true],
                 ['field' => 'character', 'value' => 'Proposition simulée pour « '.$label.' »', 'source_label' => self::SOURCE, 'confidence' => 0.1, 'estimate' => true],
                 ['field' => 'description', 'value' => 'Texte fictif produit par le moteur simulé : à remplacer par une description sourcée.', 'source_label' => self::SOURCE, 'confidence' => 0.1, 'estimate' => true],
             ]);
