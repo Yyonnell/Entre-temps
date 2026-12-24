@@ -256,7 +256,7 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
             {photo ? `Photo choisie : ${photo.name}` : id ? 'Remplacer la photo…' : 'Choisir une photo…'}
             <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
           </label>
-          <p className="muted small">L’original reste privé ; la carte affiche une image recadrée en 4:5.</p>
+          <p className="muted small">L’original reste privé ; la carte affiche la bouteille entière, cadrée en 4:5 sans recadrage ni déformation.</p>
         </fieldset>
 
         <fieldset className="editor-block">

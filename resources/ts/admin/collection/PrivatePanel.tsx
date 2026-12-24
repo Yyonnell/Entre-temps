@@ -370,7 +370,7 @@ function PhotoSection({
     <section className="fiche-section" aria-labelledby="p-photo">
       <h3 id="p-photo">Photo</h3>
       <p className="muted small">
-        JPEG, PNG ou WebP. L’original reste privé (métadonnées et position GPS supprimées) ; la carte reçoit une image recadrée en 4:5.
+        JPEG, PNG ou WebP. L’original reste privé (métadonnées et position GPS supprimées) ; la carte reçoit la bouteille entière, cadrée en 4:5 sans recadrage ni déformation.
       </p>
       <div className="photo-pair">
         {publishable && (

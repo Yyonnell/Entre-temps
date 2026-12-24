@@ -229,7 +229,10 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 12px; }
 .photo-pair { display: flex; gap: 14px; align-items: flex-end; margin: 8px 0; }
 .photo-pair figure { margin: 0; }
-.photo-pair img { width: 120px; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 8px; }
+.photo-pair img { display: block; height: 180px; width: auto; max-width: 180px; object-fit: contain; object-position: center; filter: drop-shadow(0 6px 8px #0008); }
+/* Espace administratif : bouteille entière, centrée, sur fond transparent, hauteur harmonisée (images 4:5). */
+.admin-thumb { display: grid; place-items: center; flex: none; width: 60px; height: 64px; }
+.admin-thumb img { display: block; height: 60px; width: auto; max-width: 60px; object-fit: contain; object-position: center; filter: drop-shadow(0 3px 4px #0009); }
 .danger-zone { border-top: 1px solid #5a3a36; padding-top: 12px; }
 .editor-backdrop { position: fixed; inset: 0; z-index: 35; overflow-y: auto; background: #000c; padding: 16px 8px; }
 .editor { max-width: 860px; margin: 0 auto; padding: 18px; border-radius: 16px; background: var(--bg); border: 1px solid var(--line); }
@@ -404,8 +407,8 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .visual-pair { margin-bottom: 14px; }
 .visual-pair-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
 .zoomable { margin: 0; }
-.image-button { display: block; width: 100%; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #121115; cursor: zoom-in; }
-.image-button img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: contain; }
+.image-button { display: block; width: 100%; padding: 0; border: 0; border-radius: 10px; background: none; cursor: zoom-in; }
+.image-button img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: contain; object-position: center; filter: drop-shadow(0 6px 8px #0008); }
 .zoomable figcaption { font-size: 13px; margin-top: 4px; }
 .import-lightbox { position: fixed; inset: 0; z-index: 50; display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100dvh; background: #000d; }
 .import-lightbox-scroll { min-height: 0; min-width: 0; overflow: auto; display: grid; place-items: center; padding: 12px; }
@@ -430,7 +433,7 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .form-grid .field.wide { grid-column: 1 / -1; }
 .form-grid .field textarea, .form-grid .field select { width: 100%; min-width: 0; }
 .visual-review { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 10px 0; }
-.visual-review figure { margin: 0; } .visual-review img { width: 96px; aspect-ratio: 4 / 5; object-fit: contain; border-radius: 8px; background: #121115; }
+.visual-review figure { margin: 0; } .visual-review img { display: block; width: 96px; aspect-ratio: 4 / 5; object-fit: contain; object-position: center; filter: drop-shadow(0 6px 8px #0008); }
 /* Sauvegarde (1b-D) */
 .success { padding: 10px 12px; border: 1px solid var(--gold); border-radius: var(--radius); background: var(--surface-2); }
 .export-form { display: grid; gap: 4px; max-width: 420px; }

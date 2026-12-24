@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { ADMIN_STATE } from './support';
+import { ADMIN_STATE, expectWholeBottles } from './support';
 
 /** Archive .zip du dossier d'exemple fictif (jamais de données réelles). */
 function examplePackage(): string {
@@ -48,6 +48,8 @@ test.describe('Revue des imports (1c-2)', () => {
     await harmonized.scrollIntoViewIfNeeded();
     await expect(harmonized).toBeVisible();
     await expect.poll(() => harmonized.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+    // Bouteille entière, centrée, sans cadre opaque (demande du 24.12).
+    await expectWholeBottles(panel.locator('.image-button img'), 2);
     await shot(page, isMobile ? 'import-revue-mobile' : 'import-revue');
     await panel.getByRole('button', { name: 'Visuel harmonisé : agrandir' }).click();
     const lightbox = page.getByRole('dialog', { name: 'Visuel harmonisé' });
