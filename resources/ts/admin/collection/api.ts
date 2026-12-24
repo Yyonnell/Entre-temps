@@ -209,6 +209,7 @@ export function explain(e: unknown): string {
       return first ?? (typeof e.body.message === 'string' ? e.body.message : 'Certaines valeurs sont invalides.');
     }
     if (e.status === 409) return 'Une référence identique existe déjà.';
+    if (e.status === 503 && typeof e.body.message === 'string') return e.body.message;
   }
   return 'L’action a échoué. Rechargez la page et réessayez.';
 }

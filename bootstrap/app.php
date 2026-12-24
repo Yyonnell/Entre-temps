@@ -6,6 +6,7 @@ use App\Http\Middleware\RequireCardSession;
 use App\Http\Middleware\RequireConfirmedTwoFactor;
 use App\Http\Middleware\RequireStrongConfirmation;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\SerializeAdminWrites;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -33,6 +34,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'two-factor-confirmed' => RequireConfirmedTwoFactor::class,
             'no-store' => NoStore::class,
             'strong.confirm' => RequireStrongConfirmation::class,
+            'serialize.writes' => SerializeAdminWrites::class,
         ]);
         // TOTP vérifié avant la résolution des UUID : aucun indice d'existence sans double facteur.
         $middleware->prependToPriorityList(SubstituteBindings::class, RequireConfirmedTwoFactor::class);

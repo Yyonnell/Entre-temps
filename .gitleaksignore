@@ -4,3 +4,5 @@
 e354ff97c6a95acf048e9c84e4adf0a3f1daab75:tests/Feature/AdminSecurityTest.php:generic-api-key:177
 # Faux positif : mot de passe fictif de test (remplacé depuis par la constante de TestCase).
 c36c82a572746bce93eff2107036dbadde62a878:tests/Feature/CollectionAdminTest.php:generic-api-key:89
+# Faux positif : phrase de passe fictive du parcours de test (remplacée depuis par la valeur commune des tests).
+960cf12346f6b8cd97e4283fb577afbeb1562e5d:tests/Feature/ParcoursFictifLot1Test.php:generic-api-key:34

@@ -46,6 +46,23 @@ final class ExportFormat
         'passkeys' => 'clés d\'accès (passkeys) liées au compte administrateur : à réenregistrer',
     ];
 
+    /**
+     * Tables obligatoires dans un export de version 1 (liste figée) : une archive qui en omet
+     * une est refusée. Une table ajoutée plus tard à TABLES ne doit PAS être ajoutée ici.
+     */
+    public const REQUIRED_TABLES_V1 = [
+        'acquisitions', 'aroma_families', 'audit_log', 'axes', 'bottle_archive_events', 'bottle_aroma_family',
+        'bottle_axis_values', 'bottle_tag', 'bottles', 'categories', 'external_ratings', 'field_provenance',
+        'field_provenance_source', 'import_batches', 'import_changes', 'import_items', 'media', 'owner_bottle_notes',
+        'owner_ratings', 'settings', 'sources', 'tag_synonyms', 'tags',
+    ];
+
+    /** Dossiers du disque privé autorisés pour les fichiers d'un export : photos, lots d'import. */
+    public const FILE_PREFIXES = ['media/', 'imports/'];
+
+    /** Seule entrée de l'archive lisible sans mot de passe. */
+    public const PLAIN_ENTRY = 'LISEZMOI.txt';
+
     /** Tables dont la présence de lignes rend une base « non vide » (refus de restaurer par-dessus). */
     public const CONTENT_TABLES = ['bottles', 'media', 'owner_ratings', 'acquisitions', 'import_batches'];
 }

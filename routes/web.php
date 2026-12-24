@@ -12,6 +12,7 @@ use App\Http\Controllers\Gestion\Collection\ReferenceController;
 use App\Http\Controllers\Gestion\ExportController;
 use App\Http\Controllers\Gestion\ImportController;
 use App\Http\Controllers\Gestion\PasskeyController;
+use App\Http\Controllers\Gestion\RestoreController;
 use App\Http\Controllers\MediaController;
 use Illuminate\Support\Facades\Route;
 
@@ -44,7 +45,8 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
 
-    Route::prefix('api')->middleware('no-store')->group(function () {
+    // Écritures sérialisées avec la restauration (décision 0016) : rien ne s'intercale pendant un remplacement.
+    Route::prefix('api')->middleware(['no-store', 'serialize.writes'])->group(function () {
         // Collection (sous-lot 1b-B). Toutes les routes : administrateur avec TOTP confirmé.
         Route::prefix('collection')->group(function () {
             Route::get('meta', [ReferenceController::class, 'meta']);
@@ -102,6 +104,14 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('/', [ExportController::class, 'store']);
             Route::get('{name}', [ExportController::class, 'download'])->where('name', '[A-Za-z0-9.-]+');
             Route::delete('{name}', [ExportController::class, 'destroy'])->where('name', '[A-Za-z0-9.-]+');
+        });
+
+        // Restauration d'une sauvegarde (distincte de l'import ETIF) : confirmation récente, puis renforcée pour l'appliquer.
+        Route::prefix('restaurations')->middleware('password.confirm')->group(function () {
+            Route::get('derniere', [RestoreController::class, 'last']);
+            Route::post('televersement', [RestoreController::class, 'upload']);
+            Route::post('analyse', [RestoreController::class, 'analyse'])->middleware('throttle:10,1,restauration-controle');
+            Route::post('/', [RestoreController::class, 'apply'])->middleware(['strong.confirm', 'throttle:5,1,restauration-application']);
         });
 
         Route::get('card-links', [CardLinkController::class, 'index']);

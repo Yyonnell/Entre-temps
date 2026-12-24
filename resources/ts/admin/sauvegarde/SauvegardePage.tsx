@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
 import { explain } from '../collection/api';
+import { RestorePanel } from './RestorePanel';
 
 interface ExportFile {
   name: string;
@@ -16,7 +17,7 @@ const size = (bytes: number) =>
   bytes >= 1048576 ? `${(bytes / 1048576).toLocaleString('fr-CH', { maximumFractionDigits: 1 })} Mo` : `${Math.max(1, Math.round(bytes / 1024))} Ko`;
 const when = (iso: string) => new Date(iso).toLocaleString('fr-CH', { dateStyle: 'long', timeStyle: 'short' });
 
-/** Plus › Sauvegarde : export complet chiffré, téléchargement, suppression ; restauration documentée. */
+/** Plus › Sauvegarde : export complet chiffré, téléchargement, suppression ; restauration contrôlée depuis l'administration. */
 export function SauvegardePage() {
   const [exports, setExports] = useState<ExportFile[] | null>(null);
   const [min, setMin] = useState(12);
@@ -195,14 +196,7 @@ export function SauvegardePage() {
         )}
       </section>
 
-      <section className="plus-block" aria-labelledby="restaurer-titre">
-        <h2 id="restaurer-titre">Restaurer</h2>
-        <p className="muted">
-          La restauration se fait dans une installation neuve (TEST ou nouvel hébergement), jamais par-dessus une collection existante. Chaque
-          table et chaque fichier sont contrôlés par leur empreinte avant et après. Commande : <code>php artisan app:restore-export</code>, puis
-          recréer le compte, les passkeys et les liens des invités. Procédure détaillée dans la documentation de déploiement.
-        </p>
-      </section>
+      <RestorePanel exports={exports ?? []} onDone={load} />
     </section>
   );
 }

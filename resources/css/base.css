@@ -445,3 +445,17 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .export-missing { padding: 10px 12px; margin-bottom: 12px; border: 1px solid var(--danger); border-radius: var(--radius); }
 .export-missing ul { margin: 6px 0; padding-left: 18px; }
 .badge-incomplete { margin-left: 6px; padding: 1px 8px; border: 1px solid var(--danger); border-radius: 999px; color: var(--danger); font-size: 13px; }
+/* Restauration d'une sauvegarde (Plus › Sauvegarde). */
+.restore { min-width: 0; }
+.restore-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin: 10px 0 0; padding-left: 20px; }
+.restore-steps > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.restore-steps ul { margin: 0; padding-left: 18px; }
+.restore-steps form { display: grid; gap: 8px; }
+.restore-last { margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.restore-table-wrap { max-width: 100%; overflow-x: auto; }
+.restore-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.restore-table col, .restore-table th:not(:first-child), .restore-table td { width: 26%; }
+.restore-table th[scope="row"] { overflow-wrap: anywhere; }
+.restore-table th, .restore-table td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+.restore-table th[scope="row"], .restore-table thead th:first-child { text-align: left; font-weight: normal; }
+.restore-table tr.differs td:last-child { color: var(--gold); font-weight: 600; }

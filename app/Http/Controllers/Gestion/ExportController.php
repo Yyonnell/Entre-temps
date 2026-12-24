@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Gestion;
 
 use App\Backup\Exporter;
+use App\Backup\ExportFiles;
 use App\Backup\IncompleteExport;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
@@ -19,7 +20,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  */
 class ExportController extends Controller
 {
-    private const NAME = '/^entretemps-export-(incomplet-)?\d{8}-\d{6}(-\d{1,3})?\.zip$/';
+    private const NAME = ExportFiles::NAME;
 
     public function index(): JsonResponse
     {
