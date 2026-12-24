@@ -23,6 +23,16 @@ return [
     // Conservation du journal de sécurité (audit_log), en jours ; purge automatique quotidienne.
     'audit_retention_days' => max(1, (int) env('AUDIT_RETENTION_DAYS', 90)),
 
+    // Saisie assistée (lot 2a) : tâche planifiée Claude Code déclenchée par /fire. Secrets dans .env
+    // uniquement (jamais dans le dépôt ni en base). Vides = moteur « tâche Claude » indisponible.
+    'ai' => [
+        // Verrou du moteur réel : FIGÉ à false (pas de variable d'environnement). Le lever exige
+        // une PR revue et la validation explicite de Lionel (décision 0017).
+        'task_unlocked' => false,
+        'task_fire_url' => env('AI_TASK_FIRE_URL', ''),
+        'task_fire_token' => env('AI_TASK_FIRE_TOKEN', ''),
+    ],
+
     // Prototype WebCron (HTTP Basic). Vide = point d'entrée désactivé (404).
     'cron_probe' => [
         'user' => env('CRON_PROBE_USER'),

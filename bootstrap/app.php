@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\CronProbeController;
+use App\Http\Controllers\Ia\TaskApiController;
 use App\Http\Middleware\NoStore;
+use App\Http\Middleware\RequireAiToken;
 use App\Http\Middleware\RequireCardSession;
 use App\Http\Middleware\RequireConfirmedTwoFactor;
 use App\Http\Middleware\RequireStrongConfirmation;
@@ -23,6 +25,16 @@ return Application::configure(basePath: dirname(__DIR__))
             // Prototype WebCron : hors du groupe « web » (ni session, ni cookie).
             Route::get('internal/cron', CronProbeController::class)
                 ->middleware([SecurityHeaders::class, NoStore::class, 'throttle:10,1']);
+            // API de la tâche IA (lot 2a) : jeton porteur, ni session ni cookie, propositions seulement.
+            // serialize.writes AVANT le jeton : les contrôles d'une écriture se font sous le verrou des écritures.
+            Route::prefix('api/ia')->middleware([SecurityHeaders::class, NoStore::class, 'throttle:120,1,ia-tache', SerializeAdminWrites::class, RequireAiToken::class])
+                ->group(function () {
+                    Route::get('demandes', [TaskApiController::class, 'index']);
+                    Route::get('demandes/{job}', [TaskApiController::class, 'show'])->whereUuid('job');
+                    Route::get('demandes/{job}/photo', [TaskApiController::class, 'photo'])->whereUuid('job');
+                    Route::post('demandes/{job}/propositions', [TaskApiController::class, 'proposals'])->whereUuid('job');
+                    Route::post('demandes/{job}/fin', [TaskApiController::class, 'finish'])->whereUuid('job');
+                });
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {

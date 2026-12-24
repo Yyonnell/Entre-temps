@@ -459,3 +459,14 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .restore-table th, .restore-table td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right; }
 .restore-table th[scope="row"], .restore-table thead th:first-child { text-align: left; font-weight: normal; }
 .restore-table tr.differs td:last-child { color: var(--gold); font-weight: 600; }
+
+/* Plus › IA (lot 2a) */
+.ia-request { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 12px; }
+@media (min-width: 720px) { .ia-request { grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; } .ia-request .field { margin-bottom: 0; } }
+.ia-jobs { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.ia-jobs > li { border-top: 1px solid #3a363b; padding-top: 10px; min-width: 0; overflow-wrap: anywhere; }
+.ia-proposals { display: grid; gap: 6px; margin: 6px 0 0; }
+.ia-proposals dt { font-weight: 600; }
+.ia-proposals dd { margin: 0 0 0 12px; }
+.ia-error { color: #e8a0a0; }
+.ia-token code { overflow-wrap: anywhere; user-select: all; }

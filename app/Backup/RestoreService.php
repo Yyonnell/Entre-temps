@@ -3,6 +3,7 @@
 namespace App\Backup;
 
 use App\Import\ImportSafety;
+use App\Models\AiJob;
 use App\Models\AuditLog;
 use App\Support\WriteLock;
 use Illuminate\Support\Facades\DB;
@@ -94,6 +95,11 @@ class RestoreService
             }
             unset($t);
             $preview['currentMissing'] = count($this->currentMissing());
+            // Effet sur la saisie assistée : file et propositions non appliquées décrivent l'état remplacé.
+            $preview['aiPurge'] = [
+                'jobs' => DB::table('ai_jobs')->whereIn('status', AiJob::OPEN)->count(),
+                'proposals' => DB::table('ai_proposals')->where('status', 'proposee')->count(),
+            ];
             $preview['token'] = $this->token($source, $id, $sha, time());
 
             return $preview;

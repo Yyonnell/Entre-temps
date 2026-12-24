@@ -4,6 +4,7 @@ use App\Http\Controllers\Card\CardCatalogController;
 use App\Http\Controllers\Card\CardPageController;
 use App\Http\Controllers\Card\CardSessionController;
 use App\Http\Controllers\Gestion\AdminPageController;
+use App\Http\Controllers\Gestion\AiController;
 use App\Http\Controllers\Gestion\CardLinkController;
 use App\Http\Controllers\Gestion\Collection\BottleController;
 use App\Http\Controllers\Gestion\Collection\BulkController;
@@ -40,7 +41,7 @@ require __DIR__.'/gestion-auth.php';
 
 Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(function () {
     Route::get('/{page?}', AdminPageController::class)
-        ->where('page', 'acces|collection|plus|securite|imports|sauvegarde')
+        ->where('page', 'acces|collection|plus|securite|imports|sauvegarde|ia')
         ->middleware('no-store')
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
@@ -112,6 +113,20 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('televersement', [RestoreController::class, 'upload']);
             Route::post('analyse', [RestoreController::class, 'analyse'])->middleware('throttle:10,1,restauration-controle');
             Route::post('/', [RestoreController::class, 'apply'])->middleware(['strong.confirm', 'throttle:5,1,restauration-application']);
+        });
+
+        // Saisie assistée (lot 2a, décision 0017) : réglages, coûts et jeton sous confirmation récente.
+        Route::prefix('ia')->group(function () {
+            Route::get('/', [AiController::class, 'index']);
+            Route::post('demandes', [AiController::class, 'request'])->middleware('throttle:30,1,ia-demandes');
+            Route::post('envois', [AiController::class, 'launch'])->middleware('throttle:10,1,ia-envois');
+            Route::post('demandes/{job}/annulation', [AiController::class, 'cancel'])->whereUuid('job');
+            Route::middleware('password.confirm')->group(function () {
+                Route::put('reglages', [AiController::class, 'updateSettings']);
+                Route::put('demandes/{job}/cout-reel', [AiController::class, 'actualCost'])->whereUuid('job');
+                Route::post('jetons', [AiController::class, 'createToken']);
+                Route::post('jetons/{token}/revocation', [AiController::class, 'revokeToken'])->whereNumber('token');
+            });
         });
 
         Route::get('card-links', [CardLinkController::class, 'index']);

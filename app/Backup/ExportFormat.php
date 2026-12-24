@@ -44,7 +44,14 @@ final class ExportFormat
         'cron_probe_runs' => 'mesures techniques du WebCron',
         'migrations' => 'schéma : vérifié par le manifeste, recréé par les migrations',
         'passkeys' => 'clés d\'accès (passkeys) liées au compte administrateur : à réenregistrer',
+        'ai_tokens' => 'jeton de la tâche IA (empreinte) : à recréer dans Plus › IA',
+        'ai_jobs' => 'file des demandes IA, liée à l\'état de la collection : vidée à la restauration',
+        'ai_proposals' => 'propositions IA non validées, liées à l\'état de la collection : vidées à la restauration',
+        'ai_ledger' => 'registre des coûts IA : conservé tel quel à la restauration (jamais effacé, plafonds durables)',
     ];
+
+    /** Tables vidées lors d'une restauration : elles décrivent l'état remplacé. */
+    public const PURGED_ON_RESTORE = ['ai_proposals', 'ai_jobs'];
 
     /**
      * Tables obligatoires dans un export de version 1 (liste figée) : une archive qui en omet

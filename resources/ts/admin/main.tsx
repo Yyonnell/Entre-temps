@@ -7,6 +7,7 @@ import { CollectionPage } from './collection/CollectionPage';
 import { PlusPage } from './collection/PlusPage';
 import { ImportsPage } from './imports/ImportsPage';
 import { SauvegardePage } from './sauvegarde/SauvegardePage';
+import { IaPage } from './ia/IaPage';
 import { navigate, usePath } from './router';
 
 const UUID = /^\/gestion\/imports\/([0-9a-f-]{36})$/i;
@@ -16,7 +17,7 @@ const importLot = (path: string) => UUID.exec(path)?.[1] ?? null;
 function App({ logoutUrl }: { logoutUrl: string }) {
   const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
   const path = usePath();
-  const section = ['/gestion/plus', '/gestion/acces', '/gestion/securite', '/gestion/imports', '/gestion/sauvegarde'].some((p) => path.startsWith(p)) ? 'plus' : 'collection';
+  const section = ['/gestion/plus', '/gestion/acces', '/gestion/securite', '/gestion/imports', '/gestion/sauvegarde', '/gestion/ia'].some((p) => path.startsWith(p)) ? 'plus' : 'collection';
 
   const link = (to: string, label: string, active: boolean) => (
     <a
@@ -47,14 +48,22 @@ function App({ logoutUrl }: { logoutUrl: string }) {
       <main className="admin-wrap">
         {path.startsWith('/gestion/imports') ? (
           <ImportsPage lot={importLot(path)} />
-        ) : path.startsWith('/gestion/acces') || path.startsWith('/gestion/securite') || path.startsWith('/gestion/sauvegarde') ? (
+        ) : path.startsWith('/gestion/acces') || path.startsWith('/gestion/securite') || path.startsWith('/gestion/sauvegarde') || path.startsWith('/gestion/ia') ? (
           <>
             <p>
               <a href="/gestion/plus" onClick={(e) => (e.preventDefault(), navigate('/gestion/plus'))}>
                 ← Plus
               </a>
             </p>
-            {path.startsWith('/gestion/securite') ? <SecurityPage /> : path.startsWith('/gestion/sauvegarde') ? <SauvegardePage /> : <AccessPage />}
+            {path.startsWith('/gestion/securite') ? (
+              <SecurityPage />
+            ) : path.startsWith('/gestion/sauvegarde') ? (
+              <SauvegardePage />
+            ) : path.startsWith('/gestion/ia') ? (
+              <IaPage />
+            ) : (
+              <AccessPage />
+            )}
           </>
         ) : section === 'plus' ? (
           <PlusPage />
