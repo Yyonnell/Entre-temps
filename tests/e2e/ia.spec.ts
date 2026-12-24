@@ -5,7 +5,7 @@ import { ADMIN_STATE, artisan } from './support';
 test.use({ storageState: ADMIN_STATE });
 
 test.afterAll(() => {
-  artisan('tinker', '--execute=App\\Models\\AiJob::query()->delete(); App\\Models\\Setting::query()->whereKey("ia")->delete();');
+  artisan('tinker', '--execute=App\\Models\\AiJob::query()->delete(); App\\Models\\Bottle::query()->whereNotNull("draft_source")->get()->each->delete(); App\\Models\\Setting::query()->whereKey("ia")->delete();');
 });
 
 test('activer le moteur simulé, demander une proposition et la consulter', async ({ page }) => {
@@ -27,9 +27,37 @@ test('activer le moteur simulé, demander une proposition et la consulter', asyn
   await page.getByRole('button', { name: 'Lancer l’envoi' }).click();
   await expect(page.getByRole('status')).toContainText(/demande\(s\) envoyée\(s\)/);
   await expect(page.locator('.ia-jobs li').first()).toContainText('Terminée');
-  await expect(page.locator('.ia-proposals').first()).toContainText('Moteur simulé');
-  await expect(page.locator('.ia-proposals').first()).toContainText('estimation');
+  const first = page.locator('.ia-jobs > li').first();
+  await first.getByRole('button', { name: 'Revoir' }).click();
+  await expect(first.locator('.ia-table')).toContainText('Moteur simulé');
+  await expect(first.locator('.ia-table')).toContainText('estimation');
+  // Rien n'est coché par défaut : l'acceptation reste un geste explicite.
+  await expect(first.getByRole('button', { name: /Appliquer la sélection \(0\)/ })).toBeDisabled();
   await page.screenshot({ path: `storage/e2e-results/ia-${test.info().project.name}.png`, fullPage: true });
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('ajouter une bouteille par photo, revoir les propositions et valider le visuel', async ({ page }) => {
+  artisan('tinker', '--execute=App\\Ai\\AiSettings::put(["enabled" => true]);');
+  await page.goto('/gestion/ia');
+  await page.getByLabel('Photos des bouteilles').setInputFiles('database/seeders/demo/bottle-2.webp');
+  await page.getByRole('button', { name: /brouillon\(s\) et analyser/ }).click();
+  await expect(page.getByRole('status')).toContainText('1 brouillon(s) créé(s), 1 analyse(s) lancée(s)');
+
+  const job = page.locator('.ia-jobs > li').filter({ hasText: 'À identifier' }).first();
+  await job.getByRole('button', { name: 'Revoir' }).click();
+  const review = job.locator('.ia-review');
+  await expect(review.getByRole('img', { name: 'Visuel détouré proposé' })).toBeVisible();
+  await review.getByLabel('Accepter Degré (% vol.)').check();
+  await review.getByLabel('Accepter Nom').check();
+  await review.getByRole('button', { name: /Appliquer la sélection \(2\)/ }).click();
+  await expect(review.getByRole('status')).toContainText('2 champ(s) appliqué(s)');
+  await expect(review.getByRole('status')).toContainText('n’est pas publiée');
+  await review.getByRole('button', { name: 'Valider le visuel' }).click();
+  await expect(review.getByRole('status')).toContainText('Visuel validé');
+  await page.screenshot({ path: `storage/e2e-results/ia-revue-${test.info().project.name}.png`, fullPage: true });
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);

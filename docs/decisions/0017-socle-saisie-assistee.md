@@ -51,8 +51,50 @@ Date : 25.12.2026. Statut : proposé, en revue ChatGPT. Le cadre est l'accord de
    - L'API n'expose que les demandes du moteur externe, et seulement si c'est le moteur choisi. Les demandes simulées ne sont jamais exposées.
 4. **Restauration.** L'aperçu indique combien de demandes en cours et de propositions non appliquées seront supprimées.
 
+## Sous-lot 2b : ajout par photo (en simulation)
+
+- **Capture.** Dans Plus › IA, on envoie de 1 à 10 photos avec une catégorie provisoire.
+  - Chaque photo crée une fiche-brouillon privée : `draft_source = photo_ia`, jamais publiée, et ce marqueur n'est jamais exposé à la carte (test).
+  - La photo passe par le traitement habituel. Une demande d'identification est créée, puis l'envoi est lancé dans le même geste, dans les limites des plafonds.
+  - Le format HEIC n'est pas prévu au CDC v0.16 : formats JPEG, PNG et WebP.
+- **Propositions.** Le moteur simulé dépose cinq champs fictifs. Celui qui a une adresse de source est « sourcé », les autres sont des estimations.
+- **Revue** (`IaReview`) :
+  - photo actuelle et visuel proposé côte à côte, avec agrandissement ;
+  - pour chaque champ : la valeur actuelle, la valeur proposée, la source, la confiance et la mention estimation ou sourcée ;
+  - rien n'est coché par défaut ;
+  - les doublons possibles sont signalés à partir du nom proposé ;
+  - un bouton mène à la bouteille suivante.
+- **Application** (`ProposalApplier`). Elle n'est possible que pour une demande terminée, avec la demande et la fiche verrouillées.
+  - Un champ accepté est écrit dans la fiche, avec une `Source` et une `field_provenance` : « estimated » ou « sourced », et une confiance haute, moyenne ou basse.
+  - Un champ vérifié par Lionel n'est jamais remplacé.
+  - Le reste est marqué refusé. Rien n'est publié.
+- **Visuel transparent** (`VisualProposal`, `VisualCheck`).
+  - Contrôle automatique :
+    - transparence réelle ;
+    - bouteille présente (pas un visuel presque vide) ;
+    - quelque chose a bien été retiré ;
+    - aucun bord latéral touché ;
+    - bouteille plus haute que large ;
+    - taille minimale.
+  - Le visuel est cadré en 4:5 sur fond transparent, en trois tailles. Il est privé (`needs_owner_review`), ni principal ni visible des invités avant que Lionel le valide (mécanisme existant de validation d'un visuel) ; il peut aussi être refusé, ce qui supprime ses fichiers.
+  - La tâche externe dépose son visuel par `POST /api/ia/demandes/{id}/visuel`, sur une demande ouverte seulement, avec l'état revérifié sous verrou de ligne.
+  - En simulation, le « détourage » consiste à effacer le fond uni de la photo.
+- **Avant tout déverrouillage du moteur réel** (points de la revue 2/2, à traiter dans la PR de déverrouillage) :
+  - traiter les réponses HTTP 5xx comme potentiellement acceptées ;
+  - rattacher libérations et ajustements de facture à la période de la réservation ;
+  - ne jamais réduire un engagement encore incertain ;
+  - obtenir l'accord de Lionel sur les conditions d'usage et l'absence de surcoût.
+
+## 2b : corrections de la revue ChatGPT 1/2
+
+1. **Simulation isolée.** Les valeurs du moteur simulé ne s'appliquent qu'à un brouillon photo non publié (`draft_source` = `photo_ia`) ; toute autre fiche (publiée, réelle, démonstration) est refusée, refus des propositions toujours possible. Une fois appliquées, la fiche passe à `draft_source = simulation` : provenance toujours « estimée / faible », source fictive « SIMULATION » sans URL. Garde-fou dans le modèle `Bottle` (aucune publication, quel que soit le chemin) et exclusion de `onCard()` (carte et médias invités). Sortie explicite `POST gestion/api/ia/brouillons/{bouteille}/sortie-simulation` : refusée tant qu'un champ garde sa valeur simulée ; retire provenances, source et visuels simulés, rend la photo principale à la dernière photo réelle, puis la fiche redevient un brouillon photo publiable normalement.
+2. **Visuel lié à sa demande.** Groupe = visuels en attente dont `processing.ai_job` = la demande. Revue, validation et refus ne portent que sur ce groupe et exigent l'empreinte de source vue (`source`) : décision obsolète refusée (422) ; autres demandes et visuels importés conservés. `POST …/visuel/validation` promeut les trois tailles en photo principale (visibles, plus en attente, autres harmonisées non principales) sans publier la fiche. La validation générique de la collection ignore les visuels de la saisie assistée.
+3. **Intégrité des fichiers.** `BottlePhoto::put` vérifie le retour de `put`, la présence et la taille du fichier, sinon efface et lève une erreur (aucune ligne sans fichier). Les anciens fichiers ne sont effacés qu'après le commit définitif (`DB::afterCommit`, transaction englobante comprise), dans `VisualProposal` et `BottlePhoto`. Tests : disque dont `put` renvoie false (aucune perte, aucun média fantôme) et transaction englobante annulée (ancien groupe intact).
+
+Revue 2/2 : la preuve de remplacement doit être durable. Les provenances « SIMULÉE » (sauvegardées et restaurées avec la fiche) désignent les champs marqués ; chacun doit avoir sa proposition simulée acceptée dans la file IA (vidée par une restauration). Sans cette preuve, la sortie est refusée et la fiche reste définitivement privée : il faut recréer une fiche réelle. Le moteur simulé ne propose plus que des estimations, sans adresse de source.
+
 ## Reporté
 
-- **2b :** capture photo (HEIC si prévu), brouillons, consigne versionnée de la tâche, revue côte à côte, application champ par champ, doublons, visuel détouré déposé par la tâche avec contrôle automatique.
+- **2b réel :** consigne versionnée de la tâche (`ai/skills/ajout-bouteille/`) et déverrouillage, après accord de Lionel.
 - **2c :** MCP.
 - **2d :** audit.

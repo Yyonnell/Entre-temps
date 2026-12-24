@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { requestJson } from '../../shared/http';
-import { api, explain, type Row } from '../collection/api';
+import { HttpError, requestJson } from '../../shared/http';
+import { api, explain, type Meta, type Row } from '../collection/api';
+import { IaReview } from './IaReview';
 
 interface Settings {
   enabled: boolean;
@@ -55,12 +56,6 @@ const STATUS: Record<string, string> = {
   echec: 'Échec',
   annule: 'Annulée',
 };
-const FIELDS: Record<string, string> = {
-  name: 'Nom', brand: 'Marque', expression: 'Expression', producer: 'Producteur', distillery: 'Distillerie', bottler: 'Embouteilleur',
-  country: 'Pays', region: 'Région', age_statement: 'Mention d’âge', edition: 'Édition', batch: 'Lot', cask: 'Fût',
-  character: 'Caractère', description: 'Description', nose: 'Nez', palate: 'Bouche', finish: 'Finale',
-  abv: 'Degré (% vol.)', age_years: 'Âge (ans)', vintage: 'Millésime', bottled_year: 'Année d’embouteillage', volume_ml: 'Contenance (ml)',
-};
 const PROVIDERS: Record<Settings['provider'], string> = {
   simule: 'Moteur simulé (aucune IA, aucun coût)',
   tache_claude: 'Tâche Claude Code (verrouillée jusqu’à votre validation)',
@@ -76,6 +71,10 @@ export function IaPage() {
   const [info, setInfo] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [meta, setMeta] = useState<Meta | null>(null);
+  const [category, setCategory] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const s = await requestJson<State>('GET', base);
@@ -85,12 +84,14 @@ export function IaPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([requestJson<State>('GET', base), api.list('available')])
-      .then(([s, list]) => {
+    Promise.all([requestJson<State>('GET', base), api.list('available'), api.meta()])
+      .then(([s, list, m]) => {
         if (cancelled) return;
         setState(s);
         setForm(s.settings);
         setBottles(list.bottles);
+        setMeta(m);
+        setCategory(m.categories.find((c) => c.parent === null)?.key ?? '');
       })
       .catch((e: unknown) => !cancelled && setError(explain(e)));
     return () => {
@@ -117,6 +118,29 @@ export function IaPage() {
     e.preventDefault();
     if (form) void run(async () => (await requestJson('PUT', `${base}/reglages`, form), 'Réglages enregistrés.'));
   };
+
+  const sendPhotos = () =>
+    void run(async () => {
+      const body = new FormData();
+      files.forEach((f) => body.append('photos[]', f));
+      body.append('category', category);
+      const response = await fetch(`${base}/photos`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          Accept: 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
+        },
+        body,
+      });
+      const data = (await response.json().catch(() => ({}))) as { created?: unknown[]; errors?: string[] } & Record<string, unknown>;
+      if (!response.ok && !(data.created && data.created.length)) throw new HttpError(response.status, null, data);
+      setFiles([]);
+      const sent = await requestJson<{ sent: number; left: number; message: string | null }>('POST', `${base}/envois`);
+      const errors = data.errors?.length ? ` ${data.errors.join(' ')}` : '';
+      return `${data.created?.length ?? 0} brouillon(s) créé(s), ${sent.sent} analyse(s) lancée(s), ${sent.left} en attente.${sent.message ? ` ${sent.message}` : ''}${errors}`;
+    });
 
   if (!state || !form) return <section className="plus">{error ? <p role="alert">{error}</p> : <p>Chargement…</p>}</section>;
 
@@ -194,6 +218,33 @@ export function IaPage() {
       </form>
 
       <div className="plus-block">
+        <h2>Ajouter par photo</h2>
+        <p className="muted">
+          Une fiche-brouillon privée par photo (10 au plus), jamais publiée automatiquement, puis une analyse pour chacune. Vous validez ensuite chaque champ et le
+          visuel.
+        </p>
+        <label className="field">
+          <span>Photos des bouteilles</span>
+          <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple onChange={(e) => setFiles(Array.from(e.target.files ?? []).slice(0, 10))} />
+        </label>
+        <label className="field">
+          <span>Catégorie provisoire</span>
+          <select value={category} onChange={(e) => setCategory(e.target.value)}>
+            {(meta?.categories ?? [])
+              .filter((c) => c.parent === null)
+              .map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c.label}
+                </option>
+              ))}
+          </select>
+        </label>
+        <button className="btn btn-primary" type="button" disabled={busy || files.length === 0 || !category || !state.settings.enabled} onClick={sendPhotos}>
+          Créer {files.length || ''} brouillon(s) et analyser
+        </button>
+      </div>
+
+      <div className="plus-block">
         <h2>Demandes</h2>
         <div className="ia-request">
           <label className="field">
@@ -254,28 +305,29 @@ export function IaPage() {
                 </p>
                 {j.error && <p className="ia-error">{j.error}</p>}
                 {j.proposals.length > 0 && (
-                  <dl className="ia-proposals">
-                    {j.proposals.map((p) => (
-                      <div key={p.field}>
-                        <dt>{FIELDS[p.field] ?? p.field}</dt>
-                        <dd>
-                          {String(p.value)}
-                          <small>
-                            {' '}
-                            — {p.source_url ? <a href={p.source_url} rel="noreferrer noopener" target="_blank">{p.source_label}</a> : p.source_label} · confiance{' '}
-                            {Math.round(p.confidence * 100)} %{p.is_estimate ? ' · estimation' : ''}
-                          </small>
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
+                  <p>
+                    {j.proposals.filter((p) => p.status === 'proposee').length} proposition(s) en attente sur {j.proposals.length}{' '}
+                    <button className="btn" type="button" aria-expanded={open === j.id} onClick={() => setOpen(open === j.id ? null : j.id)}>
+                      {open === j.id ? 'Fermer la revue' : 'Revoir'}
+                    </button>
+                  </p>
+                )}
+                {open === j.id && (
+                  <IaReview
+                    id={j.id}
+                    onChanged={() => void load()}
+                    onNext={() => {
+                      const next = state.jobs.find((x) => x.id !== j.id && x.status === 'termine' && x.proposals.some((p) => p.status === 'proposee'));
+                      setOpen(next?.id ?? null);
+                    }}
+                  />
                 )}
               </li>
             ))}
           </ul>
         )}
         <p>
-          <small>La revue champ par champ et l’application des propositions à la fiche arrivent avec le sous-lot 2b.</small>
+          <small>Accepter une proposition l’écrit dans la fiche avec sa source ; la fiche n’est jamais publiée automatiquement.</small>
         </p>
       </div>
 

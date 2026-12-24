@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Référence de la collection. Statuts : `available` (Disponible) et
@@ -18,6 +19,24 @@ class Bottle extends Model
     public const STATUS_AVAILABLE = 'available';
 
     public const STATUS_FINISHED = 'finished';
+
+    /** Brouillon créé par photo (lot 2b). */
+    public const DRAFT_PHOTO = 'photo_ia';
+
+    /** Brouillon contenant des données du moteur simulé : jamais publiable ni sur la carte. */
+    public const DRAFT_SIMULATION = 'simulation';
+
+    protected static function booted(): void
+    {
+        // Garde-fou serveur, quel que soit le chemin de publication (saisie, import, script).
+        static::saving(function (Bottle $bottle) {
+            if ($bottle->published_at !== null && $bottle->draft_source === self::DRAFT_SIMULATION) {
+                throw ValidationException::withMessages([
+                    'published' => 'Cette fiche contient des données simulées : remplacez-les puis utilisez « Sortir de la simulation » (Plus › IA) avant de la publier.',
+                ]);
+            }
+        });
+    }
 
     protected $guarded = ['id'];
 
@@ -43,12 +62,13 @@ class Bottle extends Model
     /** Références visibles sur la carte des invités. */
     public function scopeOnCard(Builder $query): void
     {
-        $query->where('status', self::STATUS_AVAILABLE)->whereNotNull('published_at');
+        $query->where('status', self::STATUS_AVAILABLE)->whereNotNull('published_at')
+            ->where(fn (Builder $q) => $q->whereNull('draft_source')->orWhere('draft_source', '!=', self::DRAFT_SIMULATION));
     }
 
     public function isOnCard(): bool
     {
-        return $this->status === self::STATUS_AVAILABLE && $this->published_at !== null;
+        return $this->status === self::STATUS_AVAILABLE && $this->published_at !== null && $this->draft_source !== self::DRAFT_SIMULATION;
     }
 
     public function category(): BelongsTo

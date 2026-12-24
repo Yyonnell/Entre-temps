@@ -5,12 +5,16 @@ namespace App\Http\Controllers\Ia;
 use App\Ai\AiPayload;
 use App\Ai\ClaudeTaskProvider;
 use App\Ai\ProposalWriter;
+use App\Ai\VisualProposal;
 use App\Http\Controllers\Controller;
 use App\Models\AiJob;
 use App\Models\Media;
+use App\Support\BottlePhoto;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -55,6 +59,29 @@ class TaskApiController extends Controller
         $count = $this->writer->store($this->open($job), $request->input('proposals'), ClaudeTaskProvider::NAME);
 
         return response()->json(['stored' => $count]);
+    }
+
+    /** Visuel détouré (PNG ou WebP avec transparence), contrôlé puis mis en attente de validation. */
+    public function visual(Request $request, string $job): JsonResponse
+    {
+        $request->validate(['visuel' => ['required', 'file', 'max:15360']]);
+        $model = $this->open($job);
+        try {
+            $image = BottlePhoto::decode((string) $request->file('visuel')->getRealPath());
+        } catch (\RuntimeException $e) {
+            throw ValidationException::withMessages(['visuel' => $e->getMessage()]);
+        }
+        $sha = DB::transaction(function () use ($model, $image) {
+            // État revérifié sous verrou de ligne : rien d'accepté après une annulation ou une fin.
+            $fresh = AiJob::query()->whereKey($model->id)->lockForUpdate()->first();
+            if (! $fresh || ! in_array($fresh->status, [AiJob::SENT, AiJob::RUNNING], true)) {
+                throw ValidationException::withMessages(['visuel' => 'Cette demande n’accepte plus de visuel.']);
+            }
+
+            return VisualProposal::store($model, $image, ClaudeTaskProvider::NAME);
+        });
+
+        return response()->json(['stored' => $sha]);
     }
 
     public function finish(Request $request, string $job): JsonResponse

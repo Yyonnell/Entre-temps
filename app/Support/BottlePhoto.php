@@ -58,9 +58,12 @@ final class BottlePhoto
             throw $e;
         }
 
-        // L'ancienne photo n'est effacée du disque qu'une fois la nouvelle validée (commit) :
-        // un échec la laisse intacte, fiche et carte comprises.
-        Storage::disk('local')->delete($old->pluck('path')->all());
+        // L'ancienne photo n'est effacée du disque qu'une fois la nouvelle validée (commit
+        // DÉFINITIF, transaction englobante comprise) : un échec la laisse intacte.
+        $oldPaths = $old->pluck('path')->all();
+        if ($oldPaths) {
+            DB::afterCommit(fn () => Storage::disk('local')->delete($oldPaths));
+        }
 
         return $primary;
     }
@@ -132,6 +135,19 @@ final class BottlePhoto
         return (string) (new \finfo(FILEINFO_MIME_TYPE))->file($path);
     }
 
+    /**
+     * Écriture vérifiée : le disque ne lève pas d'exception en cas d'échec (`throw` à false),
+     * d'où le contrôle du retour et de la présence du fichier. Jamais de ligne sans fichier.
+     */
+    public static function put(string $path, string $bytes): void
+    {
+        $disk = Storage::disk('local');
+        if ($disk->put($path, $bytes) !== true || ! $disk->exists($path) || $disk->size($path) !== strlen($bytes)) {
+            $disk->delete($path);
+            throw new RuntimeException('Écriture de l’image impossible sur l’hébergement : rien n’a été modifié.');
+        }
+    }
+
     /** Encode en WebP (sans métadonnées). */
     public static function webp(GdImage $img, int $quality): string
     {
@@ -148,7 +164,7 @@ final class BottlePhoto
         $bytes = self::webp($img, $quality);
         $uuid = (string) Str::uuid7();
         $path = "media/{$bottle->uuid}/{$uuid}.webp";
-        Storage::disk('local')->put($path, $bytes);
+        self::put($path, $bytes);
         $written[] = $path;
 
         return Media::query()->create([
