@@ -30,8 +30,14 @@ const changing = <T>(p: () => Promise<T>) => {
 export const notebookApi = {
   async me(): Promise<Identity | null> {
     const stamp = ++identitySeq;
-    const me = await requestJson<Identity>('GET', base);
-    return stamp === identitySeq ? me : null;
+    try {
+      const me = await requestJson<Identity>('GET', base);
+      return stamp === identitySeq ? me : null;
+    } catch (e) {
+      // Une erreur dépassée (401 d'un ancien invité…) ne doit pas non plus réinitialiser l'identité.
+      if (stamp !== identitySeq) return null;
+      throw e;
+    }
   },
   requestLink: (email: string) => requestJson<{ ok: true }>('POST', `${base}/lien`, { email }),
   consume: (token: string) => changing(() => requestJson<Identity>('POST', `${base}/connexion`, { token })),
