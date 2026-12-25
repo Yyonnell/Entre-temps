@@ -556,6 +556,10 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .carnet-note { font-size: 0.85em; }
 .guests-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .guests-list li { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; overflow-wrap: anywhere; }
+.reviews-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.reviews-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.reviews-list li { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; overflow-wrap: anywhere; }
+.reviews-list p { margin: 0; }
 .guests-list li .btn { justify-self: start; }
 
 /* Mon carnet (lot 3c) : zone de fiche et chronologie. */
