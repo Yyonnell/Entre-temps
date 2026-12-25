@@ -29,6 +29,16 @@ class Guest extends Model implements PasskeyUser
         return $this->hasMany(GuestSession::class);
     }
 
+    public function tastings(): HasMany
+    {
+        return $this->hasMany(GuestTasting::class);
+    }
+
+    public function favorites(): HasMany
+    {
+        return $this->hasMany(GuestFavorite::class);
+    }
+
     public function passkeys(): HasMany
     {
         return $this->hasMany(GuestPasskey::class);
@@ -53,6 +63,12 @@ class Guest extends Model implements PasskeyUser
     public function getPasskeyUsername(): string
     {
         return $this->email;
+    }
+
+    /** Repère opaque de l'invité pour l'interface : jamais un moyen d'authentification. */
+    public function interfaceRef(): string
+    {
+        return substr(hash_hmac('sha256', 'carnet|'.$this->uuid, (string) config('app.key')), 0, 16);
     }
 
     /** Adresse masquée pour l'affichage (« l•••@exemple.ch »). */

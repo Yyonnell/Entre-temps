@@ -24,6 +24,13 @@ class RequireGuestIdentity
             return response()->json(['error' => 'guest_identity_required'], 401)->withCookie($this->identity->forgetCookie());
         }
 
+        // Cohérence entre onglets : l'interface annonce le carnet qu'elle affiche. Si le cookie désigne
+        // désormais un autre invité (connexion dans un autre onglet), rien n'est lu ni écrit.
+        $expected = $request->header('X-Carnet-Ref') ?? $request->query('ref');
+        if (is_string($expected) && $expected !== '' && ! hash_equals($session->guest->interfaceRef(), $expected)) {
+            return response()->json(['error' => 'guest_changed'], 409);
+        }
+
         $request->attributes->set('guest_session', $session);
         $request->attributes->set('guest', $session->guest);
 

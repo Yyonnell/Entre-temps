@@ -4,6 +4,7 @@ use App\Http\Controllers\Card\CardCatalogController;
 use App\Http\Controllers\Card\CardPageController;
 use App\Http\Controllers\Card\CardSessionController;
 use App\Http\Controllers\Card\GuestIdentityController;
+use App\Http\Controllers\Card\NotebookController;
 use App\Http\Controllers\Gestion\AdminPageController;
 use App\Http\Controllers\Gestion\AdviceController;
 use App\Http\Controllers\Gestion\AiController;
@@ -37,14 +38,14 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
     // Mon carnet : identité invitée (lot 3b, décision 0020), distincte de l'accès à la carte.
     Route::prefix('moi')->middleware('guest.notebook')->group(function () {
         // Ouverture du lien reçu par e-mail : possible sans session de carte (nouvel appareil).
-        Route::post('connexion', [GuestIdentityController::class, 'consume'])->middleware('throttle:10,1,carnet-connexion');
+        Route::post('connexion', [GuestIdentityController::class, 'consume'])->middleware('throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-connexion');
         Route::delete('session', [GuestIdentityController::class, 'logout']);
 
         Route::middleware('card')->group(function () {
             Route::get('/', [GuestIdentityController::class, 'show']);
             Route::post('lien', [GuestIdentityController::class, 'requestLink'])->middleware('throttle:'.config('entretemps.guest.links_per_minute').',1,carnet-lien');
             Route::post('cles/connexion/options', [GuestIdentityController::class, 'loginOptions'])->middleware('throttle:20,1,carnet-cle-options');
-            Route::post('cles/connexion', [GuestIdentityController::class, 'login'])->middleware('throttle:10,1,carnet-cle');
+            Route::post('cles/connexion', [GuestIdentityController::class, 'login'])->middleware('throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-cle');
 
             Route::middleware('guest.identity')->group(function () {
                 Route::post('cles/options', [GuestIdentityController::class, 'passkeyOptions']);
@@ -52,6 +53,18 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
                 Route::delete('cles/{passkey}', [GuestIdentityController::class, 'destroyPasskey'])->whereUuid('passkey');
                 Route::post('sessions/fermeture', [GuestIdentityController::class, 'closeOthers']);
                 Route::delete('/', [GuestIdentityController::class, 'destroy']);
+
+                // Mon carnet (lot 3c, décision 0021) : dégustations et favoris de l'invité.
+                Route::prefix('carnet')->middleware('serialize.writes')->group(function () {
+                    Route::get('/', [NotebookController::class, 'index']);
+                    Route::get('export', [NotebookController::class, 'export']);
+                    Route::post('degustations', [NotebookController::class, 'store'])->middleware('throttle:60,1,carnet-ecritures');
+                    Route::put('degustations/{tasting}', [NotebookController::class, 'update'])->whereUuid('tasting');
+                    Route::delete('degustations/{tasting}', [NotebookController::class, 'destroy'])->whereUuid('tasting');
+                    Route::put('favoris/{bottle}', [NotebookController::class, 'favorite'])->whereUuid('bottle');
+                    Route::delete('favoris/{bottle}', [NotebookController::class, 'unfavorite'])->whereUuid('bottle');
+                    Route::delete('favoris-enregistres/{favorite}', [NotebookController::class, 'destroyFavorite'])->whereUuid('favorite');
+                });
             });
         });
     });

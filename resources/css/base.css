@@ -547,3 +547,26 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .guests-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .guests-list li { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; overflow-wrap: anywhere; }
 .guests-list li .btn { justify-self: start; }
+
+/* Mon carnet (lot 3c) : zone de fiche et chronologie. */
+.notebook-zone .notebook-actions, .carnet-item-actions, .tasting-buttons, .carnet-filter-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.notebook-zone .btn, .carnet-item .btn, .tasting-form .btn { min-height: 44px; }
+.notebook-mine { margin: 0 0 8px; padding-left: 1.1em; }
+.notebook-identify { display: grid; gap: 8px; border: 1px solid #4a4347; border-radius: var(--radius); padding: 10px 12px; }
+.tasting-form { display: grid; gap: 10px; }
+.tasting-form input[type='date'], .tasting-form textarea { min-height: 44px; padding: 8px 10px; border-radius: var(--radius); border: 1px solid #554f55; background: var(--surface); color: inherit; font: inherit; width: 100%; box-sizing: border-box; }
+.tasting-rating, .tasting-flavors { border: 1px solid #4a4347; border-radius: var(--radius); padding: 8px 12px; display: grid; gap: 4px; margin: 0; }
+.tasting-rating label, .tasting-flavors label { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.tasting-rating label.on { font-weight: 600; }
+.tasting-rating span[aria-hidden] { color: #e6c58a; letter-spacing: 1px; min-width: 5.5em; }
+@media (min-width: 700px) { .tasting-flavors { grid-template-columns: repeat(3, 1fr); } .tasting-flavors legend { grid-column: 1 / -1; } }
+.carnet-day h3 { font-size: 0.95em; text-transform: capitalize; margin: 14px 0 6px; color: #e6c58a; }
+.carnet-list, .carnet-favorites { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.carnet-item { border: 1px solid #4a4347; border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 6px; }
+.carnet-item-head { display: flex; gap: 10px; align-items: center; }
+.carnet-thumb { width: 44px; height: 56px; object-fit: contain; flex: 0 0 44px; }
+.carnet-thumb.empty { display: inline-block; }
+.carnet-name { font-weight: 600; }
+.carnet-rating, .carnet-comment { margin: 0; }
+.carnet .badge { margin-left: 8px; font-size: 0.8em; border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; }
+.carnet-filters { display: grid; gap: 8px; }

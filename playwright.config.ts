@@ -17,6 +17,7 @@ export const e2eEnv: Record<string, string> = {
   // Mon carnet (lot 3b) : activé pour les essais ; e-mails écrits dans storage/logs/e2e-mail.log, jamais envoyés.
   GUEST_NOTEBOOK: 'true',
   GUEST_LINKS_PER_MINUTE: '1000',
+  GUEST_LOGINS_PER_MINUTE: '1000',
   MAIL_MAILER: 'log',
   MAIL_LOG_CHANNEL: 'mail_e2e',
 };

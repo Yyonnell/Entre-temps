@@ -227,6 +227,8 @@ class GuestIdentityController extends Controller
     private function present(Guest $guest): array
     {
         return [
+            // Repère opaque de l'invité pour l'interface (ne pas mélanger deux carnets sur un appareil partagé).
+            'ref' => $guest->interfaceRef(),
             'email' => $guest->maskedEmail(),
             'devices' => $guest->passkeys()->orderBy('created_at')->get()->map(fn (GuestPasskey $p) => $this->presentPasskey($p))->all(),
         ];
