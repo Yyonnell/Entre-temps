@@ -76,6 +76,7 @@ export function NotebookZone({
       if (!ref) {
         // Le lien a peut-être été ouvert dans un autre onglet de ce navigateur : on revérifie.
         const me = await notebookApi.me();
+        if (!me) return; // réponse dépassée par un changement d'invité : ignorée
         onIdentity(me);
         if (!me.identified) {
           setPending(p);

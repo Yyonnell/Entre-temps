@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Backup\ExportFormat;
 use App\Models\Bottle;
 use App\Models\Guest;
+use App\Models\GuestSession;
 use App\Models\GuestTasting;
+use App\Services\CardAccess;
 use App\Services\GuestIdentity;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -44,6 +46,8 @@ class GuestNotebookTest extends TestCase
         $this->withCredentials()
             ->withUnencryptedCookie(config('entretemps.card_cookie'), $this->card)
             ->withUnencryptedCookie(config('entretemps.guest.cookie'), $guestCookie);
+        $guest = GuestSession::query()->where('session_hash', CardAccess::hash($guestCookie))->first()?->guest;
+        $guest === null ? $this->withoutHeader('X-Carnet-Ref') : $this->withHeader('X-Carnet-Ref', $guest->interfaceRef());
 
         return $this;
     }
@@ -225,7 +229,8 @@ class GuestNotebookTest extends TestCase
         $this->as($bob)->withHeader('X-Carnet-Ref', $aliceRef)->postJson('/api/card/moi/carnet/degustations', [
             'bottle' => $glen->uuid, 'tasted_on' => $this->today(), 'client_key' => (string) Str::uuid(),
         ])->assertStatus(409);
-        $this->as($bob)->get('/api/card/moi/carnet/export?ref='.$aliceRef)->assertStatus(409);
+        $this->as($bob)->withoutHeader('X-Carnet-Ref')->get('/api/card/moi/carnet/export?ref='.$aliceRef)->assertStatus(409);
+        $this->as($bob)->withoutHeader('X-Carnet-Ref')->get('/api/card/moi/carnet/export')->assertStatus(409);
         $this->assertSame(0, GuestTasting::query()->count());
 
         // Le bon repère passe ; il n'authentifie pas pour autant (cookie toujours exigé).

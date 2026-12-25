@@ -12,31 +12,52 @@ export interface DeviceKey {
 export type Identity = { identified: false } | { identified: true; ref: string; email: string; devices: DeviceKey[] };
 
 const base = '/api/card/moi';
+const scoped = (ref: string) => ({ 'X-Carnet-Ref': ref });
+
+/**
+ * Réponses d'identité obsolètes : toute lecture d'identité est numérotée, et toute action qui change
+ * l'invité (lien, appareil, sortie, effacement) invalide les lectures encore en cours. Une lecture
+ * dépassée rend `null` et ne doit pas être appliquée.
+ */
+let identitySeq = 0;
+const changing = <T>(p: () => Promise<T>) => {
+  identitySeq += 1;
+  return p().finally(() => {
+    identitySeq += 1;
+  });
+};
 
 export const notebookApi = {
-  me: () => requestJson<Identity>('GET', base),
+  async me(): Promise<Identity | null> {
+    const stamp = ++identitySeq;
+    const me = await requestJson<Identity>('GET', base);
+    return stamp === identitySeq ? me : null;
+  },
   requestLink: (email: string) => requestJson<{ ok: true }>('POST', `${base}/lien`, { email }),
-  consume: (token: string) => requestJson<Identity>('POST', `${base}/connexion`, { token }),
-  leave: () => requestJson('DELETE', `${base}/session`),
-  closeOthers: () => requestJson<{ closedSessions: number }>('POST', `${base}/sessions/fermeture`),
-  erase: () => requestJson('DELETE', base),
-  removeDevice: (id: string) => requestJson<{ closedSessions: number }>('DELETE', `${base}/cles/${id}`),
+  consume: (token: string) => changing(() => requestJson<Identity>('POST', `${base}/connexion`, { token })),
+  leave: () => changing(() => requestJson('DELETE', `${base}/session`)),
+  // Actions sensibles : liées au carnet affiché (409 guest_changed si un autre invité est connecté entre-temps).
+  closeOthers: (ref: string) => requestJson<{ closedSessions: number }>('POST', `${base}/sessions/fermeture`, undefined, scoped(ref)),
+  erase: (ref: string) => changing(() => requestJson('DELETE', base, undefined, scoped(ref))),
+  removeDevice: (ref: string, id: string) => requestJson<{ closedSessions: number }>('DELETE', `${base}/cles/${id}`, undefined, scoped(ref)),
 
-  async addDevice(name: string): Promise<DeviceKey> {
-    const { options } = await requestJson<{ options: CreationOptionsJSON }>('POST', `${base}/cles/options`);
+  async addDevice(ref: string, name: string): Promise<DeviceKey> {
+    const { options } = await requestJson<{ options: CreationOptionsJSON }>('POST', `${base}/cles/options`, undefined, scoped(ref));
     const credential = (await navigator.credentials.create({ publicKey: creationOptionsFromJSON(options) })) as PublicKeyCredential | null;
     if (!credential) throw new DOMException('', 'NotAllowedError');
-    const r = await requestJson<{ passkey: DeviceKey }>('POST', `${base}/cles`, { name, credential: credentialToJSON(credential) });
+    const r = await requestJson<{ passkey: DeviceKey }>('POST', `${base}/cles`, { name, credential: credentialToJSON(credential) }, scoped(ref));
     return r.passkey;
   },
 
-  async loginWithDevice(): Promise<Identity> {
-    const { options } = await requestJson<{ options: RequestOptionsJSON }>('POST', `${base}/cles/connexion/options`);
-    const credential = (await navigator.credentials.get({ publicKey: requestOptionsFromJSON(options) })) as PublicKeyCredential | null;
-    if (!credential) throw new DOMException('', 'NotAllowedError');
-    return requestJson<Identity>('POST', `${base}/cles/connexion`, { credential: credentialToJSON(credential) });
-  },
+  loginWithDevice: (): Promise<Identity> => changing(() => loginWithDevice()),
 };
+
+async function loginWithDevice(): Promise<Identity> {
+  const { options } = await requestJson<{ options: RequestOptionsJSON }>('POST', `${base}/cles/connexion/options`);
+  const credential = (await navigator.credentials.get({ publicKey: requestOptionsFromJSON(options) })) as PublicKeyCredential | null;
+  if (!credential) throw new DOMException('', 'NotAllowedError');
+  return requestJson<Identity>('POST', `${base}/cles/connexion`, { credential: credentialToJSON(credential) });
+}
 
 /** Message lisible pour l'invité ; jamais de détail technique. */
 export function notebookError(e: unknown): string {
@@ -53,7 +74,7 @@ export function notebookError(e: unknown): string {
     if (e.status === 429) return 'Trop de demandes. Réessayez dans quelques minutes.';
     if (e.status === 503) return 'L’envoi d’e-mails est momentanément indisponible. Réessayez plus tard.';
     if (e.status === 401) return 'Votre identification a expiré. Demandez un nouveau lien.';
-    if (e.status === 409 && e.code === 'guest_changed') return 'Un autre carnet a été ouvert dans ce navigateur : rien n’a été enregistré.';
+    if (e.status === 409 && e.code === 'guest_changed') return 'Un autre carnet a été ouvert dans ce navigateur : rien n’a été modifié.';
   }
   return 'L’action a échoué. Réessayez.';
 }
@@ -137,7 +158,6 @@ const carnet = `${base}/carnet`;
  * Chaque lecture ou écriture annonce le carnet affiché (repère opaque `ref`) : si le cookie désigne
  * entre-temps un autre invité (autre onglet), le serveur refuse (409 guest_changed) sans rien lire ni écrire.
  */
-const scoped = (ref: string) => ({ 'X-Carnet-Ref': ref });
 
 export function isGuestChanged(e: unknown): boolean {
   return e instanceof HttpError && e.status === 409 && e.code === 'guest_changed';

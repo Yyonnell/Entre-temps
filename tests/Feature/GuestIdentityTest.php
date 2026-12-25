@@ -8,6 +8,7 @@ use App\Models\Guest;
 use App\Models\GuestLoginLink;
 use App\Models\GuestPasskey;
 use App\Models\GuestSession;
+use App\Services\CardAccess;
 use App\Services\GuestIdentity;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
@@ -48,9 +49,17 @@ class GuestIdentityTest extends TestCase
         $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $this->card);
         if ($guestCookie !== null) {
             $this->withUnencryptedCookie(config('entretemps.guest.cookie'), $guestCookie);
+            $this->announce($guestCookie);
         }
 
         return $this;
+    }
+
+    /** L'interface annonce le carnet qu'elle affiche (repère de l'invité du cookie). */
+    private function announce(string $guestCookie): void
+    {
+        $guest = GuestSession::query()->where('session_hash', CardAccess::hash($guestCookie))->first()?->guest;
+        $guest === null ? $this->withoutHeader('X-Carnet-Ref') : $this->withHeader('X-Carnet-Ref', $guest->interfaceRef());
     }
 
     /** Demande un lien et retourne le jeton lu dans l'e-mail envoyé. */
@@ -224,6 +233,48 @@ class GuestIdentityTest extends TestCase
         // Bob ferme ses autres connexions : celles d'Alice restent ouvertes.
         $this->asCard($bob)->postJson('/api/card/moi/sessions/fermeture')->assertOk();
         $this->asCard($alice)->getJson('/api/card/moi')->assertJson(['identified' => true]);
+    }
+
+    public function test_sensitive_actions_from_a_tab_showing_another_notebook_are_refused(): void
+    {
+        // Onglet 1 affiche le carnet d'Alice ; dans l'onglet 2 (même navigateur), Bob ouvre le sien.
+        $this->consume($this->requestToken('alice@exemple.ch'));
+        $aliceRef = Guest::query()->where('email', 'alice@exemple.ch')->sole()->interfaceRef();
+        Mail::fake();
+        $bob = $this->consume($this->requestToken('bob@exemple.ch'));
+        $bobGuest = Guest::query()->where('email', 'bob@exemple.ch')->sole();
+        $key = $bobGuest->passkeys()->create([
+            'uuid' => (string) Str::uuid7(), 'name' => 'Téléphone de Bob', 'credential_id' => 'b1',
+            'credential_hash' => hash('sha256', 'b1'), 'credential' => ['x' => 1],
+        ]);
+        $sessions = GuestSession::query()->count();
+
+        // L'ancien onglet (repère d'Alice) ne peut ni effacer, ni fermer les connexions, ni toucher aux appareils de Bob.
+        foreach ([
+            ['DELETE', '/api/card/moi'],
+            ['POST', '/api/card/moi/sessions/fermeture'],
+            ['DELETE', '/api/card/moi/cles/'.$key->uuid],
+            ['POST', '/api/card/moi/cles/options'],
+        ] as [$method, $uri]) {
+            $this->asCard($bob)->withHeader('X-Carnet-Ref', $aliceRef)->json($method, $uri)
+                ->assertStatus(409)->assertJson(['error' => 'guest_changed']);
+            // Sans repère du tout : refusé de même.
+            $this->asCard($bob)->withoutHeader('X-Carnet-Ref')->json($method, $uri)
+                ->assertStatus(409)->assertJson(['error' => 'guest_changed']);
+        }
+
+        $this->assertTrue(Guest::query()->whereKey($bobGuest->id)->exists());
+        $this->assertTrue(GuestPasskey::query()->whereKey($key->id)->exists());
+        $this->assertSame($sessions, GuestSession::query()->count());
+
+        // Lire sa propre identité reste possible sans repère (c'est ainsi que l'onglet apprend le changement).
+        $this->asCard($bob)->withoutHeader('X-Carnet-Ref')->getJson('/api/card/moi')->assertOk()->assertJson(['email' => 'b•••@exemple.ch']);
+        // Le repère seul, sans cookie de session, n'ouvre rien.
+        $this->asCard()->withHeader('X-Carnet-Ref', $bobGuest->interfaceRef())->deleteJson('/api/card/moi')->assertUnauthorized();
+
+        // Depuis le bon onglet, Bob retire bien son appareil.
+        $this->asCard($bob)->deleteJson('/api/card/moi/cles/'.$key->uuid)->assertOk();
+        $this->assertFalse(GuestPasskey::query()->whereKey($key->id)->exists());
     }
 
     public function test_device_registration_requires_an_identity_and_excludes_existing_devices(): void

@@ -29,3 +29,31 @@ describe('Mon carnet', () => {
     expect(todayInZurich(new Date('2026-12-31T23:30:00Z'))).toBe('2027-01-01');
   });
 });
+
+describe('Mon carnet : réponses d’identité obsolètes', () => {
+  const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+  it('ignore une lecture d’identité dépassée par une lecture plus récente ou un changement d’invité', async () => {
+    const { notebookApi } = await import('../../resources/ts/guest/notebook');
+    const pending: Array<(r: Response) => void> = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (() => new Promise<Response>((resolve) => pending.push(resolve))) as typeof fetch;
+    try {
+      const old = notebookApi.me();
+      const fresh = notebookApi.me();
+      pending[1](reply({ identified: true, ref: 'b', email: 'b•••@x.ch', devices: [] }));
+      pending[0](reply({ identified: true, ref: 'a', email: 'a•••@x.ch', devices: [] }));
+      expect(await fresh).toMatchObject({ ref: 'b' });
+      expect(await old).toBeNull();
+
+      const during = notebookApi.me();
+      const leaving = notebookApi.leave();
+      pending[3](reply({ ok: true }));
+      pending[2](reply({ identified: true, ref: 'b', email: 'b•••@x.ch', devices: [] }));
+      await leaving;
+      expect(await during).toBeNull();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});

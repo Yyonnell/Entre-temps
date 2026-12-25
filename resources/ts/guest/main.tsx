@@ -146,7 +146,7 @@ function App() {
   const refreshIdentity = useCallback(() => {
     notebookApi
       .me()
-      .then((me) => setIdentity(me))
+      .then((me) => me && setIdentity(me))
       .catch(() => undefined);
   }, [setIdentity]);
   // Données rattachées à l'adresse (masquée) qui les a chargées : jamais affichées à un autre invité de l'appareil.
