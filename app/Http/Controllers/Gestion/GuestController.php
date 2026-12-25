@@ -5,12 +5,13 @@ namespace App\Http\Controllers\Gestion;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Guest;
+use App\Services\GuestIdentity;
 use Illuminate\Http\JsonResponse;
 
 /**
  * Invités identifiés pour Mon carnet (lot 3b) : liste et effacement à leur demande.
  * Aucune donnée de carnet n'est encore stockée (lot 3c) ; l'effacement supprime l'adresse,
- * les sessions et les clés d'accès de l'invité.
+ * les liens, les sessions et les clés d'accès de l'invité.
  */
 class GuestController extends Controller
 {
@@ -31,11 +32,11 @@ class GuestController extends Controller
         ]);
     }
 
-    public function destroy(string $guest): JsonResponse
+    public function destroy(string $guest, GuestIdentity $identity): JsonResponse
     {
         $model = Guest::query()->where('uuid', $guest)->firstOrFail();
         AuditLog::record('guest.erased_by_owner', $model);
-        $model->delete();
+        $identity->erase($model->email);
 
         return response()->json(['ok' => true]);
     }

@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync, rmSync } from 'node:fs';
 import { artisan } from './support';
 
 /**
- * Lot 3b : identité invitée de Mon carnet. Lien personnel (ici créé par la commande de Lionel,
- * l'envoi d'e-mail étant simulé), ouverture sur un nouvel appareil sans accès à la carte,
+ * Lot 3b : identité invitée de Mon carnet. Lien personnel lu dans l'e-mail simulé (journal e2e),
+ * ouverture sur un nouvel appareil sans accès à la carte,
  * appareil reconnu par l'authentificateur virtuel de Chromium, sortie et effacement.
  */
 const path = (url: string) => url.replace(/^https?:\/\/[^/]+/, '');
@@ -14,6 +15,21 @@ async function open(page: Page, url: string) {
   await page.goto(url);
 }
 
+/** Dernier lien Mon carnet envoyé à cette adresse, lu dans le journal des e-mails e2e. */
+async function lastLink(email: string): Promise<string> {
+  let found: string | null = null;
+  await expect
+    .poll(() => {
+      const log = readFileSync('storage/logs/e2e-mail.log', { encoding: 'utf8', flag: 'a+' });
+      const blocks = log.split(/\[\d{4}-\d{2}-\d{2}[^\]]*\]/).filter((b) => b.includes(`To: ${email}`));
+      const match = blocks.at(-1)?.match(/#carnet=([A-Za-z0-9_-]{43})/);
+      found = match ? `/#carnet=${match[1]}` : null;
+      return found;
+    })
+    .not.toBeNull();
+  return found!;
+}
+
 async function openCarnet(page: Page) {
   await page.getByRole('button', { name: 'Mon carnet' }).click();
   return page.locator('.carnet');
@@ -21,6 +37,7 @@ async function openCarnet(page: Page) {
 
 test('mon carnet : lien e-mail sur un nouvel appareil, appareil reconnu, sortie et effacement', async ({ browser, baseURL, browserName }, testInfo) => {
   const email = `invite-${testInfo.project.name}@exemple.invalid`;
+  rmSync('storage/logs/e2e-mail.log', { force: true });
   const cardUrl = path(artisan('card:link', `E2E carnet ${testInfo.project.name}`));
 
   // 1. Sur la carte, la demande de lien reçoit une réponse neutre.
@@ -35,7 +52,7 @@ test('mon carnet : lien e-mail sur un nouvel appareil, appareil reconnu, sortie 
   await first.close();
 
   // 2. Nouvel appareil sans accès à la carte : le carnet est reconnu, la carte reste fermée.
-  const link = path(artisan('carnet:lien', email).split('\n')[0]);
+  const link = await lastLink(email);
   expect(link).toMatch(/^\/#carnet=[A-Za-z0-9_-]{43}$/);
   const device = await browser.newContext({ baseURL });
   const phone = await device.newPage();

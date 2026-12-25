@@ -86,11 +86,16 @@ class DeploymentGuardsTest extends TestCase
         ];
         config($safe);
         $this->artisan('app:deploy-check', $this->checkOptions(['--env' => 'test', '--url' => $url]))->assertSuccessful();
+        config(array_merge($safe, ['entretemps.guest.notebook' => true, 'mail.default' => 'smtp']));
+        $this->artisan('app:deploy-check', $this->checkOptions(['--env' => 'test', '--url' => $url]))->assertSuccessful();
 
         foreach ([
             ['session.domain' => '.entretemps.ch'],
             ['session.secure' => false],
             ['fortify.passkeys.relying_party_id' => 'entretemps.ch'],
+            // Mon carnet activé sans envoi réel : le lien personnel serait écrit en clair.
+            ['entretemps.guest.notebook' => true, 'mail.default' => 'log'],
+            ['entretemps.guest.notebook' => true, 'mail.default' => 'array'],
         ] as $unsafe) {
             config(array_merge($safe, $unsafe));
             $this->artisan('app:deploy-check', $this->checkOptions(['--env' => 'test', '--url' => $url]))->assertFailed();

@@ -3,7 +3,7 @@ import { HttpError } from '../shared/http';
 import { webauthnSupported } from '../shared/webauthn';
 import { notebookApi, notebookError, type Identity } from './notebook';
 
-const LINK_MINUTES = 30;
+const LINK_MINUTES = 15;
 
 /**
  * Mon carnet, volet identité (lot 3b) : retrouver son carnet par lien e-mail, reconnaître

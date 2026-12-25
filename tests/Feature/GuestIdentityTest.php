@@ -10,6 +10,7 @@ use App\Models\GuestPasskey;
 use App\Models\GuestSession;
 use App\Services\GuestIdentity;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -268,14 +269,62 @@ class GuestIdentityTest extends TestCase
         $this->assertSame(0, GuestSession::query()->count());
     }
 
-    public function test_owner_can_issue_a_link_without_mail_and_purge_expired_items(): void
+    public function test_expired_items_are_purged_and_the_fallback_command_no_longer_exists(): void
     {
-        $this->artisan('carnet:lien', ['email' => 'invite@exemple.ch'])->assertSuccessful();
-        Mail::assertNothingSent();
+        $this->requestToken('invite@exemple.ch');
         $this->assertSame(1, GuestLoginLink::query()->count());
 
         $this->travel(2)->days();
         $this->artisan('carnet:purge')->assertSuccessful();
+        $this->assertSame(0, GuestLoginLink::query()->count());
+        $this->assertArrayNotHasKey('carnet:lien', Artisan::all());
+    }
+
+    public function test_guest_erasure_removes_pending_links_so_an_old_link_cannot_recreate_the_notebook(): void
+    {
+        $cookie = $this->consume($this->requestToken('invite@exemple.ch'));
+        Mail::fake();
+        $pending = $this->requestToken('invite@exemple.ch');
+
+        $this->asCard($cookie)->deleteJson('/api/card/moi')->assertOk();
+
+        $this->assertSame(0, GuestLoginLink::query()->where('email', 'invite@exemple.ch')->count());
+        $this->assertSame(0, Guest::query()->count());
+        $this->assertSame(0, GuestSession::query()->count());
+        $this->bare()->postJson('/api/card/moi/connexion', ['token' => $pending])->assertUnauthorized();
+        $this->assertSame(0, Guest::query()->count());
+        $this->asCard($cookie)->getJson('/api/card/moi')->assertJson(['identified' => false]);
+    }
+
+    public function test_owner_erasure_removes_links_sessions_and_address(): void
+    {
+        $cookie = $this->consume($this->requestToken('invite@exemple.ch'));
+        Mail::fake();
+        $pending = $this->requestToken('invite@exemple.ch');
+        $guest = Guest::query()->sole();
+
+        $this->withSession(['auth.password_confirmed_at' => time()]);
+        $this->actingAs($this->makeAdmin())->deleteJson('/gestion/api/invites/'.$guest->uuid)->assertOk();
+
+        $this->assertSame(0, GuestLoginLink::query()->count());
+        $this->assertDatabaseMissing('guests', ['email' => 'invite@exemple.ch']);
+        $this->bare()->postJson('/api/card/moi/connexion', ['token' => $pending])->assertUnauthorized();
+        $this->asCard($cookie)->getJson('/api/card/moi')->assertJson(['identified' => false]);
+    }
+
+    public function test_a_link_is_never_sent_through_a_logging_transport_outside_trials(): void
+    {
+        config(['mail.default' => 'log']);
+        $this->app['env'] = 'production';
+
+        try {
+            app(GuestIdentity::class)->sendLink('invite@exemple.ch');
+            $this->fail('Lien envoyé par un transport qui l’écrit en clair.');
+        } catch (\RuntimeException) {
+        } finally {
+            $this->app['env'] = 'testing';
+        }
+        Mail::assertNothingSent();
         $this->assertSame(0, GuestLoginLink::query()->count());
     }
 

@@ -106,7 +106,7 @@ class GuestIdentityController extends Controller
     {
         $guest = $this->guest($request);
         AuditLog::record('guest.erased_by_guest', $guest);
-        $guest->delete();
+        $this->identity->erase($guest->email);
 
         return response()->json(['ok' => true])->withCookie($this->identity->forgetCookie());
     }

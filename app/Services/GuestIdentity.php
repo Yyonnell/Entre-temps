@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\Cookie as HttpCookie;
 
 /**
@@ -34,9 +35,20 @@ class GuestIdentity
         return mb_strtolower(trim($email));
     }
 
-    /** Envoie un lien de connexion. Retourne false si la limite par adresse est atteinte (rien n'est envoyé). */
+    /** Transports qui n'envoient rien (jeton écrit en clair dans un journal ou gardé en mémoire). */
+    public const NON_DELIVERING_MAILERS = ['log', 'array'];
+
+    /**
+     * Envoie un lien de connexion. Retourne false si la limite par adresse est atteinte (rien n'est envoyé).
+     *
+     * @throws RuntimeException si aucun transport réel n'est configuré hors environnements d'essai
+     */
     public function sendLink(string $email): bool
     {
+        if (! app()->environment('local', 'testing', 'e2e') && in_array(config('mail.default'), self::NON_DELIVERING_MAILERS, true)) {
+            throw new RuntimeException('Aucun envoi d’e-mail réel configuré (MAIL_MAILER).');
+        }
+
         $email = self::normalizeEmail($email);
         $key = 'guest-link:'.CardAccess::hash($email);
 
@@ -143,6 +155,23 @@ class GuestIdentity
         return $guest->sessions()->when($keep, fn ($q) => $q->whereKeyNot($keep->getKey()))->delete();
     }
 
+    /**
+     * Efface un invité (à sa demande ou par Lionel) : adresse, sessions, appareils et tous les liens
+     * de cette adresse, en une transaction. Les liens sont supprimés d'abord et sous verrou : un lien
+     * en cours d'ouverture se termine avant, puis l'invité qu'il a pu recréer est effacé (recherche
+     * par adresse) ; ouvert après, il n'existe plus.
+     */
+    public function erase(string $email): void
+    {
+        $email = self::normalizeEmail($email);
+
+        DB::transaction(function () use ($email) {
+            GuestLoginLink::query()->where('email', $email)->lockForUpdate()->get();
+            GuestLoginLink::query()->where('email', $email)->delete();
+            Guest::query()->where('email', $email)->get()->each->delete();
+        });
+    }
+
     /** Liens expirés ou utilisés depuis plus d'un jour : purge quotidienne. */
     public function purge(): int
     {
@@ -155,19 +184,6 @@ class GuestIdentity
     public function urlFor(string $token): string
     {
         return rtrim((string) config('app.url'), '/').'/#'.self::FRAGMENT_KEY.'='.$token;
-    }
-
-    /** Lien créé sans envoi d'e-mail (commande carnet:lien, pour Lionel). */
-    public function issueLink(string $email): string
-    {
-        $token = self::encode(random_bytes(32));
-        GuestLoginLink::query()->create([
-            'email' => self::normalizeEmail($email),
-            'token_hash' => CardAccess::hash($token),
-            'expires_at' => now()->addMinutes(config('entretemps.guest.link_minutes')),
-        ]);
-
-        return $this->urlFor($token);
     }
 
     public function cookieFor(string $sessionId, GuestSession $session): HttpCookie

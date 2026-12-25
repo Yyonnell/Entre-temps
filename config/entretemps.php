@@ -15,8 +15,8 @@ return [
     'guest' => [
         // Interface « Mon carnet » visible côté invités : désactivée tant que le carnet (3c) n'est pas livré.
         'notebook' => (bool) env('GUEST_NOTEBOOK', false),
-        // Validité du lien personnel envoyé par e-mail, en minutes (usage unique).
-        'link_minutes' => max(5, (int) env('GUEST_LINK_MINUTES', 30)),
+        // Validité du lien personnel envoyé par e-mail, en minutes (usage unique) : 15 au plus.
+        'link_minutes' => min(15, max(5, (int) env('GUEST_LINK_MINUTES', 15))),
         // Durée glissante d'une identification sur un appareil, en jours.
         'session_days' => max(1, (int) env('GUEST_SESSION_DAYS', 180)),
         // Liens envoyés au plus par adresse e-mail sur 15 minutes.
