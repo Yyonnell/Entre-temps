@@ -137,7 +137,7 @@ export const CONCEPTS: Record<string, Concept> = {
   sucre: { terms: ['sucre', 'sucree', 'sucres', 'sucrees', 'sugar'], positive: addedSugar, negative: addedSugar },
 };
 
-const CONCEPT_BY_TERM = new Map<string, string>();
+export const CONCEPT_BY_TERM = new Map<string, string>();
 for (const [key, c] of Object.entries(CONCEPTS)) for (const t of c.terms) CONCEPT_BY_TERM.set(t, key);
 
 /** Synonymes et abréviations intégrés (les synonymes des mots-clés viennent du serveur). */
@@ -249,7 +249,7 @@ function textMatches(entry: IndexedBottle, alternative: string, fuzzy: boolean):
   return entry.words.some((w) => wordMatches(alternative, w, fuzzy));
 }
 
-function termMatches(entry: IndexedBottle, term: string, synonyms: SynonymTable, negated: boolean): boolean {
+export function termMatches(entry: IndexedBottle, term: string, synonyms: SynonymTable, negated: boolean): boolean {
   const conceptKey = CONCEPT_BY_TERM.get(term);
   if (conceptKey) {
     const c = CONCEPTS[conceptKey];

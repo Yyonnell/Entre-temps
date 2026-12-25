@@ -502,3 +502,31 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .advice-families { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .advice-axes details { display: inline-block; margin-left: 6px; }
 .advice-result { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+
+/* Me conseiller (lot 3) : préférences compactes au-dessus des résultats sur mobile, côte à côte sur ordinateur. */
+.guest-nav { display: flex; gap: 8px; margin: 0 0 14px; }
+.guest-nav button { flex: 1; min-height: 44px; border-radius: 999px; border: 1px solid #554f55; background: transparent; color: inherit; font: inherit; }
+.guest-nav button[aria-pressed='true'] { background: var(--surface); border-color: currentColor; font-weight: 600; }
+.advisor-layout { display: grid; gap: 18px; }
+@media (min-width: 900px) { .advisor-layout { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); align-items: start; } .advisor-prefs { position: sticky; top: 90px; } }
+.advisor-prefs { display: grid; gap: 4px; }
+.advisor-prefs .field { margin-bottom: 8px; }
+.advisor-prefs select { min-height: 44px; padding: 8px 10px; border-radius: var(--radius); border: 1px solid #554f55; background: var(--surface); color: inherit; }
+.advisor-axis { display: grid; gap: 2px; margin-bottom: 6px; }
+.advisor-axis label { display: flex; justify-content: space-between; gap: 8px; }
+.advisor-axis input[type='range'] { width: 100%; min-height: 32px; }
+.advisor-refine { justify-self: start; margin: 4px 0 8px; }
+.advisor-hint { font-size: 0.85em; }
+@media (max-width: 899px) {
+  .advisor-prefs { grid-template-columns: 1fr 1fr; column-gap: 14px; }
+  .advisor-prefs > .field, .advisor-prefs > .btn, .advisor-prefs > .advisor-hint { grid-column: 1 / -1; }
+  .advisor-axis label { flex-direction: column; gap: 0; font-size: 0.92em; }
+  .advisor-prefs > .advisor-hint { display: none; }
+}
+.advisor-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.advisor-item { border: 1px solid #4a4347; border-radius: var(--radius); padding: 12px; overflow-wrap: anywhere; }
+.advisor-open { display: flex; gap: 12px; align-items: center; width: 100%; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.advisor-open .bottle-photo { flex: 0 0 64px; width: 64px; height: 80px; }
+.advisor-name { display: grid; gap: 2px; min-width: 0; }
+.advisor-item p { margin: 8px 0 0; }
+.advisor-tradeoff { color: #e6c58a; }
