@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Ai\AiSettings;
+use App\Ai\MaskComposite;
 use App\Ai\ProposalApplier;
 use App\Ai\VisualCheck;
 use App\Ai\VisualProposal;
@@ -352,25 +353,78 @@ class AiPhotoTest extends TestCase
         $this->assertNotEmpty(VisualCheck::issues($this->image(100, 150, true)));                       // trop petite
     }
 
-    public function test_task_can_submit_a_checked_visual_for_an_open_job_only(): void
+    public function test_task_submits_only_a_mask_and_the_server_composes_a_faithful_visual(): void
     {
         Config::set('entretemps.ai.task_unlocked', true);
         Config::set('entretemps.ai.task_fire_url', 'https://api.anthropic.com/v1/claude_code/routines/trig_01TEST/fire');
         Config::set('entretemps.ai.task_fire_token', 'jeton-fictif-de-test');
         Http::fake(['api.anthropic.com/*' => Http::response([], 200)]);
         AiSettings::put(['provider' => 'tache_claude']);
-        $bottle = Bottle::query()->orderBy('id')->firstOrFail();
-        $id = $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $bottle->uuid, 'kind' => 'identification'])->json('id');
+        // Brouillon photo : la photo originale est une bouteille sombre sur fond clair (400 × 600).
+        $r = $this->admin()->post('/gestion/api/ia/photos', ['photos' => [$this->upload($this->image())], 'category' => 'whisky'], ['Accept' => 'application/json'])->assertCreated();
+        $id = $r->json('created.0.job');
+        $bottle = Bottle::query()->where('uuid', $r->json('created.0.bottle'))->firstOrFail();
         $this->admin()->postJson('/gestion/api/ia/envois')->assertJsonPath('sent', 1);
         $token = $this->admin()->postJson('/gestion/api/ia/jetons', ['name' => 'Tâche'])->json('token');
-        $send = fn (\GdImage $img) => $this->withToken($token)->post("/api/ia/demandes/{$id}/visuel", ['visuel' => $this->upload($img)], ['Accept' => 'application/json']);
 
-        $send($this->image())->assertUnprocessable()->assertJsonPath('errors.visual.0', fn ($m) => str_contains($m, 'transparent'));
-        $send($this->image(transparent: true))->assertOk();
-        $this->assertSame(3, Media::query()->where('bottle_id', $bottle->id)->where('needs_owner_review', true)->where('guest_visible', false)->count());
+        $photo = $this->withToken($token)->get("/api/ia/demandes/{$id}/photo")->assertOk();
+        $sha = $photo->headers->get('X-Photo-Sha256');
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/', (string) $sha);
+        $send = fn (\GdImage $mask, ?string $photoSha = null) => $this->withToken($token)->post("/api/ia/demandes/{$id}/masque",
+            ['masque' => $this->upload($mask), 'photo_sha256' => $photoSha ?? $sha], ['Accept' => 'application/json']);
+
+        // Masque en luminance : blanc sur la bouteille, noir ailleurs.
+        $mask = fn (int $w = 400, int $h = 600) => tap(imagecreatetruecolor($w, $h), fn ($m) => imagefilledrectangle($m, (int) ($w * 0.38), (int) ($h * 0.1), (int) ($w * 0.62), (int) ($h * 0.92), imagecolorallocate($m, 255, 255, 255)));
+
+        $send($mask(300, 450))->assertUnprocessable()->assertJsonValidationErrors('masque');              // dimensions différentes
+        $send($mask(), str_repeat('a', 64))->assertUnprocessable()->assertJsonValidationErrors('photo_sha256'); // autre photo
+        $full = imagecreatetruecolor(400, 600);
+        imagefill($full, 0, 0, imagecolorallocate($full, 255, 255, 255));
+        $send($full)->assertUnprocessable()->assertJsonPath('errors.visual.0', fn ($m) => str_contains($m, 'transparent')); // rien détouré
+        $this->withToken($token)->post("/api/ia/demandes/{$id}/visuel", ['visuel' => $this->upload($this->image(transparent: true))], ['Accept' => 'application/json'])->assertNotFound();
+
+        $send($mask())->assertOk();
+        $visuals = Media::query()->where('bottle_id', $bottle->id)->where('needs_owner_review', true)->get();
+        $this->assertSame(3, $visuals->where('guest_visible', false)->count());
+
+        // Fidélité : la partie opaque du visuel a la couleur de la photo (bouteille 70/40/20, à la compression
+        // WebP près ; l'égalité exacte des pixels est vérifiée sur la composition elle-même).
+        $master = BottlePhoto::decode(Storage::disk('local')->path($visuals->firstWhere('variant', 'master')->path));
+        $sum = [0, 0, 0];
+        $opaque = 0;
+        for ($y = 0; $y < imagesy($master); $y += 7) {
+            for ($x = 0; $x < imagesx($master); $x += 7) {
+                $p = imagecolorat($master, $x, $y);
+                if ((($p >> 24) & 0x7F) === 0) {
+                    $opaque++;
+                    $sum = [$sum[0] + (($p >> 16) & 0xFF), $sum[1] + (($p >> 8) & 0xFF), $sum[2] + ($p & 0xFF)];
+                }
+            }
+        }
+        $this->assertGreaterThan(100, $opaque);
+        $this->assertEqualsWithDelta([70, 40, 20], array_map(fn ($v) => $v / $opaque, $sum), 6);
 
         $this->admin()->postJson("/gestion/api/ia/demandes/{$id}/annulation")->assertOk();
-        $send($this->image(transparent: true))->assertNotFound();
+        $send($mask())->assertNotFound();
+    }
+
+    public function test_mask_composite_keeps_photo_pixels_and_reads_alpha_or_luminance(): void
+    {
+        $photo = $this->image(40, 60);
+        $lum = imagecreatetruecolor(40, 60);
+        imagefilledrectangle($lum, 10, 10, 29, 49, imagecolorallocate($lum, 255, 255, 255));
+        $alpha = imagecreatetruecolor(40, 60);
+        imagealphablending($alpha, false);
+        imagesavealpha($alpha, true);
+        imagefill($alpha, 0, 0, imagecolorallocatealpha($alpha, 0, 0, 0, 127));
+        imagefilledrectangle($alpha, 10, 10, 29, 49, imagecolorallocatealpha($alpha, 0, 0, 0, 0)); // RGB noir, alpha opaque
+        foreach ([$lum, $alpha] as $mask) {
+            $out = MaskComposite::compose($photo, $mask);
+            $this->assertSame(127, (imagecolorat($out, 2, 2) >> 24) & 0x7F);
+            $this->assertSame(0, (imagecolorat($out, 20, 30) >> 24) & 0x7F);
+            $this->assertSame(imagecolorat($photo, 20, 30) & 0xFFFFFF, imagecolorat($out, 20, 30) & 0xFFFFFF);
+            $this->assertSame(imagecolorat($photo, 2, 2) & 0xFFFFFF, imagecolorat($out, 2, 2) & 0xFFFFFF);
+        }
     }
 
     public function test_draft_marker_never_reaches_the_card(): void

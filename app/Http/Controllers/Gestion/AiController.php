@@ -295,8 +295,15 @@ class AiController extends Controller
     public function actualCost(Request $request, AiJob $job): JsonResponse
     {
         $data = $request->validate(['actual_cost_chf' => ['required', 'numeric', 'min:0', 'max:1000']]);
-        $job->forceFill(['actual_cost_chf' => $data['actual_cost_chf']])->save();
-        AiLedger::actual($job, (float) $data['actual_cost_chf']);
+        DB::transaction(function () use ($job, $data) {
+            $fresh = AiJob::query()->whereKey($job->id)->lockForUpdate()->firstOrFail();
+            // Engagement encore incertain (demande ouverte) : un coût réel ne peut que l'augmenter.
+            if (in_array($fresh->status, AiJob::OPEN, true) && (float) $data['actual_cost_chf'] < AiLedger::totalFor($fresh)) {
+                throw ValidationException::withMessages(['actual_cost_chf' => 'Demande encore ouverte : le coût engagé ne peut pas être réduit avant sa clôture.']);
+            }
+            $job->forceFill(['actual_cost_chf' => $data['actual_cost_chf']])->save();
+            AiLedger::actual($fresh, (float) $data['actual_cost_chf']);
+        });
 
         return response()->json(['actual_cost_chf' => $job->actual_cost_chf]);
     }

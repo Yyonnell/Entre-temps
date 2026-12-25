@@ -77,7 +77,7 @@ Date : 25.12.2026. Statut : proposé, en revue ChatGPT. Le cadre est l'accord de
     - bouteille plus haute que large ;
     - taille minimale.
   - Le visuel est cadré en 4:5 sur fond transparent, en trois tailles. Il est privé (`needs_owner_review`), ni principal ni visible des invités avant que Lionel le valide (mécanisme existant de validation d'un visuel) ; il peut aussi être refusé, ce qui supprime ses fichiers.
-  - La tâche externe dépose son visuel par `POST /api/ia/demandes/{id}/visuel`, sur une demande ouverte seulement, avec l'état revérifié sous verrou de ligne.
+  - La tâche externe dépose son visuel par `POST /api/ia/demandes/{id}/visuel`, sur une demande ouverte seulement, avec l'état revérifié sous verrou de ligne. *Remplacé par le masque (décision 0028).*
   - En simulation, le « détourage » consiste à effacer le fond uni de la photo.
 - **Avant tout déverrouillage du moteur réel** (points de la revue 2/2, à traiter dans la PR de déverrouillage) :
   - traiter les réponses HTTP 5xx comme potentiellement acceptées ;

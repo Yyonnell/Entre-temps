@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Ai\AiBudget;
+use App\Ai\AiLedger;
 use App\Ai\AiPayload;
 use App\Ai\AiProvider;
 use App\Ai\AiSettings;
@@ -186,8 +187,14 @@ class AiSocleTest extends TestCase
             ->assertJsonPath('message', fn ($m) => str_contains($m, 'plafond par demande'));
         $this->assertSame(2, $calls);
 
-        // Coût réel saisi : il remplace l'estimation dans le coût engagé.
+        // Demande encore ouverte : son engagement ne peut pas être réduit, seulement augmenté.
         $job = AiJob::query()->whereNotNull('dispatched_at')->firstOrFail();
+        $this->admin()->putJson("/gestion/api/ia/demandes/{$job->uuid}/cout-reel", ['actual_cost_chf' => 0.1])->assertStatus(422)->assertJsonValidationErrors('actual_cost_chf');
+        $this->assertEqualsWithDelta(0.8, AiBudget::monthSpent(), 0.001);
+
+        // Coût réel saisi après clôture : il remplace l'estimation dans le coût engagé.
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/annulation")->assertOk();
+        $this->assertEqualsWithDelta(0.8, AiBudget::monthSpent(), 0.001);
         $this->admin()->putJson("/gestion/api/ia/demandes/{$job->uuid}/cout-reel", ['actual_cost_chf' => 0.1])->assertOk();
         $this->assertEqualsWithDelta(0.5, AiBudget::monthSpent(), 0.001);
     }
@@ -196,7 +203,8 @@ class AiSocleTest extends TestCase
     {
         $this->enable(['provider' => 'tache_claude', 'max_attempts' => 2]);
         $this->unlockTask();
-        Http::fake(['api.anthropic.com/*' => Http::response(['error' => 'x'], 500)]);
+        // 4xx : refus certain (la demande n'a pas été prise en compte).
+        Http::fake(['api.anthropic.com/*' => Http::response(['error' => 'x'], 429)]);
         $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $this->bottle()->uuid, 'kind' => 'identification'])->assertCreated();
 
         $this->admin()->postJson('/gestion/api/ia/envois')->assertJsonPath('sent', 0)->assertJsonPath('failed', 0)->assertJsonPath('left', 1);
@@ -411,6 +419,60 @@ class AiSocleTest extends TestCase
         $this->assertSame(1, $calls);
         $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/annulation")->assertOk();
         $this->assertSame(1, AiBudget::jobsToday());
+    }
+
+    public function test_server_errors_are_uncertain_and_never_release_the_reservation(): void
+    {
+        foreach ([500, 502, 503, 408] as $status) {
+            DB::table('ai_ledger')->delete();
+            AiJob::query()->delete();
+            $this->enable(['provider' => 'tache_claude', 'max_attempts' => 3]);
+            $this->unlockTask();
+            Http::fake(['api.anthropic.com/*' => Http::response(['error' => 'x'], $status)]);
+            $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $this->bottle()->uuid, 'kind' => 'identification'])->assertCreated();
+            $this->admin()->postJson('/gestion/api/ia/envois')->assertOk()->assertJsonPath('sent', 0)
+                ->assertJsonPath('message', fn ($m) => str_contains($m, 'incertain'));
+            $job = AiJob::query()->firstOrFail();
+            $this->assertSame(AiJob::SENT, $job->status, "HTTP $status");
+            $this->assertSame(['reservation'], DB::table('ai_ledger')->pluck('entry')->all(), "HTTP $status");
+            // Aucun nouvel essai automatique.
+            $this->admin()->postJson('/gestion/api/ia/envois')->assertJsonPath('sent', 0)->assertJsonPath('left', 0);
+            Http::assertSentCount(1);
+        }
+    }
+
+    public function test_later_releases_and_invoices_are_charged_to_the_month_of_the_reservation(): void
+    {
+        $this->travelTo(now()->setDate(2026, 11, 30)->setTime(23, 50));
+        $this->enable(['provider' => 'tache_claude', 'max_attempts' => 3]);
+        $this->unlockTask();
+        Http::fake(['api.anthropic.com/*' => Http::response(['error' => 'x'], 503)]);
+        $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $this->bottle()->uuid, 'kind' => 'identification'])->assertCreated();
+        $job = AiJob::query()->firstOrFail();
+        $job->forceFill(['estimated_cost_chf' => 0])->save();
+        DB::table('ai_ledger')->delete();
+        AiLedger::reserve($job, 0.4);
+
+        // Mois suivant : annulation (réservation maintenue) puis facture plus basse.
+        $this->travelTo(now()->setDate(2026, 12, 1)->setTime(9, 0));
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/annulation")->assertOk();
+        $this->admin()->putJson("/gestion/api/ia/demandes/{$job->uuid}/cout-reel", ['actual_cost_chf' => 0.1])->assertOk();
+        $this->assertEqualsWithDelta(0.0, AiBudget::monthSpent(), 0.0001);
+        $this->assertSame(['2026-11-01'], DB::table('ai_ledger')->distinct()->pluck('period')->map(fn ($p) => substr((string) $p, 0, 10))->all());
+        $this->assertEqualsWithDelta(0.1, (float) DB::table('ai_ledger')->where('period', '2026-11-01')->sum('amount_chf'), 0.0001);
+
+        // Une libération écrite un autre jour ne retire rien au compte du jour.
+        $make = fn () => AiJob::query()->create(['uuid' => (string) Str::uuid(), 'bottle_id' => $this->bottle()->id, 'kind' => 'identification', 'status' => AiJob::SENT, 'provider' => 'tache_claude']);
+        $yesterday = $make();
+        AiLedger::reserve($yesterday, 0);
+        $this->travelTo(now()->addDay());
+        AiLedger::reserve($make(), 0);
+        AiLedger::release($yesterday, 'refus certain constaté le lendemain');
+        $this->assertSame(1, AiLedger::attemptsToday());
+
+        // Une libération ne s'ajoute jamais après un coût réel (elle le fausserait).
+        AiLedger::release($job, 'tardive');
+        $this->assertEqualsWithDelta(0.1, (float) DB::table('ai_ledger')->where('period', '2026-11-01')->sum('amount_chf'), 0.0001);
     }
 
     public function test_task_cannot_read_simulated_jobs_nor_write_late_or_concurrently(): void

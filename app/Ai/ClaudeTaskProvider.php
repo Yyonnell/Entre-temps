@@ -66,6 +66,11 @@ final class ClaudeTaskProvider implements AiProvider
             ->post((string) config('entretemps.ai.task_fire_url'), [
                 'text' => 'demandes: '.implode(',', array_map(fn (AiJob $j) => $j->uuid, $jobs)),
             ]);
+        // 5xx (et 408) : le service a pu accepter l'appel avant d'échouer. Erreur incertaine, jamais
+        // un refus certain : la réservation de coût reste engagée, sans nouvel essai automatique.
+        if ($response->serverError() || $response->status() === 408) {
+            throw new \RuntimeException('Tâche Claude : réponse HTTP '.$response->status().', prise en compte inconnue.');
+        }
         if (! $response->successful()) {
             throw new DispatchRefused('Tâche Claude : envoi refusé (HTTP '.$response->status().').');
         }
