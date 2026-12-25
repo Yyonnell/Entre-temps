@@ -14,7 +14,7 @@ function csrfToken(): string {
 }
 
 /** Requête JSON vers le même domaine : cookies de session et jeton CSRF inclus. */
-export async function requestJson<T>(method: string, url: string, body?: unknown): Promise<T> {
+export async function requestJson<T>(method: string, url: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
   const response = await fetch(url, {
     method,
     credentials: 'same-origin',
@@ -24,6 +24,7 @@ export async function requestJson<T>(method: string, url: string, body?: unknown
       'X-Requested-With': 'XMLHttpRequest',
       'X-CSRF-TOKEN': csrfToken(),
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...extraHeaders,
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });

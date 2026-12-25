@@ -80,11 +80,24 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   await expect(entry).toContainText('Très apprécié');
   await expect(carnet.locator('.carnet-favorites')).toContainText('Glen d’Or');
 
-  // 4. Second avis sur la même référence : distinct, l'ancien n'est pas écrasé.
+  // 4. Second avis sur la même référence : distinct, l'ancien n'est pas écrasé. La première réponse
+  //    se perd (enregistrée par le serveur, jamais reçue) : la relance garde la même clé, sans doublon.
   fiche = await openGlen(page);
-  await fiche.locator('.notebook-zone').getByRole('button', { name: 'J’ai dégusté' }).click();
-  await fiche.locator('.notebook-zone').getByText('Coup de cœur').click();
-  await fiche.locator('.notebook-zone').getByRole('button', { name: 'Enregistrer dans mon carnet' }).click();
+  const zone2 = fiche.locator('.notebook-zone');
+  await zone2.getByRole('button', { name: 'J’ai dégusté' }).click();
+  await zone2.getByText('Coup de cœur').click();
+  let lost = false;
+  await page.route('**/api/card/moi/carnet/degustations', async (route) => {
+    if (lost || route.request().method() !== 'POST') return route.continue();
+    lost = true;
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  await zone2.getByRole('button', { name: 'Enregistrer dans mon carnet' }).click();
+  await expect(zone2.getByRole('status')).toContainText('L’action a échoué');
+  await zone2.getByRole('button', { name: 'Enregistrer dans mon carnet' }).click();
+  await expect(zone2.getByRole('status')).toContainText('Dégustation ajoutée');
+  await page.unroute('**/api/card/moi/carnet/degustations');
   await expect(fiche.locator('.notebook-mine li')).toHaveCount(2);
   await fiche.getByRole('button', { name: 'Fermer la fiche' }).click();
   await page.getByRole('button', { name: 'Mon carnet' }).click();
@@ -95,21 +108,32 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   await expect(carnet.getByText('Aucune dégustation ne correspond.')).toBeVisible();
   await carnet.getByLabel('Rechercher dans mon carnet').fill('');
 
-  // 5. Un autre invité sur le même appareil ne voit rien du carnet précédent.
-  await carnet.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
-  await expect(carnet.getByRole('button', { name: 'Recevoir mon lien' })).toBeVisible();
+  // 5. Deux onglets : un autre carnet est ouvert dans le second ; le premier ne peut plus rien
+  //    écrire au nom de l'ancien invité et n'affiche jamais ses données à côté du nouveau.
+  const second = await context.newPage();
+  await second.goto(cardUrl);
+  await second.getByRole('button', { name: 'Mon carnet' }).click();
+  await second.locator('.carnet').getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
   const other = `autre-${testInfo.project.name}@exemple.invalid`;
-  await carnet.getByLabel('Votre adresse e-mail').fill(other);
-  await carnet.getByRole('button', { name: 'Recevoir mon lien' }).click();
-  await expect(carnet.getByRole('status')).toContainText('Si l’adresse est valide');
-  await page.goto('about:blank');
-  await page.goto(await lastLink(other));
-  await expect(page.locator('.carnet-who')).toContainText('a•••@exemple.invalid');
-  await page.goto('about:blank');
-  await page.goto(cardUrl);
-  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  await second.locator('.carnet').getByLabel('Votre adresse e-mail').fill(other);
+  await second.locator('.carnet').getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(second.locator('.carnet').getByRole('status')).toContainText('Si l’adresse est valide');
+  await second.goto('about:blank');
+  await second.goto(await lastLink(other));
+  await expect(second.locator('.carnet-who')).toContainText('a•••@exemple.invalid');
+  await expect(second.locator('.carnet')).toContainText('Votre carnet est vide');
+
+  // Le premier onglet affiche encore l'ancien carnet : sa tentative d'écriture est refusée.
+  page.once('dialog', (d) => void d.accept());
+  await carnet.getByTestId('carnet-tasting').first().getByRole('button', { name: 'Supprimer' }).click();
   await expect(page.locator('.carnet-who')).toContainText('a•••@exemple.invalid');
   await expect(page.locator('.carnet')).toContainText('Votre carnet est vide');
   await expect(page.locator('.carnet')).not.toContainText('Belle découverte');
+
+  // L'ancien carnet est intact (2 dégustations) quand son invité revient.
+  await second.locator('.carnet').getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
+  await second.goto('about:blank');
+  await second.locator('body').evaluate(() => undefined);
+  await second.close();
   await context.close();
 });

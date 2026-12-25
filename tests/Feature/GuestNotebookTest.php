@@ -134,17 +134,24 @@ class GuestNotebookTest extends TestCase
         $cookie = $this->identify('invite@exemple.ch');
         $glen = $this->bottle();
         $this->taste($cookie, $glen, ['rating' => 3])->assertCreated();
-        $this->as($cookie)->putJson('/api/card/moi/carnet/favoris/'.$glen->uuid)->assertOk()->assertJson(['favorites' => [$glen->uuid]]);
+        $this->as($cookie)->putJson('/api/card/moi/carnet/favoris/'.$glen->uuid)->assertOk();
+        $this->as($cookie)->putJson('/api/card/moi/carnet/favoris/'.$glen->uuid)->assertOk();
+        $this->assertSame(1, \DB::table('guest_favorites')->count());
 
         $glen->forceFill(['status' => Bottle::STATUS_FINISHED])->save();
 
         $carnet = $this->as($cookie)->getJson('/api/card/moi/carnet')->assertOk();
         $carnet->assertJsonPath('tastings.0.bottle', ['id' => null, 'name' => 'Glen d’Or 18 ans', 'state' => 'finished']);
-        $carnet->assertJsonPath('favorites.0.state', 'finished');
+        $carnet->assertJsonPath('favorites.0.bottle', ['id' => null, 'name' => 'Glen d’Or 18 ans', 'state' => 'finished']);
         $this->assertStringNotContainsString($glen->uuid, $carnet->getContent());
 
-        // Le favori peut encore être retiré.
-        $this->as($cookie)->deleteJson('/api/card/moi/carnet/favoris/'.$glen->uuid)->assertOk()->assertJson(['favorites' => []]);
+        // Le favori d'une référence terminée se retire par son identifiant propre, par son seul propriétaire.
+        $favorite = $carnet->json('favorites.0.id');
+        $other = $this->identify('autre@exemple.ch');
+        $this->as($other)->deleteJson('/api/card/moi/carnet/favoris-enregistres/'.$favorite)->assertNotFound();
+        $this->as($cookie)->deleteJson('/api/card/moi/carnet/favoris/'.$glen->uuid)->assertNotFound();
+        $this->as($cookie)->deleteJson('/api/card/moi/carnet/favoris-enregistres/'.$favorite)->assertOk();
+        $this->as($cookie)->getJson('/api/card/moi/carnet')->assertJson(['favorites' => []]);
     }
 
     public function test_deleted_reference_keeps_its_name_in_the_notebook(): void
@@ -204,6 +211,28 @@ class GuestNotebookTest extends TestCase
         $this->as($cookie)->deleteJson('/api/card/moi')->assertOk();
         $this->assertSame(0, GuestTasting::query()->count());
         $this->assertSame(0, \DB::table('guest_favorites')->count());
+    }
+
+    public function test_a_tab_showing_another_notebook_can_neither_read_nor_write(): void
+    {
+        $alice = $this->identify('alice@exemple.ch');
+        $aliceRef = Guest::query()->where('email', 'alice@exemple.ch')->sole()->interfaceRef();
+        $bob = $this->identify('bob@exemple.ch');
+        $glen = $this->bottle();
+
+        // L'onglet affiche encore le carnet d'Alice, mais le cookie désigne désormais Bob.
+        $this->as($bob)->withHeader('X-Carnet-Ref', $aliceRef)->getJson('/api/card/moi/carnet')->assertStatus(409)->assertJson(['error' => 'guest_changed']);
+        $this->as($bob)->withHeader('X-Carnet-Ref', $aliceRef)->postJson('/api/card/moi/carnet/degustations', [
+            'bottle' => $glen->uuid, 'tasted_on' => $this->today(), 'client_key' => (string) Str::uuid(),
+        ])->assertStatus(409);
+        $this->as($bob)->get('/api/card/moi/carnet/export?ref='.$aliceRef)->assertStatus(409);
+        $this->assertSame(0, GuestTasting::query()->count());
+
+        // Le bon repère passe ; il n'authentifie pas pour autant (cookie toujours exigé).
+        $this->as($alice)->withHeader('X-Carnet-Ref', $aliceRef)->getJson('/api/card/moi/carnet')->assertOk();
+        $this->unencryptedCookies = [];
+        $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $this->card)
+            ->withHeader('X-Carnet-Ref', $aliceRef)->getJson('/api/card/moi/carnet')->assertUnauthorized();
     }
 
     public function test_notebook_survives_backups(): void

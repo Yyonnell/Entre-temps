@@ -32,8 +32,11 @@ return new class extends Migration
 
         Schema::create('guest_favorites', function (Blueprint $table) {
             $table->id();
+            // Identifiant propre au favori : retrait possible même quand la référence a quitté la carte.
+            $table->uuid('uuid')->unique();
             $table->foreignId('guest_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('bottle_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('bottle_id')->nullable()->constrained()->nullOnDelete();
+            $table->string('bottle_name', 200);
             $table->timestamps();
             $table->unique(['guest_id', 'bottle_id']);
         });

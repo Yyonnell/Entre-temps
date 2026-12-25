@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AromaFamily;
 use App\Models\Bottle;
 use App\Models\Guest;
+use App\Models\GuestFavorite;
 use App\Models\GuestTasting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -84,21 +85,33 @@ class NotebookController extends Controller
     {
         $guest = $this->guest($request);
         $model = $this->onCard($bottle);
-        $guest->favorites()->syncWithoutDetaching([$model->id]);
+        DB::transaction(function () use ($guest, $model) {
+            Guest::query()->whereKey($guest->getKey())->lockForUpdate()->first();
+            if (! $guest->favorites()->where('bottle_id', $model->id)->exists()) {
+                $guest->favorites()->create(['uuid' => (string) Str::uuid7(), 'bottle_id' => $model->id, 'bottle_name' => $model->name]);
+            }
+        });
 
-        return response()->json(['favorites' => $this->favoriteIds($guest)]);
+        return response()->json(['ok' => true]);
     }
 
+    /** Retrait depuis la fiche (référence à la carte, par son identifiant public). */
     public function unfavorite(Request $request, string $bottle): JsonResponse
     {
         $guest = $this->guest($request);
-        // Retrait possible même si la référence a quitté la carte.
-        $model = Bottle::query()->where('uuid', $bottle)->first();
-        if ($model) {
-            $guest->favorites()->detach($model->id);
-        }
+        $model = $this->onCard($bottle);
+        $guest->favorites()->where('bottle_id', $model->id)->delete();
 
-        return response()->json(['favorites' => $this->favoriteIds($guest)]);
+        return response()->json(['ok' => true]);
+    }
+
+    /** Retrait depuis le carnet, par l'identifiant propre du favori (aussi pour une référence hors carte). */
+    public function destroyFavorite(Request $request, string $favorite): JsonResponse
+    {
+        $deleted = $this->guest($request)->favorites()->where('uuid', $favorite)->delete();
+        abort_if($deleted === 0, 404);
+
+        return response()->json(['ok' => true]);
     }
 
     /** Export personnel (CDC §5 : export et suppression par utilisateur). */
@@ -121,11 +134,11 @@ class NotebookController extends Controller
     private function snapshot(Guest $guest): array
     {
         $tastings = $guest->tastings()->with('bottle')->orderByDesc('tasted_on')->orderByDesc('id')->get();
-        $favorites = $guest->favorites()->orderBy('guest_favorites.created_at')->get();
+        $favorites = $guest->favorites()->with('bottle')->orderBy('created_at')->orderBy('id')->get();
 
         return [
             'tastings' => $tastings->map(fn (GuestTasting $t) => $this->present($t))->all(),
-            'favorites' => $favorites->map(fn (Bottle $b) => $this->bottle($b, $b->name))->all(),
+            'favorites' => $favorites->map(fn (GuestFavorite $f) => ['id' => $f->uuid, 'bottle' => $this->bottle($f->bottle, $f->bottle_name)])->all(),
             'ratings' => GuestTasting::RATINGS,
         ];
     }
@@ -160,12 +173,6 @@ class NotebookController extends Controller
         }
 
         return ['id' => null, 'name' => $name, 'state' => $b->status === Bottle::STATUS_FINISHED ? 'finished' : 'removed'];
-    }
-
-    /** @return list<string> */
-    private function favoriteIds(Guest $guest): array
-    {
-        return $guest->favorites()->get()->filter(fn (Bottle $b) => $b->isOnCard())->pluck('uuid')->values()->all();
     }
 
     /** @return array<string, mixed> */

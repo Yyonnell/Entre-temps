@@ -390,6 +390,22 @@ class ExportRestoreTest extends TestCase
         $this->assertSame([], File::allFiles($this->tmp.'/restaure'));
     }
 
+    public function test_notebook_tastings_and_favorites_round_trip_through_a_backup(): void
+    {
+        $bottle = DB::table('bottles')->first();
+        $guestId = DB::table('guests')->insertGetId(['uuid' => (string) Str::uuid7(), 'email' => 'invite@exemple.ch', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('guest_tastings')->insert(['uuid' => (string) Str::uuid7(), 'guest_id' => $guestId, 'bottle_id' => $bottle->id, 'bottle_name' => $bottle->name, 'tasted_on' => '2025-12-20', 'rating' => 4, 'comment' => 'Souvenir de Noël', 'client_key' => (string) Str::uuid(), 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('guest_favorites')->insert(['uuid' => (string) Str::uuid7(), 'guest_id' => $guestId, 'bottle_id' => $bottle->id, 'bottle_name' => $bottle->name, 'created_at' => now(), 'updated_at' => now()]);
+
+        $path = $this->export();
+        $db = $this->trial();
+        $this->restorer($db)->restore($path, self::PASSWORD);
+
+        $this->assertSame('invite@exemple.ch', $db->table('guests')->value('email'));
+        $this->assertSame('Souvenir de Noël', $db->table('guest_tastings')->value('comment'));
+        $this->assertSame((int) $bottle->id, (int) $db->table('guest_favorites')->value('bottle_id'));
+    }
+
     public function test_an_export_from_before_mon_carnet_still_restores_and_guest_sessions_are_purged(): void
     {
         $path = $this->export();
@@ -398,8 +414,10 @@ class ExportRestoreTest extends TestCase
         $zip->open($path);
         $zip->setPassword(self::PASSWORD);
         $manifest = json_decode((string) $zip->getFromName('manifeste.json'), true);
-        unset($manifest['tables']['guests']);
-        $zip->deleteName('base/guests.json');
+        foreach (['guests', 'guest_tastings', 'guest_favorites'] as $table) {
+            unset($manifest['tables'][$table]);
+            $zip->deleteName("base/{$table}.json");
+        }
         $zip->addFromString('manifeste.json', json_encode($manifest));
         $zip->setEncryptionName('manifeste.json', ZipArchive::EM_AES_256, self::PASSWORD);
         $zip->close();
@@ -411,7 +429,7 @@ class ExportRestoreTest extends TestCase
 
         $report = $this->restorer($db)->restore($path, self::PASSWORD);
 
-        $this->assertNotContains('guests', array_column($report['tables'], 'table'));
+        $this->assertSame([], array_intersect(['guests', 'guest_tastings', 'guest_favorites'], array_column($report['tables'], 'table')));
         $this->assertGreaterThan(0, $db->table('bottles')->count());
         $this->assertSame(0, $db->table('guest_sessions')->count());
         $this->assertSame(0, $db->table('guest_login_links')->count());

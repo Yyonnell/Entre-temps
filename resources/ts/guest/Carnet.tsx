@@ -7,6 +7,7 @@ import {
   notebookApi,
   notebookData,
   notebookError,
+  isGuestChanged,
   RATING_LABELS,
   type Identity,
   type NotebookData,
@@ -23,12 +24,16 @@ const STATE_LABEL = { finished: 'Terminée', removed: 'Plus à la carte' } as co
 
 /** Dégustations de l'invité (lot 3c) : chronologie par date, recherche, coups de cœur, compléter, modifier, supprimer. */
 function Tastings({
+  ownerRef,
   data,
   bottles,
   families,
   onData,
   onOpen,
+  onStale,
 }: {
+  ownerRef: string;
+  onStale: () => void;
   data: NotebookData;
   bottles: PublicBottle[];
   families: RefItem[];
@@ -41,7 +46,7 @@ function Tastings({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const byId = useMemo(() => new Map(bottles.map((b) => [b.id, b])), [bottles]);
-  const favoriteNames = useMemo(() => new Set(data.favorites.map((f) => f.name)), [data.favorites]);
+  const favoriteNames = useMemo(() => new Set(data.favorites.map((f) => f.bottle.name)), [data.favorites]);
   const groups = groupByDate(filterTastings(data.tastings, query, hearts, favoriteNames));
   const familyLabel = useMemo(() => new Map(families.map((f) => [f.key, f.label])), [families]);
 
@@ -50,8 +55,9 @@ function Tastings({
     setMessage(null);
     try {
       await action();
-      onData(await notebookData.load());
+      onData(await notebookData.load(ownerRef));
     } catch (e) {
+      if (isGuestChanged(e)) onStale();
       setMessage(notebookError(e));
     } finally {
       setBusy(false);
@@ -87,7 +93,7 @@ function Tastings({
             onCancel={() => setEditing(null)}
             onSubmit={(input) =>
               void run(async () => {
-                await notebookData.update(t.id, input);
+                await notebookData.update(ownerRef, t.id, input);
                 setEditing(null);
                 setMessage('Dégustation mise à jour.');
               })
@@ -105,7 +111,7 @@ function Tastings({
               onClick={() => {
                 if (!window.confirm(`Supprimer cette dégustation de ${t.bottle.name} ?`)) return;
                 void run(async () => {
-                  await notebookData.remove(t.id);
+                  await notebookData.remove(ownerRef, t.id);
                   setMessage('Dégustation supprimée.');
                 });
               }}
@@ -157,15 +163,29 @@ function Tastings({
           <h2>Mes favoris</h2>
           <ul className="carnet-favorites">
             {data.favorites.map((f) => (
-              <li key={`${f.id ?? ''}${f.name}`}>
-                {f.id && byId.has(f.id) ? (
-                  <button type="button" className="link" onClick={() => onOpen(f.id!)}>
-                    {f.name}
+              <li key={f.id} data-testid="carnet-favorite">
+                {f.bottle.id && byId.has(f.bottle.id) ? (
+                  <button type="button" className="link" onClick={() => onOpen(f.bottle.id!)}>
+                    {f.bottle.name}
                   </button>
                 ) : (
-                  <span>{f.name}</span>
+                  <span>{f.bottle.name}</span>
                 )}
-                {f.state !== 'available' && <span className="badge">{STATE_LABEL[f.state]}</span>}
+                {f.bottle.state !== 'available' && <span className="badge">{STATE_LABEL[f.bottle.state]}</span>}
+                <button
+                  className="btn"
+                  type="button"
+                  disabled={busy}
+                  aria-label={`Retirer ${f.bottle.name} de mes favoris`}
+                  onClick={() =>
+                    void run(async () => {
+                      await notebookData.removeFavorite(ownerRef, f.id);
+                      setMessage('Retiré de vos favoris.');
+                    })
+                  }
+                >
+                  Retirer
+                </button>
               </li>
             ))}
           </ul>
@@ -193,7 +213,9 @@ export function Carnet({
   bottles,
   families,
   onOpen,
+  onStale,
 }: {
+  onStale: () => void;
   identity: Identity | null;
   onIdentity: (i: Identity) => void;
   data: NotebookData | null;
@@ -304,9 +326,13 @@ export function Carnet({
       <p role="status" className="carnet-who">
         Carnet de {identity.email}
       </p>
-      {data ? <Tastings data={data} bottles={bottles} families={families} onData={onData} onOpen={onOpen} /> : <p className="muted">Chargement de votre carnet…</p>}
+      {data ? (
+        <Tastings ownerRef={identity.ref} data={data} bottles={bottles} families={families} onData={onData} onOpen={onOpen} onStale={onStale} />
+      ) : (
+        <p className="muted">Chargement de votre carnet…</p>
+      )}
       <p>
-        <a href={notebookData.exportUrl} download>
+        <a href={notebookData.exportUrl(identity.ref)} download>
           Télécharger mon carnet (JSON)
         </a>
       </p>

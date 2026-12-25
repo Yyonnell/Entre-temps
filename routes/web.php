@@ -38,14 +38,14 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
     // Mon carnet : identité invitée (lot 3b, décision 0020), distincte de l'accès à la carte.
     Route::prefix('moi')->middleware('guest.notebook')->group(function () {
         // Ouverture du lien reçu par e-mail : possible sans session de carte (nouvel appareil).
-        Route::post('connexion', [GuestIdentityController::class, 'consume'])->middleware('throttle:10,1,carnet-connexion');
+        Route::post('connexion', [GuestIdentityController::class, 'consume'])->middleware('throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-connexion');
         Route::delete('session', [GuestIdentityController::class, 'logout']);
 
         Route::middleware('card')->group(function () {
             Route::get('/', [GuestIdentityController::class, 'show']);
             Route::post('lien', [GuestIdentityController::class, 'requestLink'])->middleware('throttle:'.config('entretemps.guest.links_per_minute').',1,carnet-lien');
             Route::post('cles/connexion/options', [GuestIdentityController::class, 'loginOptions'])->middleware('throttle:20,1,carnet-cle-options');
-            Route::post('cles/connexion', [GuestIdentityController::class, 'login'])->middleware('throttle:10,1,carnet-cle');
+            Route::post('cles/connexion', [GuestIdentityController::class, 'login'])->middleware('throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-cle');
 
             Route::middleware('guest.identity')->group(function () {
                 Route::post('cles/options', [GuestIdentityController::class, 'passkeyOptions']);
@@ -63,6 +63,7 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
                     Route::delete('degustations/{tasting}', [NotebookController::class, 'destroy'])->whereUuid('tasting');
                     Route::put('favoris/{bottle}', [NotebookController::class, 'favorite'])->whereUuid('bottle');
                     Route::delete('favoris/{bottle}', [NotebookController::class, 'unfavorite'])->whereUuid('bottle');
+                    Route::delete('favoris-enregistres/{favorite}', [NotebookController::class, 'destroyFavorite'])->whereUuid('favorite');
                 });
             });
         });

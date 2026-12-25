@@ -53,6 +53,7 @@ export function notebookError(e: unknown): string {
     if (e.status === 429) return 'Trop de demandes. Réessayez dans quelques minutes.';
     if (e.status === 503) return 'L’envoi d’e-mails est momentanément indisponible. Réessayez plus tard.';
     if (e.status === 401) return 'Votre identification a expiré. Demandez un nouveau lien.';
+    if (e.status === 409 && e.code === 'guest_changed') return 'Un autre carnet a été ouvert dans ce navigateur : rien n’a été enregistré.';
   }
   return 'L’action a échoué. Réessayez.';
 }
@@ -77,9 +78,15 @@ export interface Tasting {
   flavors: string[];
 }
 
+export interface NotebookFavorite {
+  /** Identifiant propre au favori (retrait possible même hors carte). */
+  id: string;
+  bottle: NotebookBottle;
+}
+
 export interface NotebookData {
   tastings: Tasting[];
-  favorites: NotebookBottle[];
+  favorites: NotebookFavorite[];
   ratings: Record<string, string>;
 }
 
@@ -126,12 +133,23 @@ export function filterTastings(tastings: Tasting[], query: string, onlyFavorites
 
 const carnet = `${base}/carnet`;
 
+/**
+ * Chaque lecture ou écriture annonce le carnet affiché (repère opaque `ref`) : si le cookie désigne
+ * entre-temps un autre invité (autre onglet), le serveur refuse (409 guest_changed) sans rien lire ni écrire.
+ */
+const scoped = (ref: string) => ({ 'X-Carnet-Ref': ref });
+
+export function isGuestChanged(e: unknown): boolean {
+  return e instanceof HttpError && e.status === 409 && e.code === 'guest_changed';
+}
+
 export const notebookData = {
-  load: () => requestJson<NotebookData>('GET', carnet),
-  add: (bottle: string, input: TastingInput, clientKey: string) =>
-    requestJson<{ tasting: Tasting }>('POST', `${carnet}/degustations`, { bottle, client_key: clientKey, ...input }),
-  update: (id: string, input: TastingInput) => requestJson<{ tasting: Tasting }>('PUT', `${carnet}/degustations/${id}`, input),
-  remove: (id: string) => requestJson('DELETE', `${carnet}/degustations/${id}`),
-  favorite: (bottle: string, on: boolean) => requestJson<{ favorites: string[] }>(on ? 'PUT' : 'DELETE', `${carnet}/favoris/${bottle}`),
-  exportUrl: `${carnet}/export`,
+  load: (ref: string) => requestJson<NotebookData>('GET', carnet, undefined, scoped(ref)),
+  add: (ref: string, bottle: string, input: TastingInput, clientKey: string) =>
+    requestJson<{ tasting: Tasting }>('POST', `${carnet}/degustations`, { bottle, client_key: clientKey, ...input }, scoped(ref)),
+  update: (ref: string, id: string, input: TastingInput) => requestJson<{ tasting: Tasting }>('PUT', `${carnet}/degustations/${id}`, input, scoped(ref)),
+  remove: (ref: string, id: string) => requestJson('DELETE', `${carnet}/degustations/${id}`, undefined, scoped(ref)),
+  favorite: (ref: string, bottle: string, on: boolean) => requestJson(on ? 'PUT' : 'DELETE', `${carnet}/favoris/${bottle}`, undefined, scoped(ref)),
+  removeFavorite: (ref: string, id: string) => requestJson('DELETE', `${carnet}/favoris-enregistres/${id}`, undefined, scoped(ref)),
+  exportUrl: (ref: string) => `${carnet}/export?ref=${encodeURIComponent(ref)}`,
 };

@@ -4,7 +4,6 @@ namespace App\Models;
 
 use Illuminate\Auth\Authenticatable as AuthenticatableTrait;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Laravel\Passkeys\Contracts\PasskeyUser;
 
@@ -35,10 +34,9 @@ class Guest extends Model implements PasskeyUser
         return $this->hasMany(GuestTasting::class);
     }
 
-    /** Références favorites (table guest_favorites). */
-    public function favorites(): BelongsToMany
+    public function favorites(): HasMany
     {
-        return $this->belongsToMany(Bottle::class, 'guest_favorites')->withTimestamps();
+        return $this->hasMany(GuestFavorite::class);
     }
 
     public function passkeys(): HasMany
@@ -65,6 +63,12 @@ class Guest extends Model implements PasskeyUser
     public function getPasskeyUsername(): string
     {
         return $this->email;
+    }
+
+    /** Repère opaque de l'invité pour l'interface : jamais un moyen d'authentification. */
+    public function interfaceRef(): string
+    {
+        return substr(hash_hmac('sha256', 'carnet|'.$this->uuid, (string) config('app.key')), 0, 16);
     }
 
     /** Adresse masquée pour l'affichage (« l•••@exemple.ch »). */

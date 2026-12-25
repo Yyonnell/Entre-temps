@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { webauthnSupported } from '../shared/webauthn';
-import { notebookApi, notebookData, notebookError, RATING_LABELS, type Identity, type NotebookData, type TastingInput } from './notebook';
+import { isGuestChanged, notebookApi, notebookData, notebookError, RATING_LABELS, type Identity, type NotebookData, type TastingInput } from './notebook';
 import { TastingForm } from './TastingForm';
 import type { PublicBottle, RefItem } from './types';
 
@@ -20,7 +20,9 @@ export function NotebookZone({
   data,
   onIdentity,
   onData,
+  onStale,
 }: {
+  onStale: () => void;
   bottle: PublicBottle;
   families: RefItem[];
   identity: Identity | null;
@@ -29,36 +31,49 @@ export function NotebookZone({
   onData: (d: NotebookData) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  // Clé d'appareil de la saisie en cours : la même pour toutes les relances (réponse perdue,
+  // identification), jusqu'au succès confirmé ou à l'annulation. Aucun doublon possible.
+  const [attemptKey, setAttemptKey] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
-  const identified = identity?.identified === true;
 
   const mine = useMemo(() => (data?.tastings ?? []).filter((t) => t.bottle.id === bottle.id), [data, bottle.id]);
-  const favorite = (data?.favorites ?? []).some((f) => f.id === bottle.id);
+  const favorite = (data?.favorites ?? []).some((f) => f.bottle.id === bottle.id);
 
-  const reload = async () => onData(await notebookData.load());
-
-  const perform = async (p: Pending) => {
+  const perform = async (p: Pending, ref: string) => {
     if (p.kind === 'tasting') {
-      await notebookData.add(bottle.id, p.input, p.key);
+      await notebookData.add(ref, bottle.id, p.input, p.key);
       setEditing(false);
+      setAttemptKey(null);
       setMessage('Dégustation ajoutée à votre carnet.');
     } else {
-      await notebookData.favorite(bottle.id, !favorite);
+      await notebookData.favorite(ref, bottle.id, !favorite);
       setMessage(favorite ? 'Retiré de vos favoris.' : 'Ajouté à vos favoris.');
     }
     setPending(null);
-    await reload();
+    onData(await notebookData.load(ref));
+  };
+
+  const fail = (e: unknown) => {
+    if (isGuestChanged(e)) {
+      // Un autre carnet a été ouvert ailleurs dans ce navigateur : rien n'a été écrit ; saisie abandonnée.
+      setEditing(false);
+      setPending(null);
+      setAttemptKey(null);
+      onStale();
+    }
+    setMessage(notebookError(e));
   };
 
   const attempt = async (p: Pending) => {
     setBusy(true);
     setMessage(null);
     try {
-      if (!identified) {
+      let ref = identity?.identified ? identity.ref : null;
+      if (!ref) {
         // Le lien a peut-être été ouvert dans un autre onglet de ce navigateur : on revérifie.
         const me = await notebookApi.me();
         onIdentity(me);
@@ -66,10 +81,11 @@ export function NotebookZone({
           setPending(p);
           return;
         }
+        ref = me.ref;
       }
-      await perform(p);
+      await perform(p, ref);
     } catch (e) {
-      setMessage(notebookError(e));
+      fail(e);
     } finally {
       setBusy(false);
     }
@@ -93,10 +109,11 @@ export function NotebookZone({
     setBusy(true);
     setMessage(null);
     try {
-      onIdentity(await notebookApi.loginWithDevice());
-      if (pending) await perform(pending);
+      const me = await notebookApi.loginWithDevice();
+      onIdentity(me);
+      if (pending && me.identified) await perform(pending, me.ref);
     } catch (e) {
-      setMessage(notebookError(e));
+      fail(e);
     } finally {
       setBusy(false);
     }
@@ -119,7 +136,15 @@ export function NotebookZone({
           <button className="btn" type="button" aria-pressed={favorite} disabled={busy} onClick={() => void attempt({ kind: 'favorite' })}>
             {favorite ? '♥ Favori' : '♡ Ajouter aux favoris'}
           </button>
-          <button className="btn btn-primary" type="button" disabled={busy} onClick={() => setEditing(true)}>
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setAttemptKey(crypto.randomUUID());
+              setEditing(true);
+            }}
+          >
             J’ai dégusté
           </button>
         </div>
@@ -129,8 +154,11 @@ export function NotebookZone({
           families={families}
           submitLabel="Enregistrer dans mon carnet"
           busy={busy}
-          onCancel={() => setEditing(false)}
-          onSubmit={(input) => void attempt({ kind: 'tasting', input, key: crypto.randomUUID() })}
+          onCancel={() => {
+            setEditing(false);
+            setAttemptKey(null);
+          }}
+          onSubmit={(input) => attemptKey && void attempt({ kind: 'tasting', input, key: attemptKey })}
         />
       )}
       {pending && (
@@ -161,7 +189,16 @@ export function NotebookZone({
             <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void attempt(pending)}>
               Enregistrer maintenant
             </button>
-            <button className="btn" type="button" disabled={busy} onClick={() => setPending(null)}>
+            <button
+              className="btn"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setPending(null);
+                setEditing(false);
+                setAttemptKey(null);
+              }}
+            >
               Annuler
             </button>
           </div>

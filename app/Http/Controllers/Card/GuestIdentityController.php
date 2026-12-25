@@ -228,7 +228,7 @@ class GuestIdentityController extends Controller
     {
         return [
             // Repère opaque de l'invité pour l'interface (ne pas mélanger deux carnets sur un appareil partagé).
-            'ref' => substr(hash_hmac('sha256', 'carnet|'.$guest->uuid, (string) config('app.key')), 0, 16),
+            'ref' => $guest->interfaceRef(),
             'email' => $guest->maskedEmail(),
             'devices' => $guest->passkeys()->orderBy('created_at')->get()->map(fn (GuestPasskey $p) => $this->presentPasskey($p))->all(),
         ];

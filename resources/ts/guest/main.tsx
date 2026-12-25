@@ -132,7 +132,23 @@ function App() {
   const [selection, setSelection] = useState<string[]>(loadSelection);
   const [selecting, setSelecting] = useState(false);
   const [tab, setTab] = useState<'carte' | 'conseil' | 'carnet'>('carte');
-  const [identity, setIdentity] = useState<Identity | null>(null);
+  const [identity, setIdentityState] = useState<Identity | null>(null);
+  // Changement d'invité (sortie, autre carnet ouvert ailleurs) : brouillons et vues du carnet sont recréés.
+  const [carnetEpoch, setCarnetEpoch] = useState(0);
+  const identityRef = useRef<Identity | null>(null);
+  const setIdentity = useCallback((next: Identity | null) => {
+    const before = identityRef.current?.identified ? identityRef.current.ref : null;
+    const after = next?.identified ? next.ref : null;
+    identityRef.current = next;
+    if (before && before !== after) setCarnetEpoch((e) => e + 1);
+    setIdentityState(next);
+  }, []);
+  const refreshIdentity = useCallback(() => {
+    notebookApi
+      .me()
+      .then((me) => setIdentity(me))
+      .catch(() => undefined);
+  }, [setIdentity]);
   // Données rattachées à l'adresse (masquée) qui les a chargées : jamais affichées à un autre invité de l'appareil.
   const [carnet, setCarnetState] = useState<{ owner: string; data: NotebookData } | null>(null);
   const [carnetMounted, setCarnetMounted] = useState(false);
@@ -202,7 +218,7 @@ function App() {
         setNotice('Cette référence n’est plus à la carte.');
       }
     },
-    [markRecent],
+    [markRecent, setIdentity],
   );
 
   useEffect(() => {
@@ -225,7 +241,7 @@ function App() {
     return () => {
       alive = false;
     };
-  }, [apply]);
+  }, [apply, setIdentity]);
 
   // Mon carnet : chargé dès que l'invité est identifié, oublié dès qu'il ne l'est plus (rien sur l'appareil).
   const owner = identity?.identified ? identity.ref : null;
@@ -235,19 +251,22 @@ function App() {
     if (!NOTEBOOK_ENABLED || !owner) return;
     let alive = true;
     notebookData
-      .load()
+      .load(owner)
       .then((data) => alive && setCarnetState({ owner, data }))
-      .catch(() => undefined);
+      .catch(() => alive && refreshIdentity());
     return () => {
       alive = false;
     };
-  }, [owner]);
+  }, [owner, refreshIdentity]);
 
   // Revalidation au retour au premier plan et à intervalle régulier (collection, révocation, réglages).
   useEffect(() => {
     if (!ready) return;
     const refresh = () => {
-      if (document.visibilityState === 'visible') void fetchCatalog(false).then((r) => apply(r, false));
+      if (document.visibilityState !== 'visible') return;
+      void fetchCatalog(false).then((r) => apply(r, false));
+      // Mon carnet : l'identité a pu changer dans un autre onglet pendant l'absence.
+      if (NOTEBOOK_ENABLED && identityRef.current !== null) refreshIdentity();
     };
     document.addEventListener('visibilitychange', refresh);
     const timer = window.setInterval(refresh, REFRESH_MS);
@@ -255,7 +274,7 @@ function App() {
       document.removeEventListener('visibilitychange', refresh);
       window.clearInterval(timer);
     };
-  }, [ready, apply]);
+  }, [ready, apply, refreshIdentity]);
 
   const bottles = state.kind === 'ready' ? state.catalog.bottles : EMPTY;
   const byId = useMemo(() => new Map(bottles.map((b) => [b.id, b])), [bottles]);
@@ -453,6 +472,7 @@ function App() {
             {NOTEBOOK_ENABLED && carnetMounted && (
               <div hidden={tab !== 'carnet'}>
                 <Carnet
+                  onStale={refreshIdentity}
                   identity={identity}
                   onIdentity={setIdentity}
                   data={carnetData}
@@ -538,7 +558,8 @@ function App() {
           extra={
             NOTEBOOK_ENABLED ? (
               <NotebookZone
-                key={open.id}
+                key={`${open.id}:${carnetEpoch}`}
+                onStale={refreshIdentity}
                 bottle={open}
                 families={state.catalog.families}
                 identity={identity}
