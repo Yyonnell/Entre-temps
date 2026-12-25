@@ -91,16 +91,17 @@ test('fiche : ordre des sections, navigation sans boucle, retour sans perte (R5,
   await expect(fiche.getByRole('button', { name: 'Fiche précédente' })).toBeDisabled();
 
   const order = await fiche.locator('[data-section]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')));
-  expect(order).toEqual(['identite', 'signature', 'degustation', 'histoire', 'profil', 'details', 'avis']);
+  expect(order).toEqual(['identite', 'signature', 'degustation', 'histoire', 'profil', 'details', 'avis', 'carnet']);
 
   // Estimations signalées, absent affiché, avis externe distinct.
   await expect(fiche.locator('.estimated').first()).toBeVisible();
   await expect(fiche.getByRole('meter', { name: 'Fumé' })).toHaveAttribute('aria-valuetext', 'Absent');
   await expect(fiche.getByText('88 / 100')).toBeVisible();
 
-  // Aucun bouton inactif ou factice : « Comparer » existe depuis 1b-C et fonctionne (comparateur.spec.ts).
+  // Aucun bouton inactif ou factice : « Comparer » existe depuis 1b-C et fonctionne (comparateur.spec.ts) ;
+  // le favori de Mon carnet (lot 3c) fonctionne aussi (carnet-degustations.spec.ts).
   await expect(fiche.getByRole('button', { name: '⇄ Comparer' })).toBeEnabled();
-  for (const name of ['Favori', 'Partager', 'M’aider à choisir']) {
+  for (const name of ['Partager', 'M’aider à choisir']) {
     await expect(page.getByRole('button', { name })).toHaveCount(0);
   }
   await shot(page, 'fiche');

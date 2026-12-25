@@ -4,6 +4,7 @@ use App\Http\Controllers\Card\CardCatalogController;
 use App\Http\Controllers\Card\CardPageController;
 use App\Http\Controllers\Card\CardSessionController;
 use App\Http\Controllers\Card\GuestIdentityController;
+use App\Http\Controllers\Card\NotebookController;
 use App\Http\Controllers\Gestion\AdminPageController;
 use App\Http\Controllers\Gestion\AdviceController;
 use App\Http\Controllers\Gestion\AiController;
@@ -52,6 +53,17 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
                 Route::delete('cles/{passkey}', [GuestIdentityController::class, 'destroyPasskey'])->whereUuid('passkey');
                 Route::post('sessions/fermeture', [GuestIdentityController::class, 'closeOthers']);
                 Route::delete('/', [GuestIdentityController::class, 'destroy']);
+
+                // Mon carnet (lot 3c, décision 0021) : dégustations et favoris de l'invité.
+                Route::prefix('carnet')->middleware('serialize.writes')->group(function () {
+                    Route::get('/', [NotebookController::class, 'index']);
+                    Route::get('export', [NotebookController::class, 'export']);
+                    Route::post('degustations', [NotebookController::class, 'store'])->middleware('throttle:60,1,carnet-ecritures');
+                    Route::put('degustations/{tasting}', [NotebookController::class, 'update'])->whereUuid('tasting');
+                    Route::delete('degustations/{tasting}', [NotebookController::class, 'destroy'])->whereUuid('tasting');
+                    Route::put('favoris/{bottle}', [NotebookController::class, 'favorite'])->whereUuid('bottle');
+                    Route::delete('favoris/{bottle}', [NotebookController::class, 'unfavorite'])->whereUuid('bottle');
+                });
             });
         });
     });

@@ -1,0 +1,215 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Backup\ExportFormat;
+use App\Models\Bottle;
+use App\Models\Guest;
+use App\Models\GuestTasting;
+use App\Services\GuestIdentity;
+use Database\Seeders\DemoSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+/** Lot 3c (décision 0021) : dégustations et favoris de Mon carnet, isolés par invité. */
+class GuestNotebookTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private string $card;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['entretemps.guest.notebook' => true]);
+        $this->seed(DemoSeeder::class);
+        [, $token] = $this->newLink();
+        $this->card = $this->openCardSession($token);
+    }
+
+    /** Identité ouverte directement (le parcours par lien est couvert par GuestIdentityTest). */
+    private function identify(string $email): string
+    {
+        $guest = Guest::query()->firstOrCreate(['email' => $email], ['uuid' => (string) Str::uuid7()]);
+        [$sessionId] = app(GuestIdentity::class)->openSession($guest);
+
+        return $sessionId;
+    }
+
+    private function as(string $guestCookie): static
+    {
+        $this->unencryptedCookies = [];
+        $this->withCredentials()
+            ->withUnencryptedCookie(config('entretemps.card_cookie'), $this->card)
+            ->withUnencryptedCookie(config('entretemps.guest.cookie'), $guestCookie);
+
+        return $this;
+    }
+
+    private function bottle(string $name = 'Glen d’Or 18 ans'): Bottle
+    {
+        return Bottle::query()->where('name', $name)->firstOrFail();
+    }
+
+    private function today(): string
+    {
+        return Carbon::now('Europe/Zurich')->format('Y-m-d');
+    }
+
+    private function taste(string $cookie, Bottle $bottle, array $extra = [])
+    {
+        return $this->as($cookie)->postJson('/api/card/moi/carnet/degustations', $extra + [
+            'bottle' => $bottle->uuid, 'tasted_on' => $this->today(), 'client_key' => (string) Str::uuid(),
+        ]);
+    }
+
+    public function test_notebook_requires_card_access_and_identity(): void
+    {
+        $this->getJson('/api/card/moi/carnet')->assertUnauthorized()->assertJson(['error' => 'card_access_required']);
+        $this->unencryptedCookies = [];
+        $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $this->card)
+            ->getJson('/api/card/moi/carnet')->assertUnauthorized()->assertJson(['error' => 'guest_identity_required']);
+
+        config(['entretemps.guest.notebook' => false]);
+        $this->as($this->identify('a@exemple.ch'))->getJson('/api/card/moi/carnet')->assertNotFound();
+    }
+
+    public function test_tasting_without_rating_then_completed_and_a_second_distinct_opinion(): void
+    {
+        $cookie = $this->identify('invite@exemple.ch');
+        $glen = $this->bottle();
+
+        $first = $this->taste($cookie, $glen, ['tasted_on' => '2025-12-20'])->assertCreated()
+            ->assertJsonPath('tasting.rating', null)->assertJsonPath('tasting.bottle.state', 'available')->json('tasting.id');
+
+        // Compléter l'avis manquant : la même dégustation est modifiée, pas dupliquée.
+        $this->as($cookie)->putJson("/api/card/moi/carnet/degustations/{$first}", [
+            'tasted_on' => '2025-12-20', 'rating' => 4, 'comment' => '  Superbe finale.  ', 'flavors' => ['fruite', 'boise'],
+        ])->assertOk()->assertJsonPath('tasting.rating', 4)->assertJsonPath('tasting.comment', 'Superbe finale.');
+
+        // Nouvel avis un an plus tard : distinct, l'ancien est conservé.
+        $this->taste($cookie, $glen, ['rating' => 5])->assertCreated();
+
+        $list = $this->as($cookie)->getJson('/api/card/moi/carnet')->assertOk()->json('tastings');
+        $this->assertCount(2, $list);
+        $this->assertSame([5, 4], array_column($list, 'rating'));
+        $this->assertSame([$this->today(), '2025-12-20'], array_column($list, 'tastedOn'));
+        $this->assertSame(2, GuestTasting::query()->count());
+    }
+
+    public function test_repeated_submission_with_the_same_device_key_creates_no_duplicate(): void
+    {
+        $cookie = $this->identify('invite@exemple.ch');
+        $key = (string) Str::uuid();
+        $payload = ['bottle' => $this->bottle()->uuid, 'tasted_on' => $this->today(), 'client_key' => $key];
+
+        $id = $this->as($cookie)->postJson('/api/card/moi/carnet/degustations', $payload)->assertCreated()->json('tasting.id');
+        $this->as($cookie)->postJson('/api/card/moi/carnet/degustations', $payload)->assertOk()->assertJsonPath('tasting.id', $id);
+        $this->assertSame(1, GuestTasting::query()->count());
+    }
+
+    public function test_validation_of_date_rating_flavors_and_availability(): void
+    {
+        $cookie = $this->identify('invite@exemple.ch');
+        $glen = $this->bottle();
+        $tomorrow = Carbon::now('Europe/Zurich')->addDay()->format('Y-m-d');
+
+        $this->taste($cookie, $glen, ['tasted_on' => $tomorrow])->assertUnprocessable()->assertJsonValidationErrors('tasted_on');
+        $this->taste($cookie, $glen, ['rating' => 6])->assertUnprocessable()->assertJsonValidationErrors('rating');
+        $this->taste($cookie, $glen, ['flavors' => ['inconnu']])->assertUnprocessable()->assertJsonValidationErrors('flavors.0');
+        $this->taste($cookie, $glen, ['comment' => str_repeat('x', 2001)])->assertUnprocessable();
+
+        $glen->forceFill(['status' => Bottle::STATUS_FINISHED])->save();
+        $this->taste($cookie, $glen)->assertNotFound();
+        $this->as($cookie)->putJson('/api/card/moi/carnet/favoris/'.$glen->uuid)->assertNotFound();
+        $this->as($cookie)->postJson('/api/card/moi/carnet/degustations', [
+            'bottle' => (string) Str::uuid(), 'tasted_on' => $this->today(), 'client_key' => (string) Str::uuid(),
+        ])->assertNotFound();
+    }
+
+    public function test_finished_reference_stays_in_the_notebook_marked_without_exposing_its_id(): void
+    {
+        $cookie = $this->identify('invite@exemple.ch');
+        $glen = $this->bottle();
+        $this->taste($cookie, $glen, ['rating' => 3])->assertCreated();
+        $this->as($cookie)->putJson('/api/card/moi/carnet/favoris/'.$glen->uuid)->assertOk()->assertJson(['favorites' => [$glen->uuid]]);
+
+        $glen->forceFill(['status' => Bottle::STATUS_FINISHED])->save();
+
+        $carnet = $this->as($cookie)->getJson('/api/card/moi/carnet')->assertOk();
+        $carnet->assertJsonPath('tastings.0.bottle', ['id' => null, 'name' => 'Glen d’Or 18 ans', 'state' => 'finished']);
+        $carnet->assertJsonPath('favorites.0.state', 'finished');
+        $this->assertStringNotContainsString($glen->uuid, $carnet->getContent());
+
+        // Le favori peut encore être retiré.
+        $this->as($cookie)->deleteJson('/api/card/moi/carnet/favoris/'.$glen->uuid)->assertOk()->assertJson(['favorites' => []]);
+    }
+
+    public function test_deleted_reference_keeps_its_name_in_the_notebook(): void
+    {
+        $cookie = $this->identify('invite@exemple.ch');
+        $glen = $this->bottle();
+        $this->taste($cookie, $glen)->assertCreated();
+        GuestTasting::query()->update(['bottle_id' => null]);
+
+        $this->as($cookie)->getJson('/api/card/moi/carnet')
+            ->assertJsonPath('tastings.0.bottle', ['id' => null, 'name' => 'Glen d’Or 18 ans', 'state' => 'removed']);
+    }
+
+    public function test_two_guests_never_see_or_change_each_other(): void
+    {
+        $alice = $this->identify('alice@exemple.ch');
+        $bob = $this->identify('bob@exemple.ch');
+        $glen = $this->bottle();
+
+        $id = $this->taste($alice, $glen, ['rating' => 5, 'comment' => 'Commentaire privé d’Alice'])->json('tasting.id');
+        $this->as($alice)->putJson('/api/card/moi/carnet/favoris/'.$glen->uuid)->assertOk();
+
+        $bobView = $this->as($bob)->getJson('/api/card/moi/carnet')->assertOk()->assertJson(['tastings' => [], 'favorites' => []]);
+        $this->assertStringNotContainsString('Alice', $bobView->getContent());
+
+        $this->as($bob)->putJson("/api/card/moi/carnet/degustations/{$id}", ['tasted_on' => $this->today(), 'rating' => 1])->assertNotFound();
+        $this->as($bob)->deleteJson("/api/card/moi/carnet/degustations/{$id}")->assertNotFound();
+        $this->as($bob)->getJson('/api/card/moi/carnet/export')->assertOk()->assertJson(['email' => 'bob@exemple.ch', 'tastings' => []]);
+
+        $this->assertSame(5, GuestTasting::query()->where('uuid', $id)->value('rating'));
+        // La carte publique ne révèle rien des carnets.
+        $card = $this->as($bob)->getJson('/api/card/bottles')->assertOk()->getContent();
+        $this->assertStringNotContainsString('Alice', $card);
+    }
+
+    public function test_delete_and_export_my_notebook(): void
+    {
+        $cookie = $this->identify('invite@exemple.ch');
+        $id = $this->taste($cookie, $this->bottle(), ['comment' => 'À revoir'])->json('tasting.id');
+
+        $export = $this->as($cookie)->get('/api/card/moi/carnet/export')->assertOk();
+        $this->assertStringContainsString('attachment', (string) $export->headers->get('Content-Disposition'));
+        $this->assertSame('entre-temps-mon-carnet', $export->json('format'));
+        $this->assertSame('À revoir', $export->json('tastings.0.comment'));
+
+        $this->as($cookie)->deleteJson("/api/card/moi/carnet/degustations/{$id}")->assertOk();
+        $this->assertSame(0, GuestTasting::query()->count());
+    }
+
+    public function test_erasing_the_guest_erases_tastings_and_favorites(): void
+    {
+        $cookie = $this->identify('invite@exemple.ch');
+        $glen = $this->bottle();
+        $this->taste($cookie, $glen)->assertCreated();
+        $this->as($cookie)->putJson('/api/card/moi/carnet/favoris/'.$glen->uuid)->assertOk();
+
+        $this->as($cookie)->deleteJson('/api/card/moi')->assertOk();
+        $this->assertSame(0, GuestTasting::query()->count());
+        $this->assertSame(0, \DB::table('guest_favorites')->count());
+    }
+
+    public function test_notebook_survives_backups(): void
+    {
+        $this->assertContains('guest_tastings', ExportFormat::TABLES);
+        $this->assertContains('guest_favorites', ExportFormat::TABLES);
+        $this->assertNotContains('guest_tastings', ExportFormat::PURGED_ON_RESTORE);
+    }
+}

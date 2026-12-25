@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Auth\Authenticatable as AuthenticatableTrait;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Laravel\Passkeys\Contracts\PasskeyUser;
 
@@ -27,6 +28,17 @@ class Guest extends Model implements PasskeyUser
     public function sessions(): HasMany
     {
         return $this->hasMany(GuestSession::class);
+    }
+
+    public function tastings(): HasMany
+    {
+        return $this->hasMany(GuestTasting::class);
+    }
+
+    /** Références favorites (table guest_favorites). */
+    public function favorites(): BelongsToMany
+    {
+        return $this->belongsToMany(Bottle::class, 'guest_favorites')->withTimestamps();
     }
 
     public function passkeys(): HasMany

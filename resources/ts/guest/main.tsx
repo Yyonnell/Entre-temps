@@ -4,7 +4,8 @@ import logo from '../../images/marque/logo-horizontal-C.svg';
 import { HttpError, requestJson } from '../shared/http';
 import { extractAccessToken, extractNotebookToken } from './access';
 import { Carnet } from './Carnet';
-import { notebookApi, type Identity } from './notebook';
+import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
+import { NotebookZone } from './NotebookZone';
 import { Advisor } from './Advisor';
 import { EMPTY_PREFS, type AdvisorPrefs } from './advisor';
 import { CardView } from './CardView';
@@ -132,6 +133,8 @@ function App() {
   const [selecting, setSelecting] = useState(false);
   const [tab, setTab] = useState<'carte' | 'conseil' | 'carnet'>('carte');
   const [identity, setIdentity] = useState<Identity | null>(null);
+  // Données rattachées à l'adresse (masquée) qui les a chargées : jamais affichées à un autre invité de l'appareil.
+  const [carnet, setCarnetState] = useState<{ owner: string; data: NotebookData } | null>(null);
   const [carnetMounted, setCarnetMounted] = useState(false);
   const [linkOutcome, setLinkOutcome] = useState<'ok' | 'invalid' | null>(null);
   const [advice, setAdvice] = useState<AdvisorPrefs>(EMPTY_PREFS);
@@ -223,6 +226,22 @@ function App() {
       alive = false;
     };
   }, [apply]);
+
+  // Mon carnet : chargé dès que l'invité est identifié, oublié dès qu'il ne l'est plus (rien sur l'appareil).
+  const owner = identity?.identified ? identity.ref : null;
+  const carnetData = owner && carnet?.owner === owner ? carnet.data : null;
+  const setCarnet = useCallback((data: NotebookData) => owner && setCarnetState({ owner, data }), [owner]);
+  useEffect(() => {
+    if (!NOTEBOOK_ENABLED || !owner) return;
+    let alive = true;
+    notebookData
+      .load()
+      .then((data) => alive && setCarnetState({ owner, data }))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [owner]);
 
   // Revalidation au retour au premier plan et à intervalle régulier (collection, révocation, réglages).
   useEffect(() => {
@@ -433,7 +452,15 @@ function App() {
             )}
             {NOTEBOOK_ENABLED && carnetMounted && (
               <div hidden={tab !== 'carnet'}>
-                <Carnet identity={identity} onIdentity={setIdentity} />
+                <Carnet
+                  identity={identity}
+                  onIdentity={setIdentity}
+                  data={carnetData}
+                  onData={setCarnet}
+                  bottles={state.catalog.bottles}
+                  families={state.catalog.families}
+                  onOpen={(id) => openFiche(id, state.catalog.bottles.map((b) => b.id))}
+                />
               </div>
             )}
           </>
@@ -508,6 +535,19 @@ function App() {
           families={state.catalog.families}
           onNavigate={navigate}
           onClose={closeFiche}
+          extra={
+            NOTEBOOK_ENABLED ? (
+              <NotebookZone
+                key={open.id}
+                bottle={open}
+                families={state.catalog.families}
+                identity={identity}
+                data={carnetData}
+                onIdentity={setIdentity}
+                onData={setCarnet}
+              />
+            ) : undefined
+          }
           compare={
             ficheFromCompare && comparing
               ? { label: '← Retour à la comparaison', onClick: closeFiche }
