@@ -12,11 +12,12 @@ const SETTINGS: [string, string, string][] = [
 
 /** Navigation progressive : une ligne par écran, le détail s’ouvre sur sa propre page. */
 const LINKS: [string, string, string][] = [
+  ['/gestion/statistiques', 'Statistiques', 'Tableau de bord privé : références, catégories, origines, achats et valeur d’achat saisie, notes, fiches à compléter.'],
   ['/gestion/conseils', 'Conseils d’achat', 'Votre profil de goût expliqué par vos évaluations, et analyse critique d’une bouteille envisagée. Local, sans recherche externe.'],
   ['/gestion/ia', 'Saisie assistée (IA)', 'Propositions de fiche par un moteur IA, toujours validées par vous. Coupée par défaut, plafonds de coût.'],
   ['/gestion/sauvegarde', 'Sauvegarde et restauration', 'Copie chiffrée de toute la collection ; restauration qui la remplace entièrement, avec retour arrière.'],
   ['/gestion/imports', 'Imports (ETIF)', 'Ajouter des fiches préparées par ChatGPT : revue, visuels, application, annulation. Ne remplace rien.'],
-  ['/gestion/invites', 'Invités de Mon carnet', 'Adresses confirmées par lien e-mail, appareils enregistrés, effacement à la demande.'],
+  ['/gestion/invites', 'Invités de Mon carnet', 'Adresses confirmées par lien e-mail, mot de passe choisi ou non, effacement à la demande.'],
   ['/gestion/avis', 'Avis invités', 'Dégustations, favoris et appréciations enregistrés par les invités ; profils qu’ils ont activés.'],
   ['/gestion/acces', 'Accès et QR', 'Liens privés de la carte, QR à imprimer, révocation.'],
   ['/gestion/securite', 'Sécurité', 'Clés d’accès (passkeys), codes de secours.'],
