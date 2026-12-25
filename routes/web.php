@@ -15,6 +15,7 @@ use App\Http\Controllers\Gestion\Collection\OwnerDataController;
 use App\Http\Controllers\Gestion\Collection\ReferenceController;
 use App\Http\Controllers\Gestion\ExportController;
 use App\Http\Controllers\Gestion\GuestController;
+use App\Http\Controllers\Gestion\GuestReviewController;
 use App\Http\Controllers\Gestion\ImportController;
 use App\Http\Controllers\Gestion\PasskeyController;
 use App\Http\Controllers\Gestion\RestoreController;
@@ -83,7 +84,7 @@ require __DIR__.'/gestion-auth.php';
 
 Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(function () {
     Route::get('/{page?}', AdminPageController::class)
-        ->where('page', 'acces|collection|plus|securite|imports|sauvegarde|ia|conseils|invites')
+        ->where('page', 'acces|collection|plus|securite|imports|sauvegarde|ia|conseils|invites|avis')
         ->middleware('no-store')
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
@@ -162,6 +163,9 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::get('/', [GuestController::class, 'index']);
             Route::delete('{guest}', [GuestController::class, 'destroy'])->whereUuid('guest')->middleware('password.confirm');
         });
+
+        // Avis invités (lot 3e, CDC §5) : lecture seule des carnets et des profils activés.
+        Route::get('avis', [GuestReviewController::class, 'index']);
 
         // Conseils d'achat (lot 4, socle local, décision 0019) : lecture et analyse, sans écriture.
         Route::prefix('conseils')->group(function () {

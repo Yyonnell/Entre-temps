@@ -12,6 +12,11 @@ class GuestFavorite extends Model
 
     protected $hidden = ['id', 'guest_id', 'bottle_id'];
 
+    public function guest(): BelongsTo
+    {
+        return $this->belongsTo(Guest::class);
+    }
+
     public function bottle(): BelongsTo
     {
         return $this->belongsTo(Bottle::class);
