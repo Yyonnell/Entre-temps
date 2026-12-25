@@ -58,6 +58,13 @@ return [
             'ignore_exceptions' => false,
         ],
 
+        // Essais de bout en bout seulement : e-mails écrits dans un fichier (jamais en TEST/PROD, voir app:deploy-check).
+        'mail_e2e' => [
+            'driver' => 'single',
+            'path' => storage_path('logs/e2e-mail.log'),
+            'level' => 'debug',
+        ],
+
         'single' => [
             'driver' => 'single',
             'path' => storage_path('logs/laravel.log'),

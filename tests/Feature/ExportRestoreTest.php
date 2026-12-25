@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
@@ -387,6 +388,33 @@ class ExportRestoreTest extends TestCase
         }
         $this->assertSame(0, $db->table('bottles')->count());
         $this->assertSame([], File::allFiles($this->tmp.'/restaure'));
+    }
+
+    public function test_an_export_from_before_mon_carnet_still_restores_and_guest_sessions_are_purged(): void
+    {
+        $path = $this->export();
+        // Archive antérieure au lot 3b : ni table guests ni entrée correspondante dans le manifeste.
+        $zip = new ZipArchive;
+        $zip->open($path);
+        $zip->setPassword(self::PASSWORD);
+        $manifest = json_decode((string) $zip->getFromName('manifeste.json'), true);
+        unset($manifest['tables']['guests']);
+        $zip->deleteName('base/guests.json');
+        $zip->addFromString('manifeste.json', json_encode($manifest));
+        $zip->setEncryptionName('manifeste.json', ZipArchive::EM_AES_256, self::PASSWORD);
+        $zip->close();
+
+        $db = $this->trial();
+        $guestId = $db->table('guests')->insertGetId(['uuid' => (string) Str::uuid7(), 'email' => 'invite@exemple.ch', 'created_at' => now(), 'updated_at' => now()]);
+        $db->table('guest_sessions')->insert(['session_hash' => str_repeat('a', 64), 'guest_id' => $guestId, 'expires_at' => now()->addDay(), 'created_at' => now(), 'updated_at' => now()]);
+        $db->table('guest_login_links')->insert(['email' => 'invite@exemple.ch', 'token_hash' => str_repeat('b', 64), 'expires_at' => now()->addMinutes(5), 'created_at' => now(), 'updated_at' => now()]);
+
+        $report = $this->restorer($db)->restore($path, self::PASSWORD);
+
+        $this->assertNotContains('guests', array_column($report['tables'], 'table'));
+        $this->assertGreaterThan(0, $db->table('bottles')->count());
+        $this->assertSame(0, $db->table('guest_sessions')->count());
+        $this->assertSame(0, $db->table('guest_login_links')->count());
     }
 
     public function test_restore_refuses_a_database_with_content_or_an_older_schema(): void

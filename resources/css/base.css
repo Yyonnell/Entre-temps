@@ -530,3 +530,20 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .advisor-name { display: grid; gap: 2px; min-width: 0; }
 .advisor-item p { margin: 8px 0 0; }
 .advisor-tradeoff { color: #e6c58a; }
+
+/* Mon carnet (lot 3b) : identité invitée, une colonne sur mobile. */
+.carnet { display: grid; gap: 10px; max-width: 560px; overflow-wrap: anywhere; }
+.carnet h2 { font-size: 1.05em; margin: 12px 0 0; }
+.carnet-form { display: grid; gap: 8px; }
+.carnet input { min-height: 44px; padding: 8px 10px; border-radius: var(--radius); border: 1px solid #554f55; background: var(--surface); color: inherit; font: inherit; width: 100%; box-sizing: border-box; }
+.carnet .btn { min-height: 44px; }
+.carnet-devices { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.carnet-devices li { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid #4a4347; border-radius: var(--radius); padding: 8px 12px; }
+.carnet-add { display: grid; gap: 8px; }
+.carnet-actions { display: grid; gap: 8px; }
+@media (min-width: 700px) { .carnet-actions { grid-template-columns: repeat(3, auto); justify-content: start; } }
+.carnet-error { color: #f0a8a0; }
+.carnet-note { font-size: 0.85em; }
+.guests-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.guests-list li { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; overflow-wrap: anywhere; }
+.guests-list li .btn { justify-self: start; }

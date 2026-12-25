@@ -40,9 +40,10 @@ class CronProbeController extends Controller
             'result' => 'ok',
         ]);
 
-        // Maintenance quotidienne (purge du journal de sécurité), au plus une fois par 24 h.
+        // Maintenance quotidienne (journal de sécurité, liens et sessions Mon carnet expirés), au plus une fois par 24 h.
         if (Cache::add('maintenance:daily', now()->toIso8601String(), now()->addDay())) {
             Artisan::call('audit:prune');
+            Artisan::call('carnet:purge');
         }
 
         return response()->json(['ok' => true]);

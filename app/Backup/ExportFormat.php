@@ -25,7 +25,7 @@ final class ExportFormat
     public const TABLES = [
         'acquisitions', 'aroma_families', 'audit_log', 'axes', 'bottle_archive_events', 'bottle_aroma_family',
         'bottle_axis_values', 'bottle_tag', 'bottles', 'categories', 'external_ratings', 'field_provenance',
-        'field_provenance_source', 'import_batches', 'import_changes', 'import_items', 'media', 'owner_bottle_notes',
+        'field_provenance_source', 'guests', 'import_batches', 'import_changes', 'import_items', 'media', 'owner_bottle_notes',
         'owner_ratings', 'settings', 'sources', 'tag_synonyms', 'tags',
     ];
 
@@ -47,11 +47,14 @@ final class ExportFormat
         'ai_tokens' => 'jeton de la tâche IA (empreinte) : à recréer dans Plus › IA',
         'ai_jobs' => 'file des demandes IA, liée à l\'état de la collection : vidée à la restauration',
         'ai_proposals' => 'propositions IA non validées, liées à l\'état de la collection : vidées à la restauration',
+        'guest_login_links' => 'liens Mon carnet (empreintes de jetons à usage unique) : vidés à la restauration',
+        'guest_sessions' => 'sessions Mon carnet des invités : vidées à la restauration (nouvelle connexion par e-mail)',
+        'guest_passkeys' => 'clés d\'accès des invités : vidées à la restauration, à réenregistrer après connexion par e-mail',
         'ai_ledger' => 'registre des coûts IA : conservé tel quel à la restauration (jamais effacé, plafonds durables)',
     ];
 
     /** Tables vidées lors d'une restauration : elles décrivent l'état remplacé. */
-    public const PURGED_ON_RESTORE = ['ai_proposals', 'ai_jobs'];
+    public const PURGED_ON_RESTORE = ['ai_proposals', 'ai_jobs', 'guest_passkeys', 'guest_sessions', 'guest_login_links'];
 
     /**
      * Tables obligatoires dans un export de version 1 (liste figée) : une archive qui en omet

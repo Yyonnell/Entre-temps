@@ -6,6 +6,7 @@ import { SecurityPage } from './SecurityPage';
 import { CollectionPage } from './collection/CollectionPage';
 import { PlusPage } from './collection/PlusPage';
 import { AdvicePage } from './conseils/AdvicePage';
+import { GuestsPage } from './invites/GuestsPage';
 import { ImportsPage } from './imports/ImportsPage';
 import { SauvegardePage } from './sauvegarde/SauvegardePage';
 import { IaPage } from './ia/IaPage';
@@ -18,7 +19,7 @@ const importLot = (path: string) => UUID.exec(path)?.[1] ?? null;
 function App({ logoutUrl }: { logoutUrl: string }) {
   const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
   const path = usePath();
-  const section = ['/gestion/plus', '/gestion/acces', '/gestion/securite', '/gestion/imports', '/gestion/sauvegarde', '/gestion/ia', '/gestion/conseils'].some((p) => path.startsWith(p)) ? 'plus' : 'collection';
+  const section = ['/gestion/plus', '/gestion/acces', '/gestion/securite', '/gestion/imports', '/gestion/sauvegarde', '/gestion/ia', '/gestion/conseils', '/gestion/invites'].some((p) => path.startsWith(p)) ? 'plus' : 'collection';
 
   const link = (to: string, label: string, active: boolean) => (
     <a
@@ -49,7 +50,7 @@ function App({ logoutUrl }: { logoutUrl: string }) {
       <main className="admin-wrap">
         {path.startsWith('/gestion/imports') ? (
           <ImportsPage lot={importLot(path)} />
-        ) : path.startsWith('/gestion/acces') || path.startsWith('/gestion/securite') || path.startsWith('/gestion/sauvegarde') || path.startsWith('/gestion/ia') || path.startsWith('/gestion/conseils') ? (
+        ) : path.startsWith('/gestion/acces') || path.startsWith('/gestion/securite') || path.startsWith('/gestion/sauvegarde') || path.startsWith('/gestion/ia') || path.startsWith('/gestion/conseils') || path.startsWith('/gestion/invites') ? (
           <>
             <p>
               <a href="/gestion/plus" onClick={(e) => (e.preventDefault(), navigate('/gestion/plus'))}>
@@ -64,6 +65,8 @@ function App({ logoutUrl }: { logoutUrl: string }) {
               <IaPage />
             ) : path.startsWith('/gestion/conseils') ? (
               <AdvicePage />
+            ) : path.startsWith('/gestion/invites') ? (
+              <GuestsPage />
             ) : (
               <AccessPage />
             )}
