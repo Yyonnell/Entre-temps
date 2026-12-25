@@ -50,7 +50,8 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
             Route::middleware('guest.identity')->group(function () {
                 Route::post('cles/options', [GuestIdentityController::class, 'passkeyOptions']);
                 Route::post('cles', [GuestIdentityController::class, 'storePasskey']);
-                Route::delete('cles/{passkey}', [GuestIdentityController::class, 'destroyPasskey'])->whereUuid('passkey');
+                // Paramètre nommé « device » : « passkey » est lié par le paquet aux clés de l'administrateur.
+                Route::delete('cles/{device}', [GuestIdentityController::class, 'destroyPasskey'])->whereUuid('device');
                 Route::post('sessions/fermeture', [GuestIdentityController::class, 'closeOthers']);
                 Route::delete('/', [GuestIdentityController::class, 'destroy']);
 

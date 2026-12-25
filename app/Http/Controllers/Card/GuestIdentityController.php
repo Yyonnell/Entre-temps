@@ -160,16 +160,16 @@ class GuestIdentityController extends Controller
         return response()->json(['passkey' => $this->presentPasskey($passkey)], 201);
     }
 
-    public function destroyPasskey(Request $request, string $passkey): JsonResponse
+    public function destroyPasskey(Request $request, string $device): JsonResponse
     {
         $guest = $this->guest($request);
-        $key = $guest->passkeys()->where('uuid', $passkey)->first();
+        $key = $guest->passkeys()->where('uuid', $device)->first();
         abort_if($key === null, 404);
 
         $key->delete();
         // Une clé retirée a pu ouvrir d'autres sessions : elles sont fermées.
         $closed = $this->identity->closeOtherSessions($guest, $request->attributes->get('guest_session'));
-        AuditLog::record('guest.passkey_deleted', $guest, ['passkey' => $passkey, 'closed_sessions' => $closed]);
+        AuditLog::record('guest.passkey_deleted', $guest, ['passkey' => $device, 'closed_sessions' => $closed]);
 
         return response()->json(['closedSessions' => $closed]);
     }

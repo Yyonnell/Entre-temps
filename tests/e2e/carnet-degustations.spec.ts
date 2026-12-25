@@ -130,7 +130,23 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   await expect(page.locator('.carnet')).toContainText('Votre carnet est vide');
   await expect(page.locator('.carnet')).not.toContainText('Belle découverte');
 
-  // L'ancien carnet est intact (2 dégustations) quand son invité revient.
+  // 6. Effacement depuis un onglet périmé : le second onglet rouvre le premier carnet ; le premier
+  //    onglet, qui affiche encore « autre », demande l'effacement : refusé, rien n'est effacé.
+  await second.locator('.carnet').getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
+  await second.locator('.carnet').getByLabel('Votre adresse e-mail').fill(email);
+  await second.locator('.carnet').getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(second.locator('.carnet').getByRole('status')).toContainText('Si l’adresse est valide');
+  await second.goto('about:blank');
+  await second.goto(await lastLink(email));
+  await expect(second.locator('.carnet-who')).toContainText('d•••@exemple.invalid');
+
+  page.once('dialog', (d) => void d.accept());
+  await page.locator('.carnet').getByRole('button', { name: 'Effacer mon carnet et mon adresse' }).click();
+  await expect(page.locator('.carnet')).toContainText('Un autre carnet a été ouvert dans ce navigateur');
+  // Le premier onglet se recale sur l'invité réellement connecté, dont le carnet est intact.
+  await expect(page.locator('.carnet-who')).toContainText('d•••@exemple.invalid');
+  await expect(page.getByTestId('carnet-tasting')).toHaveCount(2);
+
   await second.locator('.carnet').getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
   await second.goto('about:blank');
   await second.locator('body').evaluate(() => undefined);

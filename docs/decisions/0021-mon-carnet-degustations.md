@@ -19,11 +19,13 @@ Statut : proposé (PR du lot 3c, sur la base du lot 3b, décision 0020). Référ
    Aucune nouvelle dégustation ni favori sur une référence hors carte.
 5. **Isolation** : toutes les routes `api/card/moi/carnet/*` exigent la session de carte, l'identité invitée et
    l'activation (`GUEST_NOTEBOOK`). Une dégustation d'un autre invité répond 404 comme un identifiant inexistant.
-   **Onglets multiples** : chaque lecture, écriture et export annonce le repère opaque du carnet affiché
-   (`X-Carnet-Ref`, ou `?ref=` pour le téléchargement). Si le cookie désigne entre-temps un autre invité, le serveur
+   **Onglets multiples** : chaque opération privée (carnet, export, effacement, fermeture des autres connexions,
+   appareils) annonce **obligatoirement** le repère opaque du carnet affiché (`X-Carnet-Ref`, ou `?ref=` pour le
+   téléchargement) ; sans repère, refus. Seule la lecture de l'identité (`GET moi`) s'en passe. Si le cookie désigne entre-temps un autre invité, le serveur
    répond 409 `guest_changed` sans rien lire ni écrire ; l'interface recharge l'identité, abandonne la saisie et
    n'affiche que le carnet de l'invité réellement connecté. Le repère n'authentifie jamais : cookie de session exigé.
-   L'identité est revérifiée au retour au premier plan. Rien n'est stocké sur l'appareil.
+   L'identité est revérifiée au retour au premier plan ; une lecture d'identité dépassée (par une lecture plus
+   récente ou un changement d'invité) est ignorée. Rien n'est stocké sur l'appareil.
 6. **Identification au moment d'enregistrer** : sur la fiche, « J'ai dégusté » et le favori sont proposés à tous ;
    l'identification n'est demandée qu'à l'enregistrement. La saisie est conservée en mémoire pendant ce temps
    (lien ouvert dans un autre onglet du même navigateur, puis « Enregistrer maintenant »).

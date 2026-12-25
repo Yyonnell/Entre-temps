@@ -233,7 +233,8 @@ export function Carnet({
 
   const refresh = useCallback(async () => {
     try {
-      onIdentity(await notebookApi.me());
+      const me = await notebookApi.me();
+      if (me) onIdentity(me);
     } catch (e) {
       if (e instanceof HttpError && e.status === 401) onIdentity({ identified: false });
     }
@@ -250,6 +251,8 @@ export function Carnet({
       await action();
     } catch (e) {
       setMessage(notebookError(e));
+      // Un autre invité s'est connecté dans un autre onglet : on n'affiche plus que le sien.
+      if (isGuestChanged(e)) onStale();
     } finally {
       setBusy(false);
     }
@@ -351,7 +354,7 @@ export function Carnet({
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
-                    await notebookApi.removeDevice(k.id);
+                    await notebookApi.removeDevice(identity.ref, k.id);
                     await refresh();
                     setMessage(`« ${k.name} » retiré. Vos autres connexions ont été fermées.`);
                   })
@@ -375,7 +378,7 @@ export function Carnet({
             disabled={busy || deviceName.trim() === ''}
             onClick={() =>
               void run(async () => {
-                await notebookApi.addDevice(deviceName.trim());
+                await notebookApi.addDevice(identity.ref, deviceName.trim());
                 await refresh();
                 setMessage('Appareil reconnu : la prochaine fois, l’empreinte ou Face ID suffira.');
               })
@@ -407,7 +410,7 @@ export function Carnet({
           disabled={busy}
           onClick={() =>
             void run(async () => {
-              const r = await notebookApi.closeOthers();
+              const r = await notebookApi.closeOthers(identity.ref);
               setMessage(r.closedSessions ? `${r.closedSessions} autre(s) connexion(s) fermée(s).` : 'Aucune autre connexion ouverte.');
             })
           }
@@ -421,7 +424,7 @@ export function Carnet({
           onClick={() => {
             if (!window.confirm('Effacer votre carnet ? Votre adresse et vos appareils reconnus seront supprimés définitivement.')) return;
             void run(async () => {
-              await notebookApi.erase();
+              await notebookApi.erase(identity.ref);
               onIdentity({ identified: false });
               setMessage('Votre carnet et votre adresse ont été effacés.');
             });
