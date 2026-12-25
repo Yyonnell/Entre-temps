@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Bottle;
 use App\Models\Guest;
 use App\Models\GuestProfile;
+use App\Services\GuestIdentity;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -64,6 +65,12 @@ class GuestReviewTest extends TestCase
         $byBottle = $this->actingAs($admin)->getJson('/gestion/api/avis?bouteille='.$a->uuid)->json();
         $this->assertCount(2, $byBottle['tastings']);
 
+        // Profil global : avec un filtre de bouteille ou de période, seuls les invités concernés.
+        $byBottleB = $this->actingAs($admin)->getJson('/gestion/api/avis?bouteille='.$b->uuid)->json();
+        $this->assertSame(['alice@exemple.ch'], array_column(array_column($byBottleB['profiles'], 'guest'), 'email'));
+        $late = $this->actingAs($admin)->getJson('/gestion/api/avis?du=2026-12-22')->json();
+        $this->assertSame([], $late['profiles']); // seule la dégustation de Bob (profil désactivé) est dans la période
+
         $byDate = $this->actingAs($admin)->getJson('/gestion/api/avis?du=2026-12-01&au=2026-12-21')->json();
         $this->assertSame(['Superbe'], array_column($byDate['tastings'], 'comment'));
 
@@ -81,5 +88,24 @@ class GuestReviewTest extends TestCase
         $this->actingAs($this->makeAdmin())->getJson('/gestion/api/avis')->assertOk();
         $this->assertSame($before, DB::table('guest_tastings')->get()->toJson());
         $this->assertSame(0, GuestProfile::query()->count());
+    }
+
+    public function test_a_disabled_profile_or_an_erased_guest_disappears_from_the_view(): void
+    {
+        $this->seed(DemoSeeder::class);
+        $b = Bottle::query()->firstOrFail();
+        $alice = $this->guest('alice@exemple.ch');
+        $this->taste($alice, $b, '2026-12-20', 5);
+        $profile = GuestProfile::query()->create(['guest_id' => $alice->id, 'enabled' => true]);
+        $admin = $this->makeAdmin();
+        $this->assertCount(1, $this->actingAs($admin)->getJson('/gestion/api/avis')->json('profiles'));
+
+        $profile->update(['enabled' => false, 'corrections' => null]);
+        $this->assertSame([], $this->actingAs($admin)->getJson('/gestion/api/avis')->json('profiles'));
+
+        app(GuestIdentity::class)->erase('alice@exemple.ch');
+        $after = $this->actingAs($admin)->getJson('/gestion/api/avis')->json();
+        $this->assertSame([], $after['tastings']);
+        $this->assertSame([], $after['filters']['guests']);
     }
 }

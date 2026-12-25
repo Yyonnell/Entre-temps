@@ -55,9 +55,13 @@ class GuestReviewController extends Controller
             ->when($data['au'] ?? null, fn ($q, $d) => $q->whereDate('created_at', '<=', $d))
             ->orderByDesc('created_at')->orderByDesc('id')->get();
 
-        // Profils : seulement ceux que l'invité a activés ; filtrés par invité (un profil n'est pas daté).
+        // Profils : seulement ceux que l'invité a activés. Un profil est global et non daté : avec un filtre de
+        // bouteille ou de période, seuls les invités concernés par les dégustations ou favoris retenus figurent.
+        $narrowed = $bottle !== null || isset($data['du']) || isset($data['au']);
+        $concerned = $tastings->pluck('guest_id')->merge($favorites->pluck('guest_id'))->unique()->values();
         $profiles = GuestProfile::query()->where('enabled', true)
             ->when($guest, fn ($q) => $q->where('guest_id', $guest->id))
+            ->when($narrowed, fn ($q) => $q->whereIn('guest_id', $concerned))
             ->get()->map(function (GuestProfile $p) {
                 $g = Guest::query()->find($p->guest_id);
 

@@ -68,6 +68,13 @@ export function GuestReviewsPage() {
   const [error, setError] = useState<string | null>(null);
   const query = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== '')).toString();
 
+  // Relu à chaque filtre et au retour au premier plan : un profil désactivé ou un invité effacé disparaît.
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && setRefresh((n) => n + 1);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
   useEffect(() => {
     let alive = true;
     requestJson<Reviews>('GET', `/gestion/api/avis${query ? `?${query}` : ''}`)
@@ -81,9 +88,11 @@ export function GuestReviewsPage() {
     return () => {
       alive = false;
     };
-  }, [query]);
+  }, [query, refresh]);
 
-  const r = data?.reviews ?? null;
+  // Jamais de résultats d'un ancien filtre sous le nouveau.
+  const r = data && data.key === query ? data.reviews : null;
+  const filters0 = data?.reviews.filters ?? null;
   const set = (k: keyof Filters, v: string) => setFilters((f) => ({ ...f, [k]: v }));
 
   return (
@@ -92,14 +101,14 @@ export function GuestReviewsPage() {
       <p className="muted">
         Ce que les invités ont choisi d’enregistrer dans Mon carnet, et les profils gustatifs qu’ils ont activés. Lecture seule ; ces avis ne sont jamais
         montrés aux autres invités.
-        {r && !r.enabled ? ' Mon carnet est actuellement masqué pour les invités (réglage GUEST_NOTEBOOK).' : ''}
+        {data && !data.reviews.enabled ? ' Mon carnet est actuellement masqué pour les invités (réglage GUEST_NOTEBOOK).' : ''}
       </p>
       <form className="reviews-filters" onSubmit={(e) => e.preventDefault()} aria-label="Filtres">
         <label className="field">
           <span>Invité</span>
           <select value={filters.invite} onChange={(e) => set('invite', e.target.value)}>
             <option value="">Tous</option>
-            {r?.filters.guests.map((g) => (
+            {filters0?.guests.map((g) => (
               <option key={g.id} value={g.id}>
                 {g.email}
               </option>
@@ -110,7 +119,7 @@ export function GuestReviewsPage() {
           <span>Bouteille</span>
           <select value={filters.bouteille} onChange={(e) => set('bouteille', e.target.value)}>
             <option value="">Toutes</option>
-            {r?.filters.bottles.map((b) => (
+            {filters0?.bottles.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>
@@ -164,6 +173,10 @@ export function GuestReviewsPage() {
             </ul>
           )}
           <h2>Profils gustatifs activés ({r.profiles.length})</h2>
+          <p className="muted">
+            Un profil est global et non daté
+            {filters.bouteille || filters.du || filters.au ? ' : seuls les invités concernés par la bouteille ou la période choisie figurent ici.' : '.'}
+          </p>
           {r.profiles.length === 0 ? (
             <p className="muted">Aucun invité n’a activé son profil{filters.invite ? ' (pour ce filtre)' : ''}.</p>
           ) : (
