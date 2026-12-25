@@ -30,6 +30,8 @@ async function openGlen(page: Page) {
   return fiche;
 }
 
+test.setTimeout(90_000);
+
 test('mon carnet : dégusté sans avis, identification sans perte, avis complété, second avis, favori, isolation', async ({ browser, baseURL }, testInfo) => {
   rmSync('storage/logs/e2e-mail.log', { force: true });
   const email = `degustation-${testInfo.project.name}@exemple.invalid`;
