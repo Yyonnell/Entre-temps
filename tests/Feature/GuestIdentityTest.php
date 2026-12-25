@@ -10,8 +10,10 @@ use App\Models\GuestLoginLink;
 use App\Models\GuestSession;
 use App\Services\CardAccess;
 use App\Services\GuestIdentity;
+use App\Support\WriteLock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
@@ -355,6 +357,63 @@ class GuestIdentityTest extends TestCase
         $this->login('invite@exemple.ch', 'le-bon-secret')->assertStatus(429)->assertJson(['error' => 'too_many_attempts']);
         $this->travel(16)->minutes();
         $this->login('invite@exemple.ch', 'le-bon-secret')->assertOk();
+    }
+
+    public function test_long_multibyte_and_hash_like_passwords_are_taken_whole_and_always_hashed(): void
+    {
+        $cookie = $this->consume($this->requestToken('invite@exemple.ch'));
+        // 200 caractères de 2 octets (400 octets) : au-delà de toute limite de 72 octets.
+        $long = str_repeat('é', 199).'a';
+        $this->asCard($cookie)->putJson('/api/card/moi/mot-de-passe', ['password' => $long, 'password_confirmation' => $long])->assertOk();
+        $this->login('invite@exemple.ch', str_repeat('é', 199).'b')->assertUnprocessable();
+        $this->login('invite@exemple.ch', str_repeat('é', 199))->assertUnprocessable();
+        $this->login('invite@exemple.ch', $long)->assertOk();
+        $this->login('invite@exemple.ch', str_repeat('x', 201))->assertUnprocessable();
+
+        // Un secret qui ressemble à une empreinte est haché comme les autres, jamais gardé tel quel.
+        Mail::fake();
+        $again = $this->consume($this->requestToken('invite@exemple.ch'));
+        $fake = Hash::make('autre-chose');
+        $this->asCard($again)->putJson('/api/card/moi/mot-de-passe', ['password' => $fake, 'password_confirmation' => $fake])->assertOk();
+        $this->assertNotSame($fake, DB::table('guest_credentials')->value('password'));
+        $this->login('invite@exemple.ch', 'autre-chose')->assertUnprocessable();
+        $this->login('invite@exemple.ch', $fake)->assertOk();
+    }
+
+    public function test_a_session_closed_by_a_password_change_can_no_longer_choose_a_password(): void
+    {
+        $first = $this->consume($this->requestToken('invite@exemple.ch'));
+        Mail::fake();
+        $second = $this->consume($this->requestToken('invite@exemple.ch'));
+        $stale = GuestSession::query()->where('session_hash', CardAccess::hash($first))->sole();
+
+        $this->asCard($second)->putJson('/api/card/moi/mot-de-passe', ['password' => 'secret-du-second', 'password_confirmation' => 'secret-du-second'])->assertOk();
+
+        // L'autre session (encore dans sa fenêtre de lien) a été fermée : ni par l'API, ni par le service.
+        $this->asCard($first)->putJson('/api/card/moi/mot-de-passe', ['password' => 'secret-du-premier', 'password_confirmation' => 'secret-du-premier'])->assertUnauthorized();
+        $guest = Guest::query()->where('email', 'invite@exemple.ch')->sole();
+        $this->assertFalse(app(GuestIdentity::class)->setPassword($guest, $stale, 'secret-du-premier', null));
+        $this->login('invite@exemple.ch', 'secret-du-premier')->assertUnprocessable();
+        $this->login('invite@exemple.ch', 'secret-du-second')->assertOk();
+    }
+
+    public function test_password_routes_wait_for_a_restore_in_progress(): void
+    {
+        $cookie = $this->consume($this->requestToken('invite@exemple.ch'));
+        // Verrou des écritures détenu ailleurs (restauration en cours) : 503, rien n'est écrit.
+        Config::set('entretemps.write_lock_wait', 0);
+        Config::set('database.connections.concurrente', config('database.connections.'.DB::getDefaultConnection()));
+        $other = DB::connection('concurrente');
+        $this->assertSame(1, (int) $other->selectOne('SELECT GET_LOCK(?, 0) AS ok', [WriteLock::NAME])->ok);
+        try {
+            $this->asCard($cookie)->putJson('/api/card/moi/mot-de-passe', ['password' => 'secret-bloque', 'password_confirmation' => 'secret-bloque'])
+                ->assertStatus(503)->assertJson(['error' => 'restore_in_progress']);
+            $this->login('invite@exemple.ch', 'secret-bloque')->assertStatus(503);
+        } finally {
+            $other->selectOne('SELECT RELEASE_LOCK(?) AS ok', [WriteLock::NAME]);
+            $other->disconnect();
+        }
+        $this->assertSame(0, DB::table('guest_credentials')->count());
     }
 
     public function test_guest_passkey_routes_no_longer_exist(): void

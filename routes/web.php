@@ -40,17 +40,17 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
     // Mon carnet : identité invitée (lot 3b, décision 0020), distincte de l'accès à la carte.
     Route::prefix('moi')->middleware('guest.notebook')->group(function () {
         // Ouverture du lien reçu par e-mail : possible sans session de carte (nouvel appareil).
-        Route::post('connexion', [GuestIdentityController::class, 'consume'])->middleware('throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-connexion');
+        Route::post('connexion', [GuestIdentityController::class, 'consume'])->middleware(['serialize.writes', 'throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-connexion']);
         Route::delete('session', [GuestIdentityController::class, 'logout']);
 
         Route::middleware('card')->group(function () {
             Route::get('/', [GuestIdentityController::class, 'show']);
             Route::post('lien', [GuestIdentityController::class, 'requestLink'])->middleware('throttle:'.config('entretemps.guest.links_per_minute').',1,carnet-lien');
             // Connexion par e-mail et mot de passe (lot 3f, décision 0025) : pas de passkey pour les invités.
-            Route::post('connexion-mot-de-passe', [GuestIdentityController::class, 'loginWithPassword'])->middleware('throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-mdp');
+            Route::post('connexion-mot-de-passe', [GuestIdentityController::class, 'loginWithPassword'])->middleware(['serialize.writes', 'throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-mdp']);
 
             Route::middleware('guest.identity')->group(function () {
-                Route::put('mot-de-passe', [GuestIdentityController::class, 'setPassword'])->middleware('throttle:10,1,carnet-mdp-choix');
+                Route::put('mot-de-passe', [GuestIdentityController::class, 'setPassword'])->middleware(['serialize.writes', 'throttle:10,1,carnet-mdp-choix']);
                 Route::post('sessions/fermeture', [GuestIdentityController::class, 'closeOthers']);
                 Route::delete('/', [GuestIdentityController::class, 'destroy']);
 

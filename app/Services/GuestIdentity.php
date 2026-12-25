@@ -9,6 +9,7 @@ use App\Models\GuestCredential;
 use App\Models\GuestLoginLink;
 use App\Models\GuestSession;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -115,7 +116,10 @@ class GuestIdentity
 
     /**
      * Connexion par e-mail et mot de passe. Même réponse (null) pour une adresse inconnue, sans mot de
-     * passe ou un mauvais mot de passe ; le calcul d'empreinte a lieu dans tous les cas.
+     * passe ou un mauvais mot de passe ; une seule vérification d'empreinte dans tous les cas (empreinte
+     * factice préétablie, même algorithme et même coût). Le compteur d'essais est incrémenté avant la
+     * vérification (atomique) : la limite tient même sous requêtes concurrentes. Vérification, réécriture
+     * éventuelle de l'empreinte et ouverture de la session se font sous le verrou de l'invité.
      *
      * @return array{0: string, 1: GuestSession}|null|false false si la limite d'essais est atteinte
      */
@@ -123,55 +127,69 @@ class GuestIdentity
     {
         $email = self::normalizeEmail($email);
         $key = 'guest-password:'.CardAccess::hash($email);
-        if (RateLimiter::tooManyAttempts($key, self::PASSWORD_ATTEMPTS)) {
+        if (RateLimiter::hit($key, 15 * 60) > self::PASSWORD_ATTEMPTS) {
             return false;
         }
 
-        $guest = Guest::query()->with('credential')->where('email', $email)->first();
-        $hash = $guest?->credential?->password;
-        $ok = Hash::check($password, $hash ?? self::dummyHash()) && $hash !== null;
+        $opened = DB::transaction(function () use ($email, $password) {
+            $guest = Guest::query()->where('email', $email)->lockForUpdate()->first();
+            $credential = $guest ? GuestCredential::query()->where('guest_id', $guest->getKey())->lockForUpdate()->first() : null;
+            $valid = Hash::check($password, $credential?->password ?? self::dummyHash());
+            if (! $valid || $credential === null) {
+                return null;
+            }
+            if (Hash::needsRehash($credential->password)) {
+                $credential->forceFill(['password' => Hash::make($password)])->save();
+            }
+            AuditLog::record('guest.login_password', $guest);
 
-        if (! $ok) {
-            RateLimiter::hit($key, 15 * 60);
+            return $this->openSession($guest);
+        });
 
-            return null;
+        if ($opened !== null) {
+            RateLimiter::clear($key);
         }
-        RateLimiter::clear($key);
-        if (Hash::needsRehash($hash)) {
-            $guest->credential->forceFill(['password' => $password])->save();
-        }
-        AuditLog::record('guest.login_password', $guest);
 
-        return $this->openSession($guest);
+        return $opened;
     }
 
     /**
      * Choix ou remplacement du mot de passe : dans la fenêtre ouverte par un lien e-mail, ou avec
-     * l'ancien mot de passe. Les autres connexions de l'invité sont fermées ; la fenêtre est refermée.
+     * l'ancien mot de passe. Sous le verrou de l'invité, l'état (session encore valide, fenêtre,
+     * empreinte actuelle) est relu avant d'écrire ; les autres connexions sont fermées dans la même
+     * transaction et la fenêtre est refermée.
      */
     public function setPassword(Guest $guest, GuestSession $session, string $password, ?string $current): bool
     {
-        $inWindow = $session->password_until !== null && $session->password_until->isFuture();
-        $hash = $guest->credential?->password;
-        if (! $inWindow && ($hash === null || $current === null || ! Hash::check($current, $hash))) {
-            return false;
-        }
+        return DB::transaction(function () use ($guest, $session, $password, $current) {
+            $locked = Guest::query()->whereKey($guest->getKey())->lockForUpdate()->first();
+            $live = GuestSession::query()->whereKey($session->getKey())->where('guest_id', $guest->getKey())
+                ->where('expires_at', '>', now())->lockForUpdate()->first();
+            if ($locked === null || $live === null) {
+                return false;
+            }
+            $credential = GuestCredential::query()->where('guest_id', $locked->getKey())->lockForUpdate()->first();
+            $inWindow = $live->password_until !== null && $live->password_until->isFuture();
+            if (! $inWindow && ($credential === null || $current === null || ! Hash::check($current, $credential->password))) {
+                return false;
+            }
 
-        DB::transaction(function () use ($guest, $session, $password) {
-            GuestCredential::query()->updateOrCreate(['guest_id' => $guest->getKey()], ['password' => $password]);
-            $session->forceFill(['password_until' => null])->save();
-            $closed = $this->closeOtherSessions($guest, $session);
-            AuditLog::record('guest.password_set', $guest, ['closed_sessions' => $closed]);
+            GuestCredential::query()->updateOrCreate(['guest_id' => $locked->getKey()], ['password' => Hash::make($password)]);
+            $live->forceFill(['password_until' => null])->save();
+            $closed = $this->closeOtherSessions($locked, $live);
+            AuditLog::record('guest.password_set', $locked, ['closed_sessions' => $closed]);
+
+            return true;
         });
-
-        return true;
     }
 
+    /** Empreinte factice calculée une fois par algorithme et coût, puis seulement vérifiée. */
     private static function dummyHash(): string
     {
-        static $hash = null;
+        $driver = (string) config('hashing.driver');
+        $cost = json_encode(config("hashing.{$driver}") ?? config('hashing.bcrypt'));
 
-        return $hash ??= Hash::make('entre-temps-invite-inconnu');
+        return Cache::rememberForever('guest-password-dummy:'.$driver.':'.hash('sha256', (string) $cost), fn () => Hash::make(Str::random(40)));
     }
 
     /** @return array{0: string, 1: GuestSession} */
