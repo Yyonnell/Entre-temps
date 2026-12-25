@@ -26,7 +26,7 @@ final class ExportFormat
         'acquisitions', 'aroma_families', 'audit_log', 'axes', 'bottle_archive_events', 'bottle_aroma_family',
         'bottle_axis_values', 'bottle_tag', 'bottles', 'categories', 'external_ratings', 'field_provenance',
         'field_provenance_source', 'import_batches', 'import_changes', 'import_items', 'media', 'owner_bottle_notes',
-        'owner_ratings', 'settings', 'sources', 'tag_synonyms', 'tags',
+        'owner_ratings', 'purchase_ideas', 'settings', 'sources', 'tag_synonyms', 'tags',
     ];
 
     /** Tables jamais exportées : secrets, sessions, files techniques, schéma. */

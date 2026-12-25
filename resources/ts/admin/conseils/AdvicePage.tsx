@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
+import { Wishlist } from './Wishlist';
 
 interface Evidence {
   id: string;
@@ -68,6 +69,9 @@ export function AdvicePage() {
   const [price, setPrice] = useState('');
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [saved, setSaved] = useState<string | null>(null);
+  const [wishVersion, setWishVersion] = useState(0);
 
   useEffect(() => {
     requestJson<State>('GET', `${base}/profil`)
@@ -90,8 +94,33 @@ export function AdvicePage() {
         price_chf: price === '' ? null : Number(price.replace(',', '.')),
       });
       setAnalysis(r.analysis);
+      setSaved(null);
     } catch (e) {
       setError(e instanceof HttpError ? e.message : 'Analyse impossible.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Conserve l'analyse : le serveur la refait à partir des mêmes critères (rien n'est repris du navigateur).
+  const keep = async () => {
+    if (!analysis) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await requestJson('POST', `${base}/envies`, {
+        name,
+        category: category || null,
+        axes,
+        families,
+        price_chf: price === '' ? null : Number(price.replace(',', '.')),
+        note: note.trim() || null,
+      });
+      setSaved(analysis.name);
+      setNote('');
+      setWishVersion((v) => v + 1);
+    } catch (e) {
+      setError(e instanceof HttpError ? e.message : 'Conservation impossible.');
     } finally {
       setBusy(false);
     }
@@ -255,8 +284,18 @@ export function AdvicePage() {
             )}
             {analysis.missing.length > 0 && <p className="muted">Pour trancher, il manque : {analysis.missing.join(', ')}.</p>}
             <p className="muted">La décision vous appartient.</p>
+            <div className="advice-keep">
+              <label className="field">
+                <span>Note pour la liste d’envies (facultatif)</span>
+                <input value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
+              </label>
+              <button type="button" className="btn" disabled={busy || saved === analysis.name} onClick={() => void keep()}>
+                {saved === analysis.name ? 'Gardée dans ma liste d’envies' : 'Garder dans ma liste d’envies'}
+              </button>
+            </div>
           </div>
         )}
+        <Wishlist version={wishVersion} />
       </div>
     </section>
   );
