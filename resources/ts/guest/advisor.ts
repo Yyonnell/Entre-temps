@@ -1,0 +1,198 @@
+/**
+ * « Me conseiller » sans compte (lot 3, CDC §3.3) : classement LOCAL, instantané, sur la seule
+ * projection publique déjà chargée. Aucun appel réseau, aucune IA, aucune donnée personnelle.
+ *
+ * Règles :
+ * - seules les références de la carte sont proposées (le serveur n'envoie que celles-ci) ;
+ * - un curseur est une préférence d'intensité, jamais une note de qualité ; « sans préférence »
+ *   n'influence rien ;
+ * - un profil inconnu n'est jamais confondu avec un profil faible : il est signalé et compte
+ *   moins qu'une correspondance avérée ;
+ * - les exclusions du texte libre (« sans tourbe ») écartent les références où la notion est
+ *   présente ; si elle est seulement inconnue, la référence reste mais la réserve est dite ;
+ * - sélection limitée et expliquée, résultat vide honnête.
+ */
+import { buildSynonyms, CONCEPT_BY_TERM, CONCEPTS, indexBottle, parseQuery, termMatches, type IndexedBottle, type SynonymTable } from './search';
+import type { PublicBottle, RefItem } from './types';
+
+/** 1 = très faible ou absent … 5 = très marqué. Absent de l'objet = sans préférence. */
+export type Level = 1 | 2 | 3 | 4 | 5;
+
+export interface AdvisorPrefs {
+  text: string;
+  category: string | null;
+  axes: Partial<Record<string, Level>>;
+}
+
+export const EMPTY_PREFS: AdvisorPrefs = { text: '', category: null, axes: {} };
+
+/** Axes montrés d'emblée (CDC) ; les autres sont dans « Affiner mes préférences ». */
+export const MAIN_AXES = ['fruite', 'douceur', 'intensite'];
+
+export const LEVEL_LABELS: Record<Level, string> = { 1: 'Très faible ou absent', 2: 'Faible', 3: 'Moyen', 4: 'Marqué', 5: 'Très marqué' };
+
+/** Position visée sur l'échelle de la fiche (0 = absent … 5). */
+const TARGET: Record<Level, number> = { 1: 0.5, 2: 1.5, 3: 2.5, 4: 3.75, 5: 5 };
+
+/** Poids d'un critère dont la donnée est inconnue : ni correspondance, ni rejet. */
+const UNKNOWN_CREDIT = 0.4;
+
+/** Score minimal (0 à 1) pour être proposé. */
+export const MIN_SCORE = 0.55;
+
+export const MAX_RESULTS = 5;
+
+export interface Advice {
+  bottle: PublicBottle;
+  score: number;
+  matches: string[];
+  compromises: string[];
+  unknown: string[];
+  /** Différence principale avec l'alternative suivante, s'il y en a une. */
+  versus: string | null;
+}
+
+export interface AdviceResult {
+  results: Advice[];
+  /** Références de la catégorie choisie, avant exclusions. */
+  considered: number;
+  excluded: number;
+  /** Mots du texte que le classement local ne sait pas exploiter. */
+  ignoredWords: string[];
+  /** Aucune préférence exprimée : sélection d'ouverture. */
+  neutral: boolean;
+}
+
+function axisLabel(axes: RefItem[], key: string): string {
+  return axes.find((a) => a.key === key)?.label ?? key;
+}
+
+function describe(v: number): string {
+  if (v === 0) return 'absent';
+  if (v <= 1) return 'très faible';
+  if (v <= 2) return 'faible';
+  if (v <= 3) return 'moyen';
+  if (v <= 4) return 'marqué';
+  return 'très marqué';
+}
+
+interface Scored {
+  entry: IndexedBottle;
+  total: number;
+  weight: number;
+  matches: string[];
+  compromises: string[];
+  unknown: string[];
+}
+
+export function recommend(bottles: PublicBottle[], prefs: AdvisorPrefs, axes: RefItem[], synonyms: SynonymTable = buildSynonyms(), familyLabels: Record<string, string> = {}): AdviceResult {
+  const pool = prefs.category ? bottles.filter((b) => b.categoryKey === prefs.category) : bottles;
+  const index = pool.map((b) => indexBottle(b, familyLabels));
+  const parsed = parseQuery(prefs.text);
+  const axisPrefs = Object.entries(prefs.axes).filter((e): e is [string, Level] => typeof e[1] === 'number');
+  const positives = parsed.terms.filter((t) => !t.negated);
+  const negatives = parsed.terms.filter((t) => t.negated);
+
+  // Un mot qui ne correspond à rien dans toute la carte n'est pas exploitable localement : on le dit.
+  const allIndex = prefs.category ? bottles.map((b) => indexBottle(b, familyLabels)) : index;
+  const ignoredWords = positives
+    .filter(({ term }) => !CONCEPT_BY_TERM.has(term) && !allIndex.some((e) => termMatches(e, term, synonyms, false)))
+    .map((t) => t.term);
+  const usable = positives.filter((t) => !ignoredWords.includes(t.term));
+  const neutral = axisPrefs.length === 0 && usable.length === 0 && negatives.length === 0 && !parsed.noAgeStatement;
+
+  let excluded = 0;
+  const scored: Scored[] = [];
+  for (const entry of index) {
+    const b = entry.bottle;
+    const s: Scored = { entry, total: 0, weight: 0, matches: [], compromises: [], unknown: [] };
+
+    // Exclusions explicites : la notion présente (même faiblement) écarte la référence.
+    let out = false;
+    for (const { term } of negatives) {
+      if (termMatches(entry, term, synonyms, true)) {
+        out = true;
+        break;
+      }
+      const concept = CONCEPT_BY_TERM.get(term);
+      if (concept && CONCEPTS[concept].negative(b) === 'unknown') s.unknown.push(`absence de « ${term} » non confirmée`);
+      else s.matches.push(`sans ${term}`);
+    }
+    if (parsed.noAgeStatement && (b.ageYears !== null || /\d/.test(b.age ?? ''))) out = true;
+    if (out) {
+      excluded++;
+      continue;
+    }
+
+    for (const [key, level] of axisPrefs) {
+      const label = axisLabel(axes, key);
+      const v = b.axes[key]?.value;
+      s.weight += 1;
+      if (v === undefined || v === null) {
+        s.total += UNKNOWN_CREDIT;
+        s.unknown.push(`${label} : profil inconnu`);
+        continue;
+      }
+      const d = v - TARGET[level];
+      s.total += Math.max(0, 1 - Math.abs(d) / 3);
+      const estimated = b.axes[key]?.certainty === 'estimated' ? ' (estimé)' : '';
+      if (Math.abs(d) <= 1) s.matches.push(`${label} ${describe(v)}${estimated}`);
+      else s.compromises.push(`${label} ${d > 0 ? 'plus marqué' : 'moins marqué'} que souhaité : ${describe(v)}${estimated}`);
+    }
+
+    for (const { term } of usable) {
+      s.weight += 1;
+      const concept = CONCEPT_BY_TERM.get(term);
+      if (concept) {
+        const p = CONCEPTS[concept].positive(b);
+        if (p === 'yes' || termMatches(entry, term, synonyms, false)) {
+          s.total += 1;
+          s.matches.push(`« ${term} »`);
+        } else if (p === 'unknown') {
+          s.total += UNKNOWN_CREDIT;
+          s.unknown.push(`« ${term} » : non documenté`);
+        } else {
+          s.compromises.push(`peu ou pas « ${term} »`);
+        }
+      } else if (termMatches(entry, term, synonyms, false)) {
+        s.total += 1;
+        s.matches.push(`« ${term} »`);
+      } else {
+        s.compromises.push(`ne correspond pas à « ${term} »`);
+      }
+    }
+    scored.push(s);
+  }
+
+  const score = (s: Scored) => (s.weight === 0 ? 1 : s.total / s.weight);
+  const ranked = neutral
+    ? scored.slice(0, MAX_RESULTS)
+    : scored
+        .filter((s) => score(s) >= MIN_SCORE && (s.weight === 0 || s.matches.length > 0 || s.unknown.length > 0))
+        .sort((a, b) => score(b) - score(a) || b.matches.length - a.matches.length || a.entry.bottle.name.localeCompare(b.entry.bottle.name, 'fr'))
+        .slice(0, MAX_RESULTS);
+
+  const results = ranked.map((s, i) => ({
+    bottle: s.entry.bottle,
+    score: Math.round(score(s) * 100) / 100,
+    matches: s.matches,
+    compromises: s.compromises,
+    unknown: s.unknown,
+    versus: !neutral && ranked[i + 1] ? difference(s.entry.bottle, ranked[i + 1].entry.bottle, axes) : null,
+  }));
+
+  return { results, considered: pool.length, excluded, ignoredWords, neutral };
+}
+
+/** « Par rapport à X : plus boisé, moins fruité » (axes connus des deux, écart net seulement). */
+export function difference(a: PublicBottle, b: PublicBottle, axes: RefItem[]): string | null {
+  const parts: string[] = [];
+  for (const { key, label } of axes) {
+    const va = a.axes[key]?.value;
+    const vb = b.axes[key]?.value;
+    if (va === undefined || vb === undefined || va === null || vb === null || Math.abs(va - vb) < 2) continue;
+    const l = label.toLowerCase();
+    parts.push(`${va > vb ? 'plus' : 'moins'} ${/^[aeéèêiîoôuh]/.test(l) ? 'd’' : 'de '}${l}`);
+  }
+  return parts.length ? `Par rapport à ${b.name} : ${parts.slice(0, 3).join(', ')}.` : null;
+}

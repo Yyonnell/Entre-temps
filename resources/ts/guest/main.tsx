@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import logo from '../../images/marque/logo-horizontal-C.svg';
 import { HttpError, requestJson } from '../shared/http';
 import { extractAccessToken } from './access';
+import { Advisor } from './Advisor';
+import { EMPTY_PREFS, type AdvisorPrefs } from './advisor';
 import { CardView } from './CardView';
 import { Compare } from './Compare';
 import { clearSelection, loadSelection, MAX_COMPARE, saveSelection, toggleSelected } from './compare';
@@ -110,6 +112,10 @@ function App() {
   const [recentVersion, setRecentVersion] = useState(0);
   const [selection, setSelection] = useState<string[]>(loadSelection);
   const [selecting, setSelecting] = useState(false);
+  const [tab, setTab] = useState<'carte' | 'conseil'>('carte');
+  const [advice, setAdvice] = useState<AdvisorPrefs>(EMPTY_PREFS);
+  /** Monté à la première ouverture seulement (aucune image chargée tant qu'on reste sur la carte). */
+  const [advisorMounted, setAdvisorMounted] = useState(false);
   /** Comparaison ouverte ; `back` = fiche à rouvrir en la quittant (null : retour à la carte). */
   const [comparing, setComparing] = useState<{ back: string | null } | null>(null);
   const [ficheFromCompare, setFicheFromCompare] = useState(false);
@@ -331,12 +337,38 @@ function App() {
           </div>
         )}
         {state.kind === 'ready' && (
-          <CardView
-            catalog={state.catalog}
-            onOpen={openFiche}
-            recentVersion={recentVersion}
-            compare={{ selecting, selected: liveSelection, onMode: () => setSelecting((v) => !v), onToggle: toggleCompare }}
-          />
+          <>
+            <nav className="guest-nav" aria-label="Rubriques">
+              <button type="button" aria-pressed={tab === 'carte'} onClick={() => setTab('carte')}>
+                La carte
+              </button>
+              <button
+                type="button"
+                aria-pressed={tab === 'conseil'}
+                onClick={() => {
+                  setSelecting(false);
+                  setAdvisorMounted(true);
+                  setTab('conseil');
+                }}
+              >
+                Me conseiller
+              </button>
+            </nav>
+            {/* Les deux vues restent montées : recherche, filtres et préférences sont conservés au retour. */}
+            <div hidden={tab !== 'carte'}>
+              <CardView
+                catalog={state.catalog}
+                onOpen={openFiche}
+                recentVersion={recentVersion}
+                compare={{ selecting, selected: liveSelection, onMode: () => setSelecting((v) => !v), onToggle: toggleCompare }}
+              />
+            </div>
+            {advisorMounted && (
+              <div hidden={tab !== 'conseil'}>
+                <Advisor catalog={state.catalog} prefs={advice} onChange={setAdvice} onOpen={openFiche} />
+              </div>
+            )}
+          </>
         )}
       </main>
       {notice && (
