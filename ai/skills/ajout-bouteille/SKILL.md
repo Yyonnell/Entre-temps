@@ -21,9 +21,13 @@ Base : `<URL de l'application>/api/ia`, en-tête `Authorization: Bearer <jeton>`
 
 1. `GET demandes` : demandes ouvertes. Traite seulement les identifiants du message de déclenchement.
 2. `GET demandes/{id}` : catégorie, champs actuels (`bottle`), liste des champs proposables (`proposable`).
-3. `GET demandes/{id}/photo` : photo de la bouteille.
+3. `GET demandes/{id}/photo` : photo de la bouteille. Garde l'en-tête `X-Photo-Sha256`.
 4. `POST demandes/{id}/propositions` : `{"proposals": [ … ]}`, 30 au plus, un seul par champ.
-5. `POST demandes/{id}/visuel` (facultatif) : fichier `visuel`, détourage PNG ou WebP à fond réellement transparent, bouteille entière (bouchon et étiquette intacts), non rognée, plus haute que large. Le serveur refuse un visuel douteux.
+5. `POST demandes/{id}/masque` (facultatif) : détourage par **masque seulement**, jamais une image retouchée.
+   - Champ `masque` : PNG aux dimensions exactes de la photo reçue. Blanc pour la bouteille entière (bouchon et étiquette compris), noir pour le fond. Un canal alpha est aussi accepté.
+   - Champ `photo_sha256` : la valeur de `X-Photo-Sha256`.
+   - Produis le masque avec rembg, logiciel libre exécuté localement : `pip install "rembg[cpu]"`, puis `rembg i -om photo.jpg masque.png`. N'utilise aucun service en ligne, payant ou génératif.
+   - Le serveur compose le visuel à partir de la photo originale et refuse un résultat douteux : fond non détouré, bouteille coupée ou proportions anormales.
 6. `POST demandes/{id}/fin` : `{}` si tout va bien, `{"error": "…"}` si la bouteille ne peut pas être identifiée.
 
 Format d'une proposition :

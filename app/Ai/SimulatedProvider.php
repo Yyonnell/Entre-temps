@@ -3,7 +3,6 @@
 namespace App\Ai;
 
 use App\Models\AiJob;
-use App\Models\Media;
 use App\Support\BottlePhoto;
 use GdImage;
 use Illuminate\Support\Facades\Storage;
@@ -69,38 +68,59 @@ final class SimulatedProvider implements AiProvider
         }
     }
 
-    /** « Détourage » simulé : fond de la couleur des coins rendu transparent (photo sur fond uni). */
+    /**
+     * « Détourage » simulé, par le même chemin que le moteur réel : un MASQUE (fond de la couleur des
+     * coins = noir, reste = blanc) appliqué à la photo originale par MaskComposite.
+     */
     private function cutout(AiJob $job): ?GdImage
     {
-        $media = Media::query()->where('bottle_id', $job->bottle_id)->where('kind', 'original')->latest('id')->first()
-            ?? Media::query()->where('bottle_id', $job->bottle_id)->where('kind', 'harmonized')->where('needs_owner_review', false)
-                ->orderByRaw("FIELD(variant, 'master', 'detail', 'thumb')")->first();
-        if (! $media || ! Storage::disk('local')->exists($media->path)) {
+        $media = TaskPhoto::source($job);
+        if (! $media) {
             return null;
         }
-        $src = BottlePhoto::decode(Storage::disk('local')->path($media->path));
+        // Résolution de travail bornée AVANT toute allocation du masque (un original peut atteindre 40 Mpx) ;
+        // le compositing est le même que pour le moteur réel.
+        $src = self::workingCopy(BottlePhoto::decode(Storage::disk('local')->path($media->path)));
+        $w = imagesx($src);
+        $h = imagesy($src);
+        $mask = imagecreatetruecolor($w, $h);
         if (BottlePhoto::hasTransparency($src)) {
-            return $src; // déjà détouré (visuels de démonstration)
+            imagefill($mask, 0, 0, imagecolorallocate($mask, 255, 255, 255)); // déjà détouré (démonstration)
+
+            return MaskComposite::compose($src, $mask);
         }
-        $scale = min(1, 600 / max(imagesx($src), imagesy($src)));
-        $w = max(1, (int) round(imagesx($src) * $scale));
-        $h = max(1, (int) round(imagesy($src) * $scale));
-        $img = imagecreatetruecolor($w, $h);
-        imagealphablending($img, false);
-        imagesavealpha($img, true);
-        imagecopyresampled($img, $src, 0, 0, 0, 0, $w, $h, imagesx($src), imagesy($src));
-        $c = imagecolorat($img, 0, 0);
+        $c = imagecolorat($src, 0, 0);
         [$r0, $g0, $b0] = [($c >> 16) & 0xFF, ($c >> 8) & 0xFF, $c & 0xFF];
-        $clear = imagecolorallocatealpha($img, 0, 0, 0, 127);
-        for ($y = 0; $y < $h; $y++) {
-            for ($x = 0; $x < $w; $x++) {
-                $p = imagecolorat($img, $x, $y);
-                if (abs((($p >> 16) & 0xFF) - $r0) + abs((($p >> 8) & 0xFF) - $g0) + abs(($p & 0xFF) - $b0) < 60) {
-                    imagesetpixel($img, $x, $y, $clear);
+        $white = imagecolorallocate($mask, 255, 255, 255);
+        $step = 1;
+        for ($y = 0; $y < $h; $y += $step) {
+            for ($x = 0; $x < $w; $x += $step) {
+                $p = imagecolorat($src, $x, $y);
+                if (abs((($p >> 16) & 0xFF) - $r0) + abs((($p >> 8) & 0xFF) - $g0) + abs(($p & 0xFF) - $b0) >= 60) {
+                    imagefilledrectangle($mask, $x, $y, $x + $step - 1, $y + $step - 1, $white);
                 }
             }
         }
 
-        return $img;
+        return MaskComposite::compose($src, $mask);
+    }
+
+    private const WORKING_SIDE = 800;
+
+    private static function workingCopy(GdImage $src): GdImage
+    {
+        $scale = min(1, self::WORKING_SIDE / max(imagesx($src), imagesy($src)));
+        if ($scale === 1) {
+            return $src;
+        }
+        $w = max(1, (int) round(imagesx($src) * $scale));
+        $h = max(1, (int) round(imagesy($src) * $scale));
+        $out = imagecreatetruecolor($w, $h);
+        imagealphablending($out, false);
+        imagesavealpha($out, true);
+        imagecopyresampled($out, $src, 0, 0, 0, 0, $w, $h, imagesx($src), imagesy($src));
+        imagedestroy($src);
+
+        return $out;
     }
 }

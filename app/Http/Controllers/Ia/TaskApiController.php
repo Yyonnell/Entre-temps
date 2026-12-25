@@ -4,11 +4,12 @@ namespace App\Http\Controllers\Ia;
 
 use App\Ai\AiPayload;
 use App\Ai\ClaudeTaskProvider;
+use App\Ai\MaskComposite;
 use App\Ai\ProposalWriter;
+use App\Ai\TaskPhoto;
 use App\Ai\VisualProposal;
 use App\Http\Controllers\Controller;
 use App\Models\AiJob;
-use App\Models\Media;
 use App\Support\BottlePhoto;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -39,17 +40,16 @@ class TaskApiController extends Controller
 
     public function photo(string $job): Response
     {
-        $model = $this->open($job);
-        // Original privé de préférence (meilleure lecture de l'étiquette), sinon le visuel publiable.
-        $media = Media::query()->where('bottle_id', $model->bottle_id)->whereIn('kind', ['original', 'harmonized'])
-            ->orderByRaw("kind = 'original' DESC, FIELD(variant, 'master', 'detail', 'thumb')")->latest('id')->first();
-        if (! $media || ! Storage::disk('local')->exists($media->path)) {
+        $media = TaskPhoto::source($this->open($job));
+        if (! $media) {
             return response()->json(['message' => 'Aucune photo pour cette demande.'], 404);
         }
 
+        // L'empreinte accompagne la photo : le masque renvoyé doit la citer (photo changée entre-temps = refus).
         return response()->file(Storage::disk('local')->path($media->path), [
             'Content-Type' => $media->mime ?? 'application/octet-stream',
             'Cache-Control' => 'no-store, private',
+            'X-Photo-Sha256' => TaskPhoto::sha256($media),
         ]);
     }
 
@@ -61,24 +61,36 @@ class TaskApiController extends Controller
         return response()->json(['stored' => $count]);
     }
 
-    /** Visuel détouré (PNG ou WebP avec transparence), contrôlé puis mis en attente de validation. */
-    public function visual(Request $request, string $job): JsonResponse
+    /**
+     * Détourage fidèle : la tâche ne dépose qu'un MASQUE (PNG, mêmes dimensions que la photo servie,
+     * empreinte de cette photo citée). Le serveur compose le visuel à partir de la photo originale,
+     * le contrôle (VisualCheck) et le met en attente de validation par Lionel.
+     */
+    public function mask(Request $request, string $job): JsonResponse
     {
-        $request->validate(['visuel' => ['required', 'file', 'max:15360']]);
+        $data = $request->validate([
+            'masque' => ['required', 'file', 'max:15360'],
+            'photo_sha256' => ['required', 'string', 'regex:/^[0-9a-f]{64}$/'],
+        ]);
         $model = $this->open($job);
         try {
-            $image = BottlePhoto::decode((string) $request->file('visuel')->getRealPath());
+            $mask = BottlePhoto::decode((string) $request->file('masque')->getRealPath());
         } catch (\RuntimeException $e) {
-            throw ValidationException::withMessages(['visuel' => $e->getMessage()]);
+            throw ValidationException::withMessages(['masque' => $e->getMessage()]);
         }
-        $sha = DB::transaction(function () use ($model, $image) {
+        $sha = DB::transaction(function () use ($model, $mask, $data) {
             // État revérifié sous verrou de ligne : rien d'accepté après une annulation ou une fin.
             $fresh = AiJob::query()->whereKey($model->id)->lockForUpdate()->first();
             if (! $fresh || ! in_array($fresh->status, [AiJob::SENT, AiJob::RUNNING], true)) {
-                throw ValidationException::withMessages(['visuel' => 'Cette demande n’accepte plus de visuel.']);
+                throw ValidationException::withMessages(['masque' => 'Cette demande n’accepte plus de visuel.']);
             }
+            $media = TaskPhoto::source($model);
+            if (! $media || ! hash_equals(TaskPhoto::sha256($media), $data['photo_sha256'])) {
+                throw ValidationException::withMessages(['photo_sha256' => 'La photo de la demande a changé : relisez-la avant de détourer.']);
+            }
+            $photo = BottlePhoto::decode(Storage::disk('local')->path($media->path));
 
-            return VisualProposal::store($model, $image, ClaudeTaskProvider::NAME);
+            return VisualProposal::store($model, MaskComposite::compose($photo, $mask), ClaudeTaskProvider::NAME);
         });
 
         return response()->json(['stored' => $sha]);

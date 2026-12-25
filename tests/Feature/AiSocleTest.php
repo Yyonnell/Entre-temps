@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Ai\AiBudget;
+use App\Ai\AiLedger;
 use App\Ai\AiPayload;
 use App\Ai\AiProvider;
 use App\Ai\AiSettings;
@@ -48,7 +49,7 @@ class AiSocleTest extends TestCase
 
     private function admin(): static
     {
-        return $this->actingAs($this->admin)->withSession([RecentAuth::CONFIRMED => time()]);
+        return $this->actingAs($this->admin)->withSession([RecentAuth::CONFIRMED => now()->getTimestamp()]);
     }
 
     private function enable(array $extra = []): void
@@ -186,9 +187,17 @@ class AiSocleTest extends TestCase
             ->assertJsonPath('message', fn ($m) => str_contains($m, 'plafond par demande'));
         $this->assertSame(2, $calls);
 
-        // Coût réel saisi : il remplace l'estimation dans le coût engagé.
+        // Demande encore ouverte : son engagement ne peut pas être réduit, seulement augmenté.
         $job = AiJob::query()->whereNotNull('dispatched_at')->firstOrFail();
-        $this->admin()->putJson("/gestion/api/ia/demandes/{$job->uuid}/cout-reel", ['actual_cost_chf' => 0.1])->assertOk();
+        $this->admin()->putJson("/gestion/api/ia/demandes/{$job->uuid}/cout-reel", ['actual_cost_chf' => 0.1])->assertStatus(422)->assertJsonValidationErrors('actual_cost_chf');
+        $this->assertEqualsWithDelta(0.8, AiBudget::monthSpent(), 0.001);
+
+        // Coût réel saisi après clôture : il remplace l'estimation dans le coût engagé.
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/annulation")->assertOk();
+        $this->assertEqualsWithDelta(0.8, AiBudget::monthSpent(), 0.001);
+        // Annulation : pas une preuve du coût final ; seule une facture définitive confirmée réduit l'engagement.
+        $this->admin()->putJson("/gestion/api/ia/demandes/{$job->uuid}/cout-reel", ['actual_cost_chf' => 0.1])->assertStatus(422)->assertJsonValidationErrors('final_invoice');
+        $this->admin()->putJson("/gestion/api/ia/demandes/{$job->uuid}/cout-reel", ['actual_cost_chf' => 0.1, 'final_invoice' => true])->assertOk();
         $this->assertEqualsWithDelta(0.5, AiBudget::monthSpent(), 0.001);
     }
 
@@ -196,7 +205,8 @@ class AiSocleTest extends TestCase
     {
         $this->enable(['provider' => 'tache_claude', 'max_attempts' => 2]);
         $this->unlockTask();
-        Http::fake(['api.anthropic.com/*' => Http::response(['error' => 'x'], 500)]);
+        // 4xx : refus certain (la demande n'a pas été prise en compte).
+        Http::fake(['api.anthropic.com/*' => Http::response(['error' => 'x'], 429)]);
         $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $this->bottle()->uuid, 'kind' => 'identification'])->assertCreated();
 
         $this->admin()->postJson('/gestion/api/ia/envois')->assertJsonPath('sent', 0)->assertJsonPath('failed', 0)->assertJsonPath('left', 1);
@@ -411,6 +421,97 @@ class AiSocleTest extends TestCase
         $this->assertSame(1, $calls);
         $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/annulation")->assertOk();
         $this->assertSame(1, AiBudget::jobsToday());
+    }
+
+    public function test_server_errors_are_uncertain_and_never_release_the_reservation(): void
+    {
+        foreach ([500, 502, 503, 408] as $status) {
+            DB::table('ai_ledger')->delete();
+            AiJob::query()->delete();
+            $this->enable(['provider' => 'tache_claude', 'max_attempts' => 3]);
+            $this->unlockTask();
+            Http::fake(['api.anthropic.com/*' => Http::response(['error' => 'x'], $status)]);
+            $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $this->bottle()->uuid, 'kind' => 'identification'])->assertCreated();
+            $this->admin()->postJson('/gestion/api/ia/envois')->assertOk()->assertJsonPath('sent', 0)
+                ->assertJsonPath('message', fn ($m) => str_contains($m, 'incertain'));
+            $job = AiJob::query()->firstOrFail();
+            $this->assertSame(AiJob::SENT, $job->status, "HTTP $status");
+            $this->assertSame(['reservation'], DB::table('ai_ledger')->pluck('entry')->all(), "HTTP $status");
+            // Aucun nouvel essai automatique.
+            $this->admin()->postJson('/gestion/api/ia/envois')->assertJsonPath('sent', 0)->assertJsonPath('left', 0);
+            Http::assertSentCount(1);
+        }
+    }
+
+    public function test_each_release_and_invoice_follows_its_own_attempt_day_and_month(): void
+    {
+        $this->enable(['provider' => 'tache_claude', 'max_attempts' => 5, 'daily_jobs' => 10]);
+        $this->unlockTask();
+        $this->travelTo(now()->setDate(2026, 11, 30)->setTime(10, 0));
+        $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $this->bottle()->uuid, 'kind' => 'identification'])->assertCreated();
+        $job = AiJob::query()->firstOrFail();
+        $status = 200;
+        Http::fake(function () use (&$status) {
+            return Http::response([], $status);
+        });
+        $send = function (int $code) use (&$status) {
+            $status = $code;
+            $this->admin()->postJson('/gestion/api/ia/envois')->assertOk();
+        };
+        $period = fn () => DB::table('ai_ledger')->orderBy('id')->get()->map(fn ($r) => [$r->entry, substr((string) $r->period, 0, 10)])->all();
+
+        // Tentative 1 (30.11) : refus certain, libérée sur SA réservation.
+        $send(429);
+        $this->assertSame(0, AiLedger::attemptsToday());
+
+        // Tentative 2 le lendemain (1.12, autre mois) : refus certain ; la libération d'hier n'efface pas celle-ci du compte du jour.
+        $this->travelTo(now()->setDate(2026, 12, 1)->setTime(9, 0));
+        $send(429);
+        $this->assertSame(0, AiLedger::attemptsToday());
+
+        // Tentative 3 (même jour) : incertaine (503), réservation maintenue et comptée aujourd'hui.
+        $send(503);
+        $this->assertSame(1, AiLedger::attemptsToday());
+        $this->assertSame([
+            ['reservation', '2026-11-01'], ['release', '2026-11-01'],
+            ['reservation', '2026-12-01'], ['release', '2026-12-01'],
+            ['reservation', '2026-12-01'],
+        ], $period());
+        $engaged = AiLedger::totalFor($job->fresh());
+        $this->assertSame((float) DB::table('ai_ledger')->orderByDesc('id')->value('amount_chf'), $engaged);
+
+        // Le mois suivant : annulation (réservation maintenue), puis facture définitive confirmée,
+        // imputée au mois de la tentative facturée (décembre), jamais au mois courant.
+        $this->travelTo(now()->setDate(2027, 1, 3)->setTime(9, 0));
+        $this->admin()->postJson("/gestion/api/ia/demandes/{$job->uuid}/annulation")->assertOk();
+        $this->assertEqualsWithDelta($engaged, (float) DB::table('ai_ledger')->where('period', '2026-12-01')->sum('amount_chf'), 0.0001);
+        $this->admin()->putJson("/gestion/api/ia/demandes/{$job->uuid}/cout-reel", ['actual_cost_chf' => 0, 'final_invoice' => true])->assertOk();
+        $this->assertSame(['actual', '2026-12-01'], $period()[5]);
+        $this->assertEqualsWithDelta(0.0, AiBudget::monthSpent(), 0.0001);
+        $this->assertEqualsWithDelta(0.0, (float) DB::table('ai_ledger')->where('period', '2026-12-01')->sum('amount_chf'), 0.0001);
+
+        // Une libération ne s'ajoute jamais après un coût réel (elle le fausserait).
+        AiLedger::release($job->fresh(), 'tardive');
+        $this->assertSame(6, DB::table('ai_ledger')->count());
+    }
+
+    public function test_existing_ledger_rows_are_paired_with_their_reservation_on_migration(): void
+    {
+        $uuid = (string) Str::uuid();
+        $rows = [['reservation', 0.2, '2026-11-30 10:00:00'], ['release', -0.2, '2026-11-30 10:00:01'], ['reservation', 0.2, '2026-12-01 09:00:00'], ['actual', -0.1, '2027-01-03 09:00:00']];
+        foreach ($rows as [$entry, $amount, $at]) {
+            DB::table('ai_ledger')->insert(['job_uuid' => $uuid, 'provider' => 'tache_claude', 'entry' => $entry, 'amount_chf' => $amount, 'created_at' => $at]);
+        }
+        $migrations = ['2026_12_25_190000_add_reservation_link_to_ai_ledger', '2026_12_25_180000_add_period_to_ai_ledger'];
+        foreach ($migrations as $name) {
+            (require database_path("migrations/{$name}.php"))->down();
+        }
+        foreach (array_reverse($migrations) as $name) {
+            (require database_path("migrations/{$name}.php"))->up();
+        }
+        $got = DB::table('ai_ledger')->orderBy('id')->get();
+        $this->assertSame(['2026-11-01', '2026-11-01', '2026-12-01', '2026-12-01'], $got->map(fn ($r) => substr((string) $r->period, 0, 10))->all());
+        $this->assertSame([null, $got[0]->id, null, $got[2]->id], $got->pluck('reservation_id')->map(fn ($v) => $v === null ? null : (int) $v)->all());
     }
 
     public function test_task_cannot_read_simulated_jobs_nor_write_late_or_concurrently(): void

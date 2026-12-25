@@ -294,9 +294,25 @@ class AiController extends Controller
     /** Saisie d'un coût réel constaté (facture), distinct de l'estimation. */
     public function actualCost(Request $request, AiJob $job): JsonResponse
     {
-        $data = $request->validate(['actual_cost_chf' => ['required', 'numeric', 'min:0', 'max:1000']]);
-        $job->forceFill(['actual_cost_chf' => $data['actual_cost_chf']])->save();
-        AiLedger::actual($job, (float) $data['actual_cost_chf']);
+        $data = $request->validate([
+            'actual_cost_chf' => ['required', 'numeric', 'min:0', 'max:1000'],
+            'final_invoice' => ['sometimes', 'boolean'],
+        ]);
+        DB::transaction(function () use ($job, $data) {
+            $fresh = AiJob::query()->whereKey($job->id)->lockForUpdate()->firstOrFail();
+            // Réduire un engagement exige une facture définitive confirmée, sur une demande close :
+            // ni l'annulation ni un changement de statut ne prouvent le coût final.
+            if ((float) $data['actual_cost_chf'] < AiLedger::totalFor($fresh)) {
+                if (in_array($fresh->status, AiJob::OPEN, true)) {
+                    throw ValidationException::withMessages(['actual_cost_chf' => 'Demande encore ouverte : le coût engagé ne peut pas être réduit avant sa clôture.']);
+                }
+                if (! ($data['final_invoice'] ?? false)) {
+                    throw ValidationException::withMessages(['final_invoice' => 'Réduire le coût engagé exige de confirmer une facture définitive.']);
+                }
+            }
+            $job->forceFill(['actual_cost_chf' => $data['actual_cost_chf']])->save();
+            AiLedger::actual($fresh, (float) $data['actual_cost_chf']);
+        });
 
         return response()->json(['actual_cost_chf' => $job->actual_cost_chf]);
     }

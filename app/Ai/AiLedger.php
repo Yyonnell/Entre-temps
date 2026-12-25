@@ -10,57 +10,72 @@ use Illuminate\Support\Facades\DB;
  * - reservation : borne de coût engagée AVANT l'appel, sous le verrou des écritures ;
  * - release : libération, seulement après un refus certain ;
  * - actual : ajustement vers le coût réel constaté (facture).
- * Le coût engagé du mois est la somme du mois ; il ne baisse jamais par suppression d'une
- * bouteille, restauration ou erreur d'envoi incertaine.
+ * Chaque libération et chaque coût réel désigne SA réservation (tentative, `reservation_id`) et en
+ * reprend la période (mois) : écrit plus tard, il s'impute à ce mois-là et au jour de cette tentative. Le coût engagé du mois est la somme de sa
+ * période ; il ne baisse jamais par suppression d'une bouteille, restauration, annulation ou
+ * erreur d'envoi incertaine.
  */
 final class AiLedger
 {
     public static function reserve(AiJob $job, float $bound): void
     {
-        self::add($job, 'reservation', $bound, null);
+        self::add($job, 'reservation', $bound, null, now()->startOfMonth()->toDateString(), null);
     }
 
+    /** Libère la réservation encore ouverte de la tentative en cours (refus certain seulement). */
     public static function release(AiJob $job, string $why): void
     {
-        $rows = DB::table('ai_ledger')->where('job_uuid', $job->uuid);
-        // Une libération par réservation, même nulle : elle sort aussi l'envoi du compte du jour.
-        if ((clone $rows)->where('entry', 'reservation')->count() > (clone $rows)->where('entry', 'release')->count()) {
-            self::add($job, 'release', -self::reservedFor($job), mb_substr($why, 0, 300));
+        $open = self::openReservation($job);
+        // Une libération par réservation, même nulle : elle sort aussi l'envoi du compte de son jour.
+        // Jamais après un coût réel : le total de la demande est alors celui de la facture.
+        if (! $open || DB::table('ai_ledger')->where('job_uuid', $job->uuid)->where('entry', 'actual')->exists()) {
+            return;
         }
+        self::add($job, 'release', -(float) $open->amount_chf, mb_substr($why, 0, 300), substr((string) $open->period, 0, 10), $open->id);
     }
 
-    /** Coût réel constaté : l'écriture ramène le total de la demande à ce montant. */
+    /** Coût réel constaté (facture) : l'écriture ramène le total de la demande à ce montant. */
     public static function actual(AiJob $job, float $amount): void
     {
-        $total = (float) DB::table('ai_ledger')->where('job_uuid', $job->uuid)->sum('amount_chf');
-        self::add($job, 'actual', $amount - $total, 'coût réel saisi');
+        $last = DB::table('ai_ledger')->where('job_uuid', $job->uuid)->where('entry', 'reservation')->orderByDesc('id')->first();
+        self::add($job, 'actual', $amount - self::totalFor($job), 'coût réel saisi (facture)',
+            $last ? substr((string) $last->period, 0, 10) : now()->startOfMonth()->toDateString(), $last?->id);
+    }
+
+    /** Total engagé pour une demande (réservations, libérations, coût réel). */
+    public static function totalFor(AiJob $job): float
+    {
+        return (float) DB::table('ai_ledger')->where('job_uuid', $job->uuid)->sum('amount_chf');
     }
 
     public static function monthCommitted(): float
     {
-        return (float) DB::table('ai_ledger')->where('created_at', '>=', now()->startOfMonth())->sum('amount_chf');
+        return (float) DB::table('ai_ledger')->where('period', now()->startOfMonth()->toDateString())->sum('amount_chf');
     }
 
-    /** Envois tentés aujourd'hui (réservations), refus certains exclus. */
+    /** Envois tentés aujourd'hui : réservations du jour, moins les libérations de CES réservations. */
     public static function attemptsToday(): int
     {
         $start = now()->startOfDay();
-        $reserved = DB::table('ai_ledger')->where('entry', 'reservation')->where('created_at', '>=', $start)->count();
-        $released = DB::table('ai_ledger')->where('entry', 'release')->where('created_at', '>=', $start)->count();
+        $today = DB::table('ai_ledger')->where('entry', 'reservation')->where('created_at', '>=', $start)->pluck('id');
+        $released = DB::table('ai_ledger')->where('entry', 'release')->whereIn('reservation_id', $today)->count();
 
-        return max(0, $reserved - $released);
+        return max(0, $today->count() - $released);
     }
 
-    private static function reservedFor(AiJob $job): float
+    /** Dernière réservation de la demande sans libération. */
+    private static function openReservation(AiJob $job): ?object
     {
-        return (float) DB::table('ai_ledger')->where('job_uuid', $job->uuid)->whereIn('entry', ['reservation', 'release'])->sum('amount_chf');
+        $released = DB::table('ai_ledger')->where('job_uuid', $job->uuid)->where('entry', 'release')->whereNotNull('reservation_id')->pluck('reservation_id');
+
+        return DB::table('ai_ledger')->where('job_uuid', $job->uuid)->where('entry', 'reservation')->whereNotIn('id', $released)->orderByDesc('id')->first();
     }
 
-    private static function add(AiJob $job, string $entry, float $amount, ?string $note): void
+    private static function add(AiJob $job, string $entry, float $amount, ?string $note, string $period, ?int $reservationId): void
     {
         DB::table('ai_ledger')->insert([
-            'job_uuid' => $job->uuid, 'provider' => $job->provider, 'entry' => $entry,
-            'amount_chf' => round($amount, 4), 'note' => $note, 'created_at' => now(),
+            'job_uuid' => $job->uuid, 'provider' => $job->provider, 'entry' => $entry, 'reservation_id' => $reservationId,
+            'amount_chf' => round($amount, 4), 'period' => $period, 'note' => $note, 'created_at' => now(),
         ]);
     }
 }
