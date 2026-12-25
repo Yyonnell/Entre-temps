@@ -498,6 +498,43 @@ class ExportRestoreTest extends TestCase
         }
     }
 
+    public function test_a_converted_wish_keeps_its_link_and_fiche_and_an_archive_without_these_columns_still_restores(): void
+    {
+        $bottle = DB::table('bottles')->orderBy('id')->first();
+        DB::table('purchase_ideas')->insert([
+            'uuid' => (string) Str::uuid7(), 'name' => 'Envie convertie', 'criteria' => '{"name":"Envie convertie"}', 'analysis' => '{"verdict":"À voir"}',
+            'analysed_at' => now(), 'status' => 'achetee', 'reference_url' => 'https://exemple.ch/envie', 'bottle_id' => $bottle->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        // Aller-retour : lien et fiche associée conservés (clé étrangère vérifiée au contrôle final).
+        $path = $this->export();
+        $db = $this->trial();
+        $this->restorer($db)->restore($path, self::PASSWORD);
+        $row = $db->table('purchase_ideas')->sole();
+        $this->assertSame('https://exemple.ch/envie', $row->reference_url);
+        $this->assertSame($bottle->uuid, $db->table('bottles')->where('id', $row->bottle_id)->value('uuid'));
+
+        // Archive du lot 4b (sans reference_url ni bottle_id) : restaurable, valeurs nulles.
+        $this->forge($path, 'purchase_ideas', fn (array $rows) => array_map(fn (array $r) => array_diff_key($r, array_flip(['reference_url', 'bottle_id'])), $rows));
+        $zip = new ZipArchive;
+        $zip->open($path);
+        $zip->setPassword(self::PASSWORD);
+        $manifest = json_decode((string) $zip->getFromName('manifeste.json'), true);
+        $manifest['tables']['purchase_ideas']['columns'] = array_values(array_diff($manifest['tables']['purchase_ideas']['columns'], ['reference_url', 'bottle_id']));
+        $zip->addFromString('manifeste.json', json_encode($manifest));
+        $zip->setEncryptionName('manifeste.json', ZipArchive::EM_AES_256, self::PASSWORD);
+        $zip->close();
+
+        $db = $this->trial();
+        $report = $this->restorer($db)->restore($path, self::PASSWORD);
+        $this->assertContains(['table' => 'purchase_ideas', 'rows' => 1, 'ok' => true], $report['tables']);
+        $row = $db->table('purchase_ideas')->sole();
+        $this->assertSame('Envie convertie', $row->name);
+        $this->assertNull($row->reference_url);
+        $this->assertNull($row->bottle_id);
+    }
+
     public function test_wishlist_round_trips_and_an_export_from_before_it_empties_the_current_list(): void
     {
         $idea = fn (string $name) => [

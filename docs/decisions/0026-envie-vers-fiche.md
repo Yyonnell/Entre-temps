@@ -13,7 +13,9 @@ possibilité de transformer un souhait en fiche collection »).
 - **« Ajouter à ma collection »** : action explicite, avec choix de la catégorie. Elle crée une fiche
   **non publiée** (brouillon) dans la collection :
   - nom, catégorie, familles et intensités repris des critères, intensités marquées « estimées » ;
-  - lien de référence ajouté en source (« Lien gardé dans la liste d'envies ») ;
+  - le lien de référence **reste privé** dans la liste d'envies. Il n'est ajouté aux sources de la fiche (titre
+    neutre « Référence », sans mention de la liste) que si Lionel coche la case, non cochée par défaut, qui
+    précise qu'il sera visible des invités une fois la fiche publiée ;
   - **le prix vu n'est pas recopié** comme prix d'achat : Lionel saisit son achat réel dans la fiche.
 - **Suivi de l'envie** : elle passe à « Achetée », garde son analyse et pointe vers sa fiche (« Fiche créée :
   … », lien `/gestion?fiche=<id>`, qui ouvre directement la fiche).
@@ -23,15 +25,18 @@ possibilité de transformer un souhait en fiche collection »).
 - **Sécurité et données** : administrateur avec TOTP ; écritures sérialisées avec la restauration ; journal
   d'audit. La fiche suit les règles habituelles : invisible à la carte tant qu'elle n'est pas publiée. Les
   colonnes ajoutées (`reference_url`, `bottle_id` en `nullOnDelete`) sont additives et incluses dans la
-  sauvegarde.
+  sauvegarde. Une archive antérieure (sans ces colonnes) reste restaurable : valeurs nulles.
 
 ## Tests
 
 - PHP `PurchaseIdeaTest` :
   - liens acceptés et refusés, jamais consultés ;
   - modification et effacement du lien ;
-  - fiche non publiée avec nom, catégorie, familles, intensités estimées et source ;
+  - fiche non publiée avec nom, catégorie, familles et intensités estimées, sans source par défaut ;
+  - après publication, lien absent de la carte par défaut, présent seulement s'il a été ajouté explicitement ;
   - aucun achat créé, carte inchangée, envie « Achetée », audit ;
   - 409 à la seconde demande, fiche supprimée puis reconversion ;
   - catégorie exigée si l'envie n'en a pas.
+- PHP `ExportRestoreTest` : aller-retour d'une envie convertie (lien et fiche conservés), archive sans les
+  nouvelles colonnes restaurée avec des valeurs nulles.
 - Playwright `conseils-achat.spec.ts` : lien, Modifier, Ajouter à ma collection, ouverture de la fiche.

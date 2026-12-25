@@ -121,7 +121,9 @@ class PurchaseIdeaTest extends TestCase
         $this->assertSame(['fruite'], $bottle->aromaFamilies()->pluck('key')->all());
         $axes = $bottle->axisValues()->with('axis')->get()->mapWithKeys(fn ($v) => [$v->axis->key => [(int) $v->value, $v->certainty]])->all();
         $this->assertSame(['fruite' => [4, 'estimated'], 'fume' => [0, 'estimated']], $axes);
-        $this->assertSame('https://exemple.ch/envie', $bottle->sources()->sole()->url);
+        // Lien privé par défaut : il reste dans l'envie, jamais en source.
+        $this->assertSame(0, $bottle->sources()->count());
+        $this->assertSame('https://exemple.ch/envie', $r['idea']['referenceUrl']);
         $this->assertSame($acquisitions, Acquisition::query()->count()); // le prix vu n'est pas un prix d'achat
         $this->assertSame($onCard, Bottle::query()->onCard()->count());
         $this->assertSame('achetee', $r['idea']['status']);
@@ -146,5 +148,29 @@ class PurchaseIdeaTest extends TestCase
         $this->actingAs($admin)->postJson(self::BASE.'/'.$id.'/fiche', ['category' => 'inexistante'])->assertUnprocessable();
         $slug = $this->actingAs($admin)->postJson(self::BASE.'/'.$id.'/fiche', ['category' => 'rhum'])->assertCreated()->json('bottle.id');
         $this->assertSame('rhum', Bottle::query()->where('uuid', $slug)->sole()->category->slug);
+    }
+
+    public function test_the_reference_link_reaches_the_card_only_when_explicitly_added_and_published(): void
+    {
+        $admin = $this->makeAdmin();
+        $private = $this->actingAs($admin)->postJson(self::BASE, $this->idea(['name' => 'Envie lien privé', 'reference_url' => 'https://exemple.ch/prive?client=42']))->json('idea.id');
+        $shared = $this->actingAs($admin)->postJson(self::BASE, $this->idea(['name' => 'Envie lien partagé', 'reference_url' => 'https://exemple.ch/fiche-producteur']))->json('idea.id');
+        $a = Bottle::query()->where('uuid', $this->actingAs($admin)->postJson(self::BASE.'/'.$private.'/fiche')->json('bottle.id'))->sole();
+        $b = Bottle::query()->where('uuid', $this->actingAs($admin)->postJson(self::BASE.'/'.$shared.'/fiche', ['publish_link' => true])->json('bottle.id'))->sole();
+        $this->assertSame(['Référence'], $b->sources()->pluck('title')->all());
+
+        // Les deux fiches publiées ensuite : seul le lien explicitement ajouté apparaît sur la carte.
+        foreach ([$a, $b] as $bottle) {
+            $bottle->forceFill(['published_at' => now()])->save();
+        }
+        [, $token] = $this->newLink();
+        $card = $this->openCardSession($token);
+        $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $card);
+        $response = $this->getJson('/api/card/bottles')->assertOk();
+        $body = json_encode($response->json(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $this->assertContains('Envie lien privé', array_column($response->json('bottles'), 'name'));
+        $this->assertStringNotContainsString('client=42', $body);
+        $this->assertStringContainsString('https://exemple.ch/fiche-producteur', $body);
+        $this->assertStringNotContainsString('liste d’envies', $body);
     }
 }

@@ -81,13 +81,18 @@ class PurchaseIdeaController extends Controller
 
     /**
      * Crée une fiche de collection à partir de l'envie : non publiée (brouillon), nom, catégorie, familles
-     * et intensités estimées repris des critères, lien de référence en source. Une seule fiche par envie,
-     * même sous requêtes concurrentes ; l'envie est marquée « Achetée ». Le prix vu n'est pas un prix d'achat :
+     * et intensités estimées repris des critères. Une seule fiche par envie,
+     * même sous requêtes concurrentes ; l'envie est marquée « Achetée ». Le lien de référence reste dans la liste
+     * d'envies ; il n'est recopié en source (titre neutre « Référence ») que si Lionel le demande explicitement. Le prix vu n'est pas un prix d'achat :
      * il n'est pas recopié.
      */
     public function convert(Request $request, string $idea): JsonResponse
     {
-        $data = $request->validate(['category' => ['nullable', 'string', Rule::exists('categories', 'slug')]]);
+        $data = $request->validate([
+            'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
+            // Le lien reste privé par défaut : il ne devient une source (visible aux invités une fois la fiche publiée) que sur choix explicite.
+            'publish_link' => ['sometimes', 'boolean'],
+        ]);
 
         return DB::transaction(function () use ($idea, $data) {
             $model = PurchaseIdea::query()->where('uuid', $idea)->lockForUpdate()->firstOrFail();
@@ -107,8 +112,8 @@ class PurchaseIdeaController extends Controller
                 'families' => $criteria['families'] ?? [],
                 'axes' => collect($criteria['axes'] ?? [])->map(fn ($v) => ['value' => (int) $v, 'certainty' => 'estimated'])->all(),
             ];
-            if ($model->reference_url) {
-                $fields['sources'] = [['type' => 'other', 'title' => 'Lien gardé dans la liste d’envies', 'url' => $model->reference_url]];
+            if ($model->reference_url && ($data['publish_link'] ?? false)) {
+                $fields['sources'] = [['type' => 'other', 'title' => 'Référence', 'url' => $model->reference_url]];
             }
             $bottle = BottleWriter::save(null, $fields);
             $model->update(['bottle_id' => $bottle->id, 'status' => 'achetee']);

@@ -36,7 +36,7 @@ export function Wishlist({ version, categories }: { version: number; categories:
   const [message, setMessage] = useState<string | null>(null);
   const [filter, setFilter] = useState<'envie' | 'toutes'>('envie');
   const [editing, setEditing] = useState<{ id: string; note: string; link: string } | null>(null);
-  const [converting, setConverting] = useState<{ id: string; category: string } | null>(null);
+  const [converting, setConverting] = useState<{ id: string; category: string; publishLink: boolean } | null>(null);
   const [created, setCreated] = useState<{ idea: string; bottle: string } | null>(null);
 
   const load = useCallback(() => {
@@ -137,7 +137,7 @@ export function Wishlist({ version, categories }: { version: number; categories:
                   onSubmit={(e) => {
                     e.preventDefault();
                     void act(async () => {
-                      const r = await requestJson<{ bottle: { id: string } }>('POST', `${base}/${i.id}/fiche`, { category: converting.category || null });
+                      const r = await requestJson<{ bottle: { id: string } }>('POST', `${base}/${i.id}/fiche`, { category: converting.category || null, publish_link: converting.publishLink });
                       setConverting(null);
                       setCreated({ idea: i.id, bottle: r.bottle.id });
                       setFilter('toutes'); // l'envie passe à « Achetée » : elle reste visible avec le lien vers sa fiche
@@ -145,8 +145,8 @@ export function Wishlist({ version, categories }: { version: number; categories:
                   }}
                 >
                   <p className="muted">
-                    Une fiche non publiée est créée avec le nom, la catégorie, les familles et les intensités estimées de l’envie, et le lien en source. Le prix vu
-                    n’est pas recopié comme prix d’achat. L’envie passe à « Achetée ».
+                    Une fiche non publiée est créée avec le nom, la catégorie, les familles et les intensités estimées de l’envie. Le prix vu n’est pas recopié
+                    comme prix d’achat. L’envie passe à « Achetée » et garde son lien.
                   </p>
                   <label className="field">
                     <span>Catégorie de la fiche</span>
@@ -159,6 +159,12 @@ export function Wishlist({ version, categories }: { version: number; categories:
                       ))}
                     </select>
                   </label>
+                  {i.referenceUrl && (
+                    <label>
+                      <input type="checkbox" checked={converting.publishLink} onChange={(e) => setConverting({ ...converting, publishLink: e.target.checked })} /> Ajouter
+                      le lien aux sources de la fiche (visible des invités une fois la fiche publiée)
+                    </label>
+                  )}
                   <button type="submit" className="btn btn-primary">
                     Créer la fiche
                   </button>
@@ -188,7 +194,7 @@ export function Wishlist({ version, categories }: { version: number; categories:
                   Modifier
                 </button>
                 {!i.bottle && (
-                  <button type="button" className="btn" onClick={() => setConverting({ id: i.id, category: i.criteria.category ?? '' })}>
+                  <button type="button" className="btn" onClick={() => setConverting({ id: i.id, category: i.criteria.category ?? '', publishLink: false })}>
                     Ajouter à ma collection
                   </button>
                 )}
