@@ -21,6 +21,8 @@
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
         <env name="CRON_PROBE_USER" value=""/>
+        <!-- Mon carnet : les tests envoient plus de 5 demandes de lien par minute depuis la même adresse. -->
+        <env name="GUEST_LINKS_PER_MINUTE" value="1000"/>
         <env name="CRON_PROBE_PASSWORD" value=""/>
         <env name="DB_CONNECTION" value="mariadb"/>
         <env name="DB_DATABASE" value="entretemps_testing"/>

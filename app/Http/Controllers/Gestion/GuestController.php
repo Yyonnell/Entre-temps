@@ -1,0 +1,42 @@
+<?php
+
+namespace App\Http\Controllers\Gestion;
+
+use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
+use App\Models\Guest;
+use Illuminate\Http\JsonResponse;
+
+/**
+ * Invités identifiés pour Mon carnet (lot 3b) : liste et effacement à leur demande.
+ * Aucune donnée de carnet n'est encore stockée (lot 3c) ; l'effacement supprime l'adresse,
+ * les sessions et les clés d'accès de l'invité.
+ */
+class GuestController extends Controller
+{
+    public function index(): JsonResponse
+    {
+        $guests = Guest::query()->withCount(['passkeys', 'sessions'])->orderByDesc('last_login_at')->get();
+
+        return response()->json([
+            'enabled' => (bool) config('entretemps.guest.notebook'),
+            'guests' => $guests->map(fn (Guest $g) => [
+                'id' => $g->uuid,
+                'email' => $g->email,
+                'createdAt' => $g->created_at?->toIso8601String(),
+                'lastLoginAt' => $g->last_login_at?->toIso8601String(),
+                'passkeys' => $g->passkeys_count,
+                'sessions' => $g->sessions_count,
+            ])->all(),
+        ]);
+    }
+
+    public function destroy(string $guest): JsonResponse
+    {
+        $model = Guest::query()->where('uuid', $guest)->firstOrFail();
+        AuditLog::record('guest.erased_by_owner', $model);
+        $model->delete();
+
+        return response()->json(['ok' => true]);
+    }
+}

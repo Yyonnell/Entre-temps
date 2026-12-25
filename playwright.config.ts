@@ -14,6 +14,10 @@ export const e2eEnv: Record<string, string> = {
   LOG_LEVEL: 'warning',
   // La suite ouvre plus de 20 sessions de carte par minute depuis la même adresse.
   CARD_SESSION_PER_MINUTE: '1000',
+  // Mon carnet (lot 3b) : activé pour les essais ; aucun e-mail réellement envoyé.
+  GUEST_NOTEBOOK: 'true',
+  GUEST_LINKS_PER_MINUTE: '1000',
+  MAIL_MAILER: 'array',
 };
 
 // En local, Chrome installé ; en CI, navigateurs Playwright (`npx playwright install`).
