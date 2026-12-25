@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
+import { type Analysis, AnalysisDetails } from './AnalysisView';
 import { Wishlist } from './Wishlist';
 
 interface Evidence {
@@ -42,16 +43,12 @@ interface State {
   families: Ref[];
   categories: { slug: string; name: string }[];
 }
-interface Analysis {
+interface Criteria {
   name: string;
-  verdict: string;
-  goal: string | null;
-  reasons: string[];
-  counter: string[];
-  identity: { status: string; note: string };
-  dimensions: { affinite: { level: string; confidence: string }; complementarite: string; qualite: string; prix: string };
-  similar: { id: string; name: string; category: string | null; similarity: number; active: boolean; score: number | null }[];
-  missing: string[];
+  category: string | null;
+  axes: Record<string, number>;
+  families: string[];
+  price_chf: number | null;
 }
 
 const base = '/gestion/api/conseils';
@@ -67,7 +64,9 @@ export function AdvicePage() {
   const [axes, setAxes] = useState<Record<string, number>>({});
   const [families, setFamilies] = useState<string[]>([]);
   const [price, setPrice] = useState('');
-  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  // Résultat et critères réellement analysés, figés ensemble : toute modification du formulaire les invalide.
+  const [analysis, setAnalysis] = useState<{ criteria: Criteria; result: Analysis } | null>(null);
+  const seq = useRef(0);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [saved, setSaved] = useState<string | null>(null);
@@ -82,43 +81,50 @@ export function AdvicePage() {
   if (!state) return <section className="plus">{error ? <p role="alert">{error}</p> : <p>Chargement…</p>}</section>;
   const p = state.profile;
 
+  const edit = (apply: () => void) => {
+    apply();
+    seq.current++;
+    setAnalysis(null);
+    setSaved(null);
+  };
+
   const submit = async () => {
+    const criteria: Criteria = {
+      name,
+      category: category || null,
+      axes,
+      families,
+      price_chf: price === '' ? null : Number(price.replace(',', '.')),
+    };
+    const mine = ++seq.current;
     setBusy(true);
     setError(null);
+    setAnalysis(null);
+    setSaved(null);
     try {
-      const r = await requestJson<{ analysis: Analysis }>('POST', `${base}/analyse`, {
-        name,
-        category: category || null,
-        axes,
-        families,
-        price_chf: price === '' ? null : Number(price.replace(',', '.')),
-      });
-      setAnalysis(r.analysis);
-      setSaved(null);
+      const r = await requestJson<{ analysis: Analysis }>('POST', `${base}/analyse`, criteria);
+      if (mine === seq.current) setAnalysis({ criteria, result: r.analysis });
     } catch (e) {
-      setError(e instanceof HttpError ? e.message : 'Analyse impossible.');
+      if (mine === seq.current) setError(e instanceof HttpError ? e.message : 'Analyse impossible.');
     } finally {
       setBusy(false);
     }
   };
 
-  // Conserve l'analyse : le serveur la refait à partir des mêmes critères (rien n'est repris du navigateur).
+  // Conserve l'analyse affichée : mêmes critères que ceux analysés ; le serveur la refait et renvoie ce qu'il a enregistré.
   const keep = async () => {
     if (!analysis) return;
+    const mine = seq.current;
     setBusy(true);
     setError(null);
     try {
-      await requestJson('POST', `${base}/envies`, {
-        name,
-        category: category || null,
-        axes,
-        families,
-        price_chf: price === '' ? null : Number(price.replace(',', '.')),
-        note: note.trim() || null,
-      });
-      setSaved(analysis.name);
-      setNote('');
+      const r = await requestJson<{ idea: { name: string; analysis: Analysis } }>('POST', `${base}/envies`, { ...analysis.criteria, note: note.trim() || null });
       setWishVersion((v) => v + 1);
+      if (mine === seq.current) {
+        setAnalysis({ criteria: analysis.criteria, result: r.idea.analysis });
+        setSaved(r.idea.name);
+        setNote('');
+      }
     } catch (e) {
       setError(e instanceof HttpError ? e.message : 'Conservation impossible.');
     } finally {
@@ -188,11 +194,11 @@ export function AdvicePage() {
         >
           <label className="field">
             <span>Nom (expression exacte si possible)</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} />
+            <input value={name} onChange={(e) => edit(() => setName(e.target.value))} required maxLength={200} />
           </label>
           <label className="field">
             <span>Catégorie</span>
-            <select value={category} onChange={(e) => setCategory(e.target.value)}>
+            <select value={category} onChange={(e) => edit(() => setCategory(e.target.value))}>
               <option value="">Non précisée</option>
               {state.categories.map((c) => (
                 <option key={c.slug} value={c.slug}>
@@ -212,7 +218,7 @@ export function AdvicePage() {
                     const next = { ...axes };
                     if (e.target.value === '') delete next[a.key];
                     else next[a.key] = Number(e.target.value);
-                    setAxes(next);
+                    edit(() => setAxes(next));
                   }}
                 >
                   <option value="">Inconnu</option>
@@ -233,7 +239,7 @@ export function AdvicePage() {
                   <input
                     type="checkbox"
                     checked={families.includes(f.key)}
-                    onChange={() => setFamilies(families.includes(f.key) ? families.filter((x) => x !== f.key) : [...families, f.key])}
+                    onChange={() => edit(() => setFamilies(families.includes(f.key) ? families.filter((x) => x !== f.key) : [...families, f.key]))}
                   />{' '}
                   {f.label}
                 </label>
@@ -242,7 +248,7 @@ export function AdvicePage() {
           </fieldset>
           <label className="field">
             <span>Prix vu (CHF, facultatif, non vérifié)</span>
-            <input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
+            <input inputMode="decimal" value={price} onChange={(e) => edit(() => setPrice(e.target.value))} />
           </label>
           <button className="btn btn-primary" type="submit" disabled={busy || name.trim() === ''}>
             Analyser
@@ -252,45 +258,17 @@ export function AdvicePage() {
         {analysis && (
           <div className="advice-result" role="status">
             <h3>
-              {analysis.name} : {analysis.verdict}
+              {analysis.result.name} : {analysis.result.verdict}
             </h3>
-            {analysis.goal && <p className="muted">Objectif : {analysis.goal}.</p>}
-            {analysis.reasons.length > 0 && (
-              <>
-                <h4>Pour</h4>
-                <ul>{analysis.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
-              </>
-            )}
-            {analysis.counter.length > 0 && (
-              <>
-                <h4>Contre</h4>
-                <ul>{analysis.counter.map((r) => <li key={r}>{r}</li>)}</ul>
-              </>
-            )}
-            <h4>Par dimension</h4>
-            <ul>
-              <li>
-                Affinité gustative : {analysis.dimensions.affinite.level} (confiance du profil : {analysis.dimensions.affinite.confidence})
-              </li>
-              <li>Complémentarité : {analysis.dimensions.complementarite}</li>
-              <li>Qualité documentée : {analysis.dimensions.qualite}</li>
-              <li>Prix : {analysis.dimensions.prix}</li>
-            </ul>
-            <p className="muted">Identité : {analysis.identity.note}</p>
-            {analysis.similar.length > 0 && (
-              <p className="muted">
-                Proches dans votre collection : {analysis.similar.map((s) => `${s.name}${s.active ? '' : ' (terminée)'}`).join(', ')}.
-              </p>
-            )}
-            {analysis.missing.length > 0 && <p className="muted">Pour trancher, il manque : {analysis.missing.join(', ')}.</p>}
+            <AnalysisDetails analysis={analysis.result} />
             <p className="muted">La décision vous appartient.</p>
             <div className="advice-keep">
               <label className="field">
                 <span>Note pour la liste d’envies (facultatif)</span>
                 <input value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
               </label>
-              <button type="button" className="btn" disabled={busy || saved === analysis.name} onClick={() => void keep()}>
-                {saved === analysis.name ? 'Gardée dans ma liste d’envies' : 'Garder dans ma liste d’envies'}
+              <button type="button" className="btn" disabled={busy || saved !== null} onClick={() => void keep()}>
+                {saved !== null ? 'Gardée dans ma liste d’envies' : 'Garder dans ma liste d’envies'}
               </button>
             </div>
           </div>

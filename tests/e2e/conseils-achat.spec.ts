@@ -31,12 +31,22 @@ test('profil expliqué puis analyse critique sans prix inventé', async ({ page 
   await page.getByLabel('Nom (expression exacte si possible)').fill(name);
   await page.getByRole('button', { name: 'Analyser' }).click();
   await expect(result).toContainText(name);
+  // Modifier un critère après l'analyse l'invalide : on ne peut pas garder A sous le nom de B.
+  await page.getByLabel('Nom (expression exacte si possible)').fill(`${name} B`);
+  await expect(page.locator('.advice-result')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Garder dans ma liste d’envies' })).toHaveCount(0);
+  await page.getByLabel('Nom (expression exacte si possible)').fill(name);
+  await page.getByRole('button', { name: 'Analyser' }).click();
+  await expect(result).toContainText(name);
   await page.getByLabel('Note pour la liste d’envies (facultatif)').fill('Vue chez le caviste');
   await page.getByRole('button', { name: 'Garder dans ma liste d’envies' }).click();
   await expect(page.getByRole('button', { name: 'Gardée dans ma liste d’envies' })).toBeDisabled();
   const wish = page.getByTestId('wish').filter({ hasText: name });
   await expect(wish).toContainText('Note : Vue chez le caviste');
   await expect(wish).toContainText('prix vu 89 CHF (non vérifié)');
+  await wish.getByText(/Voir l’analyse du/).click();
+  await expect(wish).toContainText('Par dimension');
+  await expect(wish).toContainText('Affinité gustative');
   await wish.getByRole('button', { name: 'Refaire l’analyse' }).click();
   await expect(page.locator('.wishlist').getByRole('status')).toContainText('réanalysée');
   await wish.getByLabel(`Statut de ${name}`).selectOption('achetee');

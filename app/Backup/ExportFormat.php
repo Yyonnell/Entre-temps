@@ -51,6 +51,13 @@ final class ExportFormat
     ];
 
     /** Tables vidées lors d'une restauration : elles décrivent l'état remplacé. */
+    /**
+     * Tables facultatives (absentes de REQUIRED_TABLES_V1) vidées à la restauration quand l'archive ne les
+     * contient pas (export antérieur à leur création) : remplacer la collection remplace aussi ces données.
+     * Une archive qui les contient les remplace comme les autres tables.
+     */
+    public const CLEARED_WHEN_ABSENT = ['purchase_ideas'];
+
     public const PURGED_ON_RESTORE = ['ai_proposals', 'ai_jobs'];
 
     /**
@@ -71,5 +78,5 @@ final class ExportFormat
     public const PLAIN_ENTRY = 'LISEZMOI.txt';
 
     /** Tables dont la présence de lignes rend une base « non vide » (refus de restaurer par-dessus). */
-    public const CONTENT_TABLES = ['bottles', 'media', 'owner_ratings', 'acquisitions', 'import_batches'];
+    public const CONTENT_TABLES = ['bottles', 'media', 'owner_ratings', 'acquisitions', 'import_batches', 'purchase_ideas'];
 }

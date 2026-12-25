@@ -1,19 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
+import { type Analysis, AnalysisDetails } from './AnalysisView';
 
-export interface SavedAnalysis {
-  verdict: string;
-  goal: string | null;
-  reasons: string[];
-  counter: string[];
-  dimensions: { affinite: { level: string; confidence: string }; complementarite: string; qualite: string; prix: string };
-  missing: string[];
-}
 interface Idea {
   id: string;
   name: string;
   criteria: { category: string | null; price_chf: number | null };
-  analysis: SavedAnalysis;
+  analysis: Analysis;
   analysedAt: string;
   note: string | null;
   status: 'envie' | 'achetee' | 'abandonnee';
@@ -79,6 +72,10 @@ export function Wishlist({ version }: { version: number }) {
                 {i.criteria.price_chf !== null ? ` · prix vu ${i.criteria.price_chf} CHF (non vérifié)` : ''}
               </span>
               <p>{i.analysis.verdict}</p>
+              <details>
+                <summary>Voir l’analyse du {when(i.analysedAt)}</summary>
+                <AnalysisDetails analysis={i.analysis} />
+              </details>
               {i.note && <p className="muted">Note : {i.note}</p>}
               <div className="wishlist-actions">
                 <button type="button" className="btn" onClick={() => void act(() => requestJson('POST', `${base}/${i.id}/analyse`), `« ${i.name} » réanalysée avec votre profil actuel.`)}>
