@@ -78,7 +78,9 @@ final class SimulatedProvider implements AiProvider
         if (! $media) {
             return null;
         }
-        $src = BottlePhoto::decode(Storage::disk('local')->path($media->path));
+        // Résolution de travail bornée AVANT toute allocation du masque (un original peut atteindre 40 Mpx) ;
+        // le compositing est le même que pour le moteur réel.
+        $src = self::workingCopy(BottlePhoto::decode(Storage::disk('local')->path($media->path)));
         $w = imagesx($src);
         $h = imagesy($src);
         $mask = imagecreatetruecolor($w, $h);
@@ -90,7 +92,7 @@ final class SimulatedProvider implements AiProvider
         $c = imagecolorat($src, 0, 0);
         [$r0, $g0, $b0] = [($c >> 16) & 0xFF, ($c >> 8) & 0xFF, $c & 0xFF];
         $white = imagecolorallocate($mask, 255, 255, 255);
-        $step = max(1, intdiv(max($w, $h), 600)); // masque grossier suffisant pour la simulation
+        $step = 1;
         for ($y = 0; $y < $h; $y += $step) {
             for ($x = 0; $x < $w; $x += $step) {
                 $p = imagecolorat($src, $x, $y);
@@ -101,5 +103,24 @@ final class SimulatedProvider implements AiProvider
         }
 
         return MaskComposite::compose($src, $mask);
+    }
+
+    private const WORKING_SIDE = 800;
+
+    private static function workingCopy(GdImage $src): GdImage
+    {
+        $scale = min(1, self::WORKING_SIDE / max(imagesx($src), imagesy($src)));
+        if ($scale === 1) {
+            return $src;
+        }
+        $w = max(1, (int) round(imagesx($src) * $scale));
+        $h = max(1, (int) round(imagesy($src) * $scale));
+        $out = imagecreatetruecolor($w, $h);
+        imagealphablending($out, false);
+        imagesavealpha($out, true);
+        imagecopyresampled($out, $src, 0, 0, 0, 0, $w, $h, imagesx($src), imagesy($src));
+        imagedestroy($src);
+
+        return $out;
     }
 }

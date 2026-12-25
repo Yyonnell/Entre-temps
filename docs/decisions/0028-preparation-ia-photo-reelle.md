@@ -39,3 +39,19 @@ Date : 25.12.2026. Statut : proposé, en revue ChatGPT. Le moteur réel **reste 
   - fidélité des couleurs ;
   - plus rien d'accepté après une annulation ;
   - `MaskComposite` (alpha ou luminance, pixels de la photo conservés à l'identique).
+
+## Revue ChatGPT 1/2
+
+- **Chaque écriture suit sa tentative.**
+  - `ai_ledger.reservation_id` (migration additive) relie chaque libération et chaque coût réel à la réservation concernée.
+  - Une libération porte sur la dernière réservation encore ouverte, c'est-à-dire la tentative en cours. Elle reprend sa période et compte pour le jour de cette réservation.
+  - Un coût réel est rattaché à la dernière réservation.
+  - Reprise des lignes existantes : la n-ième libération correspond à la n-ième réservation, et un coût réel à la dernière réservation qui le précède.
+- **Réduction de l'engagement.** Une annulation ou un changement de statut ne prouve pas le coût final. Réduire l'engagement exige deux conditions : une demande close, et une facture définitive confirmée (`final_invoice = true`).
+- **Moteur simulé.** Le masque simulé est calculé à une résolution de travail bornée (800 px au plus), avant toute allocation, avec le même compositing. Seul le décodage de l'original reste à pleine taille, comme avant.
+- **Laissé au lot d'activation verrouillé** : la validation stricte du PNG du masque et la tenue en mémoire du chemin réel.
+- **Tests ajoutés** :
+  - refus le 30.11, nouvel envoi refusé le 1.12, puis envoi incertain : compte du jour et périodes exacts ;
+  - annulation le mois suivant sans baisse, puis facture définitive imputée au mois de la tentative ;
+  - reprise des lignes existantes par la migration ;
+  - photo fictive de 24 Mpx en simulation : mémoire de pointe sous 160 Mo.

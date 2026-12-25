@@ -408,6 +408,19 @@ class AiPhotoTest extends TestCase
         $send($mask())->assertNotFound();
     }
 
+    public function test_simulated_cutout_of_a_large_photo_stays_within_a_bounded_memory(): void
+    {
+        $r = $this->admin()->post('/gestion/api/ia/photos', ['photos' => [$this->upload($this->image(4000, 6000))], 'category' => 'whisky'], ['Accept' => 'application/json'])->assertCreated();
+        gc_collect_cycles();
+        $before = memory_get_usage();
+        memory_reset_peak_usage();
+        $this->admin()->postJson('/gestion/api/ia/envois')->assertOk()->assertJsonPath('sent', 1);
+        // Original de 24 Mpx : un seul tampon pleine taille (le décodage), le masque est à 800 px.
+        $this->assertLessThan(160 * 1024 * 1024, memory_get_peak_usage() - $before);
+        $job = AiJob::query()->where('uuid', $r->json('created.0.job'))->firstOrFail();
+        $this->assertSame(3, Media::query()->where('bottle_id', $job->bottle_id)->where('needs_owner_review', true)->count());
+    }
+
     public function test_mask_composite_keeps_photo_pixels_and_reads_alpha_or_luminance(): void
     {
         $photo = $this->image(40, 60);
