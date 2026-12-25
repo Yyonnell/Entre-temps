@@ -81,6 +81,8 @@ test('une envie avec son lien devient une fiche de collection non publiée (lot 
 
   await wish.getByRole('button', { name: 'Ajouter à ma collection' }).click();
   await wish.getByLabel('Catégorie de la fiche').selectOption({ label: 'Rhum' });
+  // Le lien reste privé par défaut.
+  await expect(wish.getByRole('checkbox', { name: /Ajouter le lien aux sources de la fiche/ })).not.toBeChecked();
   await wish.getByRole('button', { name: 'Créer la fiche' }).click();
   await expect(page.locator('.wishlist').getByRole('status')).toContainText('créée dans votre collection, non publiée');
   await expect(wish).toContainText('Achetée');
