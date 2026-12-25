@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import { difference, EMPTY_PREFS, MAX_RESULTS, recommend } from '../../resources/ts/guest/advisor';
+import type { PublicBottle } from '../../resources/ts/guest/types';
+
+function bottle(over: Partial<PublicBottle>): PublicBottle {
+  return {
+    id: over.name ?? 'x', name: 'x', brand: null, expression: null, producer: null, distillery: null, bottler: null,
+    bottlerType: null, category: null, categoryKey: null, subcategory: null, country: null, region: null, abv: null,
+    age: null, ageYears: null, vintage: null, bottledYear: null, edition: null, batch: null, cask: null, volumeMl: null,
+    character: null, description: null, nose: null, palate: null, finish: null, story: null, storyTitle: null,
+    typeDetails: [], tags: [], aromaFamilies: [], signature: [], axes: {}, certainty: {}, sources: [], externalRatings: [],
+    addedAt: null, photo: { thumb: null, detail: null, transparent: false }, ...over,
+  };
+}
+
+const sourced = (value: number) => ({ value, certainty: 'sourced' as const });
+const AXES = [
+  { key: 'fruite', label: 'Fruité' }, { key: 'douceur', label: 'Douceur perçue' }, { key: 'intensite', label: 'Intensité' },
+  { key: 'fume', label: 'Fumé' }, { key: 'boise', label: 'Boisé' },
+];
+
+const peat = (code: string) => [{ key: 'peat_level', label: 'Tourbe', value: code, code }];
+const CARD = [
+  bottle({ name: 'Fruité doux', categoryKey: 'whisky', category: 'Whisky', typeDetails: peat('none'), axes: { fruite: sourced(5), douceur: sourced(4), fume: sourced(0) } }),
+  bottle({ name: 'Tourbé fort', categoryKey: 'whisky', category: 'Whisky', typeDetails: peat('heavy'), axes: { fruite: sourced(1), fume: sourced(5) } }),
+  bottle({ name: 'Inconnu', categoryKey: 'whisky', category: 'Whisky' }),
+  bottle({ name: 'Rhum léger', categoryKey: 'rhum', category: 'Rhum', axes: { fruite: sourced(2), douceur: sourced(1), fume: sourced(0) } }),
+];
+
+const names = (r: ReturnType<typeof recommend>) => r.results.map((a) => a.bottle.name);
+
+describe('Me conseiller : classement local', () => {
+  it('sans préférence : sélection d’ouverture limitée, rien n’est écarté', () => {
+    const r = recommend(CARD, EMPTY_PREFS, AXES);
+    expect(r.neutral).toBe(true);
+    expect(r.results.length).toBeLessThanOrEqual(MAX_RESULTS);
+    expect(r.excluded).toBe(0);
+  });
+
+  it('un curseur élevé privilégie le profil marqué et explique la correspondance', () => {
+    const r = recommend(CARD, { ...EMPTY_PREFS, axes: { fruite: 5 } }, AXES);
+    expect(names(r)[0]).toBe('Fruité doux');
+    expect(r.results[0].matches.join(' ')).toContain('Fruité');
+    expect(names(r)).not.toContain('Tourbé fort');
+  });
+
+  it('un curseur faible privilégie un profil réellement faible, jamais un profil inconnu', () => {
+    const r = recommend(CARD, { ...EMPTY_PREFS, axes: { douceur: 1 } }, AXES);
+    expect(names(r)[0]).toBe('Rhum léger');
+    expect(names(r)).not.toContain('Fruité doux');
+    // Profil inconnu : non présenté comme faible (sous le seuil, ou signalé comme inconnu).
+    const unknown = r.results.find((a) => a.bottle.name === 'Inconnu');
+    if (unknown) expect(unknown.unknown.join(' ')).toContain('inconnu');
+    expect(names(r).indexOf('Inconnu')).not.toBe(0);
+  });
+
+  it('exclusion explicite : « sans tourbe » écarte les références tourbées, signale l’incertitude', () => {
+    const r = recommend(CARD, { ...EMPTY_PREFS, text: 'sans tourbe', category: 'whisky' }, AXES);
+    expect(names(r)).not.toContain('Tourbé fort');
+    expect(r.excluded).toBe(1);
+    expect(r.considered).toBe(3);
+    const unknown = r.results.find((a) => a.bottle.name === 'Inconnu');
+    expect(unknown?.unknown.join(' ')).toContain('non confirmée');
+  });
+
+  it('type de spiritueux : seules les références de ce type', () => {
+    const r = recommend(CARD, { ...EMPTY_PREFS, category: 'rhum', axes: { fruite: 2 } }, AXES);
+    expect(names(r)).toEqual(['Rhum léger']);
+  });
+
+  it('résultat vide honnête quand rien ne correspond', () => {
+    const r = recommend(CARD, { ...EMPTY_PREFS, category: 'rhum', axes: { fume: 5, fruite: 5 } }, AXES);
+    expect(r.results).toEqual([]);
+    expect(r.neutral).toBe(false);
+  });
+
+  it('mots inconnus de la carte : signalés, sans fausse correspondance', () => {
+    const r = recommend(CARD, { ...EMPTY_PREFS, text: 'xylophone', axes: { fruite: 5 } }, AXES);
+    expect(r.ignoredWords).toEqual(['xylophone']);
+    expect(names(r)[0]).toBe('Fruité doux');
+  });
+
+  it('compromis et différence avec l’alternative', () => {
+    const r = recommend(CARD, { ...EMPTY_PREFS, axes: { fruite: 5, douceur: 3 } }, AXES);
+    const first = r.results.find((a) => a.bottle.name === 'Fruité doux');
+    expect(first?.compromises.join(' ')).toContain('Douceur perçue plus marqué');
+    expect(difference(CARD[0], CARD[1], AXES)).toBe('Par rapport à Tourbé fort : plus de fruité, moins de fumé.');
+  });
+
+  it('exclusion d’un mot inconnu de la carte : signalée, jamais présentée comme absence garantie', () => {
+    const r = recommend(CARD, { ...EMPTY_PREFS, text: 'sans vanille' }, AXES);
+    expect(r.unusableExclusions).toEqual(['vanille']);
+    expect(r.excluded).toBe(0);
+    for (const a of r.results) expect(a.matches.join(' ')).not.toContain('vanille');
+  });
+
+  it('exclusion d’un mot présent ailleurs : écartée là où il figure, « non garantie » ailleurs', () => {
+    const card = [...CARD, bottle({ name: 'Vanillé', categoryKey: 'rhum', description: 'Notes de vanille.', axes: { fruite: sourced(3) } })];
+    const r = recommend(card, { ...EMPTY_PREFS, text: 'sans vanille' }, AXES);
+    expect(names(r)).not.toContain('Vanillé');
+    expect(r.excluded).toBe(1);
+    const other = r.results.find((a) => a.bottle.name === 'Fruité doux');
+    expect(other?.matches.join(' ')).not.toContain('vanille');
+    expect(other?.unknown.join(' ')).toContain('absence non garantie');
+  });
+
+  it('notion structurée : absence attestée par la fiche distinguée de l’inconnu', () => {
+    const r = recommend(CARD, { ...EMPTY_PREFS, text: 'sans tourbe', category: 'whisky' }, AXES);
+    expect(r.results.find((a) => a.bottle.name === 'Fruité doux')?.matches.join(' ')).toContain('indiqué par la fiche');
+    expect(r.results.find((a) => a.bottle.name === 'Inconnu')?.matches.join(' ') ?? '').not.toContain('sans tourbe');
+  });
+
+  it('« sans âge » : NAS déclaré retenu, âge renseigné (même XO sans chiffre) écarté, inconnu signalé', () => {
+    const card = [
+      bottle({ name: 'NAS', categoryKey: 'whisky', age: 'Sans mention d’âge' }),
+      bottle({ name: 'Douze', categoryKey: 'whisky', age: '12 ans', ageYears: 12 }),
+      bottle({ name: 'Cognac XO', categoryKey: 'cognac', age: 'XO' }),
+      bottle({ name: 'Muet', categoryKey: 'whisky' }),
+    ];
+    const r = recommend(card, { ...EMPTY_PREFS, text: 'sans âge' }, AXES);
+    expect(names(r).sort()).toEqual(['Muet', 'NAS']);
+    expect(r.excluded).toBe(2);
+    expect(r.results.find((a) => a.bottle.name === 'NAS')?.matches).toContain('sans mention d’âge (déclaré)');
+    expect(r.results.find((a) => a.bottle.name === 'Muet')?.unknown).toContain('âge non renseigné');
+  });
+});
