@@ -5,11 +5,13 @@ namespace App\Services;
 use App\Mail\GuestLoginLinkMail;
 use App\Models\AuditLog;
 use App\Models\Guest;
+use App\Models\GuestCredential;
 use App\Models\GuestLoginLink;
 use App\Models\GuestSession;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -25,6 +27,8 @@ use Symfony\Component\HttpFoundation\Cookie as HttpCookie;
  *   qu'un lien expiré, purgé ensuite.
  * - La réponse à une demande de lien est identique que l'adresse soit connue ou non.
  * - L'identification ne donne jamais accès à la carte : la session de carte reste exigée.
+ * - Mot de passe (lot 3f, décision 0025) : choisi ou remplacé seulement juste après l'ouverture d'un
+ *   lien (preuve de l'adresse) ou avec l'ancien ; connexion par e-mail + mot de passe ensuite.
  */
 class GuestIdentity
 {
@@ -96,8 +100,78 @@ class GuestIdentity
             $guest = $this->guestFor($link->email);
             AuditLog::record('guest.login_link', $guest);
 
-            return $this->openSession($guest);
+            [$sessionId, $session] = $this->openSession($guest);
+            $session->forceFill(['password_until' => now()->addMinutes(self::PASSWORD_WINDOW_MINUTES)])->save();
+
+            return [$sessionId, $session];
         });
+    }
+
+    /** Durée pendant laquelle un lien ouvert permet de choisir un mot de passe sans l'ancien. */
+    public const PASSWORD_WINDOW_MINUTES = 15;
+
+    /** Essais de mot de passe au plus par adresse sur 15 minutes. */
+    public const PASSWORD_ATTEMPTS = 5;
+
+    /**
+     * Connexion par e-mail et mot de passe. Même réponse (null) pour une adresse inconnue, sans mot de
+     * passe ou un mauvais mot de passe ; le calcul d'empreinte a lieu dans tous les cas.
+     *
+     * @return array{0: string, 1: GuestSession}|null|false false si la limite d'essais est atteinte
+     */
+    public function loginWithPassword(string $email, string $password): array|null|false
+    {
+        $email = self::normalizeEmail($email);
+        $key = 'guest-password:'.CardAccess::hash($email);
+        if (RateLimiter::tooManyAttempts($key, self::PASSWORD_ATTEMPTS)) {
+            return false;
+        }
+
+        $guest = Guest::query()->with('credential')->where('email', $email)->first();
+        $hash = $guest?->credential?->password;
+        $ok = Hash::check($password, $hash ?? self::dummyHash()) && $hash !== null;
+
+        if (! $ok) {
+            RateLimiter::hit($key, 15 * 60);
+
+            return null;
+        }
+        RateLimiter::clear($key);
+        if (Hash::needsRehash($hash)) {
+            $guest->credential->forceFill(['password' => $password])->save();
+        }
+        AuditLog::record('guest.login_password', $guest);
+
+        return $this->openSession($guest);
+    }
+
+    /**
+     * Choix ou remplacement du mot de passe : dans la fenêtre ouverte par un lien e-mail, ou avec
+     * l'ancien mot de passe. Les autres connexions de l'invité sont fermées ; la fenêtre est refermée.
+     */
+    public function setPassword(Guest $guest, GuestSession $session, string $password, ?string $current): bool
+    {
+        $inWindow = $session->password_until !== null && $session->password_until->isFuture();
+        $hash = $guest->credential?->password;
+        if (! $inWindow && ($hash === null || $current === null || ! Hash::check($current, $hash))) {
+            return false;
+        }
+
+        DB::transaction(function () use ($guest, $session, $password) {
+            GuestCredential::query()->updateOrCreate(['guest_id' => $guest->getKey()], ['password' => $password]);
+            $session->forceFill(['password_until' => null])->save();
+            $closed = $this->closeOtherSessions($guest, $session);
+            AuditLog::record('guest.password_set', $guest, ['closed_sessions' => $closed]);
+        });
+
+        return true;
+    }
+
+    private static function dummyHash(): string
+    {
+        static $hash = null;
+
+        return $hash ??= Hash::make('entre-temps-invite-inconnu');
     }
 
     /** @return array{0: string, 1: GuestSession} */

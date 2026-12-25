@@ -48,6 +48,7 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   await zone.getByLabel('Commentaire (facultatif)').fill('Belle découverte au coin du feu');
   await zone.getByRole('button', { name: 'Enregistrer dans mon carnet' }).click();
   await expect(zone.getByText('Votre saisie est conservée.')).toBeVisible();
+  await zone.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
   await zone.getByLabel('Votre adresse e-mail').fill(email);
   await zone.getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(zone.getByRole('status')).toContainText('Si l’adresse est valide');
@@ -115,6 +116,7 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   await second.getByRole('button', { name: 'Mon carnet' }).click();
   await second.locator('.carnet').getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
   const other = `autre-${testInfo.project.name}@exemple.invalid`;
+  await second.locator('.carnet').getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
   await second.locator('.carnet').getByLabel('Votre adresse e-mail').fill(other);
   await second.locator('.carnet').getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(second.locator('.carnet').getByRole('status')).toContainText('Si l’adresse est valide');
@@ -133,6 +135,7 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   // 6. Effacement depuis un onglet périmé : le second onglet rouvre le premier carnet ; le premier
   //    onglet, qui affiche encore « autre », demande l'effacement : refusé, rien n'est effacé.
   await second.locator('.carnet').getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
+  await second.locator('.carnet').getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
   await second.locator('.carnet').getByLabel('Votre adresse e-mail').fill(email);
   await second.locator('.carnet').getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(second.locator('.carnet').getByRole('status')).toContainText('Si l’adresse est valide');

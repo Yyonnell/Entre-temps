@@ -17,7 +17,7 @@ class GuestController extends Controller
 {
     public function index(): JsonResponse
     {
-        $guests = Guest::query()->withCount(['passkeys', 'sessions'])->orderByDesc('last_login_at')->get();
+        $guests = Guest::query()->withCount(['sessions'])->withExists('credential')->orderByDesc('last_login_at')->get();
 
         return response()->json([
             'enabled' => (bool) config('entretemps.guest.notebook'),
@@ -26,7 +26,7 @@ class GuestController extends Controller
                 'email' => $g->email,
                 'createdAt' => $g->created_at?->toIso8601String(),
                 'lastLoginAt' => $g->last_login_at?->toIso8601String(),
-                'passkeys' => $g->passkeys_count,
+                'hasPassword' => (bool) $g->credential_exists,
                 'sessions' => $g->sessions_count,
             ])->all(),
         ]);

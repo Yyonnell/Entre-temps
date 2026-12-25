@@ -4,16 +4,19 @@ namespace Tests\Feature;
 
 use App\Backup\ExportFormat;
 use App\Mail\GuestLoginLinkMail;
+use App\Models\AuditLog;
 use App\Models\Guest;
 use App\Models\GuestLoginLink;
-use App\Models\GuestPasskey;
 use App\Models\GuestSession;
 use App\Services\CardAccess;
 use App\Services\GuestIdentity;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /** Lot 3b (décision 0020) : identité invitée de Mon carnet, distincte de l'accès à la carte. */
@@ -135,7 +138,7 @@ class GuestIdentityTest extends TestCase
 
         // Avec la carte : identité reconnue, adresse masquée.
         $this->asCard($guestCookie)->getJson('/api/card/moi')
-            ->assertOk()->assertJson(['identified' => true, 'email' => 'i•••@exemple.ch', 'devices' => []])
+            ->assertOk()->assertJson(['identified' => true, 'email' => 'i•••@exemple.ch', 'hasPassword' => false, 'canSetPassword' => true])
             ->assertJsonMissingPath('id');
     }
 
@@ -217,18 +220,10 @@ class GuestIdentityTest extends TestCase
         Mail::fake();
         $bob = $this->consume($this->requestToken('bob@exemple.ch'));
 
-        $aliceGuest = Guest::query()->where('email', 'alice@exemple.ch')->sole();
-        $key = $aliceGuest->passkeys()->create([
-            'uuid' => (string) Str::uuid7(), 'name' => 'Téléphone d’Alice', 'credential_id' => 'abc',
-            'credential_hash' => hash('sha256', 'abc'), 'credential' => ['x' => 1],
-        ]);
-
-        $this->asCard($bob)->getJson('/api/card/moi')->assertJson(['email' => 'b•••@exemple.ch', 'devices' => []]);
-        $this->asCard($bob)->deleteJson('/api/card/moi/cles/'.$key->uuid)->assertNotFound();
-        $this->assertTrue(GuestPasskey::query()->whereKey($key->id)->exists());
-
-        $this->asCard($alice)->getJson('/api/card/moi')->assertJsonPath('devices.0.name', 'Téléphone d’Alice')
-            ->assertJsonMissingPath('devices.0.credential');
+        // Alice choisit son mot de passe : celui de Bob n'en est pas affecté.
+        $this->asCard($alice)->putJson('/api/card/moi/mot-de-passe', ['password' => 'alice-secret-1', 'password_confirmation' => 'alice-secret-1'])->assertOk();
+        $this->asCard($bob)->getJson('/api/card/moi')->assertJson(['email' => 'b•••@exemple.ch', 'hasPassword' => false]);
+        $this->asCard($alice)->getJson('/api/card/moi')->assertJson(['hasPassword' => true])->assertJsonMissingPath('password');
 
         // Bob ferme ses autres connexions : celles d'Alice restent ouvertes.
         $this->asCard($bob)->postJson('/api/card/moi/sessions/fermeture')->assertOk();
@@ -243,28 +238,24 @@ class GuestIdentityTest extends TestCase
         Mail::fake();
         $bob = $this->consume($this->requestToken('bob@exemple.ch'));
         $bobGuest = Guest::query()->where('email', 'bob@exemple.ch')->sole();
-        $key = $bobGuest->passkeys()->create([
-            'uuid' => (string) Str::uuid7(), 'name' => 'Téléphone de Bob', 'credential_id' => 'b1',
-            'credential_hash' => hash('sha256', 'b1'), 'credential' => ['x' => 1],
-        ]);
         $sessions = GuestSession::query()->count();
 
-        // L'ancien onglet (repère d'Alice) ne peut ni effacer, ni fermer les connexions, ni toucher aux appareils de Bob.
+        // L'ancien onglet (repère d'Alice) ne peut ni effacer, ni fermer les connexions, ni choisir le mot de passe de Bob.
+        $choice = ['password' => 'mot-de-passe-1', 'password_confirmation' => 'mot-de-passe-1'];
         foreach ([
             ['DELETE', '/api/card/moi'],
             ['POST', '/api/card/moi/sessions/fermeture'],
-            ['DELETE', '/api/card/moi/cles/'.$key->uuid],
-            ['POST', '/api/card/moi/cles/options'],
+            ['PUT', '/api/card/moi/mot-de-passe'],
         ] as [$method, $uri]) {
-            $this->asCard($bob)->withHeader('X-Carnet-Ref', $aliceRef)->json($method, $uri)
+            $this->asCard($bob)->withHeader('X-Carnet-Ref', $aliceRef)->json($method, $uri, $choice)
                 ->assertStatus(409)->assertJson(['error' => 'guest_changed']);
             // Sans repère du tout : refusé de même.
-            $this->asCard($bob)->withoutHeader('X-Carnet-Ref')->json($method, $uri)
+            $this->asCard($bob)->withoutHeader('X-Carnet-Ref')->json($method, $uri, $choice)
                 ->assertStatus(409)->assertJson(['error' => 'guest_changed']);
         }
 
         $this->assertTrue(Guest::query()->whereKey($bobGuest->id)->exists());
-        $this->assertTrue(GuestPasskey::query()->whereKey($key->id)->exists());
+        $this->assertFalse($bobGuest->credential()->exists());
         $this->assertSame($sessions, GuestSession::query()->count());
 
         // Lire sa propre identité reste possible sans repère (c'est ainsi que l'onglet apprend le changement).
@@ -272,35 +263,106 @@ class GuestIdentityTest extends TestCase
         // Le repère seul, sans cookie de session, n'ouvre rien.
         $this->asCard()->withHeader('X-Carnet-Ref', $bobGuest->interfaceRef())->deleteJson('/api/card/moi')->assertUnauthorized();
 
-        // Depuis le bon onglet, Bob retire bien son appareil.
-        $this->asCard($bob)->deleteJson('/api/card/moi/cles/'.$key->uuid)->assertOk();
-        $this->assertFalse(GuestPasskey::query()->whereKey($key->id)->exists());
+        // Depuis le bon onglet, Bob choisit bien son mot de passe.
+        $this->asCard($bob)->putJson('/api/card/moi/mot-de-passe', $choice)->assertOk();
+        $this->assertTrue($bobGuest->credential()->exists());
     }
 
-    public function test_device_registration_requires_an_identity_and_excludes_existing_devices(): void
+    private function login(string $email, string $password): TestResponse
     {
-        $this->asCard()->postJson('/api/card/moi/cles/options')->assertUnauthorized()->assertJson(['error' => 'guest_identity_required']);
+        return $this->asCard()->postJson('/api/card/moi/connexion-mot-de-passe', ['email' => $email, 'password' => $password]);
+    }
 
+    public function test_a_password_is_chosen_after_an_email_link_then_opens_the_notebook(): void
+    {
+        // Sans identité : rien à choisir.
+        $this->asCard()->putJson('/api/card/moi/mot-de-passe', ['password' => 'x'])->assertUnauthorized();
+
+        $first = $this->consume($this->requestToken('Invite@Exemple.ch'));
+        $this->asCard($first)->getJson('/api/card/moi')->assertJson(['hasPassword' => false, 'canSetPassword' => true]);
+        $this->asCard($first)->putJson('/api/card/moi/mot-de-passe', ['password' => 'court', 'password_confirmation' => 'court'])->assertUnprocessable();
+        $this->asCard($first)->putJson('/api/card/moi/mot-de-passe', ['password' => 'un-long-secret', 'password_confirmation' => 'autre-secret'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['password' => 'ne correspondent pas']);
+        $this->asCard($first)->putJson('/api/card/moi/mot-de-passe', ['password' => 'un-long-secret', 'password_confirmation' => 'un-long-secret'])
+            ->assertOk()->assertJson(['hasPassword' => true, 'canSetPassword' => false]);
+
+        // Seule une empreinte est stockée.
+        $stored = DB::table('guest_credentials')->value('password');
+        $this->assertNotSame('un-long-secret', $stored);
+        $this->assertTrue(Hash::check('un-long-secret', $stored));
+
+        // Connexion sur un autre appareil : e-mail (casse indifférente) et mot de passe ; la carte reste exigée.
+        $this->bare()->postJson('/api/card/moi/connexion-mot-de-passe', ['email' => 'invite@exemple.ch', 'password' => 'un-long-secret'])->assertUnauthorized();
+        $response = $this->login('INVITE@exemple.ch', 'un-long-secret')->assertOk()->assertJson(['identified' => true, 'hasPassword' => true, 'canSetPassword' => false]);
+        $cookie = collect($response->headers->getCookies())->first(fn ($c) => $c->getName() === config('entretemps.guest.cookie'));
+        $this->assertTrue($cookie->isHttpOnly());
+        $this->assertSame(1, AuditLog::query()->where('action', 'guest.login_password')->count());
+
+        // Hors de la fenêtre du lien, changer exige l'ancien mot de passe ; le changement ferme les autres connexions.
+        $second = (string) $cookie->getValue();
+        $this->asCard($second)->putJson('/api/card/moi/mot-de-passe', ['password' => 'nouveau-secret', 'password_confirmation' => 'nouveau-secret'])
+            ->assertUnprocessable()->assertJsonValidationErrors('current_password');
+        $this->asCard($second)->putJson('/api/card/moi/mot-de-passe', ['password' => 'nouveau-secret', 'password_confirmation' => 'nouveau-secret', 'current_password' => 'faux-secret-0'])
+            ->assertUnprocessable();
+        $this->asCard($second)->putJson('/api/card/moi/mot-de-passe', ['password' => 'nouveau-secret', 'password_confirmation' => 'nouveau-secret', 'current_password' => 'un-long-secret'])
+            ->assertOk();
+        $this->asCard($first)->getJson('/api/card/moi')->assertJson(['identified' => false]);
+        $this->login('invite@exemple.ch', 'un-long-secret')->assertUnprocessable();
+        $this->login('invite@exemple.ch', 'nouveau-secret')->assertOk();
+    }
+
+    public function test_the_link_window_closes_and_a_forgotten_password_is_replaced_by_a_new_link(): void
+    {
         $cookie = $this->consume($this->requestToken('invite@exemple.ch'));
-        $options = $this->asCard($cookie)->postJson('/api/card/moi/cles/options')->assertOk()->json('options');
+        $this->asCard($cookie)->putJson('/api/card/moi/mot-de-passe', ['password' => 'premier-secret', 'password_confirmation' => 'premier-secret'])->assertOk();
 
-        $this->assertSame('invite@exemple.ch', $options['user']['name']);
-        $this->assertSame('required', $options['authenticatorSelection']['userVerification']);
-        $this->assertNotSame('', $options['challenge']);
+        // Fenêtre écoulée : plus de choix libre.
+        Mail::fake();
+        $again = $this->consume($this->requestToken('invite@exemple.ch'));
+        $this->travel(GuestIdentity::PASSWORD_WINDOW_MINUTES + 1)->minutes();
+        $this->asCard($again)->getJson('/api/card/moi')->assertJson(['canSetPassword' => false]);
+        $this->asCard($again)->putJson('/api/card/moi/mot-de-passe', ['password' => 'second-secret', 'password_confirmation' => 'second-secret'])->assertUnprocessable();
+        $this->travelBack();
 
-        // Connexion par appareil : défi sans liste d'identifiants (aucune adresse révélée).
-        $login = $this->asCard()->postJson('/api/card/moi/cles/connexion/options')->assertOk()->json('options');
-        $this->assertSame([], $login['allowCredentials'] ?? []);
+        // Mot de passe oublié : un nouveau lien permet d'en choisir un autre sans l'ancien.
+        Mail::fake();
+        $forgot = $this->consume($this->requestToken('invite@exemple.ch'));
+        $this->asCard($forgot)->getJson('/api/card/moi')->assertJson(['hasPassword' => true, 'canSetPassword' => true]);
+        $this->asCard($forgot)->putJson('/api/card/moi/mot-de-passe', ['password' => 'second-secret', 'password_confirmation' => 'second-secret'])->assertOk();
+        $this->login('invite@exemple.ch', 'premier-secret')->assertUnprocessable();
+        $this->login('invite@exemple.ch', 'second-secret')->assertOk();
     }
 
-    public function test_unknown_device_cannot_sign_in(): void
+    public function test_wrong_unknown_or_passwordless_addresses_get_the_same_answer_and_attempts_are_limited(): void
     {
-        $this->asCard()->postJson('/api/card/moi/cles/connexion/options')->assertOk();
-        $this->asCard()->postJson('/api/card/moi/cles/connexion', ['credential' => [
-            'id' => 'inconnu', 'rawId' => 'aW5jb25udQ', 'type' => 'public-key',
-            'response' => ['clientDataJSON' => 'e30', 'authenticatorData' => 'AA', 'signature' => 'AA', 'userHandle' => null],
-        ]])->assertUnprocessable();
-        $this->assertSame(0, GuestSession::query()->count());
+        $cookie = $this->consume($this->requestToken('invite@exemple.ch'));
+        $this->asCard($cookie)->putJson('/api/card/moi/mot-de-passe', ['password' => 'le-bon-secret', 'password_confirmation' => 'le-bon-secret'])->assertOk();
+        Mail::fake();
+        $this->consume($this->requestToken('sans-mdp@exemple.ch'));
+        $sessions = GuestSession::query()->count();
+
+        $answers = [];
+        foreach (['invite@exemple.ch' => 'mauvais-secret', 'inconnu@exemple.ch' => 'le-bon-secret', 'sans-mdp@exemple.ch' => 'le-bon-secret'] as $email => $password) {
+            $answers[] = $this->login($email, $password)->assertUnprocessable()->json();
+        }
+        $this->assertCount(1, array_unique(array_map('json_encode', $answers)));
+        $this->assertSame($sessions, GuestSession::query()->count());
+
+        // Limite par adresse : au-delà, même le bon mot de passe est refusé un moment.
+        for ($i = 1; $i < GuestIdentity::PASSWORD_ATTEMPTS; $i++) {
+            $this->login('invite@exemple.ch', 'mauvais-secret')->assertUnprocessable();
+        }
+        $this->login('invite@exemple.ch', 'le-bon-secret')->assertStatus(429)->assertJson(['error' => 'too_many_attempts']);
+        $this->travel(16)->minutes();
+        $this->login('invite@exemple.ch', 'le-bon-secret')->assertOk();
+    }
+
+    public function test_guest_passkey_routes_no_longer_exist(): void
+    {
+        $cookie = $this->consume($this->requestToken('invite@exemple.ch'));
+        foreach (['/api/card/moi/cles/options', '/api/card/moi/cles', '/api/card/moi/cles/connexion/options', '/api/card/moi/cles/connexion'] as $uri) {
+            $this->asCard($cookie)->postJson($uri)->assertNotFound();
+        }
     }
 
     public function test_owner_lists_and_erases_guests_under_recent_confirmation(): void
@@ -382,7 +444,7 @@ class GuestIdentityTest extends TestCase
     public function test_backups_keep_guests_but_never_links_sessions_or_devices(): void
     {
         $this->assertContains('guests', ExportFormat::TABLES);
-        foreach (['guest_login_links', 'guest_sessions', 'guest_passkeys'] as $table) {
+        foreach (['guest_login_links', 'guest_sessions', 'guest_passkeys', 'guest_credentials'] as $table) {
             $this->assertArrayHasKey($table, ExportFormat::EXCLUDED);
             $this->assertContains($table, ExportFormat::PURGED_ON_RESTORE);
         }

@@ -1,6 +1,6 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { webauthnSupported } from '../shared/webauthn';
+import { useMemo, useState } from 'react';
 import { isGuestChanged, notebookApi, notebookData, notebookError, RATING_LABELS, type Identity, type NotebookData, type TastingInput } from './notebook';
+import { PasswordLogin } from './PasswordLogin';
 import { TastingForm } from './TastingForm';
 import type { PublicBottle, RefItem } from './types';
 
@@ -37,8 +37,6 @@ export function NotebookZone({
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [email, setEmail] = useState('');
-  const [sent, setSent] = useState(false);
 
   const mine = useMemo(() => (data?.tastings ?? []).filter((t) => t.bottle.id === bottle.id), [data, bottle.id]);
   const favorite = (data?.favorites ?? []).some((f) => f.bottle.id === bottle.id);
@@ -92,27 +90,13 @@ export function NotebookZone({
     }
   };
 
-  const sendLink = async (e: FormEvent) => {
-    e.preventDefault();
+  // Connecté depuis la fiche : la saisie gardée en mémoire est enregistrée aussitôt.
+  const identified = async (me: Identity) => {
+    onIdentity(me);
+    if (!pending || !me.identified) return;
     setBusy(true);
-    setMessage(null);
     try {
-      await notebookApi.requestLink(email.trim());
-      setSent(true);
-    } catch (err) {
-      setMessage(notebookError(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const withDevice = async () => {
-    setBusy(true);
-    setMessage(null);
-    try {
-      const me = await notebookApi.loginWithDevice();
-      onIdentity(me);
-      if (pending && me.identified) await perform(pending, me.ref);
+      await perform(pending, me.ref);
     } catch (e) {
       fail(e);
     } finally {
@@ -165,28 +149,9 @@ export function NotebookZone({
       {pending && (
         <div className="notebook-identify" role="group" aria-label="Retrouver mon carnet">
           <p>Pour enregistrer, retrouvez votre carnet. {pending.kind === 'tasting' ? 'Votre saisie est conservée.' : ''}</p>
-          {sent ? (
-            <p role="status">
-              Si l’adresse est valide, un lien vient d’y être envoyé. Ouvrez-le dans ce navigateur, puis revenez ici et touchez « Enregistrer
-              maintenant ».
-            </p>
-          ) : (
-            <form className="carnet-form" onSubmit={(e) => void sendLink(e)}>
-              <div className="field">
-                <label htmlFor="zone-email">Votre adresse e-mail</label>
-                <input id="zone-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
-              </div>
-              <button className="btn" type="submit" disabled={busy}>
-                Recevoir mon lien
-              </button>
-            </form>
-          )}
+          <PasswordLogin idPrefix="zone" linkMinutes={15} onIdentity={(me) => void identified(me)} />
+          <p className="muted">Lien reçu par e-mail ? Ouvrez-le dans ce navigateur, puis revenez ici et touchez « Enregistrer maintenant ».</p>
           <div className="notebook-actions">
-            {webauthnSupported() && (
-              <button className="btn" type="button" disabled={busy} onClick={() => void withDevice()}>
-                Utiliser l’empreinte ou Face ID
-              </button>
-            )}
             <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void attempt(pending)}>
               Enregistrer maintenant
             </button>

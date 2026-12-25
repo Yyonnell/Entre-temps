@@ -46,14 +46,11 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
         Route::middleware('card')->group(function () {
             Route::get('/', [GuestIdentityController::class, 'show']);
             Route::post('lien', [GuestIdentityController::class, 'requestLink'])->middleware('throttle:'.config('entretemps.guest.links_per_minute').',1,carnet-lien');
-            Route::post('cles/connexion/options', [GuestIdentityController::class, 'loginOptions'])->middleware('throttle:20,1,carnet-cle-options');
-            Route::post('cles/connexion', [GuestIdentityController::class, 'login'])->middleware('throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-cle');
+            // Connexion par e-mail et mot de passe (lot 3f, décision 0025) : pas de passkey pour les invités.
+            Route::post('connexion-mot-de-passe', [GuestIdentityController::class, 'loginWithPassword'])->middleware('throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-mdp');
 
             Route::middleware('guest.identity')->group(function () {
-                Route::post('cles/options', [GuestIdentityController::class, 'passkeyOptions']);
-                Route::post('cles', [GuestIdentityController::class, 'storePasskey']);
-                // Paramètre nommé « device » : « passkey » est lié par le paquet aux clés de l'administrateur.
-                Route::delete('cles/{device}', [GuestIdentityController::class, 'destroyPasskey'])->whereUuid('device');
+                Route::put('mot-de-passe', [GuestIdentityController::class, 'setPassword'])->middleware('throttle:10,1,carnet-mdp-choix');
                 Route::post('sessions/fermeture', [GuestIdentityController::class, 'closeOthers']);
                 Route::delete('/', [GuestIdentityController::class, 'destroy']);
 

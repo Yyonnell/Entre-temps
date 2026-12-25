@@ -25,8 +25,6 @@ return [
         'links_per_minute' => (int) env('GUEST_LINKS_PER_MINUTE', 5),
         // Ouvertures de lien et connexions par appareil, par minute et par adresse IP (seuls les e2e la relèvent).
         'logins_per_minute' => (int) env('GUEST_LOGINS_PER_MINUTE', 10),
-        // Clés d'accès au plus par invité.
-        'max_passkeys' => 5,
         'cookie' => 'et_carnet',
     ],
 

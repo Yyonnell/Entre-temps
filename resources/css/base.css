@@ -545,6 +545,8 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .carnet { display: grid; gap: 10px; max-width: 560px; overflow-wrap: anywhere; }
 .carnet h2 { font-size: 1.05em; margin: 12px 0 0; }
 .carnet-form { display: grid; gap: 8px; }
+.btn-link { background: none; border: 0; padding: 4px 0; text-decoration: underline; color: inherit; justify-self: start; cursor: pointer; }
+.carnet-password-first { border: 1px solid currentColor; border-radius: 8px; padding: 12px; margin: 12px 0; }
 .carnet input { min-height: 44px; padding: 8px 10px; border-radius: var(--radius); border: 1px solid #554f55; background: var(--surface); color: inherit; font: inherit; width: 100%; box-sizing: border-box; }
 .carnet .btn { min-height: 44px; }
 .carnet-devices { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

@@ -3,6 +3,8 @@
 Statut : proposé (PR du lot 3b). Arbitrage de Lionel du 25.12.2026 (12h42, dans son fil) : **lien e-mail + passkey
 facultative**. Un relais antérieur (#26, 12h29) mentionnait « sans passkey invité » : la question est reposée à Lionel ;
 selon sa réponse, le point 6 est conservé ou retiré de cette PR.
+**Mise à jour du 25.12.2026 (16h16) : Lionel retient « juste mail + mot de passe » ; passkey invité retirée,
+voir la décision 0025.**
 
 ## Contexte
 

@@ -5,7 +5,7 @@ import { artisan } from './support';
 /**
  * Lot 3b : identité invitée de Mon carnet. Lien personnel lu dans l'e-mail simulé (journal e2e),
  * ouverture sur un nouvel appareil sans accès à la carte,
- * appareil reconnu par l'authentificateur virtuel de Chromium, sortie et effacement.
+ * mot de passe choisi juste après le lien (lot 3f), connexion par e-mail et mot de passe, sortie et effacement.
  */
 const path = (url: string) => url.replace(/^https?:\/\/[^/]+/, '');
 
@@ -37,7 +37,7 @@ async function openCarnet(page: Page) {
 
 test.setTimeout(60_000);
 
-test('mon carnet : lien e-mail sur un nouvel appareil, appareil reconnu, sortie et effacement', async ({ browser, baseURL, browserName }, testInfo) => {
+test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et effacement', async ({ browser, baseURL }, testInfo) => {
   const email = `invite-${testInfo.project.name}@exemple.invalid`;
   rmSync('storage/logs/e2e-mail.log', { force: true });
   const cardUrl = path(artisan('card:link', `E2E carnet ${testInfo.project.name}`));
@@ -48,6 +48,7 @@ test('mon carnet : lien e-mail sur un nouvel appareil, appareil reconnu, sortie 
   await page.goto(cardUrl);
   await expect(page.locator('article.bottle')).toHaveCount(8);
   let carnet = await openCarnet(page);
+  await carnet.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
   await carnet.getByLabel('Votre adresse e-mail').fill(email);
   await carnet.getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(carnet.getByRole('status')).toContainText('Si l’adresse est valide');
@@ -73,35 +74,30 @@ test('mon carnet : lien e-mail sur un nouvel appareil, appareil reconnu, sortie 
   await open(phone, link);
   await expect(phone.getByRole('alert').first()).toContainText('n’est plus valable');
 
-  // 4. Appareil reconnu (Chromium : authentificateur virtuel), puis retour par empreinte.
-  if (browserName === 'chromium') {
-    await open(phone, cardUrl);
-    const cdp = await device.newCDPSession(phone);
-    await cdp.send('WebAuthn.enable');
-    await cdp.send('WebAuthn.addVirtualAuthenticator', {
-      options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
-    });
-    carnet = await openCarnet(phone);
-    await carnet.getByLabel('Nom de cet appareil').fill(`Téléphone ${testInfo.project.name}`);
-    await carnet.getByRole('button', { name: 'Reconnaître cet appareil' }).click();
-    await expect(carnet.getByTestId('carnet-device')).toContainText(`Téléphone ${testInfo.project.name}`);
+  // 4. Mot de passe : proposé juste après le lien, puis connexion par e-mail et mot de passe (pas de passkey).
+  await open(phone, cardUrl);
+  carnet = await openCarnet(phone);
+  await expect(carnet.getByRole('heading', { name: 'Choisissez votre mot de passe' })).toBeVisible();
+  await carnet.getByLabel('Nouveau mot de passe (10 caractères au moins)').fill('secret-de-test-e2e');
+  await carnet.getByLabel('Confirmer le mot de passe').fill('secret-de-test-e2e');
+  await carnet.getByRole('button', { name: 'Enregistrer le mot de passe' }).click();
+  await expect(carnet.locator('.carnet-message')).toContainText('Mot de passe enregistré');
+  await expect(carnet.getByRole('heading', { name: 'Mon mot de passe' })).toBeVisible();
+  await expect(phone.getByText(/empreinte|Face ID|appareils reconnus/)).toHaveCount(0);
 
-    await carnet.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
-    await expect(carnet.getByRole('button', { name: 'Recevoir mon lien' })).toBeVisible();
-    await carnet.getByRole('button', { name: 'Utiliser l’empreinte ou Face ID de cet appareil' }).click();
-    await expect(carnet.locator('.carnet-who')).toContainText('Carnet de i•••@exemple.invalid');
-  }
+  await carnet.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
+  await carnet.getByLabel('Votre adresse e-mail').fill(email);
+  await carnet.getByLabel('Mot de passe', { exact: true }).fill('mauvais-secret');
+  await carnet.getByRole('button', { name: 'Me connecter' }).click();
+  await expect(carnet.getByRole('alert')).toContainText('Adresse e-mail ou mot de passe incorrect');
+  await carnet.getByLabel('Mot de passe', { exact: true }).fill('secret-de-test-e2e');
+  await carnet.getByRole('button', { name: 'Me connecter' }).click();
+  await expect(carnet.locator('.carnet-who')).toContainText('Carnet de i•••@exemple.invalid');
 
-  // 5. Effacement : adresse et appareils supprimés, la carte reste ouverte.
-  if (browserName !== 'chromium') {
-    // Après la réutilisation refusée du lien, la page est rechargée : Mon carnet est rouvert.
-    await open(phone, cardUrl);
-    carnet = await openCarnet(phone);
-    await expect(carnet.locator('.carnet-who')).toBeVisible();
-  }
+  // 5. Effacement : adresse et mot de passe supprimés, la carte reste ouverte.
   phone.once('dialog', (d) => void d.accept());
   await carnet.getByRole('button', { name: 'Effacer mon carnet et mon adresse' }).click();
-  await expect(carnet.getByRole('button', { name: 'Recevoir mon lien' })).toBeVisible();
+  await expect(carnet.getByRole('button', { name: 'Me connecter' })).toBeVisible();
   await expect(carnet.getByRole('alert')).toContainText('effacés');
   await phone.getByRole('button', { name: 'La carte' }).click();
   await expect(phone.locator('article.bottle')).toHaveCount(8);
