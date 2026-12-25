@@ -13,6 +13,7 @@ import {
   type NotebookData,
   type Tasting,
 } from './notebook';
+import { ProfileSection } from './ProfileSection';
 import { TastingForm } from './TastingForm';
 import type { PublicBottle, RefItem } from './types';
 
@@ -214,8 +215,10 @@ export function Carnet({
   families,
   onOpen,
   onStale,
+  onProfileChange,
 }: {
   onStale: () => void;
+  onProfileChange: () => void;
   identity: Identity | null;
   onIdentity: (i: Identity) => void;
   data: NotebookData | null;
@@ -334,6 +337,7 @@ export function Carnet({
       ) : (
         <p className="muted">Chargement de votre carnet…</p>
       )}
+      <ProfileSection ownerRef={identity.ref} revision={data} onStale={onStale} onChange={onProfileChange} />
       <p>
         <a href={notebookData.exportUrl(identity.ref)} download>
           Télécharger mon carnet (JSON)

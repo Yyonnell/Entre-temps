@@ -1,0 +1,166 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Backup\ExportFormat;
+use App\Models\Axis;
+use App\Models\Bottle;
+use App\Models\BottleAxisValue;
+use App\Models\Guest;
+use App\Models\GuestProfile;
+use App\Models\GuestSession;
+use App\Services\CardAccess;
+use App\Services\GuestIdentity;
+use Database\Seeders\DemoSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+/** Lot 3d (décision 0022) : profil gustatif facultatif déduit de Mon carnet. */
+class GuestProfileTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private string $card;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['entretemps.guest.notebook' => true]);
+        $this->seed(DemoSeeder::class);
+        [, $token] = $this->newLink();
+        $this->card = $this->openCardSession($token);
+    }
+
+    private function identify(string $email): string
+    {
+        $guest = Guest::query()->firstOrCreate(['email' => $email], ['uuid' => (string) Str::uuid7()]);
+        [$sessionId] = app(GuestIdentity::class)->openSession($guest);
+
+        return $sessionId;
+    }
+
+    private function as(string $guestCookie): static
+    {
+        $this->unencryptedCookies = [];
+        $this->withCredentials()
+            ->withUnencryptedCookie(config('entretemps.card_cookie'), $this->card)
+            ->withUnencryptedCookie(config('entretemps.guest.cookie'), $guestCookie);
+        $guest = GuestSession::query()->where('session_hash', CardAccess::hash($guestCookie))->first()?->guest;
+        $guest === null ? $this->withoutHeader('X-Carnet-Ref') : $this->withHeader('X-Carnet-Ref', $guest->interfaceRef());
+
+        return $this;
+    }
+
+    /** @return list<Bottle> */
+    private function onCard(int $n): array
+    {
+        return Bottle::query()->orderBy('id')->get()->filter->isOnCard()->take($n)->values()->all();
+    }
+
+    private function setAxis(Bottle $b, string $key, ?int $value): void
+    {
+        $axis = Axis::query()->where('key', $key)->sole();
+        BottleAxisValue::query()->where('bottle_id', $b->id)->where('axis_id', $axis->id)->delete();
+        BottleAxisValue::query()->insert(['bottle_id' => $b->id, 'axis_id' => $axis->id, 'value' => $value, 'certainty' => 'sourced']);
+    }
+
+    private function taste(string $cookie, Bottle $b, ?int $rating, array $flavors = []): void
+    {
+        $this->as($cookie)->postJson('/api/card/moi/carnet/degustations', [
+            'bottle' => $b->uuid, 'tasted_on' => Carbon::now('Europe/Zurich')->format('Y-m-d'),
+            'client_key' => (string) Str::uuid(), 'rating' => $rating, 'flavors' => $flavors,
+        ])->assertCreated();
+    }
+
+    private function axis(array $profile, string $key): ?array
+    {
+        return collect($profile['axes'])->firstWhere('key', $key);
+    }
+
+    public function test_profile_is_off_by_default_and_requires_identity(): void
+    {
+        $alice = $this->identify('alice@exemple.ch');
+        [$a] = $this->onCard(1);
+        $this->taste($alice, $a, 5);
+
+        $this->as($alice)->getJson('/api/card/moi/carnet/profil')->assertOk()->assertExactJson(['enabled' => false]);
+        $this->unencryptedCookies = [];
+        $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $this->card)
+            ->getJson('/api/card/moi/carnet/profil')->assertUnauthorized();
+        $this->assertSame(0, GuestProfile::query()->count());
+    }
+
+    public function test_deduction_cites_its_references_ignores_unrated_and_unknown_values(): void
+    {
+        $alice = $this->identify('alice@exemple.ch');
+        [$a, $b, $c, $d] = $this->onCard(4);
+        $this->setAxis($a, 'fruite', 5);
+        $this->setAxis($b, 'fruite', 3);
+        $this->setAxis($c, 'fruite', 1);
+        $this->setAxis($d, 'fruite', 0);
+        $this->setAxis($a, 'fume', null); // inconnu : jamais pris pour faible
+
+        $this->taste($alice, $a, 5, ['fruite']);
+        $this->taste($alice, $b, 4, ['fruite']);
+        $this->taste($alice, $c, 1);
+        $this->taste($alice, $d, null); // dégustée sans note : ni appréciée ni moins appréciée
+
+        $p = $this->as($alice)->putJson('/api/card/moi/carnet/profil', ['enabled' => true])->assertOk()->json();
+        $this->assertTrue($p['enabled']);
+        $this->assertSame(['liked' => 2, 'disliked' => 1, 'unrated' => 1], $p['basis']);
+        $fruit = $this->axis($p, 'fruite');
+        $this->assertSame(4, $fruit['suggested']); // moyenne 4 → « marqué »
+        $this->assertSame('up', $fruit['trend']);
+        $this->assertSame('moyenne', $fruit['confidence']);
+        $this->assertEqualsCanonicalizing([$a->name, $b->name], $fruit['liked']);
+        $this->assertSame([$c->name], $fruit['disliked']);
+        $this->assertNotContains($d->name, array_column($p['liked'], 'name'));
+        $this->assertNotContains($d->name, array_column($p['disliked'], 'name'));
+        $this->assertNotContains($a->name, $this->axis($p, 'fume')['liked'] ?? []);
+        $this->assertSame('fruite', $p['families']['liked'][0]['key']);
+        $this->assertStringNotContainsString($a->uuid, json_encode($p));
+    }
+
+    public function test_corrections_change_the_profile_not_the_ratings_and_disabling_forgets_them(): void
+    {
+        $alice = $this->identify('alice@exemple.ch');
+        [$a] = $this->onCard(1);
+        $this->setAxis($a, 'fruite', 5);
+        $this->setAxis($a, 'boise', 3);
+        $this->taste($alice, $a, 5);
+
+        $p = $this->as($alice)->putJson('/api/card/moi/carnet/profil', ['enabled' => true, 'corrections' => ['fruite' => 2, 'boise' => 'ignore']])->assertOk()->json();
+        $this->assertSame(5, $this->axis($p, 'fruite')['suggested']);
+        $this->assertSame(2, $this->axis($p, 'fruite')['effective']);
+        $this->assertNull($this->axis($p, 'boise')['effective']);
+        $this->assertSame(5, \DB::table('guest_tastings')->value('rating'));
+
+        $this->as($alice)->putJson('/api/card/moi/carnet/profil', ['enabled' => true, 'corrections' => ['inconnu' => 2]])->assertUnprocessable();
+        $this->as($alice)->putJson('/api/card/moi/carnet/profil', ['enabled' => true, 'corrections' => ['fruite' => 9]])->assertUnprocessable();
+
+        $this->as($alice)->putJson('/api/card/moi/carnet/profil', ['enabled' => false])->assertOk()->assertExactJson(['enabled' => false]);
+        $this->assertNull(GuestProfile::query()->sole()->corrections);
+    }
+
+    public function test_profiles_are_private_to_their_guest_and_erased_with_it(): void
+    {
+        $alice = $this->identify('alice@exemple.ch');
+        $bob = $this->identify('bob@exemple.ch');
+        [$a] = $this->onCard(1);
+        $this->setAxis($a, 'fruite', 5);
+        $this->taste($alice, $a, 5);
+        $this->as($alice)->putJson('/api/card/moi/carnet/profil', ['enabled' => true])->assertOk();
+
+        $this->as($bob)->getJson('/api/card/moi/carnet/profil')->assertExactJson(['enabled' => false]);
+        $this->as($bob)->putJson('/api/card/moi/carnet/profil', ['enabled' => true])->assertOk()->assertJsonPath('basis.liked', 0);
+
+        $export = $this->as($alice)->get('/api/card/moi/carnet/export?ref='.Guest::query()->where('email', 'alice@exemple.ch')->sole()->interfaceRef())->assertOk()->json();
+        $this->assertTrue($export['profile']['enabled']);
+
+        $this->as($alice)->deleteJson('/api/card/moi')->assertOk();
+        $this->assertSame(1, GuestProfile::query()->count());
+        $this->assertContains('guest_profiles', ExportFormat::TABLES);
+    }
+}

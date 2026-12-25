@@ -52,6 +52,14 @@ describe('Mon carnet : réponses d’identité obsolètes', () => {
       pending[2](reply({ identified: true, ref: 'b', email: 'b•••@x.ch', devices: [] }));
       await leaving;
       expect(await during).toBeNull();
+
+      // Une erreur 401 dépassée par une lecture plus récente est ignorée elle aussi.
+      const stale = notebookApi.me();
+      const latest = notebookApi.me();
+      pending[5](reply({ identified: true, ref: 'c', email: 'c•••@x.ch', devices: [] }));
+      pending[4](new Response(JSON.stringify({ error: 'guest_identity_required' }), { status: 401, headers: { 'Content-Type': 'application/json' } }));
+      expect(await latest).toMatchObject({ ref: 'c' });
+      expect(await stale).toBeNull();
     } finally {
       globalThis.fetch = original;
     }
