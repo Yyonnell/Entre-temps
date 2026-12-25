@@ -54,6 +54,13 @@ final class ExportFormat
     ];
 
     /** Tables vidées lors d'une restauration : elles décrivent l'état remplacé. */
+    /**
+     * Tables de Mon carnet vidées à la restauration quand l'archive ne les contient pas (export antérieur à leur
+     * création) : aucune ligne restante ne peut se rattacher à un identifiant d'invité réutilisé par l'archive.
+     * Une archive qui les contient les remplace comme les autres tables.
+     */
+    public const CLEARED_WHEN_ABSENT = ['guest_profiles', 'guest_favorites', 'guest_tastings', 'guests'];
+
     public const PURGED_ON_RESTORE = ['ai_proposals', 'ai_jobs', 'guest_passkeys', 'guest_sessions', 'guest_login_links'];
 
     /**

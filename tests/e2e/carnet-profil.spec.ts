@@ -22,7 +22,7 @@ async function lastLink(email: string): Promise<string> {
   return found!;
 }
 
-test.setTimeout(90_000);
+test.setTimeout(120_000);
 
 test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me conseiller à la demande', async ({ browser, baseURL }, testInfo) => {
   const email = `profil-${testInfo.project.name}@exemple.invalid`;
@@ -82,9 +82,36 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
   await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
 
-  // Désactiver le profil efface les corrections.
+  // Consentement retiré dans Mon carnet : de retour sur le conseil, le profil n'est plus utilisé.
+  await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
+  await expect(advisor.getByTestId('advisor-kind').first()).toBeVisible();
   await page.getByRole('button', { name: 'Mon carnet' }).click();
   await profile.getByRole('button', { name: 'Désactiver mon profil gustatif' }).click();
   await expect(profile.getByRole('button', { name: 'Activer mon profil gustatif' })).toBeVisible();
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(advisor.getByTestId('advisor-profile')).toContainText('n’est plus activé');
+  await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
+
+  // Sortie puis retour sur le même carnet : le profil n'est pas réappliqué sans nouvelle demande.
+  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  await profile.getByRole('button', { name: 'Activer mon profil gustatif' }).click();
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
+  await expect(advisor.getByTestId('advisor-kind').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  await carnet.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
+  await carnet.getByLabel('Votre adresse e-mail').fill(email);
+  await carnet.getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(carnet.getByRole('status')).toContainText('Si l’adresse est valide');
+  // Le lien est ouvert dans un autre onglet ; ce premier onglet garde sa page (aucun rechargement).
+  const other = await context.newPage();
+  await other.goto(await lastLink(email));
+  await expect(other.locator('.carnet-who')).toContainText('p•••@exemple.invalid');
+  await other.close();
+  await page.bringToFront();
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' })).toBeVisible();
+  await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
+
   await context.close();
 });

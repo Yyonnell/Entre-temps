@@ -135,6 +135,9 @@ function App() {
   const [identity, setIdentityState] = useState<Identity | null>(null);
   // Changement d'invité (sortie, autre carnet ouvert ailleurs) : brouillons et vues du carnet sont recréés.
   const [carnetEpoch, setCarnetEpoch] = useState(0);
+  // Profil gustatif activé, désactivé ou corrigé : « Me conseiller » relit le profil avant de s'en servir.
+  const [profileEpoch, setProfileEpoch] = useState(0);
+  const bumpProfile = useCallback(() => setProfileEpoch((e) => e + 1), []);
   const identityRef = useRef<Identity | null>(null);
   const setIdentity = useCallback((next: Identity | null) => {
     const before = identityRef.current?.identified ? identityRef.current.ref : null;
@@ -475,6 +478,9 @@ function App() {
                     NOTEBOOK_ENABLED
                       ? {
                           identityRef: identity?.identified ? identity.ref : null,
+                          identityEpoch: carnetEpoch,
+                          profileEpoch,
+                          visible: tab === 'conseil',
                           onIdentity: setIdentity,
                           onCarnet: () => {
                             setCarnetMounted(true);
@@ -490,6 +496,7 @@ function App() {
               <div hidden={tab !== 'carnet'}>
                 <Carnet
                   onStale={refreshIdentity}
+                  onProfileChange={bumpProfile}
                   identity={identity}
                   onIdentity={setIdentity}
                   data={carnetData}

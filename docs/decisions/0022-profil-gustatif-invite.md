@@ -23,10 +23,18 @@ Date : 25.12.2026. Statut : proposé (revue ChatGPT). Fonctionnalité verrouill�
   requête sinon). Les niveaux retenus complètent ses curseurs avec un poids moindre (0,5) ; **un curseur réglé à la
   main l'emporte**. Chaque suggestion est repérée « Déjà dans votre carnet », « Proche de vos goûts » (proximité
   ≥ 0,75 sur les axes connus) ou « Découverte ». Seules les références de la carte sont proposées ; pas d'incitation
-  à boire. Le profil n'est appliqué que s'il appartient à l'invité connecté au moment de l'affichage.
+  à boire. **Révocable à tout moment** : le profil lu n'est appliqué que s'il appartient à l'invité connecté et que
+  rien n'a changé depuis sa lecture. Une activation, une correction ou une désactivation dans Mon carnet le suspend
+  aussitôt et il est relu au retour sur le conseil, comme au retour au premier plan (autre onglet). Une désactivation
+  ramène aux conseils sans profil. Après une sortie ou un changement d'invité, il n'est jamais réappliqué sans nouvelle
+  demande. Une lecture en cours est écartée si l'invité, le consentement ou la demande a changé entre-temps.
+- **Information** : l'invité est prévenu que Lionel pourra consulter un profil activé (future vue Plus › Avis invités).
 - **Confidentialité** : routes `GET`/`PUT api/card/moi/carnet/profil` sous session de carte + identité invitée +
   repère obligatoire (décision 0021) ; jamais visible des autres invités ; effacé avec l'invité ; inclus dans l'export
   JSON de l'invité et dans la sauvegarde (`guest_profiles`).
+- **Restauration** : les tables de Mon carnet absentes d'une archive (export antérieur à leur création) sont vidées
+  dans la même transaction (`ExportFormat::CLEARED_WHEN_ABSENT`). Aucune ligne restante ne peut se rattacher à un
+  identifiant d'invité réutilisé ; une archive récente les remplace normalement, et un échec annule tout.
 
 ## Hors de cette tranche
 

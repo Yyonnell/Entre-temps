@@ -263,6 +263,11 @@ class Restorer
                         $this->db->table($table)->delete();
                     }
                 }
+                foreach (ExportFormat::CLEARED_WHEN_ABSENT as $table) {
+                    if (! array_key_exists($table, $reader->manifest['tables']) && $this->db->getSchemaBuilder()->hasTable($table)) {
+                        $this->db->table($table)->delete();
+                    }
+                }
                 foreach (array_keys($reader->manifest['tables']) as $table) {
                     $columns = $dump->columns($table);
                     $rows = $reader->rows($table);
