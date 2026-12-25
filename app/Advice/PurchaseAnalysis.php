@@ -50,28 +50,35 @@ final class PurchaseAnalysis
         // Comparaison avec chaque référence connue (actives et archivées).
         $similar = $bottles->map(function (Bottle $b) use ($candidate, $axisKeys, $latest) {
             $axes = $b->axisValues->whereNotNull('value')->mapWithKeys(fn ($v) => [$axisKeys[$v->axis_id] => (int) $v->value])->all();
-            $sim = self::similarity($candidate, ['axes' => $axes, 'families' => $b->aromaFamilies->pluck('key')->all(), 'category' => $b->category?->slug]);
+            $cmp = self::compare($candidate, ['axes' => $axes, 'families' => $b->aromaFamilies->pluck('key')->all(), 'category' => $b->category?->slug]);
 
-            return $sim === null ? null : [
-                'id' => $b->uuid, 'name' => $b->name, 'category' => $b->category?->name, 'similarity' => $sim,
+            return $cmp === null ? null : $cmp + [
+                'id' => $b->uuid, 'name' => $b->name, 'category' => $b->category?->name,
                 'active' => $b->status === Bottle::STATUS_AVAILABLE, 'score' => $latest->get($b->id),
                 'repurchase' => $b->ownerNote?->repurchase_intent, 'favorite' => (bool) $b->ownerNote?->favorite,
             ];
         })->filter()->sortByDesc('similarity')->values();
-        $close = $similar->where('similarity', '>=', self::CLOSE)->values();
+        $close = $similar->filter(fn ($x) => self::isClose($x))->values();
+        // Comparaison possible seulement sur des axes communs suffisants (pas sur une famille seule).
+        $comparable = $similar->filter(fn ($x) => $x['shared_axes'] >= self::MIN_SHARED)->isNotEmpty();
 
         // Correspondance d'identité : même nom qu'une référence connue = à confirmer.
         $sameName = $bottles->filter(fn (Bottle $b) => DuplicateFinder::normalize($b->name) === DuplicateFinder::normalize($in['name']))->map(fn ($b) => $b->name)->values()->all();
 
         $affinity = self::affinity($candidate, $profile, $close);
-        $redundant = $close->where('active', true)->values();
+        // Redondance = même catégorie connue des deux côtés ; une autre catégorie n'est qu'une proximité aromatique.
+        $redundant = $close->filter(fn ($x) => $x['active'] && $x['same_category'] === true)->values();
+        $aromaticOnly = $close->filter(fn ($x) => $x['active'] && $x['same_category'] !== true)->values();
         $nearDisliked = $close->filter(fn ($s) => $s['score'] !== null && $s['score'] <= TasteProfile::DISLIKED_MAX)->values();
-        $wantedAgain = $close->filter(fn ($s) => ! $s['active'] && $s['repurchase'] === 'yes')->values();
+        $wantedAgain = $close->filter(fn ($s) => ! $s['active'] && $s['repurchase'] === 'yes' && $s['same_category'] !== false)->values();
 
         $reasons = [];
         $counter = [];
         if ($redundant->isNotEmpty()) {
             $counter[] = 'Alerte de redondance : très semblable à '.$redundant->take(3)->pluck('name')->implode(', ').' (déjà dans la collection).';
+        }
+        if ($aromaticOnly->isNotEmpty()) {
+            $counter[] = 'Profil aromatique proche de '.$aromaticOnly->take(3)->pluck('name')->implode(', ').' ('.($candidate['category'] ? 'autre catégorie' : 'catégorie non précisée').') : pas un doublon établi.';
         }
         if ($nearDisliked->isNotEmpty()) {
             $counter[] = 'Réserve : profil proche de '.$nearDisliked->take(3)->map(fn ($s) => "{$s['name']} ({$s['score']}/100)")->implode(', ').', moins appréciée.';
@@ -83,8 +90,12 @@ final class PurchaseAnalysis
         array_push($counter, ...$affinity['against']);
 
         $goal = null;
-        if ($candidate['axes'] || $candidate['families']) {
-            $goal = $affinity['level'] === 'favorable' && ($close->isNotEmpty() || $affinity['reasons']) ? 'choix rassurant' : ($redundant->isEmpty() && ! self::categoryWellRepresented($bottles, $candidate['category']) ? 'diversification' : null);
+        if ($comparable) {
+            if ($affinity['level'] === 'favorable' && $affinity['support'] >= 2) {
+                $goal = 'choix rassurant';
+            } elseif ($redundant->isEmpty() && $candidate['category'] && ! self::categoryWellRepresented($bottles, $candidate['category'])) {
+                $goal = 'diversification';
+            }
         }
 
         $verdict = match (true) {
@@ -93,7 +104,8 @@ final class PurchaseAnalysis
             $wantedAgain->isNotEmpty() && $nearDisliked->isEmpty() => 'À envisager',
             $nearDisliked->isNotEmpty() => 'À découvrir avant de décider',
             $redundant->isNotEmpty() => 'Peu d’intérêt pour ta collection',
-            $affinity['level'] === 'favorable' && $profile['confidence'] !== 'faible' => 'Très pertinent',
+            // Verdict fort seulement sur des preuves locales concordantes, pas sur la seule confiance du profil.
+            $affinity['level'] === 'favorable' && $affinity['support'] >= 2 && $affinity['against'] === [] && $comparable && $profile['confidence'] !== 'faible' => 'Très pertinent',
             $affinity['level'] === 'défavorable' => 'Peu d’intérêt pour ta collection',
             $affinity['level'] === 'inconnue' => 'À découvrir avant de décider',
             default => 'À envisager',
@@ -110,24 +122,34 @@ final class PurchaseAnalysis
             'identity' => $sameName ? ['status' => 'à confirmer', 'note' => 'Même nom que '.implode(', ', $sameName).' : vérifiez l’expression exacte (âge, degré, édition, format).'] : ['status' => 'non vérifiée', 'note' => 'Expression non vérifiée : aucune recherche externe dans cette version.'],
             'dimensions' => [
                 'affinite' => ['level' => $affinity['level'], 'confidence' => $profile['confidence']],
-                'complementarite' => $redundant->isNotEmpty() ? 'risque de doublon' : ($goal === 'diversification' ? 'diversifie la collection' : 'sans doublon détecté'),
+                'complementarite' => match (true) {
+                    $redundant->isNotEmpty() => 'risque de doublon',
+                    ! $comparable => 'indéterminée : aucune comparaison possible (profil trop parcellaire ou sans axes communs)',
+                    ! $candidate['category'] => 'indéterminée : catégorie non précisée',
+                    $goal === 'diversification' => 'diversifie la collection',
+                    default => 'pas de doublon parmi les références comparables',
+                },
                 'qualite' => 'Non documentée : aucune source externe consultée dans cette version.',
                 'prix' => $price === null
                     ? 'Aucun prix : pas de verdict financier.'
                     : 'Prix indiqué '.number_format((float) $price, 2, '.', '’').' CHF, non vérifié (livraison, taxes et format inconnus) ; comparables suisses non recherchés : pas de conclusion sur le rapport qualité-prix.',
             ],
-            'similar' => $similar->take(3)->values()->all(),
+            'similar' => $similar->filter(fn ($x) => $x['shared_axes'] >= self::MIN_SHARED)->take(3)->values()->all(),
             'missing' => $missing,
         ];
     }
 
     /**
-     * Similarité de deux profils (0 à 1), ou null si trop peu de données communes.
+     * Comparaison de deux profils : similarité (0 à 1), nombre d'axes connus en commun et même
+     * catégorie (null si l'une manque). Null si trop peu de données communes pour comparer.
+     * Seule une comparaison étayée (au moins MIN_SHARED axes communs) peut fonder une proximité
+     * forte ; une famille commune seule n'y suffit jamais.
      *
      * @param  array{axes: array<string, int>, families: list<string>, category: ?string}  $a
      * @param  array{axes: array<string, int>, families: list<string>, category: ?string}  $b
+     * @return array{similarity: float, shared_axes: int, same_category: ?bool}|null
      */
-    public static function similarity(array $a, array $b): ?float
+    public static function compare(array $a, array $b): ?array
     {
         $shared = array_intersect_key($a['axes'], $b['axes']);
         $hasFamilies = $a['families'] && $b['families'];
@@ -143,17 +165,22 @@ final class PurchaseAnalysis
             $inter = count(array_intersect($a['families'], $b['families']));
             $parts[] = [$inter / count(array_unique([...$a['families'], ...$b['families']])), 1];
         }
-        $sum = array_sum(array_map(fn ($p) => $p[0] * $p[1], $parts));
-        $w = array_sum(array_column($parts, 1));
-        $sim = $sum / $w;
-        if ($a['category'] && $b['category'] && $a['category'] !== $b['category']) {
-            $sim *= 0.85; // une autre catégorie n'est pas un doublon, même à profil voisin
-        }
+        $sim = array_sum(array_map(fn ($p) => $p[0] * $p[1], $parts)) / array_sum(array_column($parts, 1));
 
-        return round($sim, 2);
+        return [
+            'similarity' => round($sim, 2),
+            'shared_axes' => count($shared),
+            'same_category' => $a['category'] && $b['category'] ? $a['category'] === $b['category'] : null,
+        ];
     }
 
-    /** @return array{level: string, reasons: list<string>, against: list<string>} */
+    /** Proximité forte et étayée : axes communs suffisants et similarité élevée. */
+    private static function isClose(array $s): bool
+    {
+        return $s['shared_axes'] >= self::MIN_SHARED && $s['similarity'] >= self::CLOSE;
+    }
+
+    /** @return array{level: string, reasons: list<string>, against: list<string>, support: int} */
     private static function affinity(array $candidate, array $profile, Collection $close): array
     {
         $reasons = [];
@@ -189,14 +216,14 @@ final class PurchaseAnalysis
                 $against[] = "Famille {$f['label']} : moins appréciée (".implode(', ', array_slice($f['disliked'], 0, 3)).').';
             }
         }
-        foreach ($close->filter(fn ($s) => $s['score'] !== null && $s['score'] >= TasteProfile::LIKED_MIN)->take(2) as $s) {
+        foreach ($close->filter(fn ($s) => $s['score'] !== null && $s['score'] >= TasteProfile::LIKED_MIN && $s['same_category'] !== false)->take(2) as $s) {
             $n++;
             $score++;
             $reasons[] = "Proche de {$s['name']} ({$s['score']}/100).";
         }
         $level = $n === 0 ? 'inconnue' : ($score > 0 ? 'favorable' : ($score < 0 ? 'défavorable' : 'mitigée'));
 
-        return ['level' => $level, 'reasons' => $reasons, 'against' => $against];
+        return ['level' => $level, 'reasons' => $reasons, 'against' => $against, 'support' => count($reasons)];
     }
 
     private static function categoryWellRepresented(Collection $bottles, ?string $category): bool

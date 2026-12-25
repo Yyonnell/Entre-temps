@@ -114,4 +114,39 @@ class PurchaseAdviceTest extends TestCase
         $this->actingAs($this->admin)->postJson('/gestion/api/conseils/analyse', ['name' => 'x', 'axes' => ['fume' => 9]])->assertUnprocessable();
         $this->actingAs($this->admin)->postJson('/gestion/api/conseils/analyse', ['name' => 'x', 'families' => ['nope']])->assertUnprocessable();
     }
+
+    public function test_other_or_missing_category_is_aromatic_proximity_not_redundancy(): void
+    {
+        $a = $this->analyse(['name' => 'Rhum au profil de malt', 'category' => 'rhum', 'axes' => self::GLEN, 'families' => ['fruite', 'boise']]);
+        $this->assertStringNotContainsString('Alerte de redondance', implode(' ', $a['counter']));
+        $this->assertStringContainsString('pas un doublon établi', implode(' ', $a['counter']));
+        $this->assertNotSame('risque de doublon', $a['dimensions']['complementarite']);
+
+        $b = $this->analyse(['name' => 'Sans catégorie', 'axes' => self::GLEN]);
+        $this->assertStringNotContainsString('Alerte de redondance', implode(' ', $b['counter']));
+        $this->assertSame('indéterminée : catégorie non précisée', $b['dimensions']['complementarite']);
+    }
+
+    public function test_partial_profile_or_family_alone_never_establishes_closeness(): void
+    {
+        $a = $this->analyse(['name' => 'Parcellaire', 'category' => 'whisky', 'axes' => ['fruite' => 4, 'boise' => 4], 'families' => ['fruite']]);
+        $this->assertStringNotContainsString('redondance', implode(' ', $a['counter']));
+        $this->assertStringStartsWith('indéterminée : aucune comparaison possible', $a['dimensions']['complementarite']);
+        $this->assertNull($a['goal']);
+        $this->assertSame([], $a['similar']);
+    }
+
+    public function test_high_global_confidence_with_weak_local_evidence_gives_no_strong_verdict(): void
+    {
+        foreach (['Casa Azur Reposado' => 88, 'Maison d’Ambre XO' => 90] as $name => $score) {
+            OwnerRating::query()->create(['bottle_id' => $this->bottle($name)->id, 'rated_on' => '2026-12-01', 'score_100' => $score]);
+        }
+        $profile = $this->actingAs($this->admin)->getJson('/gestion/api/conseils/profil')->json('profile');
+        $this->assertSame('élevée', $profile['confidence']);
+        // Une seule déduction (fumé discret), sans comparaison possible.
+        $a = $this->analyse(['name' => 'Une seule donnée', 'category' => 'whisky', 'axes' => ['fume' => 1]]);
+        $this->assertSame('favorable', $a['dimensions']['affinite']['level']);
+        $this->assertNotSame('Très pertinent', $a['verdict']);
+        $this->assertStringStartsWith('indéterminée', $a['dimensions']['complementarite']);
+    }
 }
