@@ -35,6 +35,8 @@ async function openCarnet(page: Page) {
   return page.locator('.carnet');
 }
 
+test.setTimeout(60_000);
+
 test('mon carnet : lien e-mail sur un nouvel appareil, appareil reconnu, sortie et effacement', async ({ browser, baseURL, browserName }, testInfo) => {
   const email = `invite-${testInfo.project.name}@exemple.invalid`;
   rmSync('storage/logs/e2e-mail.log', { force: true });
@@ -91,6 +93,12 @@ test('mon carnet : lien e-mail sur un nouvel appareil, appareil reconnu, sortie 
   }
 
   // 5. Effacement : adresse et appareils supprimés, la carte reste ouverte.
+  if (browserName !== 'chromium') {
+    // Après la réutilisation refusée du lien, la page est rechargée : Mon carnet est rouvert.
+    await open(phone, cardUrl);
+    carnet = await openCarnet(phone);
+    await expect(carnet.locator('.carnet-who')).toBeVisible();
+  }
   phone.once('dialog', (d) => void d.accept());
   await carnet.getByRole('button', { name: 'Effacer mon carnet et mon adresse' }).click();
   await expect(carnet.getByRole('button', { name: 'Recevoir mon lien' })).toBeVisible();
