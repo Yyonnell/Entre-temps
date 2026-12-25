@@ -11,7 +11,7 @@
     @vite(['resources/css/base.css', 'resources/ts/guest/main.tsx'])
 </head>
 <body>
-    <div id="carte"></div>
+    <div id="carte"@if (config('entretemps.guest.notebook')) data-carnet="1"@endif></div>
     <noscript><p class="notice">La carte nécessite JavaScript.</p></noscript>
 </body>
 </html>

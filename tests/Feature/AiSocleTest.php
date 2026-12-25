@@ -464,7 +464,8 @@ class AiSocleTest extends TestCase
     public function test_restore_purges_ai_queue_and_export_excludes_it(): void
     {
         $this->assertArrayHasKey('ai_tokens', ExportFormat::EXCLUDED);
-        $this->assertSame(['ai_proposals', 'ai_jobs'], ExportFormat::PURGED_ON_RESTORE);
+        $this->assertSame(['ai_proposals', 'ai_jobs'], array_slice(ExportFormat::PURGED_ON_RESTORE, 0, 2));
+        $this->assertNotContains('ai_ledger', ExportFormat::PURGED_ON_RESTORE);
         foreach (ExportFormat::PURGED_ON_RESTORE as $t) {
             $this->assertArrayHasKey($t, ExportFormat::EXCLUDED);
         }

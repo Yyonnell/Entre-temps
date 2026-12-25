@@ -390,6 +390,90 @@ class ExportRestoreTest extends TestCase
         $this->assertSame([], File::allFiles($this->tmp.'/restaure'));
     }
 
+    public function test_notebook_tastings_and_favorites_round_trip_through_a_backup(): void
+    {
+        $bottle = DB::table('bottles')->first();
+        $guestId = DB::table('guests')->insertGetId(['uuid' => (string) Str::uuid7(), 'email' => 'invite@exemple.ch', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('guest_tastings')->insert(['uuid' => (string) Str::uuid7(), 'guest_id' => $guestId, 'bottle_id' => $bottle->id, 'bottle_name' => $bottle->name, 'tasted_on' => '2025-12-20', 'rating' => 4, 'comment' => 'Souvenir de Noël', 'client_key' => (string) Str::uuid(), 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('guest_favorites')->insert(['uuid' => (string) Str::uuid7(), 'guest_id' => $guestId, 'bottle_id' => $bottle->id, 'bottle_name' => $bottle->name, 'created_at' => now(), 'updated_at' => now()]);
+
+        $path = $this->export();
+        $db = $this->trial();
+        $this->restorer($db)->restore($path, self::PASSWORD);
+
+        $this->assertSame('invite@exemple.ch', $db->table('guests')->value('email'));
+        $this->assertSame('Souvenir de Noël', $db->table('guest_tastings')->value('comment'));
+        $this->assertSame((int) $bottle->id, (int) $db->table('guest_favorites')->value('bottle_id'));
+    }
+
+    public function test_profiles_round_trip_and_an_export_without_profiles_leaves_none_attached_to_a_reused_guest_id(): void
+    {
+        $alice = DB::table('guests')->insertGetId(['uuid' => (string) Str::uuid7(), 'email' => 'alice@exemple.ch', 'created_at' => now(), 'updated_at' => now()]);
+        $bob = DB::table('guests')->insertGetId(['uuid' => (string) Str::uuid7(), 'email' => 'bob@exemple.ch', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('guest_profiles')->insert(['guest_id' => $alice, 'enabled' => true, 'corrections' => '{"fruite":5}', 'created_at' => now(), 'updated_at' => now()]);
+
+        // Export moderne : le profil d'Alice revient tel quel, celui de Bob n'existe pas.
+        $path = $this->export();
+        $db = $this->trial();
+        $this->restorer($db)->restore($path, self::PASSWORD);
+        $this->assertSame((int) $alice, (int) $db->table('guest_profiles')->value('guest_id'));
+        $this->assertSame(1, $db->table('guest_profiles')->count());
+
+        // Export du lot 3c (invités, sans profils) restauré sur une base où un profil existe déjà pour l'ID de Bob.
+        $zip = new ZipArchive;
+        $zip->open($path);
+        $zip->setPassword(self::PASSWORD);
+        $manifest = json_decode((string) $zip->getFromName('manifeste.json'), true);
+        unset($manifest['tables']['guest_profiles']);
+        $zip->deleteName('base/guest_profiles.json');
+        $zip->addFromString('manifeste.json', json_encode($manifest));
+        $zip->setEncryptionName('manifeste.json', ZipArchive::EM_AES_256, self::PASSWORD);
+        $zip->close();
+
+        $db = $this->trial();
+        $db->table('guests')->insert(['id' => $bob, 'uuid' => (string) Str::uuid7(), 'email' => 'ancien@exemple.ch', 'created_at' => now(), 'updated_at' => now()]);
+        $db->table('guest_profiles')->insert(['guest_id' => $bob, 'enabled' => true, 'corrections' => '{"boise":1}', 'created_at' => now(), 'updated_at' => now()]);
+        $this->restorer($db)->restore($path, self::PASSWORD);
+
+        $this->assertSame(['alice@exemple.ch', 'bob@exemple.ch'], $db->table('guests')->orderBy('id')->pluck('email')->all());
+        $this->assertSame(0, $db->table('guest_profiles')->count());
+    }
+
+    public function test_an_export_from_before_mon_carnet_still_restores_and_guest_sessions_are_purged(): void
+    {
+        $path = $this->export();
+        // Archive antérieure au lot 3b : ni table guests ni entrée correspondante dans le manifeste.
+        $zip = new ZipArchive;
+        $zip->open($path);
+        $zip->setPassword(self::PASSWORD);
+        $manifest = json_decode((string) $zip->getFromName('manifeste.json'), true);
+        foreach (['guests', 'guest_tastings', 'guest_favorites', 'guest_profiles'] as $table) {
+            unset($manifest['tables'][$table]);
+            $zip->deleteName("base/{$table}.json");
+        }
+        $zip->addFromString('manifeste.json', json_encode($manifest));
+        $zip->setEncryptionName('manifeste.json', ZipArchive::EM_AES_256, self::PASSWORD);
+        $zip->close();
+
+        $db = $this->trial();
+        $guestId = $db->table('guests')->insertGetId(['uuid' => (string) Str::uuid7(), 'email' => 'invite@exemple.ch', 'created_at' => now(), 'updated_at' => now()]);
+        $db->table('guest_sessions')->insert(['session_hash' => str_repeat('a', 64), 'guest_id' => $guestId, 'expires_at' => now()->addDay(), 'created_at' => now(), 'updated_at' => now()]);
+        $db->table('guest_login_links')->insert(['email' => 'invite@exemple.ch', 'token_hash' => str_repeat('b', 64), 'expires_at' => now()->addMinutes(5), 'created_at' => now(), 'updated_at' => now()]);
+        $db->table('guest_profiles')->insert(['guest_id' => $guestId, 'enabled' => true, 'corrections' => '{"fruite":5}', 'created_at' => now(), 'updated_at' => now()]);
+
+        $report = $this->restorer($db)->restore($path, self::PASSWORD);
+
+        // Tables de Mon carnet absentes de l'archive : vidées, rien ne reste rattaché à un invité.
+        foreach (['guests', 'guest_tastings', 'guest_favorites', 'guest_profiles'] as $table) {
+            $this->assertSame(0, $db->table($table)->count(), $table);
+        }
+
+        $this->assertSame([], array_intersect(['guests', 'guest_tastings', 'guest_favorites'], array_column($report['tables'], 'table')));
+        $this->assertGreaterThan(0, $db->table('bottles')->count());
+        $this->assertSame(0, $db->table('guest_sessions')->count());
+        $this->assertSame(0, $db->table('guest_login_links')->count());
+    }
+
     public function test_restore_refuses_a_database_with_content_or_an_older_schema(): void
     {
         $path = $this->export();

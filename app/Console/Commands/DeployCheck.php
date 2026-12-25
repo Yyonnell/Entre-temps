@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Services\GuestIdentity;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -115,6 +116,11 @@ class DeployCheck extends Command
 
         if (config('session.secure') !== true) {
             $this->failures[] = 'SESSION_SECURE_COOKIE doit valoir true';
+        }
+
+        // Mon carnet : le lien personnel ne doit jamais être écrit en clair dans un journal.
+        if (config('entretemps.guest.notebook') && in_array(config('mail.default'), GuestIdentity::NON_DELIVERING_MAILERS, true)) {
+            $this->failures[] = 'GUEST_NOTEBOOK=true exige un envoi d\'e-mail réel (MAIL_MAILER=smtp), jamais log ni array';
         }
 
         if (config('fortify.passkeys.relying_party_id') !== $host) {

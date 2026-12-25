@@ -1,5 +1,6 @@
-import { useDeferredValue, useMemo, useState } from 'react';
-import { EMPTY_PREFS, LEVEL_LABELS, MAIN_AXES, MAX_RESULTS, recommend, type AdvisorPrefs, type Level } from './advisor';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { EMPTY_PREFS, LEVEL_LABELS, MAIN_AXES, MAX_RESULTS, recommend, type AdviceKind, type AdvisorPrefs, type AdvisorProfile, type Level } from './advisor';
+import { isGuestChanged, notebookApi, notebookData, notebookError, type Identity } from './notebook';
 import { photoLoaded } from './photo';
 import { buildSynonyms } from './search';
 import type { Catalog } from './types';
@@ -9,7 +10,30 @@ interface Props {
   prefs: AdvisorPrefs;
   onChange: (prefs: AdvisorPrefs) => void;
   onOpen: (id: string, ids: string[]) => void;
+  /** Mon carnet activé sur cette carte : propose, à la demande, de tenir compte du profil gustatif. */
+  notebook?: {
+    identityRef: string | null;
+    /** Change à chaque sortie ou changement d'invité. */
+    identityEpoch: number;
+    /** Change à chaque activation, désactivation ou correction du profil dans cet onglet. */
+    profileEpoch: number;
+    /** « Me conseiller » affiché. */
+    visible: boolean;
+    onIdentity: (i: Identity) => void;
+    onCarnet: () => void;
+  };
 }
+
+type ProfileUse =
+  | { status: 'off' }
+  | { status: 'loading' }
+  | { status: 'on'; owner: string; at: { identity: number; profile: number }; profile: AdvisorProfile; axes: number }
+  | { status: 'withdrawn' }
+  | { status: 'login' }
+  | { status: 'inactive' }
+  | { status: 'error'; message: string };
+
+const KIND_LABELS: Record<AdviceKind, string> = { tasted: 'Déjà dans votre carnet', close: 'Proche de vos goûts', discovery: 'Découverte' };
 
 function AxisSlider({ id, label, value, onChange }: { id: string; label: string; value: Level | undefined; onChange: (v: Level | undefined) => void }) {
   const text = value ? LEVEL_LABELS[value] : 'Sans préférence';
@@ -36,12 +60,100 @@ function AxisSlider({ id, label, value, onChange }: { id: string; label: string;
 }
 
 /** « Me conseiller » : classement local instantané, actualisé à chaque changement (CDC §3.3). */
-export function Advisor({ catalog, prefs, onChange, onOpen }: Props) {
+export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
   const [refine, setRefine] = useState(false);
+  const [use, setUse] = useState<ProfileUse>({ status: 'off' });
+  // Profil appliqué seulement s'il appartient à l'invité connecté maintenant et que rien n'a changé depuis
+  // sa lecture (sortie puis retour, autre onglet, désactivation ou correction) : sinon conseils sans profil.
+  const active =
+    use.status === 'on' &&
+    notebook &&
+    use.owner === notebook.identityRef &&
+    use.at.identity === notebook.identityEpoch &&
+    use.at.profile === notebook.profileEpoch
+      ? use.profile
+      : null;
   const deferred = useDeferredValue(prefs);
   const synonyms = useMemo(() => buildSynonyms(catalog.synonyms), [catalog.synonyms]);
   const familyLabels = useMemo(() => Object.fromEntries(catalog.families.map((f) => [f.key, f.label])), [catalog.families]);
-  const result = useMemo(() => recommend(catalog.bottles, deferred, catalog.axes, synonyms, familyLabels), [catalog, deferred, synonyms, familyLabels]);
+  const result = useMemo(
+    () => recommend(catalog.bottles, deferred, catalog.axes, synonyms, familyLabels, active),
+    [catalog, deferred, synonyms, familyLabels, active],
+  );
+  const latest = useRef(0);
+  const epochs = useRef({ identity: 0, profile: 0 });
+  const identityEpoch = notebook?.identityEpoch ?? 0;
+  const profileEpochNow = notebook?.profileEpoch ?? 0;
+  // Rappels de la page lus au moment de l'appel (l'objet `notebook` est recréé à chaque rendu).
+  const hooks = useRef(notebook);
+  useEffect(() => {
+    epochs.current = { identity: identityEpoch, profile: profileEpochNow };
+    hooks.current = notebook;
+  }, [identityEpoch, profileEpochNow, notebook]);
+  /**
+   * Charge le profil à la demande de l'invité. Une réponse arrivée après une demande plus récente, un
+   * changement d'invité ou un changement de consentement (activation, correction) n'est jamais appliquée.
+   */
+  const loadProfile = useCallback(async (silent: boolean) => {
+    const notebook = hooks.current;
+    if (!notebook) return;
+    const id = ++latest.current;
+    if (!silent) setUse({ status: 'loading' });
+    // Si l'identité ou le consentement change pendant la lecture (par ex. activation encore en cours),
+    // la réponse est écartée et la lecture recommence ; une demande plus récente l'emporte toujours.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (id !== latest.current) return;
+      const at = { ...epochs.current };
+      const fresh = () => at.identity === epochs.current.identity && at.profile === epochs.current.profile;
+      try {
+        const me = await notebookApi.me();
+        if (id !== latest.current) return;
+        if (me === null || !fresh()) continue;
+        notebook.onIdentity(me);
+        if (!me.identified) {
+          setUse({ status: silent ? 'off' : 'login' });
+          return;
+        }
+        const [p, data] = await Promise.all([notebookData.profile(me.ref), notebookData.load(me.ref)]);
+        if (id !== latest.current) return;
+        if (!fresh()) continue;
+        if (!p.enabled) {
+          // Consentement retiré (ici ou dans un autre onglet) : retour aux conseils sans profil.
+          setUse({ status: silent ? 'withdrawn' : 'inactive' });
+          return;
+        }
+        const axes: AdvisorProfile['axes'] = {};
+        for (const a of p.axes) if (a.effective) axes[a.key] = a.effective as Level;
+        const tasted = new Set(data.tastings.map((t) => t.bottle.id).filter((tid): tid is string => tid !== null));
+        setUse({ status: 'on', owner: me.ref, at, profile: { axes, tasted }, axes: Object.keys(axes).length });
+        return;
+      } catch (e) {
+        if (id !== latest.current) return;
+        if (!fresh()) continue;
+        setUse({ status: 'error', message: notebookError(e) });
+        if (isGuestChanged(e)) notebook.onIdentity({ identified: false });
+        return;
+      }
+    }
+    if (id === latest.current) setUse({ status: 'error', message: 'Réessayez dans un instant.' });
+  }, []);
+  // Après une sortie ou un changement d'invité, le profil n'est jamais réappliqué sans nouvelle demande.
+  const using = use.status === 'on' && use.at.identity === identityEpoch;
+  const visible = notebook?.visible ?? false;
+  const profileEpoch = notebook?.profileEpoch ?? 0;
+  // Profil modifié ou désactivé dans Mon carnet, retour sur « Me conseiller » ou au premier plan : relu.
+  useEffect(() => {
+    // Relecture asynchrone (jamais d'état modifié pendant l'effet lui-même).
+    if (using && visible) void Promise.resolve().then(() => loadProfile(true));
+  }, [using, visible, profileEpoch, loadProfile]);
+  useEffect(() => {
+    if (!using) return;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void loadProfile(true);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [using, loadProfile]);
   const setAxis = (key: string, v: Level | undefined) => {
     const axes = { ...prefs.axes };
     if (v === undefined) delete axes[key];
@@ -98,6 +210,58 @@ export function Advisor({ catalog, prefs, onChange, onOpen }: Props) {
               Réinitialiser
             </button>
           )}
+          {notebook && (
+            <div className="advisor-profile" data-testid="advisor-profile">
+              {active ? (
+                <>
+                  <p>
+                    Votre profil gustatif est pris en compte{use.status === 'on' && use.axes === 0 ? ' (aucune caractéristique retenue pour l’instant)' : ''} ;
+                    un curseur réglé ici l’emporte.
+                  </p>
+                  <button type="button" className="btn" onClick={() => {
+                      latest.current++; // une relecture encore en cours ne doit pas réactiver le profil
+                      setUse({ status: 'off' });
+                    }}>
+                    Ne plus tenir compte de mon profil
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="btn" disabled={use.status === 'loading'} onClick={() => void loadProfile(false)}>
+                    Tenir compte de mon profil gustatif
+                  </button>
+                  {use.status === 'login' && (
+                    <p className="muted" role="status">
+                      Ouvrez d’abord{' '}
+                      <button type="button" className="link-button" onClick={notebook.onCarnet}>
+                        Mon carnet
+                      </button>{' '}
+                      sur cet appareil.
+                    </p>
+                  )}
+                  {use.status === 'withdrawn' && (
+                    <p className="muted" role="status">
+                      Votre profil gustatif n’est plus activé : les suggestions ne s’en servent plus.
+                    </p>
+                  )}
+                  {use.status === 'inactive' && (
+                    <p className="muted" role="status">
+                      Votre profil gustatif n’est pas activé : vous pouvez l’activer dans{' '}
+                      <button type="button" className="link-button" onClick={notebook.onCarnet}>
+                        Mon carnet
+                      </button>
+                      .
+                    </p>
+                  )}
+                  {use.status === 'error' && (
+                    <p className="muted" role="alert">
+                      {use.message}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
           <p className="muted advisor-hint">
             Les curseurs indiquent une intensité souhaitée, pas une note de qualité. Le texte comprend les saveurs, origines et noms de la carte, et les
             exclusions comme « sans tourbe ».
@@ -145,6 +309,11 @@ export function Advisor({ catalog, prefs, onChange, onOpen }: Props) {
                       <span className="muted">{[r.bottle.category, r.bottle.country].filter(Boolean).join(' · ')}</span>
                     </span>
                   </button>
+                  {r.kind && (
+                    <p className={`advisor-kind advisor-kind-${r.kind}`} data-testid="advisor-kind">
+                      {KIND_LABELS[r.kind]}
+                    </p>
+                  )}
                   {r.bottle.character && <p className="advisor-character">{r.bottle.character}</p>}
                   {r.matches.length > 0 && <p className="advisor-why">Pourquoi : {r.matches.join(', ')}.</p>}
                   {r.compromises.length > 0 && <p className="advisor-tradeoff">Compromis : {r.compromises.join(' ; ')}.</p>}

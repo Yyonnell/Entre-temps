@@ -51,7 +51,7 @@ interface Props {
   families: RefItem[];
   onNavigate: (id: string) => void;
   onClose: () => void;
-  /** Gestion seulement : sections privées ajoutées en bas de la même fiche. Jamais utilisé par la carte. */
+  /** Sections ajoutées en bas de la fiche : données privées de Lionel (gestion) ou zone Mon carnet de l'invité (carte). */
   extra?: ReactNode;
   /** Comparateur (1b-C) : « Comparer » ou « Retour à la comparaison ». */
   compare?: { label: string; onClick: () => void };

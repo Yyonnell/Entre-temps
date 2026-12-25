@@ -11,6 +11,25 @@ return [
     // Seuls les tests de bout en bout relèvent cette limite ; ne pas la modifier ailleurs.
     'card_session_per_minute' => (int) env('CARD_SESSION_PER_MINUTE', 20),
 
+    // Identité invitée pour Mon carnet (lot 3b, décision 0020). Distincte de l'accès à la carte.
+    'guest' => [
+        // Interface « Mon carnet » visible côté invités : désactivée tant que le carnet (3c) n'est pas livré.
+        'notebook' => (bool) env('GUEST_NOTEBOOK', false),
+        // Validité du lien personnel envoyé par e-mail, en minutes (usage unique) : 15 au plus.
+        'link_minutes' => min(15, max(5, (int) env('GUEST_LINK_MINUTES', 15))),
+        // Durée glissante d'une identification sur un appareil, en jours.
+        'session_days' => max(1, (int) env('GUEST_SESSION_DAYS', 180)),
+        // Liens envoyés au plus par adresse e-mail sur 15 minutes.
+        'links_per_email' => max(1, (int) env('GUEST_LINKS_PER_EMAIL', 3)),
+        // Demandes de lien par minute et par adresse IP (seuls les tests relèvent cette limite).
+        'links_per_minute' => (int) env('GUEST_LINKS_PER_MINUTE', 5),
+        // Ouvertures de lien et connexions par appareil, par minute et par adresse IP (seuls les e2e la relèvent).
+        'logins_per_minute' => (int) env('GUEST_LOGINS_PER_MINUTE', 10),
+        // Clés d'accès au plus par invité.
+        'max_passkeys' => 5,
+        'cookie' => 'et_carnet',
+    ],
+
     // Import groupé ETIF (lot 1c) : plafonds de l'archive et durée d'annulation (décision de Lionel : 90 jours).
     'import_max_files' => (int) env('IMPORT_MAX_FILES', 2000),
     'import_max_bytes' => (int) env('IMPORT_MAX_BYTES', 600 * 1024 * 1024),

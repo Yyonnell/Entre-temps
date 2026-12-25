@@ -11,3 +11,4 @@ Artisan::command('inspire', function () {
 // Maintenance quotidienne. Sur l'hébergement web, déclenchée aussi par le WebCron
 // (CronProbeController), au plus une fois par 24 h.
 Schedule::command('audit:prune')->daily();
+Schedule::command('carnet:purge')->daily();

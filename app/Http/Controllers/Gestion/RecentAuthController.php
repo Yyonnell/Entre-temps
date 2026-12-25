@@ -33,7 +33,7 @@ class RecentAuthController extends Controller
         $retour = (string) $request->query('retour', '');
         if (in_array($retour, self::RETURN_PAGES, true)) {
             $request->session()->put('url.intended', url('/gestion/'.$retour));
-        } elseif (preg_match('#^/gestion/(collection|plus|acces|securite|imports|sauvegarde|ia|conseils)(/[A-Za-z0-9-]*)?$#', $retour)) {
+        } elseif (preg_match('#^/gestion/(collection|plus|acces|securite|imports|sauvegarde|ia|conseils|invites|avis)(/[A-Za-z0-9-]*)?$#', $retour)) {
             $request->session()->put('url.intended', url($retour));
         }
 

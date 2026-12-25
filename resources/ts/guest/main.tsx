@@ -2,7 +2,10 @@ import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'r
 import { createRoot } from 'react-dom/client';
 import logo from '../../images/marque/logo-horizontal-C.svg';
 import { HttpError, requestJson } from '../shared/http';
-import { extractAccessToken } from './access';
+import { extractAccessToken, extractNotebookToken } from './access';
+import { Carnet } from './Carnet';
+import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
+import { NotebookZone } from './NotebookZone';
 import { Advisor } from './Advisor';
 import { EMPTY_PREFS, type AdvisorPrefs } from './advisor';
 import { CardView } from './CardView';
@@ -23,11 +26,27 @@ type State =
 /** Revalidation périodique tant que la carte est au premier plan. */
 const REFRESH_MS = 10 * 60 * 1000;
 
+/** Mon carnet (lot 3b) : visible seulement si l'administration l'a activé (GUEST_NOTEBOOK). */
+const NOTEBOOK_ENABLED = document.getElementById('carte')?.dataset.carnet === '1';
+
+/** Résultat de l'ouverture d'un lien Mon carnet présent dans l'URL, lu une fois par l'application. */
+let notebookLink: { identity: Identity } | 'invalid' | null = null;
+
 async function openSessionFromFragment(): Promise<void> {
   const token = extractAccessToken(window.location.hash);
+  const notebookToken = NOTEBOOK_ENABLED ? extractNotebookToken(window.location.hash) : null;
   if (window.location.hash) {
     // Le jeton disparaît de la barre d'adresse et de l'historique.
     history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
+  if (notebookToken) {
+    // Indépendant de l'accès à la carte : le carnet peut être reconnu sur un nouvel appareil
+    // avant que la carte n'y soit ouverte avec son propre lien.
+    try {
+      notebookLink = { identity: await notebookApi.consume(notebookToken) };
+    } catch {
+      notebookLink = 'invalid';
+    }
   }
   if (token) {
     await requestJson('POST', '/api/card/session', { token });
@@ -112,7 +131,31 @@ function App() {
   const [recentVersion, setRecentVersion] = useState(0);
   const [selection, setSelection] = useState<string[]>(loadSelection);
   const [selecting, setSelecting] = useState(false);
-  const [tab, setTab] = useState<'carte' | 'conseil'>('carte');
+  const [tab, setTab] = useState<'carte' | 'conseil' | 'carnet'>('carte');
+  const [identity, setIdentityState] = useState<Identity | null>(null);
+  // Changement d'invité (sortie, autre carnet ouvert ailleurs) : brouillons et vues du carnet sont recréés.
+  const [carnetEpoch, setCarnetEpoch] = useState(0);
+  // Profil gustatif activé, désactivé ou corrigé : « Me conseiller » relit le profil avant de s'en servir.
+  const [profileEpoch, setProfileEpoch] = useState(0);
+  const bumpProfile = useCallback(() => setProfileEpoch((e) => e + 1), []);
+  const identityRef = useRef<Identity | null>(null);
+  const setIdentity = useCallback((next: Identity | null) => {
+    const before = identityRef.current?.identified ? identityRef.current.ref : null;
+    const after = next?.identified ? next.ref : null;
+    identityRef.current = next;
+    if (before && before !== after) setCarnetEpoch((e) => e + 1);
+    setIdentityState(next);
+  }, []);
+  const refreshIdentity = useCallback(() => {
+    notebookApi
+      .me()
+      .then((me) => me && setIdentity(me))
+      .catch(() => undefined);
+  }, [setIdentity]);
+  // Données rattachées à l'adresse (masquée) qui les a chargées : jamais affichées à un autre invité de l'appareil.
+  const [carnet, setCarnetState] = useState<{ owner: string; data: NotebookData } | null>(null);
+  const [carnetMounted, setCarnetMounted] = useState(false);
+  const [linkOutcome, setLinkOutcome] = useState<'ok' | 'invalid' | null>(null);
   const [advice, setAdvice] = useState<AdvisorPrefs>(EMPTY_PREFS);
   /** Monté à la première ouverture seulement (aucune image chargée tant qu'on reste sur la carte). */
   const [advisorMounted, setAdvisorMounted] = useState(false);
@@ -136,6 +179,9 @@ function App() {
       if (result.kind === 'unauthorized') {
         // Accès expiré ou révoqué : plus aucune donnée de la carte en mémoire ni sur l'appareil.
         clearDeviceData();
+        setIdentity(null);
+        setCarnetMounted(false);
+        setTab('carte');
         clearSelection();
         setSelection([]);
         setSelecting(false);
@@ -175,22 +221,55 @@ function App() {
         setNotice('Cette référence n’est plus à la carte.');
       }
     },
-    [markRecent],
+    [markRecent, setIdentity],
   );
 
   useEffect(() => {
     let alive = true;
-    void fetchCatalog(true).then((r) => alive && apply(r, true));
+    void fetchCatalog(true).then((r) => {
+      if (!alive) return;
+      apply(r, true);
+      const link = notebookLink;
+      notebookLink = null;
+      if (link === 'invalid') setLinkOutcome('invalid');
+      else if (link) {
+        setLinkOutcome('ok');
+        setIdentity(link.identity);
+        if (r.kind === 'ready') {
+          setCarnetMounted(true);
+          setTab('carnet');
+        }
+      }
+    });
     return () => {
       alive = false;
     };
-  }, [apply]);
+  }, [apply, setIdentity]);
+
+  // Mon carnet : chargé dès que l'invité est identifié, oublié dès qu'il ne l'est plus (rien sur l'appareil).
+  const owner = identity?.identified ? identity.ref : null;
+  const carnetData = owner && carnet?.owner === owner ? carnet.data : null;
+  const setCarnet = useCallback((data: NotebookData) => owner && setCarnetState({ owner, data }), [owner]);
+  useEffect(() => {
+    if (!NOTEBOOK_ENABLED || !owner) return;
+    let alive = true;
+    notebookData
+      .load(owner)
+      .then((data) => alive && setCarnetState({ owner, data }))
+      .catch(() => alive && refreshIdentity());
+    return () => {
+      alive = false;
+    };
+  }, [owner, refreshIdentity]);
 
   // Revalidation au retour au premier plan et à intervalle régulier (collection, révocation, réglages).
   useEffect(() => {
     if (!ready) return;
     const refresh = () => {
-      if (document.visibilityState === 'visible') void fetchCatalog(false).then((r) => apply(r, false));
+      if (document.visibilityState !== 'visible') return;
+      void fetchCatalog(false).then((r) => apply(r, false));
+      // Mon carnet : l'identité a pu changer dans un autre onglet pendant l'absence.
+      if (NOTEBOOK_ENABLED && identityRef.current !== null) refreshIdentity();
     };
     document.addEventListener('visibilitychange', refresh);
     const timer = window.setInterval(refresh, REFRESH_MS);
@@ -198,7 +277,7 @@ function App() {
       document.removeEventListener('visibilitychange', refresh);
       window.clearInterval(timer);
     };
-  }, [ready, apply]);
+  }, [ready, apply, refreshIdentity]);
 
   const bottles = state.kind === 'ready' ? state.catalog.bottles : EMPTY;
   const byId = useMemo(() => new Map(bottles.map((b) => [b.id, b])), [bottles]);
@@ -322,7 +401,14 @@ function App() {
         {state.kind === 'denied' && (
           <div className="notice" role="alert">
             <h1>Accès à la carte</h1>
-            <p>Ce lien n’est pas ou plus valable. Demandez un nouveau lien ou le QR code à votre hôte.</p>
+            {linkOutcome === 'ok' ? (
+              <p>
+                Votre carnet est reconnu sur cet appareil. Ouvrez maintenant la carte avec le lien ou le QR code de votre hôte pour le
+                retrouver.
+              </p>
+            ) : (
+              <p>Ce lien n’est pas ou plus valable. Demandez un nouveau lien ou le QR code à votre hôte.</p>
+            )}
           </div>
         )}
         {state.kind === 'expired' && (
@@ -353,7 +439,25 @@ function App() {
               >
                 Me conseiller
               </button>
+              {NOTEBOOK_ENABLED && (
+                <button
+                  type="button"
+                  aria-pressed={tab === 'carnet'}
+                  onClick={() => {
+                    setSelecting(false);
+                    setCarnetMounted(true);
+                    setTab('carnet');
+                  }}
+                >
+                  Mon carnet
+                </button>
+              )}
             </nav>
+            {linkOutcome === 'invalid' && (
+              <p className="notice" role="alert">
+                Ce lien Mon carnet n’est plus valable (déjà utilisé ou expiré). Demandez-en un nouveau dans Mon carnet.
+              </p>
+            )}
             {/* Les deux vues restent montées : recherche, filtres et préférences sont conservés au retour. */}
             <div hidden={tab !== 'carte'}>
               <CardView
@@ -365,7 +469,42 @@ function App() {
             </div>
             {advisorMounted && (
               <div hidden={tab !== 'conseil'}>
-                <Advisor catalog={state.catalog} prefs={advice} onChange={setAdvice} onOpen={openFiche} />
+                <Advisor
+                  catalog={state.catalog}
+                  prefs={advice}
+                  onChange={setAdvice}
+                  onOpen={openFiche}
+                  notebook={
+                    NOTEBOOK_ENABLED
+                      ? {
+                          identityRef: identity?.identified ? identity.ref : null,
+                          identityEpoch: carnetEpoch,
+                          profileEpoch,
+                          visible: tab === 'conseil',
+                          onIdentity: setIdentity,
+                          onCarnet: () => {
+                            setCarnetMounted(true);
+                            setTab('carnet');
+                          },
+                        }
+                      : undefined
+                  }
+                />
+              </div>
+            )}
+            {NOTEBOOK_ENABLED && carnetMounted && (
+              <div hidden={tab !== 'carnet'}>
+                <Carnet
+                  onStale={refreshIdentity}
+                  onProfileChange={bumpProfile}
+                  identity={identity}
+                  onIdentity={setIdentity}
+                  data={carnetData}
+                  onData={setCarnet}
+                  bottles={state.catalog.bottles}
+                  families={state.catalog.families}
+                  onOpen={(id) => openFiche(id, state.catalog.bottles.map((b) => b.id))}
+                />
               </div>
             )}
           </>
@@ -440,6 +579,20 @@ function App() {
           families={state.catalog.families}
           onNavigate={navigate}
           onClose={closeFiche}
+          extra={
+            NOTEBOOK_ENABLED ? (
+              <NotebookZone
+                key={`${open.id}:${carnetEpoch}`}
+                onStale={refreshIdentity}
+                bottle={open}
+                families={state.catalog.families}
+                identity={identity}
+                data={carnetData}
+                onIdentity={setIdentity}
+                onData={setCarnet}
+              />
+            ) : undefined
+          }
           compare={
             ficheFromCompare && comparing
               ? { label: '← Retour à la comparaison', onClick: closeFiche }

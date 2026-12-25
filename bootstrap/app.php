@@ -6,6 +6,8 @@ use App\Http\Middleware\NoStore;
 use App\Http\Middleware\RequireAiToken;
 use App\Http\Middleware\RequireCardSession;
 use App\Http\Middleware\RequireConfirmedTwoFactor;
+use App\Http\Middleware\RequireGuestIdentity;
+use App\Http\Middleware\RequireGuestNotebook;
 use App\Http\Middleware\RequireStrongConfirmation;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SerializeAdminWrites;
@@ -41,9 +43,11 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
         // Valeur aléatoire déjà hachée en base : le chiffrement du cookie de carte est inutile.
-        $middleware->encryptCookies(except: ['et_carte']);
+        $middleware->encryptCookies(except: ['et_carte', 'et_carnet']);
         $middleware->alias([
             'card' => RequireCardSession::class,
+            'guest.identity' => RequireGuestIdentity::class,
+            'guest.notebook' => RequireGuestNotebook::class,
             'two-factor-confirmed' => RequireConfirmedTwoFactor::class,
             'no-store' => NoStore::class,
             'strong.confirm' => RequireStrongConfirmation::class,

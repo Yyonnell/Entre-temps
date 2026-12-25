@@ -3,6 +3,8 @@
 use App\Http\Controllers\Card\CardCatalogController;
 use App\Http\Controllers\Card\CardPageController;
 use App\Http\Controllers\Card\CardSessionController;
+use App\Http\Controllers\Card\GuestIdentityController;
+use App\Http\Controllers\Card\NotebookController;
 use App\Http\Controllers\Gestion\AdminPageController;
 use App\Http\Controllers\Gestion\AdviceController;
 use App\Http\Controllers\Gestion\AiController;
@@ -12,6 +14,8 @@ use App\Http\Controllers\Gestion\Collection\BulkController;
 use App\Http\Controllers\Gestion\Collection\OwnerDataController;
 use App\Http\Controllers\Gestion\Collection\ReferenceController;
 use App\Http\Controllers\Gestion\ExportController;
+use App\Http\Controllers\Gestion\GuestController;
+use App\Http\Controllers\Gestion\GuestReviewController;
 use App\Http\Controllers\Gestion\ImportController;
 use App\Http\Controllers\Gestion\PasskeyController;
 use App\Http\Controllers\Gestion\PurchaseIdeaController;
@@ -32,6 +36,44 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
     Route::middleware('card')->group(function () {
         Route::get('bottles', [CardCatalogController::class, 'index']);
     });
+
+    // Mon carnet : identité invitée (lot 3b, décision 0020), distincte de l'accès à la carte.
+    Route::prefix('moi')->middleware('guest.notebook')->group(function () {
+        // Ouverture du lien reçu par e-mail : possible sans session de carte (nouvel appareil).
+        Route::post('connexion', [GuestIdentityController::class, 'consume'])->middleware('throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-connexion');
+        Route::delete('session', [GuestIdentityController::class, 'logout']);
+
+        Route::middleware('card')->group(function () {
+            Route::get('/', [GuestIdentityController::class, 'show']);
+            Route::post('lien', [GuestIdentityController::class, 'requestLink'])->middleware('throttle:'.config('entretemps.guest.links_per_minute').',1,carnet-lien');
+            Route::post('cles/connexion/options', [GuestIdentityController::class, 'loginOptions'])->middleware('throttle:20,1,carnet-cle-options');
+            Route::post('cles/connexion', [GuestIdentityController::class, 'login'])->middleware('throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-cle');
+
+            Route::middleware('guest.identity')->group(function () {
+                Route::post('cles/options', [GuestIdentityController::class, 'passkeyOptions']);
+                Route::post('cles', [GuestIdentityController::class, 'storePasskey']);
+                // Paramètre nommé « device » : « passkey » est lié par le paquet aux clés de l'administrateur.
+                Route::delete('cles/{device}', [GuestIdentityController::class, 'destroyPasskey'])->whereUuid('device');
+                Route::post('sessions/fermeture', [GuestIdentityController::class, 'closeOthers']);
+                Route::delete('/', [GuestIdentityController::class, 'destroy']);
+
+                // Mon carnet (lot 3c, décision 0021) : dégustations et favoris de l'invité.
+                Route::prefix('carnet')->middleware('serialize.writes')->group(function () {
+                    Route::get('/', [NotebookController::class, 'index']);
+                    // Profil gustatif facultatif (lot 3d, décision 0022).
+                    Route::get('profil', [NotebookController::class, 'profile']);
+                    Route::put('profil', [NotebookController::class, 'updateProfile'])->middleware('throttle:60,1,carnet-ecritures');
+                    Route::get('export', [NotebookController::class, 'export']);
+                    Route::post('degustations', [NotebookController::class, 'store'])->middleware('throttle:60,1,carnet-ecritures');
+                    Route::put('degustations/{tasting}', [NotebookController::class, 'update'])->whereUuid('tasting');
+                    Route::delete('degustations/{tasting}', [NotebookController::class, 'destroy'])->whereUuid('tasting');
+                    Route::put('favoris/{bottle}', [NotebookController::class, 'favorite'])->whereUuid('bottle');
+                    Route::delete('favoris/{bottle}', [NotebookController::class, 'unfavorite'])->whereUuid('bottle');
+                    Route::delete('favoris-enregistres/{favorite}', [NotebookController::class, 'destroyFavorite'])->whereUuid('favorite');
+                });
+            });
+        });
+    });
 });
 
 Route::get('media/{media}', [MediaController::class, 'show'])->name('media.show');
@@ -43,7 +85,7 @@ require __DIR__.'/gestion-auth.php';
 
 Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(function () {
     Route::get('/{page?}', AdminPageController::class)
-        ->where('page', 'acces|collection|plus|securite|imports|sauvegarde|ia|conseils')
+        ->where('page', 'acces|collection|plus|securite|imports|sauvegarde|ia|conseils|invites|avis')
         ->middleware('no-store')
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
@@ -116,6 +158,15 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('analyse', [RestoreController::class, 'analyse'])->middleware('throttle:10,1,restauration-controle');
             Route::post('/', [RestoreController::class, 'apply'])->middleware(['strong.confirm', 'throttle:5,1,restauration-application']);
         });
+
+        // Invités Mon carnet (lot 3b) : liste et effacement sous confirmation récente.
+        Route::prefix('invites')->group(function () {
+            Route::get('/', [GuestController::class, 'index']);
+            Route::delete('{guest}', [GuestController::class, 'destroy'])->whereUuid('guest')->middleware('password.confirm');
+        });
+
+        // Avis invités (lot 3e, CDC §5) : lecture seule des carnets et des profils activés.
+        Route::get('avis', [GuestReviewController::class, 'index']);
 
         // Conseils d'achat (lot 4, socle local, décision 0019) : lecture et analyse, sans écriture.
         Route::prefix('conseils')->group(function () {
