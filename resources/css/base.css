@@ -494,6 +494,15 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 }
 .field input[type="file"] { max-width: 100%; min-width: 0; }
 
+/* Conseils d'achat (lot 4, administrateur). */
+.advice-profile, .advice fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin: 0 0 14px; }
+.advice-profile { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0 12px; }
+.advice-profile legend { grid-column: 1 / -1; }
+.advice-profile select { min-height: 40px; }
+.advice-families { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.advice-axes details { display: inline-block; margin-left: 6px; }
+.advice-result { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+
 /* Me conseiller (lot 3) : préférences compactes au-dessus des résultats sur mobile, côte à côte sur ordinateur. */
 .guest-nav { display: flex; gap: 8px; margin: 0 0 14px; }
 .guest-nav button { flex: 1; min-height: 44px; border-radius: 999px; border: 1px solid #554f55; background: transparent; color: inherit; font: inherit; }

@@ -4,6 +4,7 @@ use App\Http\Controllers\Card\CardCatalogController;
 use App\Http\Controllers\Card\CardPageController;
 use App\Http\Controllers\Card\CardSessionController;
 use App\Http\Controllers\Gestion\AdminPageController;
+use App\Http\Controllers\Gestion\AdviceController;
 use App\Http\Controllers\Gestion\AiController;
 use App\Http\Controllers\Gestion\CardLinkController;
 use App\Http\Controllers\Gestion\Collection\BottleController;
@@ -41,7 +42,7 @@ require __DIR__.'/gestion-auth.php';
 
 Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(function () {
     Route::get('/{page?}', AdminPageController::class)
-        ->where('page', 'acces|collection|plus|securite|imports|sauvegarde|ia')
+        ->where('page', 'acces|collection|plus|securite|imports|sauvegarde|ia|conseils')
         ->middleware('no-store')
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
@@ -113,6 +114,12 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('televersement', [RestoreController::class, 'upload']);
             Route::post('analyse', [RestoreController::class, 'analyse'])->middleware('throttle:10,1,restauration-controle');
             Route::post('/', [RestoreController::class, 'apply'])->middleware(['strong.confirm', 'throttle:5,1,restauration-application']);
+        });
+
+        // Conseils d'achat (lot 4, socle local, décision 0019) : lecture et analyse, sans écriture.
+        Route::prefix('conseils')->group(function () {
+            Route::get('profil', [AdviceController::class, 'profile']);
+            Route::post('analyse', [AdviceController::class, 'analyse'])->middleware('throttle:30,1');
         });
 
         // Saisie assistée (lot 2a, décision 0017) : réglages, coûts et jeton sous confirmation récente.
