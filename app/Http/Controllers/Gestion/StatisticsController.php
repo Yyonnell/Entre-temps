@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Gestion;
 use App\Advice\TasteProfile;
 use App\Http\Controllers\Controller;
 use App\Models\Bottle;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 
@@ -18,28 +19,40 @@ class StatisticsController extends Controller
     /** Achats listés au plus dans l'historique. */
     private const HISTORY_LIMIT = 300;
 
+    /**
+     * Les brouillons de simulation IA (données fictives) sont exclus de tous les chiffres réels,
+     * comme dans le profil gustatif ; ils sont seulement comptés à part. Les vrais brouillons restent comptés.
+     */
+    private static function real(Builder $q, string $table = 'bottles'): Builder
+    {
+        return $q->where(fn ($w) => $w->whereNull($table.'.draft_source')->orWhere($table.'.draft_source', '<>', Bottle::DRAFT_SIMULATION));
+    }
+
     public function index(): JsonResponse
     {
         $available = Bottle::STATUS_AVAILABLE;
 
-        $counts = DB::table('bottles')->selectRaw(
+        $counts = self::real(DB::table('bottles'))->selectRaw(
             'SUM(status = ?) AS active, SUM(status <> ?) AS finished, SUM(status = ? AND published_at IS NOT NULL) AS published, SUM(status = ? AND published_at IS NULL) AS drafts',
             [$available, $available, $available, $available],
         )->first();
 
-        $byCategory = DB::table('bottles')->join('categories', 'categories.id', '=', 'bottles.category_id')
+        $byCategory = self::real(DB::table('bottles'))->join('categories', 'categories.id', '=', 'bottles.category_id')
             ->selectRaw('categories.name AS name, SUM(bottles.status = ?) AS active, SUM(bottles.status <> ?) AS finished', [$available, $available])
             ->groupBy('categories.id', 'categories.name', 'categories.sort_order')->orderBy('categories.sort_order')->orderBy('categories.name')->get()
             ->map(fn ($r) => ['name' => $r->name, 'active' => (int) $r->active, 'finished' => (int) $r->finished])->all();
 
-        $byCountry = DB::table('bottles')->where('status', $available)
-            ->selectRaw("COALESCE(NULLIF(TRIM(country), ''), '') AS country, COUNT(*) AS n")->groupBy('country')->orderByDesc('n')->orderBy('country')->get()
-            ->map(fn ($r) => ['country' => $r->country === '' ? null : $r->country, 'count' => (int) $r->n])->all();
+        // Groupement sur l'expression normalisée : null, vide et espaces forment une seule ligne « Non renseignée ».
+        $byCountry = self::real(DB::table('bottles'))->where('status', $available)
+            ->selectRaw("COALESCE(NULLIF(TRIM(country), ''), '') AS origin, COUNT(*) AS n")->groupBy('origin')
+            ->orderByDesc('n')->orderBy('origin')->get()
+            ->map(fn ($r) => ['country' => $r->origin === '' ? null : $r->origin, 'count' => (int) $r->n])->all();
 
         return response()->json([
             'references' => [
                 'active' => (int) $counts->active, 'finished' => (int) $counts->finished,
                 'published' => (int) $counts->published, 'drafts' => (int) $counts->drafts,
+                'simulations' => Bottle::query()->where('draft_source', Bottle::DRAFT_SIMULATION)->count(),
             ],
             'byCategory' => $byCategory,
             'byCountry' => $byCountry,
@@ -53,15 +66,16 @@ class StatisticsController extends Controller
     /** @return array<string, mixed> */
     private function purchases(): array
     {
-        $priced = fn (bool $activeOnly) => DB::table('acquisitions')->join('bottles', 'bottles.id', '=', 'acquisitions.bottle_id')
+        $acq = fn () => self::real(DB::table('acquisitions')->join('bottles', 'bottles.id', '=', 'acquisitions.bottle_id'));
+        $priced = fn (bool $activeOnly) => $acq()
             ->whereNotNull('acquisitions.price_chf')->when($activeOnly, fn ($q) => $q->where('bottles.status', Bottle::STATUS_AVAILABLE));
 
-        $byYear = DB::table('acquisitions')->whereNotNull('acquired_on')
-            ->selectRaw('YEAR(acquired_on) AS year, COUNT(*) AS n, SUM(price_chf) AS total, SUM(price_chf IS NULL) AS unpriced')
-            ->groupByRaw('YEAR(acquired_on)')->orderByDesc('year')->get()
+        $byYear = $acq()->whereNotNull('acquisitions.acquired_on')
+            ->selectRaw('YEAR(acquisitions.acquired_on) AS year, COUNT(*) AS n, SUM(acquisitions.price_chf) AS total, SUM(acquisitions.price_chf IS NULL) AS unpriced')
+            ->groupByRaw('YEAR(acquisitions.acquired_on)')->orderByDesc('year')->get()
             ->map(fn ($r) => ['year' => (int) $r->year, 'count' => (int) $r->n, 'totalChf' => $r->total === null ? null : round((float) $r->total, 2), 'unpriced' => (int) $r->unpriced])->all();
 
-        $history = DB::table('acquisitions')->join('bottles', 'bottles.id', '=', 'acquisitions.bottle_id')
+        $history = $acq()
             ->select('bottles.uuid', 'bottles.name', 'bottles.status', 'acquisitions.acquired_on', 'acquisitions.price_chf', 'acquisitions.supplier')
             ->orderByRaw('acquisitions.acquired_on IS NULL')->orderByDesc('acquisitions.acquired_on')->orderByDesc('acquisitions.id')
             ->limit(self::HISTORY_LIMIT)->get()
@@ -77,10 +91,10 @@ class StatisticsController extends Controller
             // Somme des prix d'achat saisis : ni une estimation, ni une valeur de marché.
             'activeTotalChf' => round((float) $activeTotal, 2),
             'activePricedBottles' => (int) $priced(true)->distinct()->count('acquisitions.bottle_id'),
-            'activeUnpricedBottles' => Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)
-                ->whereDoesntHave('acquisitions', fn ($q) => $q->whereNotNull('price_chf'))->count(),
+            'activeUnpricedBottles' => self::real(Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->toBase())
+                ->whereNotExists(fn ($q) => $q->from('acquisitions')->whereColumn('acquisitions.bottle_id', 'bottles.id')->whereNotNull('acquisitions.price_chf'))->count(),
             'allTotalChf' => round((float) $allTotal, 2),
-            'count' => DB::table('acquisitions')->count(),
+            'count' => $acq()->count(),
             'byYear' => $byYear,
             'history' => $history,
             'historyLimit' => self::HISTORY_LIMIT,
@@ -90,17 +104,18 @@ class StatisticsController extends Controller
     /** @return array<string, mixed> dernière évaluation de chaque référence, favoris et intentions de rachat. */
     private function ratings(): array
     {
-        $latest = DB::table('owner_ratings as r')
+        $latest = self::real(DB::table('owner_ratings as r')->join('bottles', 'bottles.id', '=', 'r.bottle_id'))
             ->whereRaw('r.id = (SELECT r2.id FROM owner_ratings r2 WHERE r2.bottle_id = r.bottle_id ORDER BY r2.rated_on DESC, r2.id DESC LIMIT 1)')
             ->whereNotNull('r.score_100')->pluck('r.score_100');
-        $notes = DB::table('owner_bottle_notes')->selectRaw("SUM(favorite) AS favorites, SUM(repurchase_intent = 'yes') AS yes, SUM(repurchase_intent = 'maybe') AS maybe")->first();
+        $notes = self::real(DB::table('owner_bottle_notes as n')->join('bottles', 'bottles.id', '=', 'n.bottle_id'))
+            ->selectRaw("SUM(n.favorite) AS favorites, SUM(n.repurchase_intent = 'yes') AS yes, SUM(n.repurchase_intent = 'maybe') AS maybe")->first();
         $buckets = ['90 et plus' => 0, '80 à 89' => 0, '70 à 79' => 0, 'moins de 70' => 0];
         foreach ($latest as $s) {
             $buckets[$s >= 90 ? '90 et plus' : ($s >= 80 ? '80 à 89' : ($s >= 70 ? '70 à 79' : 'moins de 70'))]++;
         }
 
         return [
-            'rated' => DB::table('owner_ratings')->distinct()->count('bottle_id'),
+            'rated' => self::real(DB::table('owner_ratings')->join('bottles', 'bottles.id', '=', 'owner_ratings.bottle_id'))->distinct()->count('owner_ratings.bottle_id'),
             'scored' => $latest->count(),
             'mean' => $latest->isEmpty() ? null : round($latest->avg(), 1),
             'buckets' => collect($buckets)->map(fn ($n, $label) => ['label' => $label, 'count' => $n])->values()->all(),
@@ -118,7 +133,8 @@ class StatisticsController extends Controller
      */
     private function toComplete(): array
     {
-        $rows = Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)
+        // Les simulations restent à traiter dans Plus › IA, pas ici.
+        $rows = Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->where(fn ($w) => $w->whereNull('draft_source')->orWhere('draft_source', '<>', Bottle::DRAFT_SIMULATION))
             ->withCount(['media', 'axisValues', 'ownerRatings'])->orderBy('name')->get(['id', 'uuid', 'name', 'published_at', 'description']);
         $checks = [
             'draft' => ['Non publiée', fn (Bottle $b) => $b->published_at === null],

@@ -8,6 +8,7 @@ use App\Models\OwnerBottleNote;
 use App\Models\OwnerRating;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /** Lot 4d (décision 0027) : Plus › Statistiques, tableau de bord privé en lecture seule. */
@@ -91,6 +92,42 @@ class StatisticsTest extends TestCase
         $this->assertNull(collect($s['toComplete']['items'])->firstWhere('name', 'Sierra de Niebla'));
         $this->assertNotContains('rating', collect($s['toComplete']['items'])->firstWhere('name', 'Kumo Harmony')['missing'] ?? []);
         $this->assertSame($active - 1, $s['toComplete']['counts']['rating']);
+    }
+
+    public function test_ai_simulations_never_inflate_the_real_figures_but_true_drafts_count(): void
+    {
+        $before = $this->actingAs($this->makeAdmin())->getJson(self::URL)->assertOk()->json();
+        $base = Bottle::query()->where('name', 'Kumo Harmony')->firstOrFail();
+
+        // Une vraie référence non publiée (brouillon manuel) et une simulation IA, même pays « vide » écrit différemment.
+        $make = fn (string $name, ?string $source, ?string $country) => tap($base->replicate(['uuid']), function (Bottle $b) use ($name, $source, $country) {
+            $b->forceFill(['uuid' => (string) Str::uuid7(), 'name' => $name,
+                'published_at' => null, 'draft_source' => $source, 'country' => $country])->saveQuietly();
+        });
+        $draft = $make('Brouillon manuel', null, '  ');
+        $sim = $make('Simulation IA', Bottle::DRAFT_SIMULATION, 'Pays fictif');
+        $make('Sans origine', null, null);
+        Acquisition::query()->create(['bottle_id' => $sim->id, 'price_chf' => 999, 'acquired_on' => '2026-01-01']);
+        OwnerRating::query()->create(['bottle_id' => $sim->id, 'rated_on' => '2026-01-01', 'score_100' => 10]);
+        OwnerBottleNote::query()->create(['bottle_id' => $sim->id, 'favorite' => true, 'repurchase_intent' => 'yes']);
+        Acquisition::query()->create(['bottle_id' => $draft->id, 'price_chf' => 50, 'acquired_on' => '2026-02-01']);
+
+        $s = $this->getJson(self::URL)->assertOk()->json();
+        $this->assertSame($before['references']['active'] + 2, $s['references']['active']);
+        $this->assertSame($before['references']['drafts'] + 2, $s['references']['drafts']);
+        $this->assertSame(1, $s['references']['simulations']);
+        $this->assertSame($s['references']['active'], array_sum(array_column($s['byCategory'], 'active')));
+        $this->assertNotContains('Pays fictif', array_column($s['byCountry'], 'country'));
+        $this->assertCount(1, array_filter($s['byCountry'], fn ($r) => $r['country'] === null));
+        $this->assertSame($s['references']['active'], array_sum(array_column($s['byCountry'], 'count')));
+        $this->assertEquals(50, $s['purchases']['activeTotalChf']);
+        $this->assertSame(1, $s['purchases']['count']);
+        $this->assertSame(['Brouillon manuel'], array_column(array_column($s['purchases']['history'], 'bottle'), 'name'));
+        $this->assertSame(0, $s['ratings']['rated']);
+        $this->assertSame(0, $s['ratings']['favorites']);
+        $names = array_column($s['toComplete']['items'], 'name');
+        $this->assertContains('Brouillon manuel', $names);
+        $this->assertNotContains('Simulation IA', $names);
     }
 
     public function test_nothing_from_the_dashboard_reaches_the_card(): void

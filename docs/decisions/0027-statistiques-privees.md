@@ -44,3 +44,13 @@ invité refuse la route et les libellés de la page.
   - fiches à compléter ;
   - rien sur la carte.
 - Playwright `statistiques.spec.ts` (3 navigateurs) : page, mentions, ouverture d'une fiche à compléter, pas de débordement horizontal.
+
+## Revue 1/2 (ChatGPT)
+
+- Les brouillons de simulation IA (`draft_source=simulation`, données fictives) sont exclus de tous les chiffres
+  (références, catégories, origines, achats, notes, fiches à compléter), comme dans le profil gustatif. Ils sont
+  seulement comptés à part (« simulation(s) IA non comptée(s), à traiter dans Plus › IA »). Les vrais brouillons
+  restent comptés.
+- Origines groupées sur l'expression normalisée : null, vide et espaces donnent une seule ligne « Non renseignée ».
+- Test `StatisticsTest` : une simulation avec achat, note et favori, et un vrai brouillon ; les chiffres réels ne
+  sont pas gonflés.

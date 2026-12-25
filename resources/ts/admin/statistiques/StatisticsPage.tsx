@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { requestJson } from '../../shared/http';
 
 interface Stats {
-  references: { active: number; finished: number; published: number; drafts: number };
+  references: { active: number; finished: number; published: number; drafts: number; simulations: number };
   byCategory: { name: string; active: number; finished: number }[];
   byCountry: { country: string | null; count: number }[];
   purchases: {
@@ -73,6 +73,11 @@ export function StatisticsPage() {
           <li>
             <strong>{r.finished}</strong> terminée(s)
           </li>
+          {r.simulations > 0 && (
+            <li>
+              <strong>{r.simulations}</strong> simulation(s) IA non comptée(s), à traiter dans Plus › IA
+            </li>
+          )}
         </ul>
         <table className="stats-table">
           <caption>Par catégorie</caption>
