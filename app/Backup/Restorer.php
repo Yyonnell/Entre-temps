@@ -28,6 +28,7 @@ class Restorer
     public const SUMMARY = [
         'bottles' => 'Bouteilles', 'media' => 'Photos et visuels', 'owner_ratings' => 'Évaluations personnelles',
         'owner_bottle_notes' => 'Notes personnelles', 'acquisitions' => 'Achats', 'import_batches' => 'Dossiers d’import',
+        'purchase_ideas' => 'Liste d’envies',
     ];
 
     /** @return array{created_at: string, complete: bool, tables: list<array{table: string, rows: int, ok: bool}>, files: int, skipped: int, missing: list<string>} */

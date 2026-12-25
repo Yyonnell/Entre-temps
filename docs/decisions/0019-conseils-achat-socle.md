@@ -20,7 +20,7 @@ Date : 25.12.2026. Statut : proposé (revue ChatGPT). Accord de Lionel pour avan
 
 ## Hors périmètre (activation ultérieure, accord de Lionel)
 
-Recherche externe effective (offres, prix livrés en Suisse, disponibilité, sources datées), suggestions de références externes, lecture d'un lien ou d'une capture, conservation de l'analyse et liste d'envies. Elles passeront par le moteur IA du lot 2, verrouillé tant que Lionel n'a pas validé son activation et son coût.
+Recherche externe effective (offres, prix livrés en Suisse, disponibilité, sources datées), suggestions de références externes, lecture d'un lien ou d'une capture. (Conservation de l'analyse et liste d'envies, en local : décision 0024.) Elles passeront par le moteur IA du lot 2, verrouillé tant que Lionel n'a pas validé son activation et son coût.
 
 ## Proposition : découpage de Mon carnet (lot 3, suite) — à arbitrer par Lionel
 

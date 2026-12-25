@@ -18,6 +18,7 @@ use App\Http\Controllers\Gestion\GuestController;
 use App\Http\Controllers\Gestion\GuestReviewController;
 use App\Http\Controllers\Gestion\ImportController;
 use App\Http\Controllers\Gestion\PasskeyController;
+use App\Http\Controllers\Gestion\PurchaseIdeaController;
 use App\Http\Controllers\Gestion\RestoreController;
 use App\Http\Controllers\MediaController;
 use Illuminate\Support\Facades\Route;
@@ -171,6 +172,14 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         Route::prefix('conseils')->group(function () {
             Route::get('profil', [AdviceController::class, 'profile']);
             Route::post('analyse', [AdviceController::class, 'analyse'])->middleware('throttle:30,1');
+            // Liste d'envies et analyses conservées (lot 4b, décision 0024).
+            Route::prefix('envies')->middleware('serialize.writes')->group(function () {
+                Route::get('/', [PurchaseIdeaController::class, 'index']);
+                Route::post('/', [PurchaseIdeaController::class, 'store'])->middleware('throttle:30,1,envies');
+                Route::put('{idea}', [PurchaseIdeaController::class, 'update'])->whereUuid('idea');
+                Route::post('{idea}/analyse', [PurchaseIdeaController::class, 'reanalyse'])->whereUuid('idea')->middleware('throttle:30,1,envies');
+                Route::delete('{idea}', [PurchaseIdeaController::class, 'destroy'])->whereUuid('idea');
+            });
         });
 
         // Saisie assistée (lot 2a, décision 0017) : réglages, coûts et jeton sous confirmation récente.

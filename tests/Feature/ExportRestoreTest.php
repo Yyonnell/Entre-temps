@@ -498,6 +498,51 @@ class ExportRestoreTest extends TestCase
         }
     }
 
+    public function test_wishlist_round_trips_and_an_export_from_before_it_empties_the_current_list(): void
+    {
+        $idea = fn (string $name) => [
+            'uuid' => (string) Str::uuid7(), 'name' => $name, 'criteria' => '{"name":"'.$name.'"}', 'analysis' => '{"verdict":"À voir"}',
+            'analysed_at' => now(), 'status' => 'envie', 'created_at' => now(), 'updated_at' => now(),
+        ];
+        DB::table('purchase_ideas')->insert($idea('Envie gardée'));
+
+        // Aller-retour : la liste revient à l'identique, analyse comprise.
+        $path = $this->export();
+        $db = $this->trial();
+        $report = $this->restorer($db)->restore($path, self::PASSWORD);
+        $this->assertContains(['table' => 'purchase_ideas', 'rows' => 1, 'ok' => true], $report['tables']);
+        $this->assertSame('{"verdict":"À voir"}', $db->table('purchase_ideas')->value('analysis'));
+
+        // Une base qui n'a que des envies n'est pas « neuve ».
+        $db = $this->trial();
+        $db->table('purchase_ideas')->insert($idea('Envie seule'));
+        try {
+            $this->restorer($db)->restore($path, self::PASSWORD);
+            $this->fail('Restauration par-dessus une liste d’envies acceptée.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('purchase_ideas', $e->getMessage());
+        }
+
+        // Archive antérieure au lot 4b (sans la table) remplaçant une collection qui a des envies.
+        $zip = new ZipArchive;
+        $zip->open($path);
+        $zip->setPassword(self::PASSWORD);
+        $manifest = json_decode((string) $zip->getFromName('manifeste.json'), true);
+        unset($manifest['tables']['purchase_ideas']);
+        $zip->deleteName('base/purchase_ideas.json');
+        $zip->addFromString('manifeste.json', json_encode($manifest));
+        $zip->setEncryptionName('manifeste.json', ZipArchive::EM_AES_256, self::PASSWORD);
+        $zip->close();
+
+        $db = $this->trial();
+        $this->restorer($db)->restore($path, self::PASSWORD);
+        $db->table('purchase_ideas')->insert($idea('Envie actuelle'));
+        $preview = collect($this->restorer($db)->analyse($path, self::PASSWORD)['tables'])->firstWhere('table', 'purchase_ideas');
+        $this->assertSame(['table' => 'purchase_ideas', 'label' => 'Liste d’envies', 'current' => 1, 'restored' => 0], $preview);
+        $this->restorer($db)->replace($path, self::PASSWORD);
+        $this->assertSame(0, $db->table('purchase_ideas')->count());
+    }
+
     public function test_an_existing_different_file_is_never_overwritten(): void
     {
         $path = $this->export();

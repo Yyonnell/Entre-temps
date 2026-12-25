@@ -26,6 +26,12 @@ a { color: var(--gold); }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.wishlist { margin-top: 24px; }
+.wishlist-filter, .wishlist-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wishlist-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.wishlist-list li { display: grid; gap: 6px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; overflow-wrap: anywhere; }
+.wishlist-list p { margin: 0; }
+.advice-keep { display: grid; gap: 8px; margin-top: 12px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 16px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); }
 .btn-primary { background: var(--gold); border-color: var(--gold); color: #19181c; font-weight: 600; }

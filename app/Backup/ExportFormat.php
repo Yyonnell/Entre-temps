@@ -26,7 +26,7 @@ final class ExportFormat
         'acquisitions', 'aroma_families', 'audit_log', 'axes', 'bottle_archive_events', 'bottle_aroma_family',
         'bottle_axis_values', 'bottle_tag', 'bottles', 'categories', 'external_ratings', 'field_provenance',
         'field_provenance_source', 'guest_favorites', 'guest_profiles', 'guest_tastings', 'guests', 'import_batches', 'import_changes', 'import_items', 'media', 'owner_bottle_notes',
-        'owner_ratings', 'settings', 'sources', 'tag_synonyms', 'tags',
+        'owner_ratings', 'purchase_ideas', 'settings', 'sources', 'tag_synonyms', 'tags',
     ];
 
     /** Tables jamais exportées : secrets, sessions, files techniques, schéma. */
@@ -55,11 +55,12 @@ final class ExportFormat
 
     /** Tables vidées lors d'une restauration : elles décrivent l'état remplacé. */
     /**
-     * Tables de Mon carnet vidées à la restauration quand l'archive ne les contient pas (export antérieur à leur
-     * création) : aucune ligne restante ne peut se rattacher à un identifiant d'invité réutilisé par l'archive.
+     * Tables facultatives (absentes de REQUIRED_TABLES_V1) vidées à la restauration quand l'archive ne les
+     * contient pas (export antérieur à leur création). Mon carnet : aucune ligne restante ne peut se rattacher à
+     * un identifiant d'invité réutilisé par l'archive. Liste d'envies : remplacer la collection la remplace aussi.
      * Une archive qui les contient les remplace comme les autres tables.
      */
-    public const CLEARED_WHEN_ABSENT = ['guest_profiles', 'guest_favorites', 'guest_tastings', 'guests'];
+    public const CLEARED_WHEN_ABSENT = ['guest_profiles', 'guest_favorites', 'guest_tastings', 'guests', 'purchase_ideas'];
 
     public const PURGED_ON_RESTORE = ['ai_proposals', 'ai_jobs', 'guest_passkeys', 'guest_sessions', 'guest_login_links'];
 
@@ -81,5 +82,5 @@ final class ExportFormat
     public const PLAIN_ENTRY = 'LISEZMOI.txt';
 
     /** Tables dont la présence de lignes rend une base « non vide » (refus de restaurer par-dessus). */
-    public const CONTENT_TABLES = ['bottles', 'media', 'owner_ratings', 'acquisitions', 'import_batches'];
+    public const CONTENT_TABLES = ['bottles', 'media', 'owner_ratings', 'acquisitions', 'import_batches', 'purchase_ideas'];
 }
