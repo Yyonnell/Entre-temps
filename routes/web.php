@@ -20,6 +20,7 @@ use App\Http\Controllers\Gestion\ImportController;
 use App\Http\Controllers\Gestion\PasskeyController;
 use App\Http\Controllers\Gestion\PurchaseIdeaController;
 use App\Http\Controllers\Gestion\RestoreController;
+use App\Http\Controllers\Gestion\StatisticsController;
 use App\Http\Controllers\MediaController;
 use Illuminate\Support\Facades\Route;
 
@@ -82,7 +83,7 @@ require __DIR__.'/gestion-auth.php';
 
 Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(function () {
     Route::get('/{page?}', AdminPageController::class)
-        ->where('page', 'acces|collection|plus|securite|imports|sauvegarde|ia|conseils|invites|avis')
+        ->where('page', 'acces|collection|plus|securite|imports|sauvegarde|ia|conseils|invites|avis|statistiques')
         ->middleware('no-store')
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
@@ -161,6 +162,9 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::get('/', [GuestController::class, 'index']);
             Route::delete('{guest}', [GuestController::class, 'destroy'])->whereUuid('guest')->middleware('password.confirm');
         });
+
+        // Statistiques privées (lot 4d, décision 0027) : lecture seule.
+        Route::get('statistiques', [StatisticsController::class, 'index']);
 
         // Avis invités (lot 3e, CDC §5) : lecture seule des carnets et des profils activés.
         Route::get('avis', [GuestReviewController::class, 'index']);
