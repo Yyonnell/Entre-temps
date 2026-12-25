@@ -58,6 +58,9 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
                 // Mon carnet (lot 3c, décision 0021) : dégustations et favoris de l'invité.
                 Route::prefix('carnet')->middleware('serialize.writes')->group(function () {
                     Route::get('/', [NotebookController::class, 'index']);
+                    // Profil gustatif facultatif (lot 3d, décision 0022).
+                    Route::get('profil', [NotebookController::class, 'profile']);
+                    Route::put('profil', [NotebookController::class, 'updateProfile'])->middleware('throttle:60,1,carnet-ecritures');
                     Route::get('export', [NotebookController::class, 'export']);
                     Route::post('degustations', [NotebookController::class, 'store'])->middleware('throttle:60,1,carnet-ecritures');
                     Route::put('degustations/{tasting}', [NotebookController::class, 'update'])->whereUuid('tasting');

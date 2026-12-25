@@ -171,5 +171,51 @@ export const notebookData = {
   remove: (ref: string, id: string) => requestJson('DELETE', `${carnet}/degustations/${id}`, undefined, scoped(ref)),
   favorite: (ref: string, bottle: string, on: boolean) => requestJson(on ? 'PUT' : 'DELETE', `${carnet}/favoris/${bottle}`, undefined, scoped(ref)),
   removeFavorite: (ref: string, id: string) => requestJson('DELETE', `${carnet}/favoris-enregistres/${id}`, undefined, scoped(ref)),
+  profile: (ref: string) => requestJson<GuestProfile>('GET', `${carnet}/profil`, undefined, scoped(ref)),
+  saveProfile: (ref: string, enabled: boolean, corrections: Record<string, Correction> = {}) =>
+    requestJson<GuestProfile>('PUT', `${carnet}/profil`, { enabled, corrections }, scoped(ref)),
   exportUrl: (ref: string) => `${carnet}/export?ref=${encodeURIComponent(ref)}`,
 };
+
+/** Profil gustatif facultatif (lot 3d) : suggestion déduite de Mon carnet, corrigeable par l'invité. */
+export type Correction = 1 | 2 | 3 | 4 | 5 | 'ignore';
+
+export interface ProfileAxis {
+  key: string;
+  label: string;
+  /** Niveau déduit (1 à 5) ; null si seules des références moins appréciées le renseignent. */
+  suggested: number | null;
+  trend: 'up' | 'down' | null;
+  correction: Correction | null;
+  /** Niveau retenu pour « Me conseiller » (correction, sinon déduction) ; null = non pris en compte. */
+  effective: number | null;
+  confidence: string;
+  liked: string[];
+  disliked: string[];
+}
+
+export interface ProfileFamily {
+  key: string;
+  label: string;
+  count: number;
+  names: string[];
+}
+
+export type GuestProfile =
+  | { enabled: false }
+  | {
+      enabled: true;
+      liked: { name: string; why: string }[];
+      disliked: { name: string; why: string }[];
+      basis: { liked: number; disliked: number; unrated: number };
+      axes: ProfileAxis[];
+      families: { liked: ProfileFamily[]; disliked: ProfileFamily[] };
+      categories: { name: string; count: number }[];
+      confidence: string;
+    };
+
+/** Corrections actuelles, au format attendu par le serveur. */
+export function profileCorrections(p: GuestProfile): Record<string, Correction> {
+  if (!p.enabled) return {};
+  return Object.fromEntries(p.axes.filter((a) => a.correction !== null).map((a) => [a.key, a.correction as Correction]));
+}

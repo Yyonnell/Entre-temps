@@ -124,3 +124,62 @@ describe('Me conseiller : classement local', () => {
     expect(r.results.find((a) => a.bottle.name === 'Muet')?.unknown).toContain('âge non renseigné');
   });
 });
+
+describe("Me conseiller : profil gustatif facultatif (lot 3d)", () => {
+    it("sans profil, rien ne change ; avec profil, classement et repères proche, découverte, déjà dégusté", () => {
+        expect(
+            recommend(CARD, EMPTY_PREFS, AXES).results.every(
+                (a) => a.kind === undefined,
+            ),
+        ).toBe(true);
+
+        const profile = {
+            axes: { fruite: 5 as const },
+            tasted: new Set(["Rhum léger"]),
+        };
+        const r = recommend(CARD, EMPTY_PREFS, AXES, undefined, {}, profile);
+        expect(r.neutral).toBe(false);
+        expect(names(r)[0]).toBe("Fruité doux");
+        expect(r.results[0].kind).toBe("close");
+        expect(r.results[0].matches).toContain(
+            "Fruité très marqué (votre profil)",
+        );
+        const kinds = Object.fromEntries(
+            r.results.map((a) => [a.bottle.name, a.kind]),
+        );
+        expect(kinds["Inconnu"]).not.toBe("close"); // profil inconnu : jamais présenté comme proche
+        expect(names(r)).not.toContain("Tourbé fort");
+    });
+
+    it("un curseur réglé à la main l’emporte sur le profil", () => {
+        const profile = {
+            axes: { fruite: 5 as const },
+            tasted: new Set<string>(),
+        };
+        const r = recommend(
+            CARD,
+            { ...EMPTY_PREFS, axes: { fruite: 1 } },
+            AXES,
+            undefined,
+            {},
+            profile,
+        );
+        expect(names(r)[0]).toBe("Tourbé fort");
+        expect(
+            r.results
+                .flatMap((a) => a.matches)
+                .some((m) => m.includes("votre profil")),
+        ).toBe(false);
+    });
+
+    it("une référence déjà dégustée est signalée comme telle", () => {
+        const profile = {
+            axes: { fruite: 5 as const },
+            tasted: new Set(["Fruité doux"]),
+        };
+        const r = recommend(CARD, EMPTY_PREFS, AXES, undefined, {}, profile);
+        expect(
+            r.results.find((a) => a.bottle.name === "Fruité doux")?.kind,
+        ).toBe("tasted");
+    });
+});

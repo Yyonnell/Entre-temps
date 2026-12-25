@@ -45,5 +45,5 @@ Statut : proposé (PR du lot 3c, sur la base du lot 3b, décision 0020). Référ
 ## Hors de cette tranche
 
 - Vue de Lionel « Plus › Avis invités » (historiques filtrables par bouteille, invité et date) : tranche suivante.
-- Dégustations organisées (P2) et profil invité dans « Me conseiller » (3d).
+- Dégustations organisées (P2). Profil invité dans « Me conseiller » : décision 0022 (3d).
 - Photo des références hors carte dans le carnet.

@@ -43,7 +43,26 @@ export const MIN_SCORE = 0.55;
 
 export const MAX_RESULTS = 5;
 
+/**
+ * Profil gustatif de l'invité (lot 3d), utilisé seulement s'il le demande : niveaux retenus par axe et
+ * références déjà dans son carnet. Un curseur réglé à la main l'emporte toujours sur le profil.
+ */
+export interface AdvisorProfile {
+  axes: Partial<Record<string, Level>>;
+  tasted: ReadonlySet<string>;
+}
+
+/** Poids d'un axe venu du profil (moindre qu'un curseur réglé à la main). */
+const PROFILE_WEIGHT = 0.5;
+
+/** Proximité minimale (0 à 1) avec le profil pour parler de « proche de vos goûts ». */
+const CLOSE_MIN = 0.75;
+
+export type AdviceKind = 'tasted' | 'close' | 'discovery';
+
 export interface Advice {
+  /** Avec un profil : déjà dans le carnet, proche des goûts, ou découverte. */
+  kind?: AdviceKind;
   bottle: PublicBottle;
   score: number;
   matches: string[];
@@ -86,9 +105,18 @@ interface Scored {
   matches: string[];
   compromises: string[];
   unknown: string[];
+  /** Proximité moyenne avec les axes du profil connus de la fiche (null : rien à comparer). */
+  near?: number | null;
 }
 
-export function recommend(bottles: PublicBottle[], prefs: AdvisorPrefs, axes: RefItem[], synonyms: SynonymTable = buildSynonyms(), familyLabels: Record<string, string> = {}): AdviceResult {
+export function recommend(
+  bottles: PublicBottle[],
+  prefs: AdvisorPrefs,
+  axes: RefItem[],
+  synonyms: SynonymTable = buildSynonyms(),
+  familyLabels: Record<string, string> = {},
+  profile: AdvisorProfile | null = null,
+): AdviceResult {
   const pool = prefs.category ? bottles.filter((b) => b.categoryKey === prefs.category) : bottles;
   const index = pool.map((b) => indexBottle(b, familyLabels));
   const parsed = parseQuery(prefs.text);
@@ -106,7 +134,11 @@ export function recommend(bottles: PublicBottle[], prefs: AdvisorPrefs, axes: Re
   const unusableExclusions = negatives
     .filter(({ term }) => !CONCEPT_BY_TERM.has(term) && !allIndex.some((e) => termMatches(e, term, synonyms, false)))
     .map((t) => t.term);
-  const neutral = axisPrefs.length === 0 && usable.length === 0 && negatives.length === 0 && !parsed.noAgeStatement;
+  // Axes du profil non réglés à la main : ils complètent les préférences avec un poids moindre.
+  const profileAxes = profile
+    ? Object.entries(profile.axes).filter((e): e is [string, Level] => typeof e[1] === 'number' && prefs.axes[e[0]] === undefined)
+    : [];
+  const neutral = axisPrefs.length === 0 && profileAxes.length === 0 && usable.length === 0 && negatives.length === 0 && !parsed.noAgeStatement;
 
   let excluded = 0;
   const scored: Scored[] = [];
@@ -159,6 +191,25 @@ export function recommend(bottles: PublicBottle[], prefs: AdvisorPrefs, axes: Re
       else s.compromises.push(`${label} ${d > 0 ? 'plus marqué' : 'moins marqué'} que souhaité : ${describe(v)}${estimated}`);
     }
 
+    let near = 0;
+    let nearWeight = 0;
+    for (const [key, level] of profileAxes) {
+      const label = axisLabel(axes, key);
+      const v = b.axes[key]?.value;
+      s.weight += PROFILE_WEIGHT;
+      if (v === undefined || v === null) {
+        s.total += UNKNOWN_CREDIT * PROFILE_WEIGHT;
+        continue;
+      }
+      const d = v - TARGET[level];
+      const fit = Math.max(0, 1 - Math.abs(d) / 3);
+      s.total += fit * PROFILE_WEIGHT;
+      near += fit;
+      nearWeight += 1;
+      if (Math.abs(d) <= 1) s.matches.push(`${label} ${describe(v)} (votre profil)`);
+    }
+    s.near = nearWeight ? near / nearWeight : null;
+
     for (const { term } of usable) {
       s.weight += 1;
       const concept = CONCEPT_BY_TERM.get(term);
@@ -191,7 +242,13 @@ export function recommend(bottles: PublicBottle[], prefs: AdvisorPrefs, axes: Re
         .sort((a, b) => score(b) - score(a) || b.matches.length - a.matches.length || a.entry.bottle.name.localeCompare(b.entry.bottle.name, 'fr'))
         .slice(0, MAX_RESULTS);
 
+  const kind = (s: Scored): AdviceKind | undefined => {
+    if (!profile) return undefined;
+    if (profile.tasted.has(s.entry.bottle.id)) return 'tasted';
+    return s.near != null && s.near >= CLOSE_MIN ? 'close' : 'discovery';
+  };
   const results = ranked.map((s, i) => ({
+    kind: kind(s),
     bottle: s.entry.bottle,
     score: Math.round(score(s) * 100) / 100,
     matches: s.matches,

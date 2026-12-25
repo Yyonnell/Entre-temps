@@ -466,7 +466,24 @@ function App() {
             </div>
             {advisorMounted && (
               <div hidden={tab !== 'conseil'}>
-                <Advisor catalog={state.catalog} prefs={advice} onChange={setAdvice} onOpen={openFiche} />
+                <Advisor
+                  catalog={state.catalog}
+                  prefs={advice}
+                  onChange={setAdvice}
+                  onOpen={openFiche}
+                  notebook={
+                    NOTEBOOK_ENABLED
+                      ? {
+                          identityRef: identity?.identified ? identity.ref : null,
+                          onIdentity: setIdentity,
+                          onCarnet: () => {
+                            setCarnetMounted(true);
+                            setTab('carnet');
+                          },
+                        }
+                      : undefined
+                  }
+                />
               </div>
             )}
             {NOTEBOOK_ENABLED && carnetMounted && (

@@ -1,0 +1,90 @@
+import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { artisan } from './support';
+
+/**
+ * Lot 3d : profil gustatif facultatif. Désactivé par défaut ; activé dans Mon carnet, il est déduit des
+ * appréciations, corrigeable, puis utilisé par « Me conseiller » seulement à la demande de l'invité.
+ */
+const path = (url: string) => url.replace(/^https?:\/\/[^/]+/, '');
+
+async function lastLink(email: string): Promise<string> {
+  let found: string | null = null;
+  await expect
+    .poll(() => {
+      const log = readFileSync('storage/logs/e2e-mail.log', { encoding: 'utf8', flag: 'a+' });
+      const blocks = log.split(/\[\d{4}-\d{2}-\d{2}[^\]]*\]/).filter((b) => b.includes(`To: ${email}`));
+      const match = blocks.at(-1)?.match(/#carnet=([A-Za-z0-9_-]{43})/);
+      found = match ? `/#carnet=${match[1]}` : null;
+      return found;
+    })
+    .not.toBeNull();
+  return found!;
+}
+
+test.setTimeout(90_000);
+
+test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me conseiller à la demande', async ({ browser, baseURL }, testInfo) => {
+  const email = `profil-${testInfo.project.name}@exemple.invalid`;
+  const cardUrl = path(artisan('card:link', `E2E profil ${testInfo.project.name}`));
+  const context = await browser.newContext({ baseURL });
+  const page = await context.newPage();
+  await page.goto(cardUrl);
+  await expect(page.locator('article.bottle')).toHaveCount(8);
+
+  // Sans identification, « Me conseiller » ne fait aucune requête tant que l'invité ne demande rien.
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  const advisor = page.locator('.advisor');
+  await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
+  await expect(advisor.getByTestId('advisor-profile')).toContainText('Ouvrez d’abord');
+  await advisor.getByTestId('advisor-profile').getByRole('button', { name: 'Mon carnet' }).click();
+
+  // Identification par lien e-mail.
+  const carnet = page.locator('.carnet');
+  await carnet.getByLabel('Votre adresse e-mail').fill(email);
+  await carnet.getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(carnet.getByRole('status')).toContainText('Si l’adresse est valide');
+  await page.goto('about:blank');
+  await page.goto(await lastLink(email));
+  await expect(page.locator('.carnet-who')).toContainText('p•••@exemple.invalid');
+
+  // Un coup de cœur sur Glen d'Or.
+  await page.getByRole('button', { name: 'La carte' }).click();
+  await page.locator('article.bottle').filter({ hasText: 'Glen d’Or' }).getByRole('button').first().click();
+  const fiche = page.getByRole('dialog');
+  const zone = fiche.locator('.notebook-zone');
+  await zone.getByRole('button', { name: 'J’ai dégusté' }).click();
+  await zone.getByText('Coup de cœur').click();
+  await zone.getByRole('button', { name: 'Enregistrer dans mon carnet' }).click();
+  await expect(zone.getByRole('status')).toContainText('Dégustation ajoutée');
+  await fiche.getByRole('button', { name: 'Fermer la fiche' }).click();
+
+  // Profil désactivé par défaut, puis activé : déduction justifiée par la référence.
+  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  const profile = carnet.locator('.carnet-profile');
+  await profile.getByRole('button', { name: 'Activer mon profil gustatif' }).click();
+  await expect(profile).toContainText('Une suggestion, pas une vérité');
+  const axis = profile.getByTestId('profile-axis').first();
+  await expect(axis).toContainText('Glen d’Or');
+  // Correction : la déduction n'est plus utilisée, la note d'origine reste.
+  await axis.getByRole('combobox').selectOption('ignore');
+  await expect(axis.getByRole('combobox')).toHaveValue('ignore');
+  await expect(carnet.getByTestId('carnet-tasting').first()).toContainText('Coup de cœur');
+
+  // Me conseiller : le profil n'est utilisé qu'à la demande ; repères « déjà dégustée » et découvertes.
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
+  await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
+  await expect(advisor.getByTestId('advisor-profile')).toContainText('Votre profil gustatif est pris en compte');
+  await advisor.getByLabel('Votre envie').fill('Glen');
+  await expect(advisor.locator('.advisor-item').filter({ hasText: 'Glen d’Or' }).getByTestId('advisor-kind')).toHaveText('Déjà dans votre carnet');
+  await advisor.getByLabel('Votre envie').fill('');
+  await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
+  await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
+
+  // Désactiver le profil efface les corrections.
+  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  await profile.getByRole('button', { name: 'Désactiver mon profil gustatif' }).click();
+  await expect(profile.getByRole('button', { name: 'Activer mon profil gustatif' })).toBeVisible();
+  await context.close();
+});

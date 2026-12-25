@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Auth\Authenticatable as AuthenticatableTrait;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Laravel\Passkeys\Contracts\PasskeyUser;
 
 /**
@@ -37,6 +38,11 @@ class Guest extends Model implements PasskeyUser
     public function favorites(): HasMany
     {
         return $this->hasMany(GuestFavorite::class);
+    }
+
+    public function profile(): HasOne
+    {
+        return $this->hasOne(GuestProfile::class);
     }
 
     public function passkeys(): HasMany

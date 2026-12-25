@@ -530,6 +530,10 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .advisor-name { display: grid; gap: 2px; min-width: 0; }
 .advisor-item p { margin: 8px 0 0; }
 .advisor-tradeoff { color: #e6c58a; }
+.advisor-kind { display: inline-block; font-size: 0.85em; border: 1px solid #4a4347; border-radius: 999px; padding: 2px 10px; }
+.advisor-kind-close { border-color: var(--gold); color: var(--gold); }
+.advisor-profile { display: grid; gap: 6px; }
+.advisor-profile p { margin: 0; }
 
 /* Mon carnet (lot 3b) : identité invitée, une colonne sur mobile. */
 .carnet { display: grid; gap: 10px; max-width: 560px; overflow-wrap: anywhere; }
@@ -539,6 +543,12 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .carnet .btn { min-height: 44px; }
 .carnet-devices { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .carnet-devices li { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid #4a4347; border-radius: var(--radius); padding: 8px 12px; }
+/* Profil gustatif facultatif (lot 3d). */
+.carnet-profile { display: grid; gap: 8px; }
+.profile-axes { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.profile-axes li { display: grid; gap: 6px; border: 1px solid #4a4347; border-radius: var(--radius); padding: 8px 12px; }
+.profile-axes select { max-width: 100%; }
+.profile-why { margin: 0; font-size: 0.9em; overflow-wrap: anywhere; }
 .carnet-add { display: grid; gap: 8px; }
 .carnet-actions { display: grid; gap: 8px; }
 @media (min-width: 700px) { .carnet-actions { grid-template-columns: repeat(3, auto); justify-content: start; } }

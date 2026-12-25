@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Card;
 
+use App\Advice\GuestTasteProfile;
 use App\Http\Controllers\Controller;
 use App\Models\AromaFamily;
+use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\Guest;
 use App\Models\GuestFavorite;
@@ -14,6 +16,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -115,6 +118,47 @@ class NotebookController extends Controller
     }
 
     /** Export personnel (CDC §5 : export et suppression par utilisateur). */
+    /** Profil gustatif facultatif : rien n'est calculé ni montré tant que l'invité ne l'a pas activé. */
+    public function profile(Request $request): JsonResponse
+    {
+        return response()->json($this->presentProfile($this->guest($request)));
+    }
+
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $guest = $this->guest($request);
+        $axes = Axis::query()->pluck('key')->all();
+        $data = $request->validate([
+            'enabled' => ['required', 'boolean'],
+            'corrections' => ['nullable', 'array', 'max:'.count($axes)],
+            'corrections.*' => [Rule::in(GuestTasteProfile::CORRECTIONS)],
+        ]);
+        $corrections = $data['corrections'] ?? [];
+        $unknown = array_diff(array_keys($corrections), $axes);
+        if ($unknown !== []) {
+            throw ValidationException::withMessages(['corrections' => 'Caractéristique inconnue.']);
+        }
+        $corrections = array_map(fn ($v) => $v === 'ignore' ? 'ignore' : (int) $v, $corrections);
+
+        // Désactiver efface aussi les corrections : aucune donnée de profil n'est gardée sans usage.
+        $guest->profile()->updateOrCreate([], $data['enabled']
+            ? ['enabled' => true, 'corrections' => $corrections ?: null]
+            : ['enabled' => false, 'corrections' => null]);
+
+        return response()->json($this->presentProfile($guest->refresh()));
+    }
+
+    /** @return array<string, mixed> */
+    private function presentProfile(Guest $guest): array
+    {
+        $settings = $guest->profile;
+        if (! $settings?->enabled) {
+            return ['enabled' => false];
+        }
+
+        return ['enabled' => true] + GuestTasteProfile::build($guest, $settings->corrections ?? []);
+    }
+
     public function export(Request $request): Response
     {
         $guest = $this->guest($request);
@@ -123,7 +167,9 @@ class NotebookController extends Controller
             'version' => 1,
             'exported_at' => now()->toIso8601String(),
             'email' => $guest->email,
-        ] + $this->snapshot($guest);
+        ] + $this->snapshot($guest) + [
+            'profile' => ['enabled' => (bool) $guest->profile?->enabled, 'corrections' => $guest->profile?->corrections ?? []],
+        ];
 
         return response()->json($payload, 200, [
             'Content-Disposition' => 'attachment; filename="mon-carnet-entre-temps.json"',
