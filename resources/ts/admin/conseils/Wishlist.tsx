@@ -9,22 +9,35 @@ interface Idea {
   analysis: Analysis;
   analysedAt: string;
   note: string | null;
+  referenceUrl: string | null;
   status: 'envie' | 'achetee' | 'abandonnee';
+  bottle: { id: string; name: string } | null;
 }
 
 const base = '/gestion/api/conseils/envies';
 const STATUS: Record<Idea['status'], string> = { envie: 'Envie', achetee: 'Achetée', abandonnee: 'Abandonnée' };
 const when = (iso: string) => new Date(iso).toLocaleDateString('fr-CH');
-const fail = (e: unknown) => (e instanceof HttpError && e.status === 422 ? 'Valeur invalide.' : 'L’action a échoué. Réessayez.');
+const fail = (e: unknown) => {
+  if (e instanceof HttpError && e.status === 422) {
+    const errors = e.body.errors as Record<string, string[]> | undefined;
+    return errors ? (Object.values(errors)[0]?.[0] ?? 'Valeur invalide.') : 'Valeur invalide.';
+  }
+  if (e instanceof HttpError && e.status === 409) return 'Une fiche existe déjà pour cette envie.';
+  return 'L’action a échoué. Réessayez.';
+};
+const ficheUrl = (id: string) => `/gestion?fiche=${id}`;
 
 /**
  * Liste d'envies (lot 4b) : bouteilles envisagées avec l'analyse conservée et datée, refaisable avec le
  * profil du moment. Privée, sans recherche externe ni IA ; rien n'est visible des invités.
  */
-export function Wishlist({ version }: { version: number }) {
+export function Wishlist({ version, categories }: { version: number; categories: { slug: string; name: string }[] }) {
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [filter, setFilter] = useState<'envie' | 'toutes'>('envie');
+  const [editing, setEditing] = useState<{ id: string; note: string; link: string } | null>(null);
+  const [converting, setConverting] = useState<{ id: string; category: string; publishLink: boolean } | null>(null);
+  const [created, setCreated] = useState<{ idea: string; bottle: string } | null>(null);
 
   const load = useCallback(() => {
     requestJson<{ ideas: Idea[] }>('GET', base)
@@ -77,6 +90,89 @@ export function Wishlist({ version }: { version: number }) {
                 <AnalysisDetails analysis={i.analysis} />
               </details>
               {i.note && <p className="muted">Note : {i.note}</p>}
+              {i.referenceUrl && (
+                <p className="muted">
+                  Lien :{' '}
+                  <a href={i.referenceUrl} target="_blank" rel="noopener noreferrer nofollow">
+                    {i.referenceUrl.replace(/^https?:\/\//, '').slice(0, 60)}
+                  </a>
+                </p>
+              )}
+              {i.bottle && (
+                <p>
+                  Fiche créée : <a href={ficheUrl(i.bottle.id)}>{i.bottle.name}</a>
+                  {created?.idea === i.id && ' (non publiée : complétez-la avant de la mettre à la carte)'}
+                </p>
+              )}
+              {editing?.id === i.id && (
+                <form
+                  className="wishlist-edit"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void act(async () => {
+                      await requestJson('PUT', `${base}/${i.id}`, { note: editing.note.trim() || null, reference_url: editing.link.trim() || null });
+                      setEditing(null);
+                    }, 'Envie mise à jour.');
+                  }}
+                >
+                  <label className="field">
+                    <span>Note</span>
+                    <input value={editing.note} maxLength={2000} onChange={(e) => setEditing({ ...editing, note: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    <span>Lien de référence</span>
+                    <input type="url" inputMode="url" value={editing.link} maxLength={500} onChange={(e) => setEditing({ ...editing, link: e.target.value })} />
+                  </label>
+                  <button type="submit" className="btn btn-primary">
+                    Enregistrer
+                  </button>
+                  <button type="button" className="btn" onClick={() => setEditing(null)}>
+                    Annuler
+                  </button>
+                </form>
+              )}
+              {converting?.id === i.id && (
+                <form
+                  className="wishlist-edit"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void act(async () => {
+                      const r = await requestJson<{ bottle: { id: string } }>('POST', `${base}/${i.id}/fiche`, { category: converting.category || null, publish_link: converting.publishLink });
+                      setConverting(null);
+                      setCreated({ idea: i.id, bottle: r.bottle.id });
+                      setFilter('toutes'); // l'envie passe à « Achetée » : elle reste visible avec le lien vers sa fiche
+                    }, `Fiche « ${i.name} » créée dans votre collection, non publiée.`);
+                  }}
+                >
+                  <p className="muted">
+                    Une fiche non publiée est créée avec le nom, la catégorie, les familles et les intensités estimées de l’envie. Le prix vu n’est pas recopié
+                    comme prix d’achat. L’envie passe à « Achetée » et garde son lien.
+                  </p>
+                  <label className="field">
+                    <span>Catégorie de la fiche</span>
+                    <select value={converting.category} required onChange={(e) => setConverting({ ...converting, category: e.target.value })}>
+                      <option value="">Choisir…</option>
+                      {categories.map((c) => (
+                        <option key={c.slug} value={c.slug}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {i.referenceUrl && (
+                    <label>
+                      <input type="checkbox" checked={converting.publishLink} onChange={(e) => setConverting({ ...converting, publishLink: e.target.checked })} /> Ajouter
+                      le lien aux sources de la fiche (visible des invités une fois la fiche publiée)
+                    </label>
+                  )}
+                  <button type="submit" className="btn btn-primary">
+                    Créer la fiche
+                  </button>
+                  <button type="button" className="btn" onClick={() => setConverting(null)}>
+                    Annuler
+                  </button>
+                </form>
+              )}
               <div className="wishlist-actions">
                 <button type="button" className="btn" onClick={() => void act(() => requestJson('POST', `${base}/${i.id}/analyse`), `« ${i.name} » réanalysée avec votre profil actuel.`)}>
                   Refaire l’analyse
@@ -94,6 +190,14 @@ export function Wishlist({ version }: { version: number }) {
                     ))}
                   </select>
                 </label>
+                <button type="button" className="btn" onClick={() => setEditing({ id: i.id, note: i.note ?? '', link: i.referenceUrl ?? '' })}>
+                  Modifier
+                </button>
+                {!i.bottle && (
+                  <button type="button" className="btn" onClick={() => setConverting({ id: i.id, category: i.criteria.category ?? '', publishLink: false })}>
+                    Ajouter à ma collection
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn"

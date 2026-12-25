@@ -61,3 +61,32 @@ test('profil expliqué puis analyse critique sans prix inventé', async ({ page 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
+
+test('une envie avec son lien devient une fiche de collection non publiée (lot 4c)', async ({ page }) => {
+  const name = `Envie fiche ${test.info().project.name} ${Date.now()}`;
+  await page.goto('/gestion/conseils');
+  await page.getByLabel('Nom (expression exacte si possible)').fill(name);
+  await page.getByRole('combobox', { name: 'Fruité' }).selectOption('3');
+  await page.getByRole('button', { name: 'Analyser' }).click();
+  await expect(page.locator('.advice-result')).toContainText(name);
+  await page.getByLabel('Lien de référence (facultatif, jamais consulté par l’application)').fill('https://caviste.exemple.invalid/bouteille');
+  await page.getByRole('button', { name: 'Garder dans ma liste d’envies' }).click();
+
+  const wish = page.getByTestId('wish').filter({ hasText: name });
+  await expect(wish.getByRole('link', { name: 'caviste.exemple.invalid/bouteille' })).toHaveAttribute('rel', /noopener/);
+  await wish.getByRole('button', { name: 'Modifier' }).click();
+  await wish.getByLabel('Note').fill('Prise au salon');
+  await wish.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(wish).toContainText('Note : Prise au salon');
+
+  await wish.getByRole('button', { name: 'Ajouter à ma collection' }).click();
+  await wish.getByLabel('Catégorie de la fiche').selectOption({ label: 'Rhum' });
+  // Le lien reste privé par défaut.
+  await expect(wish.getByRole('checkbox', { name: /Ajouter le lien aux sources de la fiche/ })).not.toBeChecked();
+  await wish.getByRole('button', { name: 'Créer la fiche' }).click();
+  await expect(page.locator('.wishlist').getByRole('status')).toContainText('créée dans votre collection, non publiée');
+  await expect(wish).toContainText('Achetée');
+  await expect(wish.getByRole('button', { name: 'Ajouter à ma collection' })).toHaveCount(0);
+  await wish.getByRole('link', { name }).click();
+  await expect(page.getByRole('dialog')).toContainText(name);
+});
