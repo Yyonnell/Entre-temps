@@ -3,6 +3,9 @@
 namespace Tests\Feature;
 
 use App\Backup\ExportFormat;
+use App\Models\Acquisition;
+use App\Models\AuditLog;
+use App\Models\Bottle;
 use App\Models\OwnerRating;
 use App\Models\PurchaseIdea;
 use Database\Seeders\DemoSeeder;
@@ -86,5 +89,62 @@ class PurchaseIdeaTest extends TestCase
         $this->assertStringNotContainsString('Envie secrète', $this->getJson('/api/card/bottles')->assertOk()->getContent());
         $this->assertContains('purchase_ideas', ExportFormat::TABLES);
         $this->assertNotContains('purchase_ideas', ExportFormat::REQUIRED_TABLES_V1);
+    }
+
+    public function test_a_reference_link_is_kept_as_typed_and_only_http_links_are_accepted(): void
+    {
+        $admin = $this->makeAdmin();
+        foreach (['javascript:alert(1)', 'ftp://exemple.ch/x', 'pas un lien', 'https://'.str_repeat('a', 500).'.ch'] as $bad) {
+            $this->actingAs($admin)->postJson(self::BASE, $this->idea(['reference_url' => $bad]))->assertUnprocessable()->assertJsonValidationErrors('reference_url');
+        }
+        $id = $this->actingAs($admin)->postJson(self::BASE, $this->idea(['reference_url' => 'https://caviste.exemple.ch/bouteille?id=7']))
+            ->assertCreated()->assertJsonPath('idea.referenceUrl', 'https://caviste.exemple.ch/bouteille?id=7')->json('idea.id');
+        // Jamais consulté par le serveur (Http::preventStrayRequests).
+        $this->actingAs($admin)->putJson(self::BASE.'/'.$id, ['reference_url' => 'javascript:x'])->assertUnprocessable();
+        $this->actingAs($admin)->putJson(self::BASE.'/'.$id, ['reference_url' => null, 'note' => 'Sans lien'])->assertOk()
+            ->assertJsonPath('idea.referenceUrl', null)->assertJsonPath('idea.note', 'Sans lien');
+    }
+
+    public function test_an_idea_becomes_one_unpublished_collection_fiche(): void
+    {
+        $admin = $this->makeAdmin();
+        $id = $this->actingAs($admin)->postJson(self::BASE, $this->idea(['name' => 'Envie convertie', 'reference_url' => 'https://exemple.ch/envie']))->json('idea.id');
+        $acquisitions = Acquisition::query()->count();
+        $onCard = Bottle::query()->onCard()->count();
+
+        $r = $this->actingAs($admin)->postJson(self::BASE.'/'.$id.'/fiche')->assertCreated()->json();
+        $bottle = Bottle::query()->where('uuid', $r['bottle']['id'])->sole();
+        $this->assertSame('Envie convertie', $bottle->name);
+        $this->assertSame('whisky', $bottle->category->slug);
+        $this->assertNull($bottle->published_at);
+        $this->assertSame(Bottle::STATUS_AVAILABLE, $bottle->status);
+        $this->assertSame(['fruite'], $bottle->aromaFamilies()->pluck('key')->all());
+        $axes = $bottle->axisValues()->with('axis')->get()->mapWithKeys(fn ($v) => [$v->axis->key => [(int) $v->value, $v->certainty]])->all();
+        $this->assertSame(['fruite' => [4, 'estimated'], 'fume' => [0, 'estimated']], $axes);
+        $this->assertSame('https://exemple.ch/envie', $bottle->sources()->sole()->url);
+        $this->assertSame($acquisitions, Acquisition::query()->count()); // le prix vu n'est pas un prix d'achat
+        $this->assertSame($onCard, Bottle::query()->onCard()->count());
+        $this->assertSame('achetee', $r['idea']['status']);
+        $this->assertSame(['id' => $bottle->uuid, 'name' => 'Envie convertie'], $r['idea']['bottle']);
+        $this->assertSame(1, AuditLog::query()->where('action', 'purchase_idea.converted')->count());
+
+        // Une seule fiche par envie.
+        $this->actingAs($admin)->postJson(self::BASE.'/'.$id.'/fiche')->assertStatus(409)->assertJsonPath('bottle.id', $bottle->uuid);
+        $this->assertSame(1, Bottle::query()->where('name', 'Envie convertie')->count());
+
+        // Fiche supprimée ensuite : l'envie reste, sans lien, et peut être reconvertie.
+        $bottle->delete();
+        $this->actingAs($admin)->getJson(self::BASE)->assertOk()->assertJsonPath('ideas.0.bottle', null);
+        $this->actingAs($admin)->postJson(self::BASE.'/'.$id.'/fiche')->assertCreated();
+    }
+
+    public function test_an_idea_without_category_asks_for_one(): void
+    {
+        $admin = $this->makeAdmin();
+        $id = $this->actingAs($admin)->postJson(self::BASE, $this->idea(['category' => null]))->json('idea.id');
+        $this->actingAs($admin)->postJson(self::BASE.'/'.$id.'/fiche')->assertUnprocessable()->assertJsonValidationErrors('category');
+        $this->actingAs($admin)->postJson(self::BASE.'/'.$id.'/fiche', ['category' => 'inexistante'])->assertUnprocessable();
+        $slug = $this->actingAs($admin)->postJson(self::BASE.'/'.$id.'/fiche', ['category' => 'rhum'])->assertCreated()->json('bottle.id');
+        $this->assertSame('rhum', Bottle::query()->where('uuid', $slug)->sole()->category->slug);
     }
 }

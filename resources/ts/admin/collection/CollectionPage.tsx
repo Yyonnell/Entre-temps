@@ -30,7 +30,11 @@ export function CollectionPage() {
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkCategory, setBulkCategory] = useState('');
   const [editing, setEditing] = useState<string | 'new' | null>(null);
-  const [viewing, setViewing] = useState<{ id: string; focus?: 'rating' } | null>(null);
+  // « ?fiche=<id> » (lien depuis la liste d'envies, lot 4c) ouvre directement la fiche.
+  const [viewing, setViewing] = useState<{ id: string; focus?: 'rating' } | null>(() => {
+    const id = new URLSearchParams(window.location.search).get('fiche');
+    return id && /^[0-9a-f-]{36}$/i.test(id) ? { id } : null;
+  });
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -71,6 +75,10 @@ export function CollectionPage() {
   }, [reloadKey]);
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has('fiche')) window.history.replaceState(window.history.state, '', window.location.pathname);
+  }, []);
 
   const showToast = (t: Toast) => {
     window.clearTimeout(toastTimer.current);

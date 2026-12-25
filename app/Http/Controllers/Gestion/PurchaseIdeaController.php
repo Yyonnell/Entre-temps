@@ -6,9 +6,12 @@ use App\Advice\PurchaseAnalysis;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Axis;
+use App\Models\Bottle;
 use App\Models\PurchaseIdea;
+use App\Support\BottleWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -17,9 +20,15 @@ use Illuminate\Validation\ValidationException;
  * Liste d'envies et analyses conservées (lot 4b, décision 0024). Administrateur seulement, sans recherche
  * externe ni IA : l'analyse est refaite par le serveur à partir des critères saisis (jamais reçue du client),
  * conservée datée, et peut être refaite plus tard avec le profil du moment.
+ *
+ * Lot 4c (décision 0026) : lien de référence (enregistré tel quel, jamais consulté par l'application) et
+ * transformation explicite d'une envie en fiche de collection non publiée.
  */
 class PurchaseIdeaController extends Controller
 {
+    /** Lien saisi par Lionel : http(s) seulement, jamais suivi ni consulté par le serveur. */
+    private const URL_RULE = ['nullable', 'string', 'max:500', 'url:http,https'];
+
     public function index(): JsonResponse
     {
         return response()->json([
@@ -32,7 +41,7 @@ class PurchaseIdeaController extends Controller
     public function store(Request $request): JsonResponse
     {
         $criteria = $this->criteria($request);
-        $data = $request->validate(['note' => ['nullable', 'string', 'max:2000']]);
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:2000'], 'reference_url' => self::URL_RULE]);
         $idea = PurchaseIdea::query()->create([
             'uuid' => (string) Str::uuid7(),
             'name' => $criteria['name'],
@@ -40,6 +49,7 @@ class PurchaseIdeaController extends Controller
             'analysis' => PurchaseAnalysis::analyse($criteria),
             'analysed_at' => now(),
             'note' => $data['note'] ?? null,
+            'reference_url' => $data['reference_url'] ?? null,
             'status' => 'envie',
         ]);
         AuditLog::record('purchase_idea.created', $idea);
@@ -53,6 +63,7 @@ class PurchaseIdeaController extends Controller
         $data = $request->validate([
             'note' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'status' => ['sometimes', Rule::in(array_keys(PurchaseIdea::STATUSES))],
+            'reference_url' => ['sometimes', ...self::URL_RULE],
         ]);
         $model->update($data);
 
@@ -66,6 +77,45 @@ class PurchaseIdeaController extends Controller
         $model->update(['analysis' => PurchaseAnalysis::analyse($model->criteria), 'analysed_at' => now()]);
 
         return response()->json(['idea' => $this->present($model)]);
+    }
+
+    /**
+     * Crée une fiche de collection à partir de l'envie : non publiée (brouillon), nom, catégorie, familles
+     * et intensités estimées repris des critères, lien de référence en source. Une seule fiche par envie,
+     * même sous requêtes concurrentes ; l'envie est marquée « Achetée ». Le prix vu n'est pas un prix d'achat :
+     * il n'est pas recopié.
+     */
+    public function convert(Request $request, string $idea): JsonResponse
+    {
+        $data = $request->validate(['category' => ['nullable', 'string', Rule::exists('categories', 'slug')]]);
+
+        return DB::transaction(function () use ($idea, $data) {
+            $model = PurchaseIdea::query()->where('uuid', $idea)->lockForUpdate()->firstOrFail();
+            if ($model->bottle_id !== null && ($existing = Bottle::query()->find($model->bottle_id))) {
+                return response()->json(['error' => 'already_converted', 'idea' => $this->present($model), 'bottle' => ['id' => $existing->uuid]], 409);
+            }
+            $criteria = $model->criteria;
+            $category = $data['category'] ?? $criteria['category'] ?? null;
+            if ($category === null) {
+                throw ValidationException::withMessages(['category' => 'Choisissez la catégorie de la fiche.']);
+            }
+
+            $fields = [
+                'name' => $model->name,
+                'category' => $category,
+                'published' => false,
+                'families' => $criteria['families'] ?? [],
+                'axes' => collect($criteria['axes'] ?? [])->map(fn ($v) => ['value' => (int) $v, 'certainty' => 'estimated'])->all(),
+            ];
+            if ($model->reference_url) {
+                $fields['sources'] = [['type' => 'other', 'title' => 'Lien gardé dans la liste d’envies', 'url' => $model->reference_url]];
+            }
+            $bottle = BottleWriter::save(null, $fields);
+            $model->update(['bottle_id' => $bottle->id, 'status' => 'achetee']);
+            AuditLog::record('purchase_idea.converted', $model, ['bottle' => $bottle->uuid]);
+
+            return response()->json(['idea' => $this->present($model->refresh()), 'bottle' => ['id' => $bottle->uuid]], 201);
+        });
     }
 
     public function destroy(string $idea): JsonResponse
@@ -110,6 +160,8 @@ class PurchaseIdeaController extends Controller
     /** @return array<string, mixed> */
     private function present(PurchaseIdea $i): array
     {
+        $bottle = $i->bottle_id ? Bottle::query()->find($i->bottle_id) : null;
+
         return [
             'id' => $i->uuid,
             'name' => $i->name,
@@ -117,7 +169,10 @@ class PurchaseIdeaController extends Controller
             'analysis' => $i->analysis,
             'analysedAt' => $i->analysed_at->toIso8601String(),
             'note' => $i->note,
+            'referenceUrl' => $i->reference_url,
             'status' => $i->status,
+            // Fiche créée depuis l'envie ; null si elle a été supprimée depuis.
+            'bottle' => $bottle ? ['id' => $bottle->uuid, 'name' => $bottle->name] : null,
             'updatedAt' => $i->updated_at?->toIso8601String(),
         ];
     }

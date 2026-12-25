@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /** Bouteille envisagée par Lionel, avec son analyse locale conservée (lot 4b). Jamais exposée à la carte. */
 class PurchaseIdea extends Model
@@ -16,5 +17,11 @@ class PurchaseIdea extends Model
     protected function casts(): array
     {
         return ['criteria' => 'array', 'analysis' => 'array', 'analysed_at' => 'datetime'];
+    }
+
+    /** Fiche de collection créée à partir de cette envie (lot 4c). */
+    public function bottle(): BelongsTo
+    {
+        return $this->belongsTo(Bottle::class);
     }
 }

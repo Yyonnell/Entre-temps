@@ -175,6 +175,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
                 Route::post('/', [PurchaseIdeaController::class, 'store'])->middleware('throttle:30,1,envies');
                 Route::put('{idea}', [PurchaseIdeaController::class, 'update'])->whereUuid('idea');
                 Route::post('{idea}/analyse', [PurchaseIdeaController::class, 'reanalyse'])->whereUuid('idea')->middleware('throttle:30,1,envies');
+                Route::post('{idea}/fiche', [PurchaseIdeaController::class, 'convert'])->whereUuid('idea');
                 Route::delete('{idea}', [PurchaseIdeaController::class, 'destroy'])->whereUuid('idea');
             });
         });

@@ -69,6 +69,7 @@ export function AdvicePage() {
   const seq = useRef(0);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  const [link, setLink] = useState('');
   const [saved, setSaved] = useState<string | null>(null);
   const [wishVersion, setWishVersion] = useState(0);
 
@@ -118,12 +119,13 @@ export function AdvicePage() {
     setBusy(true);
     setError(null);
     try {
-      const r = await requestJson<{ idea: { name: string; analysis: Analysis } }>('POST', `${base}/envies`, { ...analysis.criteria, note: note.trim() || null });
+      const r = await requestJson<{ idea: { name: string; analysis: Analysis } }>('POST', `${base}/envies`, { ...analysis.criteria, note: note.trim() || null, reference_url: link.trim() || null });
       setWishVersion((v) => v + 1);
       if (mine === seq.current) {
         setAnalysis({ criteria: analysis.criteria, result: r.idea.analysis });
         setSaved(r.idea.name);
         setNote('');
+        setLink('');
       }
     } catch (e) {
       setError(e instanceof HttpError ? e.message : 'Conservation impossible.');
@@ -267,13 +269,17 @@ export function AdvicePage() {
                 <span>Note pour la liste d’envies (facultatif)</span>
                 <input value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
               </label>
+              <label className="field">
+                <span>Lien de référence (facultatif, jamais consulté par l’application)</span>
+                <input type="url" inputMode="url" value={link} maxLength={500} placeholder="https://" onChange={(e) => setLink(e.target.value)} />
+              </label>
               <button type="button" className="btn" disabled={busy || saved !== null} onClick={() => void keep()}>
                 {saved !== null ? 'Gardée dans ma liste d’envies' : 'Garder dans ma liste d’envies'}
               </button>
             </div>
           </div>
         )}
-        <Wishlist version={wishVersion} />
+        <Wishlist version={wishVersion} categories={state.categories} />
       </div>
     </section>
   );
