@@ -110,6 +110,12 @@ export function Advisor({ catalog, prefs, onChange, onOpen }: Props) {
               Non pris en compte : {result.ignoredWords.map((w) => `« ${w} »`).join(', ')} (aucune bouteille de la carte n’y correspond).
             </p>
           )}
+          {result.unusableExclusions.length > 0 && (
+            <p className="muted" role="note">
+              Exclusion non vérifiable : {result.unusableExclusions.map((w) => `« ${w} »`).join(', ')} n’apparaît dans aucune fiche ; les suggestions ne
+              garantissent pas son absence.
+            </p>
+          )}
           {result.neutral ? (
             <p className="muted">Indiquez une envie, un type ou un curseur : voici en attendant quelques bouteilles de la carte.</p>
           ) : (

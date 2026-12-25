@@ -86,4 +86,41 @@ describe('Me conseiller : classement local', () => {
     expect(first?.compromises.join(' ')).toContain('Douceur perçue plus marqué');
     expect(difference(CARD[0], CARD[1], AXES)).toBe('Par rapport à Tourbé fort : plus de fruité, moins de fumé.');
   });
+
+  it('exclusion d’un mot inconnu de la carte : signalée, jamais présentée comme absence garantie', () => {
+    const r = recommend(CARD, { ...EMPTY_PREFS, text: 'sans vanille' }, AXES);
+    expect(r.unusableExclusions).toEqual(['vanille']);
+    expect(r.excluded).toBe(0);
+    for (const a of r.results) expect(a.matches.join(' ')).not.toContain('vanille');
+  });
+
+  it('exclusion d’un mot présent ailleurs : écartée là où il figure, « non garantie » ailleurs', () => {
+    const card = [...CARD, bottle({ name: 'Vanillé', categoryKey: 'rhum', description: 'Notes de vanille.', axes: { fruite: sourced(3) } })];
+    const r = recommend(card, { ...EMPTY_PREFS, text: 'sans vanille' }, AXES);
+    expect(names(r)).not.toContain('Vanillé');
+    expect(r.excluded).toBe(1);
+    const other = r.results.find((a) => a.bottle.name === 'Fruité doux');
+    expect(other?.matches.join(' ')).not.toContain('vanille');
+    expect(other?.unknown.join(' ')).toContain('absence non garantie');
+  });
+
+  it('notion structurée : absence attestée par la fiche distinguée de l’inconnu', () => {
+    const r = recommend(CARD, { ...EMPTY_PREFS, text: 'sans tourbe', category: 'whisky' }, AXES);
+    expect(r.results.find((a) => a.bottle.name === 'Fruité doux')?.matches.join(' ')).toContain('indiqué par la fiche');
+    expect(r.results.find((a) => a.bottle.name === 'Inconnu')?.matches.join(' ') ?? '').not.toContain('sans tourbe');
+  });
+
+  it('« sans âge » : NAS déclaré retenu, âge renseigné (même XO sans chiffre) écarté, inconnu signalé', () => {
+    const card = [
+      bottle({ name: 'NAS', categoryKey: 'whisky', age: 'Sans mention d’âge' }),
+      bottle({ name: 'Douze', categoryKey: 'whisky', age: '12 ans', ageYears: 12 }),
+      bottle({ name: 'Cognac XO', categoryKey: 'cognac', age: 'XO' }),
+      bottle({ name: 'Muet', categoryKey: 'whisky' }),
+    ];
+    const r = recommend(card, { ...EMPTY_PREFS, text: 'sans âge' }, AXES);
+    expect(names(r).sort()).toEqual(['Muet', 'NAS']);
+    expect(r.excluded).toBe(2);
+    expect(r.results.find((a) => a.bottle.name === 'NAS')?.matches).toContain('sans mention d’âge (déclaré)');
+    expect(r.results.find((a) => a.bottle.name === 'Muet')?.unknown).toContain('âge non renseigné');
+  });
 });

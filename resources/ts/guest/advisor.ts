@@ -12,6 +12,7 @@
  *   présente ; si elle est seulement inconnue, la référence reste mais la réserve est dite ;
  * - sélection limitée et expliquée, résultat vide honnête.
  */
+import { ageKind } from './filters';
 import { buildSynonyms, CONCEPT_BY_TERM, CONCEPTS, indexBottle, parseQuery, termMatches, type IndexedBottle, type SynonymTable } from './search';
 import type { PublicBottle, RefItem } from './types';
 
@@ -59,6 +60,8 @@ export interface AdviceResult {
   excluded: number;
   /** Mots du texte que le classement local ne sait pas exploiter. */
   ignoredWords: string[];
+  /** Exclusions inexploitables (mot inconnu de toute la carte) : non appliquées, ni garanties. */
+  unusableExclusions: string[];
   /** Aucune préférence exprimée : sélection d'ouverture. */
   neutral: boolean;
 }
@@ -99,6 +102,10 @@ export function recommend(bottles: PublicBottle[], prefs: AdvisorPrefs, axes: Re
     .filter(({ term }) => !CONCEPT_BY_TERM.has(term) && !allIndex.some((e) => termMatches(e, term, synonyms, false)))
     .map((t) => t.term);
   const usable = positives.filter((t) => !ignoredWords.includes(t.term));
+  // Exclusion d'un mot que ni les notions ni aucune fiche ne connaissent : inexploitable localement.
+  const unusableExclusions = negatives
+    .filter(({ term }) => !CONCEPT_BY_TERM.has(term) && !allIndex.some((e) => termMatches(e, term, synonyms, false)))
+    .map((t) => t.term);
   const neutral = axisPrefs.length === 0 && usable.length === 0 && negatives.length === 0 && !parsed.noAgeStatement;
 
   let excluded = 0;
@@ -115,10 +122,22 @@ export function recommend(bottles: PublicBottle[], prefs: AdvisorPrefs, axes: Re
         break;
       }
       const concept = CONCEPT_BY_TERM.get(term);
-      if (concept && CONCEPTS[concept].negative(b) === 'unknown') s.unknown.push(`absence de « ${term} » non confirmée`);
-      else s.matches.push(`sans ${term}`);
+      if (concept) {
+        // Notion structurée : absence attestée par la fiche, ou seulement non documentée.
+        if (CONCEPTS[concept].negative(b) === 'no') s.matches.push(`sans ${term} (indiqué par la fiche)`);
+        else s.unknown.push(`absence de « ${term} » non confirmée`);
+      } else if (!unusableExclusions.includes(term)) {
+        // Mot simplement absent du texte de la fiche : ce n'est pas une absence garantie.
+        s.unknown.push(`« ${term} » non mentionné, absence non garantie`);
+      }
     }
-    if (parsed.noAgeStatement && (b.ageYears !== null || /\d/.test(b.age ?? ''))) out = true;
+    if (parsed.noAgeStatement) {
+      // Décision 0014 : âge renseigné (chiffre ou mention comme XO), NAS déclaré, ou inconnu.
+      const kind = ageKind(b);
+      if (kind === 'with') out = true;
+      else if (kind === 'nas') s.matches.push('sans mention d’âge (déclaré)');
+      else s.unknown.push('âge non renseigné');
+    }
     if (out) {
       excluded++;
       continue;
@@ -181,7 +200,7 @@ export function recommend(bottles: PublicBottle[], prefs: AdvisorPrefs, axes: Re
     versus: !neutral && ranked[i + 1] ? difference(s.entry.bottle, ranked[i + 1].entry.bottle, axes) : null,
   }));
 
-  return { results, considered: pool.length, excluded, ignoredWords, neutral };
+  return { results, considered: pool.length, excluded, ignoredWords, unusableExclusions, neutral };
 }
 
 /** « Par rapport à X : plus boisé, moins fruité » (axes connus des deux, écart net seulement). */
