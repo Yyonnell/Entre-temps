@@ -39,6 +39,7 @@ final class ProposalApplier
             }
             $bottle = $job->bottle()->lockForUpdate()->firstOrFail();
             $simulated = $job->provider === SimulatedProvider::NAME;
+            $rules = $job->provider === AuditRules::NAME;
             if ($simulated && $accept) {
                 self::assertSimulationTarget($bottle);
             }
@@ -57,6 +58,21 @@ final class ProposalApplier
                 $key = $this->provenanceKey($field);
                 if (in_array($key, $verified, true)) {
                     throw ValidationException::withMessages(['accept' => "« {$field} » est vérifié par vous : il n’est pas remplacé."]);
+                }
+                if ($rules) {
+                    if ($bottle->draft_source === Bottle::DRAFT_SIMULATION) {
+                        throw ValidationException::withMessages(['accept' => 'Brouillon simulé : l’audit ne s’y applique pas.']);
+                    }
+                    // Correction mécanique : refusée si la fiche a changé depuis l'audit ; la
+                    // provenance du champ (sourcé, vérifié…) reste celle de la donnée d'origine.
+                    if (! AuditRules::stillValid($bottle, $field, $p->value)) {
+                        throw ValidationException::withMessages(['accept' => "« {$field} » a changé depuis l’audit : relancez l’audit."]);
+                    }
+                    $bottle->setAttribute($field, $p->value);
+                    $p->forceFill(['status' => 'acceptee', 'decided_at' => now()])->save();
+                    $applied[] = $field;
+
+                    continue;
                 }
                 $bottle->setAttribute($field, $p->value);
                 $source = $simulated ? $this->simulationSource($bottle->id) : $this->source($bottle->id, $p);

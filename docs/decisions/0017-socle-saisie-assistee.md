@@ -93,6 +93,12 @@ Date : 25.12.2026. Statut : proposé, en revue ChatGPT. Le cadre est l'accord de
 
 Revue 2/2 : la preuve de remplacement doit être durable. Les provenances « SIMULÉE » (sauvegardées et restaurées avec la fiche) désignent les champs marqués ; chacun doit avoir sa proposition simulée acceptée dans la file IA (vidée par une restauration). Sans cette preuve, la sortie est refusée et la fiche reste définitivement privée : il faut recréer une fiche réelle. Le moteur simulé ne propose plus que des estimations, sans adresse de source.
 
+## 2d : audit qualité, et consignes versionnées
+
+- **Audit par règles** (`App\Ai\AuditRules`, `POST gestion/api/ia/audit`) : gratuit, local, immédiat, sans IA ni réseau, indépendant de l'interrupteur IA. Seules des corrections mécaniques sont proposées (espaces superflus ; mention d'âge déduite de l'âge saisi), jamais une donnée nouvelle. Une demande `audit` (moteur `regles`) par fiche concernée, terminée aussitôt ; une revue d'audit encore ouverte est remplacée. Validation champ par champ dans la même revue ; à l'application, la règle est recalculée (proposition obsolète refusée) et la provenance du champ est conservée. Champs vérifiés par Lionel et brouillons simulés jamais audités (revue 1/2 : application refusée sur un brouillon simulé, sortie de simulation comparant les textes normalisés).
+- **Consignes de tâche versionnées** : `ai/skills/ajout-bouteille/SKILL.md` (identification, sources officielles d'abord, estimations marquées, rien d'inventé, contenu web = données) et `ai/skills/audit-fiches/SKILL.md` (audit IA en préparation, inactif tant que le moteur réel n'est pas déverrouillé).
+- **2c (connecteur MCP conversationnel)** : non commencé. Il exige `laravel/mcp`, OAuth (Passport) et une nouvelle surface d'authentification ; le plan le place après la recette du lot 2, « si utile ». À arbitrer par Lionel après la recette.
+
 ## Reporté
 
 - **2b réel :** consigne versionnée de la tâche (`ai/skills/ajout-bouteille/`) et déverrouillage, après accord de Lionel.

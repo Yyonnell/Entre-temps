@@ -117,6 +117,9 @@ export function IaReview({ id, onChanged, onNext }: { id: string; onChanged: () 
           « Sortir de la simulation ».
         </p>
       )}
+      {detail.job.provider === 'regles' && (
+        <p className="warnings">Audit par règles : corrections mécaniques seulement (aucune donnée nouvelle). La provenance des champs corrigés est conservée.</p>
+      )}
       {detail.bottle.simulation && (
         <p className="ia-actions">
           <button

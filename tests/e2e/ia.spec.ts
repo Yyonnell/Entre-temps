@@ -62,3 +62,20 @@ test('ajouter une bouteille par photo, revoir les propositions et valider le vis
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
+
+test('audit par règles : corrections mécaniques proposées puis refusées, fiche intacte', async ({ page }) => {
+  artisan(
+    'tinker',
+    '--execute=$b = App\\Models\\Bottle::query()->orderBy("id")->first()->replicate(); $b->uuid = (string) Illuminate\\Support\\Str::uuid7(); $b->name = "  Audit   e2e  "; $b->draft_source = "photo_ia"; $b->published_at = null; $b->save();',
+  );
+  await page.goto('/gestion/ia');
+  await page.getByRole('button', { name: 'Lancer l’audit' }).click();
+  await expect(page.getByRole('status')).toContainText(/fiche\(s\) contrôlée\(s\)/);
+  const job = page.locator('.ia-jobs > li', { hasText: 'Audit e2e' }).first();
+  await expect(job).toContainText('audit');
+  await job.getByRole('button', { name: 'Revoir' }).click();
+  await expect(job.locator('.ia-table')).toContainText('Contrôle automatique');
+  await expect(job.getByText(/Audit par règles/)).toBeVisible();
+  await job.getByRole('button', { name: 'Tout refuser' }).click();
+  await expect(page.getByRole('status')).toBeVisible();
+});
