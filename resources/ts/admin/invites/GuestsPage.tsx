@@ -7,7 +7,7 @@ interface GuestRow {
   email: string;
   createdAt: string | null;
   lastLoginAt: string | null;
-  passkeys: number;
+  hasPassword: boolean;
   sessions: number;
 }
 
@@ -59,7 +59,7 @@ export function GuestsPage() {
             <li key={g.id} data-testid="guest">
               <strong>{g.email}</strong>
               <span className="muted">
-                Depuis le {date(g.createdAt)} · dernière connexion {date(g.lastLoginAt)} · {g.passkeys} appareil(s) enregistré(s) · {g.sessions} connexion(s) ouverte(s)
+                Depuis le {date(g.createdAt)} · dernière connexion {date(g.lastLoginAt)} · {g.hasPassword ? 'mot de passe choisi' : 'sans mot de passe'} · {g.sessions} connexion(s) ouverte(s)
               </span>
               <button className="btn" type="button" onClick={() => void erase(g)}>
                 Effacer cet invité

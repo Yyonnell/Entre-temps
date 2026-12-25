@@ -16,7 +16,7 @@ class GuestSession extends Model
 
     protected function casts(): array
     {
-        return ['last_seen_at' => 'datetime', 'expires_at' => 'datetime'];
+        return ['last_seen_at' => 'datetime', 'expires_at' => 'datetime', 'password_until' => 'datetime'];
     }
 
     public function guest(): BelongsTo

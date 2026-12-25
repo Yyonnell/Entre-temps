@@ -41,6 +41,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
 
   // Identification par lien e-mail.
   const carnet = page.locator('.carnet');
+  await carnet.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
   await carnet.getByLabel('Votre adresse e-mail').fill(email);
   await carnet.getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(carnet.getByRole('status')).toContainText('Si l’adresse est valide');
@@ -100,6 +101,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await expect(advisor.getByTestId('advisor-kind').first()).toBeVisible();
   await page.getByRole('button', { name: 'Mon carnet' }).click();
   await carnet.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
+  await carnet.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
   await carnet.getByLabel('Votre adresse e-mail').fill(email);
   await carnet.getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(carnet.getByRole('status')).toContainText('Si l’adresse est valide');

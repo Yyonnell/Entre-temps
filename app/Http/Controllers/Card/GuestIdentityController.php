@@ -5,36 +5,23 @@ namespace App\Http\Controllers\Card;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Guest;
-use App\Models\GuestPasskey;
 use App\Models\GuestSession;
 use App\Services\GuestIdentity;
-use App\Support\PasskeyCeremony;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
-use Laravel\Passkeys\Actions\GenerateRegistrationOptions;
-use Laravel\Passkeys\Actions\GenerateVerificationOptions;
-use Laravel\Passkeys\Passkeys;
-use Laravel\Passkeys\Support\WebAuthn;
-use ParagonIE\ConstantTime\Base64UrlSafe;
 use Throwable;
-use Webauthn\AuthenticatorAssertionResponse;
-use Webauthn\AuthenticatorAttestationResponse;
-use Webauthn\CredentialRecord;
-use Webauthn\PublicKeyCredentialCreationOptions;
-use Webauthn\PublicKeyCredentialRequestOptions;
 
 /**
  * Identité invitée « Mon carnet » (lot 3b, décision 0020).
  *
- * - Demande de lien et connexion par clé : session de carte exigée.
+ * - Demande de lien et connexion par mot de passe : session de carte exigée.
  * - Ouverture du lien reçu : possible sur un nouvel appareil sans session de carte ; elle
- *   n'ouvre jamais la carte, qui reste soumise à son propre lien d'accès.
- * - Clés d'accès des invités : table distincte ; une clé d'invité n'ouvre jamais
- *   l'administration et une clé d'administrateur n'ouvre jamais un carnet.
+ *   n'ouvre jamais la carte, qui reste soumise à son propre lien d'accès. Elle permet, pendant
+ *   quelques minutes, de choisir un mot de passe (première connexion ou mot de passe oublié).
+ * - Pas de clé d'accès (passkey) pour les invités (décision 0025, choix de Lionel).
  */
 class GuestIdentityController extends Controller
 {
@@ -48,7 +35,7 @@ class GuestIdentityController extends Controller
             return response()->json(['identified' => false]);
         }
 
-        $response = response()->json(['identified' => true] + $this->present($session->guest));
+        $response = response()->json(['identified' => true] + $this->present($session->guest, $session));
 
         return $session->wasExtended ? $response->withCookie($this->identity->cookieFor((string) $request->cookie(config('entretemps.guest.cookie')), $session)) : $response;
     }
@@ -83,8 +70,51 @@ class GuestIdentityController extends Controller
         [$sessionId, $session] = $opened;
         $this->closePrevious($request, $session);
 
-        return response()->json(['identified' => true] + $this->present($session->guest))
+        return response()->json(['identified' => true] + $this->present($session->guest, $session))
             ->withCookie($this->identity->cookieFor($sessionId, $session));
+    }
+
+    public function loginWithPassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'string', 'max:254'],
+            'password' => ['required', 'string', 'max:200'],
+        ], ['*' => 'Adresse e-mail ou mot de passe incorrect.']);
+
+        $opened = $this->identity->loginWithPassword($data['email'], $data['password']);
+        if ($opened === false) {
+            return response()->json(['error' => 'too_many_attempts'], 429);
+        }
+        if ($opened === null) {
+            throw ValidationException::withMessages(['password' => 'Adresse e-mail ou mot de passe incorrect.']);
+        }
+
+        [$sessionId, $session] = $opened;
+        $this->closePrevious($request, $session);
+
+        return response()->json(['identified' => true] + $this->present($session->guest, $session))
+            ->withCookie($this->identity->cookieFor($sessionId, $session));
+    }
+
+    public function setPassword(Request $request): JsonResponse
+    {
+        $guest = $this->guest($request);
+        $session = $request->attributes->get('guest_session');
+        abort_unless($session instanceof GuestSession, 401);
+        $data = $request->validate([
+            'password' => ['required', 'string', 'max:200', 'confirmed', Password::min(10)],
+            'current_password' => ['nullable', 'string', 'max:200'],
+        ], [
+            'password.confirmed' => 'Les deux mots de passe ne correspondent pas.',
+            'password.min' => 'Au moins 10 caractères.',
+            'password.*' => 'Mot de passe invalide.',
+        ]);
+
+        if (! $this->identity->setPassword($guest, $session, $data['password'], $data['current_password'] ?? null)) {
+            throw ValidationException::withMessages(['current_password' => 'Mot de passe actuel incorrect. Sinon, demandez un lien par e-mail.']);
+        }
+
+        return response()->json(['identified' => true] + $this->present($guest->refresh(), $session->refresh()));
     }
 
     public function logout(Request $request): JsonResponse
@@ -111,137 +141,16 @@ class GuestIdentityController extends Controller
         return response()->json(['ok' => true])->withCookie($this->identity->forgetCookie());
     }
 
-    public function passkeyOptions(Request $request, GenerateRegistrationOptions $generate): JsonResponse
-    {
-        $guest = $this->guest($request);
-        $this->ensureBelowLimit($guest);
-
-        return response()->json(['options' => PasskeyCeremony::remember($request, 'invite-registration', $generate($guest))]);
-    }
-
-    public function storePasskey(Request $request): JsonResponse
-    {
-        $guest = $this->guest($request);
-        $data = $request->validate(['name' => ['required', 'string', 'max:60']]);
-        $credential = PasskeyCeremony::credential($request);
-        $options = PasskeyCeremony::pull($request, 'invite-registration', PublicKeyCredentialCreationOptions::class);
-
-        if (! $credential->response instanceof AuthenticatorAttestationResponse) {
-            throw $this->refused();
-        }
-
-        try {
-            $source = WebAuthn::attestationValidator()->check($credential->response, $options, Passkeys::relyingPartyId());
-        } catch (Throwable) {
-            throw $this->refused();
-        }
-
-        $credentialId = Base64UrlSafe::encodeUnpadded($source->publicKeyCredentialId);
-
-        $passkey = DB::transaction(function () use ($guest, $data, $source, $credentialId) {
-            Guest::query()->whereKey($guest->getKey())->lockForUpdate()->first();
-            $this->ensureBelowLimit($guest);
-
-            if (GuestPasskey::query()->where('credential_hash', hash('sha256', $credentialId))->exists()) {
-                throw $this->refused();
-            }
-
-            return $guest->passkeys()->create([
-                'uuid' => (string) Str::uuid7(),
-                'name' => trim($data['name']),
-                'credential_id' => $credentialId,
-                'credential_hash' => hash('sha256', $credentialId),
-                'credential' => json_decode(WebAuthn::toJson($source), true, flags: JSON_THROW_ON_ERROR),
-            ]);
-        });
-
-        AuditLog::record('guest.passkey_registered', $guest, ['passkey' => $passkey->uuid]);
-
-        return response()->json(['passkey' => $this->presentPasskey($passkey)], 201);
-    }
-
-    public function destroyPasskey(Request $request, string $device): JsonResponse
-    {
-        $guest = $this->guest($request);
-        $key = $guest->passkeys()->where('uuid', $device)->first();
-        abort_if($key === null, 404);
-
-        $key->delete();
-        // Une clé retirée a pu ouvrir d'autres sessions : elles sont fermées.
-        $closed = $this->identity->closeOtherSessions($guest, $request->attributes->get('guest_session'));
-        AuditLog::record('guest.passkey_deleted', $guest, ['passkey' => $device, 'closed_sessions' => $closed]);
-
-        return response()->json(['closedSessions' => $closed]);
-    }
-
-    public function loginOptions(Request $request, GenerateVerificationOptions $generate): JsonResponse
-    {
-        return response()->json(['options' => PasskeyCeremony::remember($request, 'invite-login', $generate())]);
-    }
-
-    public function login(Request $request): JsonResponse
-    {
-        $credential = PasskeyCeremony::credential($request);
-        $options = PasskeyCeremony::pull($request, 'invite-login', PublicKeyCredentialRequestOptions::class);
-
-        if (! $credential->response instanceof AuthenticatorAssertionResponse) {
-            throw $this->unknown();
-        }
-
-        $credentialId = Base64UrlSafe::encodeUnpadded($credential->rawId);
-
-        $guest = DB::transaction(function () use ($credential, $options, $credentialId) {
-            $passkey = GuestPasskey::query()->with('guest')->where('credential_hash', hash('sha256', $credentialId))->lockForUpdate()->first();
-            if ($passkey === null || $passkey->credential_id !== $credentialId || $passkey->guest === null) {
-                throw $this->unknown();
-            }
-
-            $record = WebAuthn::fromJson(json_encode($passkey->credential, JSON_THROW_ON_ERROR), CredentialRecord::class);
-            if ($record->userHandle !== $passkey->guest->getPasskeyUserHandle()) {
-                throw $this->unknown();
-            }
-
-            try {
-                $updated = WebAuthn::assertionValidator()->check($record, $credential->response, $options, Passkeys::relyingPartyId(), $record->userHandle);
-            } catch (Throwable) {
-                throw $this->unknown();
-            }
-
-            $passkey->forceFill([
-                'credential' => json_decode(WebAuthn::toJson($updated), true, flags: JSON_THROW_ON_ERROR),
-                'last_used_at' => now(),
-            ])->save();
-
-            return $passkey->guest;
-        });
-
-        [$sessionId, $session] = $this->identity->openSession($guest);
-        $this->closePrevious($request, $session);
-        AuditLog::record('guest.login_passkey', $guest);
-
-        return response()->json(['identified' => true] + $this->present($guest))
-            ->withCookie($this->identity->cookieFor($sessionId, $session));
-    }
-
     /** @return array<string, mixed> */
-    private function present(Guest $guest): array
+    private function present(Guest $guest, GuestSession $session): array
     {
         return [
             // Repère opaque de l'invité pour l'interface (ne pas mélanger deux carnets sur un appareil partagé).
             'ref' => $guest->interfaceRef(),
             'email' => $guest->maskedEmail(),
-            'devices' => $guest->passkeys()->orderBy('created_at')->get()->map(fn (GuestPasskey $p) => $this->presentPasskey($p))->all(),
-        ];
-    }
-
-    /** @return array<string, mixed> */
-    private function presentPasskey(GuestPasskey $passkey): array
-    {
-        return [
-            'id' => $passkey->uuid,
-            'name' => $passkey->name,
-            'createdAt' => $passkey->created_at?->toIso8601String(),
-            'lastUsedAt' => $passkey->last_used_at?->toIso8601String(),
+            'hasPassword' => $guest->credential()->exists(),
+            // Lien e-mail ouvert il y a peu : mot de passe à choisir sans l'ancien.
+            'canSetPassword' => $session->password_until !== null && $session->password_until->isFuture(),
         ];
     }
 
@@ -254,29 +163,11 @@ class GuestIdentityController extends Controller
         }
     }
 
-    private function ensureBelowLimit(Guest $guest): void
-    {
-        $max = (int) config('entretemps.guest.max_passkeys');
-        if ($guest->passkeys()->count() >= $max) {
-            throw ValidationException::withMessages(['name' => "Nombre maximal d’appareils atteint ({$max}). Retirez-en un d’abord."]);
-        }
-    }
-
     private function guest(Request $request): Guest
     {
         $guest = $request->attributes->get('guest');
         abort_unless($guest instanceof Guest, 401);
 
         return $guest;
-    }
-
-    private function refused(): ValidationException
-    {
-        return ValidationException::withMessages(['credential' => 'Enregistrement refusé. Réessayez.']);
-    }
-
-    private function unknown(): ValidationException
-    {
-        return ValidationException::withMessages(['credential' => 'Appareil non reconnu. Utilisez le lien par e-mail.']);
     }
 }

@@ -45,6 +45,11 @@ class Guest extends Model implements PasskeyUser
         return $this->hasOne(GuestProfile::class);
     }
 
+    public function credential(): HasOne
+    {
+        return $this->hasOne(GuestCredential::class);
+    }
+
     public function passkeys(): HasMany
     {
         return $this->hasMany(GuestPasskey::class);

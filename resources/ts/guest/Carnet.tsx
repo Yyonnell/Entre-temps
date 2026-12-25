@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { HttpError } from '../shared/http';
-import { webauthnSupported } from '../shared/webauthn';
 import {
   filterTastings,
   groupByDate,
@@ -13,6 +12,7 @@ import {
   type NotebookData,
   type Tasting,
 } from './notebook';
+import { PasswordChoice, PasswordLogin } from './PasswordLogin';
 import { ProfileSection } from './ProfileSection';
 import { TastingForm } from './TastingForm';
 import type { PublicBottle, RefItem } from './types';
@@ -227,12 +227,8 @@ export function Carnet({
   families: RefItem[];
   onOpen: (id: string) => void;
 }) {
-  const [email, setEmail] = useState('');
-  const [deviceName, setDeviceName] = useState('Mon téléphone');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
-  const deviceSupported = webauthnSupported();
 
   const refresh = useCallback(async () => {
     try {
@@ -261,14 +257,6 @@ export function Carnet({
     }
   };
 
-  const sendLink = (e: FormEvent) => {
-    e.preventDefault();
-    void run(async () => {
-      await notebookApi.requestLink(email.trim());
-      setSent(true);
-    });
-  };
-
   if (identity === null) {
     return (
       <p className="muted" role="status">
@@ -285,37 +273,7 @@ export function Carnet({
           Gardez le souvenir de vos dégustations et retrouvez-les sur tous vos appareils. C’est facultatif : la carte reste consultable sans
           identification.
         </p>
-        {sent ? (
-          <p className="carnet-sent" role="status">
-            Si l’adresse est valide, un lien personnel vient d’y être envoyé. Il fonctionne une seule fois, pendant {LINK_MINUTES} minutes.
-          </p>
-        ) : (
-          <form className="carnet-form" onSubmit={sendLink}>
-            <div className="field">
-              <label htmlFor="carnet-email">Votre adresse e-mail</label>
-              <input
-                id="carnet-email"
-                type="email"
-                autoComplete="email"
-                inputMode="email"
-                required
-                maxLength={254}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-            <button className="btn btn-primary" type="submit" disabled={busy}>
-              Recevoir mon lien
-            </button>
-          </form>
-        )}
-        {deviceSupported && (
-          <p>
-            <button className="btn" type="button" disabled={busy} onClick={() => void run(async () => onIdentity(await notebookApi.loginWithDevice()))}>
-              Utiliser l’empreinte ou Face ID de cet appareil
-            </button>
-          </p>
-        )}
+        <PasswordLogin idPrefix="carnet" linkMinutes={LINK_MINUTES} onIdentity={onIdentity} />
         <p className="muted carnet-note">Votre adresse sert uniquement à retrouver votre carnet. Aucune publicité, aucun partage.</p>
         {message && (
           <p className="carnet-error" role="alert">
@@ -332,6 +290,13 @@ export function Carnet({
       <p role="status" className="carnet-who">
         Carnet de {identity.email}
       </p>
+      {identity.canSetPassword && !identity.hasPassword && (
+        <div className="carnet-password-first">
+          <h2>Choisissez votre mot de passe</h2>
+          <p className="muted">La prochaine fois, votre adresse e-mail et ce mot de passe suffiront pour retrouver votre carnet.</p>
+          <PasswordChoice identity={identity} onIdentity={onIdentity} onStale={onStale} onSaved={setMessage} />
+        </div>
+      )}
       {data ? (
         <Tastings ownerRef={identity.ref} data={data} bottles={bottles} families={families} onData={onData} onOpen={onOpen} onStale={onStale} />
       ) : (
@@ -344,53 +309,15 @@ export function Carnet({
         </a>
       </p>
 
-      <h2>Mes appareils reconnus</h2>
-      {identity.devices.length === 0 ? (
-        <p className="muted">Aucun. Sans appareil reconnu, un nouveau lien par e-mail suffit pour revenir.</p>
-      ) : (
-        <ul className="carnet-devices">
-          {identity.devices.map((k) => (
-            <li key={k.id} data-testid="carnet-device">
-              <span>{k.name}</span>
-              <button
-                className="btn"
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    await notebookApi.removeDevice(identity.ref, k.id);
-                    await refresh();
-                    setMessage(`« ${k.name} » retiré. Vos autres connexions ont été fermées.`);
-                  })
-                }
-              >
-                Retirer
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {deviceSupported && (
-        <div className="carnet-add">
-          <div className="field">
-            <label htmlFor="carnet-device-name">Nom de cet appareil</label>
-            <input id="carnet-device-name" maxLength={60} value={deviceName} onChange={(e) => setDeviceName(e.target.value)} />
-          </div>
-          <button
-            className="btn"
-            type="button"
-            disabled={busy || deviceName.trim() === ''}
-            onClick={() =>
-              void run(async () => {
-                await notebookApi.addDevice(identity.ref, deviceName.trim());
-                await refresh();
-                setMessage('Appareil reconnu : la prochaine fois, l’empreinte ou Face ID suffira.');
-              })
-            }
-          >
-            Reconnaître cet appareil
-          </button>
-        </div>
+      {(identity.hasPassword || !identity.canSetPassword) && (
+        <>
+          <h2>Mon mot de passe</h2>
+          {identity.hasPassword ? (
+            <PasswordChoice identity={identity} onIdentity={onIdentity} onStale={onStale} onSaved={setMessage} />
+          ) : (
+            <p className="muted">Pas encore de mot de passe : demandez un lien par e-mail depuis l’écran de connexion pour en choisir un.</p>
+          )}
+        </>
       )}
 
       <h2>Confidentialité</h2>
@@ -426,7 +353,7 @@ export function Carnet({
           type="button"
           disabled={busy}
           onClick={() => {
-            if (!window.confirm('Effacer votre carnet ? Votre adresse et vos appareils reconnus seront supprimés définitivement.')) return;
+            if (!window.confirm('Effacer votre carnet ? Votre adresse, votre mot de passe et vos dégustations seront supprimés définitivement.')) return;
             void run(async () => {
               await notebookApi.erase(identity.ref);
               onIdentity({ identified: false });

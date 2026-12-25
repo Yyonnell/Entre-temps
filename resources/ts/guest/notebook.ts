@@ -1,22 +1,17 @@
 import { HttpError, requestJson } from '../shared/http';
-import { credentialToJSON, creationOptionsFromJSON, requestOptionsFromJSON, type CreationOptionsJSON, type RequestOptionsJSON } from '../shared/webauthn';
 
-/** Identité invitée de Mon carnet (lot 3b). Aucune donnée n'est gardée sur l'appareil. */
-export interface DeviceKey {
-  id: string;
-  name: string;
-  createdAt: string | null;
-  lastUsedAt: string | null;
-}
-
-export type Identity = { identified: false } | { identified: true; ref: string; email: string; devices: DeviceKey[] };
+/**
+ * Identité invitée de Mon carnet (lot 3b ; mot de passe : lot 3f, décision 0025). Aucune donnée n'est gardée
+ * sur l'appareil. `canSetPassword` : un lien e-mail vient d'être ouvert, le mot de passe peut être choisi sans l'ancien.
+ */
+export type Identity = { identified: false } | { identified: true; ref: string; email: string; hasPassword: boolean; canSetPassword: boolean };
 
 const base = '/api/card/moi';
 const scoped = (ref: string) => ({ 'X-Carnet-Ref': ref });
 
 /**
  * Réponses d'identité obsolètes : toute lecture d'identité est numérotée, et toute action qui change
- * l'invité (lien, appareil, sortie, effacement) invalide les lectures encore en cours. Une lecture
+ * l'invité (lien, mot de passe, sortie, effacement) invalide les lectures encore en cours. Une lecture
  * dépassée rend `null` et ne doit pas être appliquée.
  */
 let identitySeq = 0;
@@ -45,41 +40,22 @@ export const notebookApi = {
   // Actions sensibles : liées au carnet affiché (409 guest_changed si un autre invité est connecté entre-temps).
   closeOthers: (ref: string) => requestJson<{ closedSessions: number }>('POST', `${base}/sessions/fermeture`, undefined, scoped(ref)),
   erase: (ref: string) => changing(() => requestJson('DELETE', base, undefined, scoped(ref))),
-  removeDevice: (ref: string, id: string) => requestJson<{ closedSessions: number }>('DELETE', `${base}/cles/${id}`, undefined, scoped(ref)),
-
-  async addDevice(ref: string, name: string): Promise<DeviceKey> {
-    const { options } = await requestJson<{ options: CreationOptionsJSON }>('POST', `${base}/cles/options`, undefined, scoped(ref));
-    const credential = (await navigator.credentials.create({ publicKey: creationOptionsFromJSON(options) })) as PublicKeyCredential | null;
-    if (!credential) throw new DOMException('', 'NotAllowedError');
-    const r = await requestJson<{ passkey: DeviceKey }>('POST', `${base}/cles`, { name, credential: credentialToJSON(credential) }, scoped(ref));
-    return r.passkey;
-  },
-
-  loginWithDevice: (): Promise<Identity> => changing(() => loginWithDevice()),
+  loginWithPassword: (email: string, password: string) =>
+    changing(() => requestJson<Identity>('POST', `${base}/connexion-mot-de-passe`, { email, password })),
+  setPassword: (ref: string, password: string, confirmation: string, current: string | null) =>
+    requestJson<Identity>('PUT', `${base}/mot-de-passe`, { password, password_confirmation: confirmation, current_password: current }, scoped(ref)),
 };
-
-async function loginWithDevice(): Promise<Identity> {
-  const { options } = await requestJson<{ options: RequestOptionsJSON }>('POST', `${base}/cles/connexion/options`);
-  const credential = (await navigator.credentials.get({ publicKey: requestOptionsFromJSON(options) })) as PublicKeyCredential | null;
-  if (!credential) throw new DOMException('', 'NotAllowedError');
-  return requestJson<Identity>('POST', `${base}/cles/connexion`, { credential: credentialToJSON(credential) });
-}
 
 /** Message lisible pour l'invité ; jamais de détail technique. */
 export function notebookError(e: unknown): string {
-  if (e instanceof DOMException) {
-    if (e.name === 'NotAllowedError') return 'Opération annulée ou délai dépassé.';
-    if (e.name === 'InvalidStateError') return 'Cet appareil est déjà reconnu.';
-    return 'La reconnaissance de cet appareil n’est pas possible ici.';
-  }
   if (e instanceof HttpError) {
     if (e.status === 422) {
       const errors = e.body.errors as Record<string, string[]> | undefined;
       return errors ? (Object.values(errors)[0]?.[0] ?? 'Valeur invalide.') : 'Valeur invalide.';
     }
-    if (e.status === 429) return 'Trop de demandes. Réessayez dans quelques minutes.';
+    if (e.status === 429) return 'Trop d’essais. Réessayez dans quelques minutes, ou demandez un lien par e-mail.';
     if (e.status === 503) return 'L’envoi d’e-mails est momentanément indisponible. Réessayez plus tard.';
-    if (e.status === 401) return 'Votre identification a expiré. Demandez un nouveau lien.';
+    if (e.status === 401) return 'Votre identification a expiré. Reconnectez-vous.';
     if (e.status === 409 && e.code === 'guest_changed') return 'Un autre carnet a été ouvert dans ce navigateur : rien n’a été modifié.';
   }
   return 'L’action a échoué. Réessayez.';

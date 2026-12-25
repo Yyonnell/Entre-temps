@@ -49,7 +49,8 @@ final class ExportFormat
         'ai_proposals' => 'propositions IA non validées, liées à l\'état de la collection : vidées à la restauration',
         'guest_login_links' => 'liens Mon carnet (empreintes de jetons à usage unique) : vidés à la restauration',
         'guest_sessions' => 'sessions Mon carnet des invités : vidées à la restauration (nouvelle connexion par e-mail)',
-        'guest_passkeys' => 'clés d\'accès des invités : vidées à la restauration, à réenregistrer après connexion par e-mail',
+        'guest_passkeys' => 'anciennes clés d\'accès des invités (abandonnées, décision 0025) : vidées à la restauration',
+        'guest_credentials' => 'mots de passe des invités (empreintes) : vidés à la restauration, à rechoisir par lien e-mail',
         'ai_ledger' => 'registre des coûts IA : conservé tel quel à la restauration (jamais effacé, plafonds durables)',
     ];
 
@@ -62,7 +63,7 @@ final class ExportFormat
      */
     public const CLEARED_WHEN_ABSENT = ['guest_profiles', 'guest_favorites', 'guest_tastings', 'guests', 'purchase_ideas'];
 
-    public const PURGED_ON_RESTORE = ['ai_proposals', 'ai_jobs', 'guest_passkeys', 'guest_sessions', 'guest_login_links'];
+    public const PURGED_ON_RESTORE = ['ai_proposals', 'ai_jobs', 'guest_passkeys', 'guest_sessions', 'guest_login_links', 'guest_credentials'];
 
     /**
      * Tables obligatoires dans un export de version 1 (liste figée) : une archive qui en omet
