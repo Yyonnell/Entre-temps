@@ -279,41 +279,39 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
             </Section>
           )}
 
-          {/* 6. Détails techniques et sources, repliables */}
-          {(technical.length > 0 || b.sources.length > 0) && (
+          {/* 6. Détails techniques repliés par défaut ; sources dans un second volet, dépliable à part (mandat du 26.12) */}
+          {technical.length > 0 && (
             <details className="fiche-section fiche-more" data-section="details">
-              <summary>Détails techniques et sources</summary>
-              {technical.length > 0 && (
-                <dl className="technical">
-                  {technical.map((t) => (
-                    <div key={t.label}>
-                      <dt>{t.label}</dt>
-                      <dd>{t.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-              {b.sources.length > 0 && (
-                <>
-                  <h4>Sources</h4>
-                  <ul className="sources">
-                    {b.sources.map((s, i) => (
-                      <li key={i}>
-                        <span className="muted">{SOURCE_TYPES[s.type] ?? s.type} · </span>
-                        {s.url ? (
-                          <a href={s.url} target="_blank" rel="noopener noreferrer nofollow">
-                            {s.title}
-                          </a>
-                        ) : (
-                          s.title
-                        )}
-                        {s.publisher && <span className="muted"> · {s.publisher}</span>}
-                        {s.retrievedAt && <span className="muted"> · consulté le {formatDate(s.retrievedAt)}</span>}
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
+              <summary>Détails techniques</summary>
+              <dl className="technical">
+                {technical.map((t) => (
+                  <div key={t.label}>
+                    <dt>{t.label}</dt>
+                    <dd>{t.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+          )}
+          {b.sources.length > 0 && (
+            <details className="fiche-section fiche-more" data-section="sources">
+              <summary>Sources</summary>
+              <ul className="sources">
+                {b.sources.map((s, i) => (
+                  <li key={i}>
+                    <span className="muted">{SOURCE_TYPES[s.type] ?? s.type} · </span>
+                    {s.url ? (
+                      <a href={s.url} target="_blank" rel="noopener noreferrer nofollow">
+                        {s.title}
+                      </a>
+                    ) : (
+                      s.title
+                    )}
+                    {s.publisher && <span className="muted"> · {s.publisher}</span>}
+                    {s.retrievedAt && <span className="muted"> · consulté le {formatDate(s.retrievedAt)}</span>}
+                  </li>
+                ))}
+              </ul>
             </details>
           )}
 
