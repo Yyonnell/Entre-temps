@@ -7,6 +7,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.3",
+        "anthropic-ai/sdk": "^1.25",
         "bacon/bacon-qr-code": "^3.1",
         "laravel/fortify": "^1.45",
         "laravel/framework": "^13.17",

@@ -2,6 +2,7 @@
 
 namespace App\Ai;
 
+use App\Ai\Label\LabelResponse;
 use App\Models\AiJob;
 use App\Support\BottlePhoto;
 use GdImage;
@@ -46,10 +47,14 @@ final class SimulatedProvider implements AiProvider
     {
         foreach ($jobs as $job) {
             $label = mb_substr((string) $job->bottle->name, 0, 60);
+            // Lecture d'étiquette fictive passée par le même analyseur que le moteur réel (décision 0030).
+            $reading = LabelResponse::parse((string) json_encode(['readable' => true, 'note' => 'simulation', 'fields' => [
+                ['field' => 'name', 'value' => 'Bouteille simulée ('.$label.')', 'confidence' => 0.2, 'seen_on_label' => true],
+                ['field' => 'country', 'value' => 'Pays fictif', 'confidence' => 0.2, 'seen_on_label' => true],
+                ['field' => 'abv', 'value' => '43 % vol.', 'confidence' => 0.2, 'seen_on_label' => true],
+            ]]), self::SOURCE);
             $this->writer->store($job, [
-                ['field' => 'name', 'value' => 'Bouteille simulée ('.$label.')', 'source_label' => self::SOURCE, 'confidence' => 0.2, 'estimate' => true],
-                ['field' => 'country', 'value' => 'Pays fictif', 'source_label' => self::SOURCE, 'confidence' => 0.2, 'estimate' => true],
-                ['field' => 'abv', 'value' => 43, 'source_label' => self::SOURCE, 'confidence' => 0.2, 'estimate' => true],
+                ...$reading['items'],
                 ['field' => 'character', 'value' => 'Proposition simulée pour « '.$label.' »', 'source_label' => self::SOURCE, 'confidence' => 0.1, 'estimate' => true],
                 ['field' => 'description', 'value' => 'Texte fictif produit par le moteur simulé : à remplacer par une description sourcée.', 'source_label' => self::SOURCE, 'confidence' => 0.1, 'estimate' => true],
             ]);

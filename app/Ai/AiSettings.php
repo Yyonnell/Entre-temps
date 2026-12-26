@@ -10,7 +10,8 @@ use App\Models\Setting;
  */
 final class AiSettings
 {
-    public const PROVIDERS = ['simule', 'tache_claude'];
+    /** Moteurs acceptés : ceux du registre (AiProviders). */
+    public const PROVIDERS = [SimulatedProvider::NAME, ClaudeTaskProvider::NAME, AnthropicApiProvider::NAME];
 
     public const DEFAULTS = [
         'enabled' => false,
