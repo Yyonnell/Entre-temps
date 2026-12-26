@@ -5,8 +5,9 @@ import { normalize } from '../../guest/search';
 import { HttpError } from '../../shared/http';
 import type { PublicBottle } from '../../guest/types';
 import { AdminFiche } from './AdminFiche';
-import { api, explain, type Meta, type Row, type Status } from './api';
+import { FicheQuality } from '../qualite/FicheQuality';
 import { navigate } from '../router';
+import { api, explain, type Meta, type Row, type Status } from './api';
 import { BottleEditor } from './BottleEditor';
 
 interface Toast {
@@ -31,6 +32,8 @@ export function CollectionPage() {
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkCategory, setBulkCategory] = useState('');
   const [editing, setEditing] = useState<string | 'new' | null>(null);
+  // Contrôle qualité affiché juste après l'enregistrement d'une bouteille (lot 5d), sans bloquer.
+  const [checked, setChecked] = useState<{ id: string; name: string; at: number } | null>(null);
   // « ?fiche=<id> » (lien depuis la liste d'envies, lot 4c) ouvre directement la fiche.
   const [viewing, setViewing] = useState<{ id: string; focus?: 'rating' } | null>(() => {
     const id = new URLSearchParams(window.location.search).get('fiche');
@@ -192,6 +195,17 @@ export function CollectionPage() {
         </button>
       </div>
 
+      {checked && !editing && (
+        <FicheQuality id={checked.id} version={checked.at} heading={`Contrôle qualité de « ${checked.name} »`}>
+          <button className="btn" type="button" onClick={() => setViewing({ id: checked.id })}>
+            Ouvrir la fiche
+          </button>
+          <button className="btn" type="button" onClick={() => setChecked(null)}>
+            Masquer
+          </button>
+        </FicheQuality>
+      )}
+
       <div className="tabs" role="tablist" aria-label="Statut">
         {(['available', 'finished'] as const).map((s) => (
           <button
@@ -336,7 +350,10 @@ export function CollectionPage() {
               void refreshCompared();
             }
           }}
-          onSaved={(name) => showToast({ message: `« ${name} » est enregistrée.` })}
+          onSaved={(name, id) => {
+            showToast({ message: `« ${name} » est enregistrée.` });
+            setChecked({ id, name, at: Date.now() });
+          }}
         />
       )}
 

@@ -609,3 +609,8 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .quality-tag { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 12px; border: 1px solid var(--line); }
 .quality-tag.quality-a_corriger { border-color: #c9806b; }
 .quality-tag.quality-a_verifier { border-color: var(--champagne); }
+
+/* Bandeau qualité de la fiche privée (lot 5d) */
+.fiche-quality { border-left: 4px solid var(--line); padding-left: 12px; }
+.fiche-quality.q-a_corriger { border-left-color: #c9806b; }
+.fiche-quality.q-a_verifier { border-left-color: var(--champagne); }
