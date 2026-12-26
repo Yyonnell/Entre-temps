@@ -21,6 +21,7 @@ use App\Http\Controllers\Gestion\GuestReviewController;
 use App\Http\Controllers\Gestion\ImportController;
 use App\Http\Controllers\Gestion\PasskeyController;
 use App\Http\Controllers\Gestion\PurchaseIdeaController;
+use App\Http\Controllers\Gestion\QualityActionController;
 use App\Http\Controllers\Gestion\QualityController;
 use App\Http\Controllers\Gestion\RestoreController;
 use App\Http\Controllers\Gestion\StatisticsController;
@@ -208,6 +209,9 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::get('demandes/{job}', [AiController::class, 'show'])->whereUuid('job');
             Route::post('demandes/{job}/decisions', [AiController::class, 'decide'])->whereUuid('job');
             Route::post('audit', [AiController::class, 'audit'])->middleware('throttle:10,1');
+            // Actions qualité (lot 6g) : estimation sans appel, puis préparation des demandes validées.
+            Route::post('qualite/estimation', [QualityActionController::class, 'estimate'])->middleware('throttle:30,1,ia-qualite');
+            Route::post('qualite/demandes', [QualityActionController::class, 'prepare'])->middleware('throttle:10,1,ia-qualite-demandes');
             Route::post('demandes/{job}/visuel/validation', [AiController::class, 'approveVisual'])->whereUuid('job');
             Route::post('demandes/{job}/visuel/refus', [AiController::class, 'refuseVisual'])->whereUuid('job');
             Route::post('brouillons/{bottle}/sortie-simulation', [AiController::class, 'leaveSimulation'])->whereUuid('bottle');

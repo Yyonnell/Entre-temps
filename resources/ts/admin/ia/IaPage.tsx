@@ -82,6 +82,9 @@ const STATUS: Record<string, string> = {
 const providerLabel = (p: ProviderInfo) => `${p.label}${p.unavailable ? ' — indisponible' : ''}`;
 
 /** Plus › IA (lot 2a) : interrupteur, moteur, plafonds de coût, jeton de la tâche, file des demandes et propositions. */
+/** Libellé du type de demande (identification, audit, actions qualité du lot 6g). */
+const KIND: Record<string, string> = { identification: 'identification', audit: 'audit', completer: 'compléter', verifier: 'vérifier', ameliorer: 'améliorer' };
+
 export function IaPage() {
   const [state, setState] = useState<State | null>(null);
   const [form, setForm] = useState<Settings | null>(null);
@@ -385,7 +388,7 @@ export function IaPage() {
             {state.jobs.map((j) => (
               <li key={j.id}>
                 <p>
-                  <strong>{j.bottle.name}</strong> · {j.kind === 'audit' ? 'audit' : 'identification'} · {STATUS[j.status] ?? j.status} · {j.provider} · estimé {chf(j.estimated_cost_chf)}
+                  <strong>{j.bottle.name}</strong> · {KIND[j.kind] ?? j.kind} · {STATUS[j.status] ?? j.status} · {j.provider} · estimé {chf(j.estimated_cost_chf)}
                   {j.actual_cost_chf !== null && ` · réel ${chf(j.actual_cost_chf)}`}
                   {['en_attente', 'envoye', 'en_cours'].includes(j.status) && (
                     <>

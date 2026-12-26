@@ -4,6 +4,7 @@ namespace App\Ai;
 
 use App\Ai\Label\LabelResponse;
 use App\Models\AiJob;
+use App\Quality\QualityActions;
 use App\Support\BottlePhoto;
 use GdImage;
 use Illuminate\Support\Facades\Storage;
@@ -47,6 +48,13 @@ final class SimulatedProvider implements AiProvider
     {
         foreach ($jobs as $job) {
             $label = mb_substr((string) $job->bottle->name, 0, 60);
+            if ($job->kind !== 'identification') {
+                // Action qualité (lot 6g) : propositions textuelles fictives, ni identité ni visuel.
+                $this->writer->store($job, self::qualityItems($job->kind, $label));
+                $this->writer->finish($job, null, 0.0);
+
+                continue;
+            }
             // Lecture d'étiquette fictive passée par le même analyseur que le moteur réel (décision 0030).
             $reading = LabelResponse::parse((string) json_encode(['readable' => true, 'note' => 'simulation', 'fields' => [
                 ['field' => 'name', 'value' => 'Bouteille simulée ('.$label.')', 'confidence' => 0.2, 'seen_on_label' => true],
@@ -71,6 +79,18 @@ final class SimulatedProvider implements AiProvider
                 $job->forceFill(['error' => mb_substr($error, 0, 500)])->save();
             }
         }
+    }
+
+    /** @return list<array{field: string, value: string, source_label: string, confidence: float, estimate: bool}> */
+    private static function qualityItems(string $kind, string $label): array
+    {
+        $item = fn (string $field, string $value) => ['field' => $field, 'value' => $value, 'source_label' => self::SOURCE, 'confidence' => 0.1, 'estimate' => true];
+
+        return match ($kind) {
+            QualityActions::VERIFY => [$item('character', 'Vérification simulée pour « '.$label.' » : aucune source réelle consultée.')],
+            QualityActions::IMPROVE => [$item('description', 'Description améliorée fictive (moteur simulé) pour « '.$label.' » : à remplacer par un texte sourcé.')],
+            default => [$item('description', 'Description fictive (moteur simulé) pour « '.$label.' » : à remplacer par un texte sourcé.')],
+        };
     }
 
     /**

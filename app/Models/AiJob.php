@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Quality\QualityActions;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -24,7 +25,8 @@ class AiJob extends Model
     /** Statuts encore ouverts : une seule demande ouverte par bouteille et par type. */
     public const OPEN = [self::PENDING, self::SENT, self::RUNNING];
 
-    public const KINDS = ['identification'];
+    /** Identification par photo (lot 2b) et actions qualité compléter / vérifier / améliorer (lot 6g). */
+    public const KINDS = ['identification', ...QualityActions::KINDS];
 
     protected $guarded = ['id'];
 
