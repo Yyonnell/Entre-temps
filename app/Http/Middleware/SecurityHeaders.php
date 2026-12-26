@@ -16,6 +16,10 @@ class SecurityHeaders
         $connect = "'self'";
         $script = "'self'";
         $style = "'self'";
+        // Administration seulement : le détourage local exécute un modèle en WebAssembly sur l'appareil.
+        if ($request->is('gestion', 'gestion/*')) {
+            $script .= " 'wasm-unsafe-eval'";
+        }
 
         // Serveur de développement Vite (local uniquement).
         if (app()->environment('local') && Vite::isRunningHot()) {

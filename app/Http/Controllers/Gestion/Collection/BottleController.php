@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Gestion\Collection;
 
+use App\Cutout\LocalCutout;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\BottleRequest;
 use App\Http\Resources\AdminBottleResource;
@@ -157,11 +158,12 @@ class BottleController extends Controller
      */
     public function approveVisual(Bottle $bottle, string $media): JsonResponse
     {
-        // Les visuels proposés par la saisie assistée se valident dans leur revue (Plus › IA), liés à leur demande.
-        $one = $bottle->media()->where('uuid', $media)->where('kind', 'harmonized')->where('needs_owner_review', true)
-            ->whereNull('processing->ai_job')->firstOrFail();
-        $group = $bottle->media()->where('kind', 'harmonized')->where('needs_owner_review', true)
-            ->whereNull('processing->ai_job')->where('source_sha256', $one->source_sha256)->get();
+        // Les visuels proposés par la saisie assistée se valident dans leur revue (Plus › IA), liés à leur demande ;
+        // ceux du détourage local, par leur propre validation (CutoutController).
+        $imported = fn ($q) => $q->where('kind', 'harmonized')->where('needs_owner_review', true)->whereNull('processing->ai_job')
+            ->where(fn ($w) => $w->whereNull('processing->engine')->orWhere('processing->engine', '<>', LocalCutout::ENGINE));
+        $one = $imported($bottle->media()->where('uuid', $media))->firstOrFail();
+        $group = $imported($bottle->media())->where('source_sha256', $one->source_sha256)->get();
         $primary = ! $bottle->media()->where('is_primary', true)->where('guest_visible', true)->exists();
         foreach ($group as $m) {
             $m->forceFill(['guest_visible' => true, 'needs_owner_review' => false, 'is_primary' => $primary])->save();

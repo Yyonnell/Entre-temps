@@ -92,6 +92,9 @@ jobs:
         env:
           DB_DATABASE: entretemps_testing
 
+      - name: Modèle de détourage local (empreinte vérifiée, décision 0029)
+        run: scripts/fetch-cutout-model.sh
+
       - name: Build
         run: npm run build
 

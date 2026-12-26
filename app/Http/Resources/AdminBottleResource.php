@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Cutout\LocalCutout;
 use App\Models\Acquisition;
 use App\Models\Bottle;
 use App\Models\Media;
@@ -78,6 +79,8 @@ class AdminBottleResource extends JsonResource
                 'primary' => $m->is_primary,
                 'origin' => $m->origin,
                 'processing' => $m->processing_method,
+                // Détourage local en attente : empreinte du groupe exigée pour le valider ou le refuser.
+                'cutout' => ($m->processing['engine'] ?? null) === LocalCutout::ENGINE ? ['source' => $m->source_sha256, 'model' => $m->processing['model'] ?? null] : null,
                 'width' => $m->width,
                 'height' => $m->height,
                 'url' => route('media.show', $m),

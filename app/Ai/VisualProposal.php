@@ -24,17 +24,26 @@ final class VisualProposal
 {
     public static function store(AiJob $job, GdImage $image, string $engine): string
     {
+        return self::storeGroup($job->bottle, $image, ['engine' => $engine, 'ai_job' => $job->uuid], self::group($job));
+    }
+
+    /**
+     * Groupe de trois tailles privé et en attente, contrôlé (VisualCheck). Le groupe précédent
+     * désigné par $previous (même demande, ou détourage local précédent) est remplacé.
+     *
+     * @param  array<string, mixed>  $processing
+     */
+    public static function storeGroup(Bottle $bottle, GdImage $image, array $processing, Builder $previous): string
+    {
         if ($issues = VisualCheck::issues($image)) {
             throw ValidationException::withMessages(['visual' => implode(' ', $issues)]);
         }
-        $bottle = $job->bottle;
         $source = hash('sha256', BottlePhoto::webp($image, 92));
         $written = [];
         $oldPaths = [];
         try {
-            DB::transaction(function () use ($bottle, $image, $source, $engine, $job, &$written, &$oldPaths) {
-                // Une nouvelle proposition de LA MÊME demande remplace la précédente.
-                $old = self::group($job)->get();
+            DB::transaction(function () use ($bottle, $image, $source, $processing, $previous, &$written, &$oldPaths) {
+                $old = (clone $previous)->get();
                 foreach (BottlePhoto::SIZES as $variant => [$cw, $ch]) {
                     $framed = BottlePhoto::frame($image, $cw, $ch);
                     $bytes = BottlePhoto::webp($framed, 86);
@@ -48,7 +57,7 @@ final class VisualProposal
                         'has_alpha' => true, 'sha256' => hash('sha256', $bytes), 'source_sha256' => $source,
                         'guest_visible' => false, 'is_primary' => false, 'needs_owner_review' => true,
                         'origin' => 'derived', 'processing_method' => 'segmentation_composite',
-                        'processing' => ['engine' => $engine, 'ai_job' => $job->uuid],
+                        'processing' => $processing,
                     ]);
                 }
                 $oldPaths = $old->pluck('path')->all();
@@ -77,9 +86,15 @@ final class VisualProposal
      */
     public static function approve(AiJob $job, string $source): void
     {
-        DB::transaction(function () use ($job, $source) {
-            $bottle = Bottle::query()->whereKey($job->bottle_id)->lockForUpdate()->firstOrFail();
-            $group = self::group($job)->where('source_sha256', $source)->lockForUpdate()->get();
+        self::approveGroup($job->bottle_id, self::group($job), $source);
+    }
+
+    /** Le groupe exact (empreinte vue) devient la photo principale ; les autres visuels harmonisés ne le sont plus. */
+    public static function approveGroup(int $bottleId, Builder $pending, string $source): void
+    {
+        DB::transaction(function () use ($bottleId, $pending, $source) {
+            $bottle = Bottle::query()->whereKey($bottleId)->lockForUpdate()->firstOrFail();
+            $group = (clone $pending)->where('source_sha256', $source)->lockForUpdate()->get();
             if ($group->count() !== count(BottlePhoto::SIZES)) {
                 throw ValidationException::withMessages(['visual' => 'Ce visuel n’est plus en attente (revue obsolète) : rechargez la revue.']);
             }
@@ -98,8 +113,13 @@ final class VisualProposal
     /** Refus du groupe exact : ses fichiers sont effacés après le commit ; le reste est conservé. */
     public static function refuse(AiJob $job, string $source): void
     {
-        $paths = DB::transaction(function () use ($job, $source) {
-            $group = self::group($job)->where('source_sha256', $source)->lockForUpdate()->get();
+        self::refuseGroup(self::group($job), $source);
+    }
+
+    public static function refuseGroup(Builder $pending, string $source): void
+    {
+        $paths = DB::transaction(function () use ($pending, $source) {
+            $group = (clone $pending)->where('source_sha256', $source)->lockForUpdate()->get();
             if ($group->isEmpty()) {
                 throw ValidationException::withMessages(['visual' => 'Ce visuel n’est plus en attente (revue obsolète) : rechargez la revue.']);
             }

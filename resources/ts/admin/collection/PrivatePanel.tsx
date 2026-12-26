@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, explain, uploadPhoto, type AdminBottle } from './api';
+import { api, explain, uploadCutout, uploadPhoto, type AdminBottle } from './api';
 
 const DETAIL: [string, string][] = [
   ['nose', 'Nez'],
@@ -364,8 +364,21 @@ function PhotoSection({
   run: (fn: () => Promise<{ bottle: AdminBottle } | AdminBottle>) => Promise<boolean>;
 }) {
   const original = b.photos.find((p) => p.kind === 'original');
-  const publishable = b.photos.find((p) => p.kind === 'harmonized' && p.variant === 'thumb' && !p.needsReview);
-  const pending = b.photos.filter((p) => p.kind === 'harmonized' && p.variant === 'thumb' && p.needsReview);
+  const thumbs = b.photos.filter((p) => p.kind === 'harmonized' && p.variant === 'thumb' && !p.needsReview);
+  const publishable = thumbs.find((p) => p.primary) ?? thumbs[0];
+  const pending = b.photos.filter((p) => p.kind === 'harmonized' && p.variant === 'thumb' && p.needsReview && !p.cutout);
+  const cutout = b.photos.find((p) => p.kind === 'harmonized' && p.variant === 'detail' && p.needsReview && p.cutout);
+  const [cutting, setCutting] = useState<string | null>(null);
+  const detour = async () => {
+    if (!original?.width || !original.height) return;
+    setCutting('Détourage en cours sur cet appareil (la première fois, le modèle de 44 Mo est téléchargé)…');
+    const ok = await run(async () => {
+      const { computeMask, CUTOUT_MODEL } = await import('../detourage/cutout');
+      const { mask, sha256 } = await computeMask(original.url, original.width ?? 0, original.height ?? 0);
+      return uploadCutout(b.id, mask, original.id, sha256, CUTOUT_MODEL);
+    });
+    setCutting(ok ? null : 'Le détourage n’a pas abouti : essayez une photo sur un fond plus uni, ou depuis un ordinateur.');
+  };
   return (
     <section className="fiche-section" aria-labelledby="p-photo">
       <h3 id="p-photo">Photo</h3>
@@ -398,6 +411,25 @@ function PhotoSection({
           </button>
         </div>
       ))}
+      {cutout?.cutout && (
+        <div className="visual-review">
+          <figure>
+            <img src={cutout.url} alt="Détourage automatique à valider" />
+            <figcaption>Détouré sur cet appareil, masqué aux invités</figcaption>
+          </figure>
+          <button className="btn" type="button" disabled={busy} onClick={() => void run(() => api.approveCutout(b.id, cutout.cutout?.source ?? ''))}>
+            Utiliser ce détourage
+          </button>
+          <button className="btn" type="button" disabled={busy} onClick={() => void run(() => api.refuseCutout(b.id, cutout.cutout?.source ?? ''))}>
+            Refuser
+          </button>
+        </div>
+      )}
+      {cutting && (
+        <p className="muted small" role="status">
+          {cutting}
+        </p>
+      )}
       <div className="link-actions">
         <label className="btn">
           {original ? 'Remplacer la photo' : 'Ajouter une photo'}
@@ -413,6 +445,11 @@ function PhotoSection({
             }}
           />
         </label>
+        {original?.width && (
+          <button className="btn" type="button" disabled={busy || cutting !== null && cutting.startsWith('Détourage en cours')} onClick={() => void detour()}>
+            Détourer automatiquement
+          </button>
+        )}
         {original && (
           <button
             className="btn"

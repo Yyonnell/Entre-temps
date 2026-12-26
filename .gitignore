@@ -36,3 +36,4 @@ Thumbs.db
 !docs/import/exemple/exemple-fictif.etimport/
 !docs/import/exemple/exemple-fictif-notes.etimport/
 /storage/validateur-etif.mjs
+/public/modeles
