@@ -6,6 +6,7 @@ import { HttpError } from '../../shared/http';
 import type { PublicBottle } from '../../guest/types';
 import { AdminFiche } from './AdminFiche';
 import { api, explain, type Meta, type Row, type Status } from './api';
+import { navigate } from '../router';
 import { BottleEditor } from './BottleEditor';
 
 interface Toast {
@@ -183,6 +184,9 @@ export function CollectionPage() {
     <section aria-labelledby="collection-titre" className="collection">
       <div className="collection-head">
         <h1 id="collection-titre">Collection</h1>
+        <a className="collection-quality muted small" href="/gestion/qualite" onClick={(e) => (e.preventDefault(), navigate('/gestion/qualite'))}>
+          Contrôle qualité
+        </a>
         <button className="btn btn-primary" type="button" onClick={() => setEditing('new')}>
           + Ajouter
         </button>

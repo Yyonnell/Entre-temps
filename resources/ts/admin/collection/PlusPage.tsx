@@ -13,6 +13,7 @@ const SETTINGS: [string, string, string][] = [
 /** Navigation progressive : une ligne par écran, le détail s’ouvre sur sa propre page. */
 const LINKS: [string, string, string][] = [
   ['/gestion/statistiques', 'Statistiques', 'Tableau de bord privé : références, catégories, origines, achats et valeur d’achat saisie, notes, fiches à compléter.'],
+  ['/gestion/qualite', 'Contrôle qualité', 'Audit de toutes les fiches, sans IA : identité, sources, doublons, visuels, description, profil, anecdote. Signale seulement.'],
   ['/gestion/conseils', 'Conseils d’achat', 'Votre profil de goût expliqué par vos évaluations, et analyse critique d’une bouteille envisagée. Local, sans recherche externe.'],
   ['/gestion/ia', 'Saisie assistée (IA)', 'Propositions de fiche par un moteur IA, toujours validées par vous. Coupée par défaut, plafonds de coût.'],
   ['/gestion/sauvegarde', 'Sauvegarde et restauration', 'Copie chiffrée de toute la collection ; restauration qui la remplace entièrement, avec retour arrière.'],
