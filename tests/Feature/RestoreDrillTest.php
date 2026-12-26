@@ -7,6 +7,7 @@ use App\Models\Bottle;
 use App\Models\Media;
 use App\Support\RecentAuth;
 use Database\Seeders\DemoSeeder;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
@@ -113,5 +114,36 @@ class RestoreDrillTest extends TestCase
         $this->assertStringContainsString('absente', $last['error']);
         $this->assertSame([], glob($this->tmp.'/travail/*'));
         $this->artisan('app:restore-drill', ['--status' => true])->expectsOutputToContain('Échec')->assertFailed();
+    }
+
+    public function test_a_connection_url_or_split_connections_are_refused_before_any_write(): void
+    {
+        $default = DB::getDefaultConnection();
+        $c = (array) config('database.connections.'.$default);
+        $before = $this->counts();
+        // DB_URL désignant la base courante : elle pourrait l'emporter sur le nom demandé.
+        Config::set("database.connections.{$default}.url", sprintf('mysql://%s:%s@%s:%s/%s', $c['username'], $c['password'], $c['host'], $c['port'], $c['database']));
+        $this->artisan('app:restore-drill', ['--into' => self::TRIAL, '--work-dir' => $this->tmp.'/travail', '--reset' => true])->assertFailed();
+        Config::set("database.connections.{$default}.url", null);
+        Config::set("database.connections.{$default}.write", ['host' => [$c['host']]]);
+        $this->artisan('app:restore-drill', ['--into' => self::TRIAL, '--work-dir' => $this->tmp.'/travail', '--reset' => true])->assertFailed();
+
+        $this->assertSame($before, $this->counts());
+        $this->assertNull(RestoreDrill::last());
+        $this->assertSame([], glob($this->tmp.'/travail/*'));
+        // Rien n'a été migré dans la base d'essai.
+        Config::set('database.connections.probe', ['database' => self::TRIAL] + $c);
+        $this->assertSame([], DB::connection('probe')->select('show tables'));
+    }
+
+    public function test_the_report_never_keeps_a_raw_sql_error(): void
+    {
+        $method = new \ReflectionMethod(RestoreDrill::class, 'diagnostic');
+        $sql = new QueryException('mariadb', 'select * from bottles where name = ?', ['Secret Malt'], new \PDOException('SQLSTATE[42S02]: table absente'));
+        $text = $method->invoke(null, $sql);
+        $this->assertStringNotContainsString('Secret Malt', $text);
+        $this->assertStringNotContainsString('select', $text);
+        $this->assertStringContainsString('journal du serveur', $text);
+        $this->assertSame('Dossier introuvable.', $method->invoke(null, new \RuntimeException('Dossier introuvable.')));
     }
 }

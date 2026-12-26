@@ -55,6 +55,8 @@ final class RestoreDrill
             'tables' => [], 'rows' => 0, 'files' => 0, 'bytes' => 0, 'complete' => false, 'differences' => [], 'seconds' => 0.0];
 
         if (! WriteLock::acquire()) {
+            File::deleteDirectory($work);
+            DB::purge(self::CONNECTION);
             throw new RuntimeException('Une écriture ou une restauration est en cours : réessayer dans un instant.');
         }
         try {
@@ -92,7 +94,7 @@ final class RestoreDrill
         } catch (IncompleteExport $e) {
             $report['error'] = 'Export impossible : '.count($e->missing).' photo(s) référencée(s) absente(s) du disque.';
         } catch (\Throwable $e) {
-            $report['error'] = mb_substr($e->getMessage(), 0, 500);
+            $report['error'] = self::diagnostic($e);
         } finally {
             WriteLock::release();
             File::deleteDirectory($work);
@@ -104,18 +106,55 @@ final class RestoreDrill
         return $report;
     }
 
+    /**
+     * Connexion à la base d'essai, vérifiée AVANT toute écriture : sur les connexions effectives
+     * (SELECT DATABASE()), pas seulement sur les noms configurés. Toute configuration qui pourrait
+     * remplacer la cible (DB_URL, connexions read/write séparées) est refusée.
+     */
     private function trialConnection(string $name): Connection
     {
         $default = DB::getDefaultConnection();
-        $current = (string) config("database.connections.{$default}.database");
+        $base = (array) config("database.connections.{$default}");
+        $current = (string) ($base['database'] ?? '');
         $suffixed = array_filter(self::TRIAL_SUFFIXES, fn (string $s) => str_ends_with($name, $s)) !== [];
         if (! preg_match('/^[A-Za-z0-9_]+$/', $name) || $name === $current || ! $suffixed) {
             throw new RuntimeException('La base d’essai doit être distincte de la base courante et finir par '.implode(' ou ', self::TRIAL_SUFFIXES).'.');
         }
-        Config::set('database.connections.'.self::CONNECTION, ['database' => $name] + (array) config("database.connections.{$default}"));
+        if (! in_array($base['driver'] ?? '', ['mysql', 'mariadb'], true)) {
+            throw new RuntimeException('Essai de restauration possible seulement avec MariaDB ou MySQL.');
+        }
+        if (filled($base['url'] ?? null) || isset($base['read']) || isset($base['write'])) {
+            throw new RuntimeException('Essai refusé : la connexion est décrite par DB_URL ou par des connexions séparées. Renseigner DB_HOST, DB_PORT et DB_DATABASE.');
+        }
+        Config::set('database.connections.'.self::CONNECTION, ['database' => $name, 'url' => null] + $base);
         DB::purge(self::CONNECTION);
+        $trial = DB::connection(self::CONNECTION);
 
-        return DB::connection(self::CONNECTION);
+        $effective = fn (Connection $c): string => (string) ($c->selectOne('select database() as d')->d ?? '');
+        $live = $effective(DB::connection());
+        $target = $effective($trial);
+        if ($target !== $name || $live === '' || $target === $live) {
+            DB::purge(self::CONNECTION);
+            throw new RuntimeException('Essai refusé : la base d’essai réellement ouverte n’est pas la base demandée, ou c’est la base courante.');
+        }
+
+        return $trial;
+    }
+
+    /** Diagnostic borné du compte rendu : jamais de requête SQL ni de valeur (le détail va au journal du serveur). */
+    private static function diagnostic(\Throwable $e): string
+    {
+        if ($e instanceof \PDOException) {
+            report($e);
+
+            return 'Erreur de base de données (SQLSTATE '.mb_substr((string) $e->getCode(), 0, 5).') : détail dans le journal du serveur.';
+        }
+        if ($e::class === RuntimeException::class) {
+            return mb_substr($e->getMessage(), 0, 300);
+        }
+        report($e);
+
+        return 'Erreur inattendue ('.class_basename($e).') : détail dans le journal du serveur.';
     }
 
     /** Dossier de travail temporaire, hors du stockage et du code (même règle qu'un essai manuel). */

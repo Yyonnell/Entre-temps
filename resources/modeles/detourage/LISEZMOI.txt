@@ -1,0 +1,4 @@
+u2netp.onnx : poids pré-entraînés « u2netp » de U²-Net (Xuebin Qin et al., 2020), publiés par leurs
+auteurs sous licence Apache-2.0 (texte complet : LICENCE-U-2-Net.txt), convertis au format ONNX et
+diffusés par rembg (Daniel Gatis). Utilisés sans modification, dans le navigateur de l'administration
+de L'Entre-Temps seulement. Détails : docs/licences/composants-tiers.md.
