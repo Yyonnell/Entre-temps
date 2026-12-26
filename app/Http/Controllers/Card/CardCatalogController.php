@@ -10,6 +10,7 @@ use App\Models\Bottle;
 use App\Models\Category;
 use App\Models\Setting;
 use App\Models\TagSynonym;
+use App\Models\TastingEvent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -49,6 +50,37 @@ class CardCatalogController extends Controller
             // les associations aromatiques ne servent qu'aux suggestions de « Me conseiller ».
             'synonyms' => $equivalents(TagSynonym::SYNONYM),
             'associations' => $equivalents(TagSynonym::ASSOCIATION),
+            // Lot 6e-2 : références d'une dégustation en cours écartées des suggestions de Me conseiller.
+            // Une référence encore masquée (aveugle, révélation progressive) n'y figure pas : la liste ne
+            // doit rien révéler de la sélection.
+            'suggestion_exclusions' => self::suggestionExclusions(),
+            // Une dégustation à l'aveugle en cours suspend « Me conseiller » (choix du 26.12, sans rien dévoiler).
+            'advisor_paused' => self::advisorPaused(),
         ]);
+    }
+
+    public static function advisorPaused(): bool
+    {
+        if (! config('entretemps.guest.notebook')) {
+            return false;
+        }
+
+        return TastingEvent::query()->where('status', 'en_cours')->where('exclude_from_suggestions', true)
+            ->where('mode', '<>', TastingEvent::MODE_CLASSIC)
+            ->whereHas('items', fn ($q) => $q->whereNull('revealed_at'))->exists();
+    }
+
+    /** @return list<string> */
+    public static function suggestionExclusions(): array
+    {
+        // Revue ChatGPT de la PR 59 : livré désactivé avec Mon carnet, sans effet sur la carte.
+        if (! config('entretemps.guest.notebook')) {
+            return [];
+        }
+        $events = TastingEvent::query()->where('status', 'en_cours')->where('exclude_from_suggestions', true)
+            ->with('items.bottle:id,uuid,status,published_at,draft_source')->get();
+
+        return $events->flatMap(fn (TastingEvent $e) => $e->items->filter(fn ($i) => $e->isRevealed($i) && $i->bottle?->isOnCard())
+            ->map(fn ($i) => $i->bottle->uuid))->unique()->sort()->values()->all();
     }
 }

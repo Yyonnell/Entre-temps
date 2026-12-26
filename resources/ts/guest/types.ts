@@ -89,4 +89,8 @@ export interface Catalog {
   synonyms: { term: string; tag: string }[];
   /** Associations aromatiques (lot 6d) : suggestions de « Me conseiller » seulement, jamais la recherche. */
   associations?: { term: string; tag: string }[];
+  /** Références d'une dégustation organisée en cours, écartées des suggestions (lot 6e-2). */
+  suggestion_exclusions?: string[];
+  /** Dégustation à l'aveugle en cours : « Me conseiller » est suspendu (lot 6e-2). */
+  advisor_paused?: boolean;
 }

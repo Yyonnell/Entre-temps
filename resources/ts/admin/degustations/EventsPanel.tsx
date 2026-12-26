@@ -13,6 +13,7 @@ interface Summary {
   mode: Mode;
   status: Status;
   notes: string | null;
+  exclude_from_suggestions: boolean;
   bottles?: number;
 }
 interface Item {
@@ -23,8 +24,10 @@ interface Item {
   category: string | null;
   finished: boolean | null;
   revealed: boolean;
+  /** Appréciations des invités (lot 6e-2), sans nom ; distinctes des évaluations de Lionel. */
+  results: { count: number; average: number | null; favourites: number; comments: string[] };
 }
-type Event = Summary & { items: Item[] };
+type Event = Summary & { items: Item[]; participants: number; link_active: boolean };
 interface ListState {
   events: Summary[];
   available: { id: string; name: string; category: string | null }[];
@@ -41,7 +44,7 @@ const explain = (e: unknown) => (e instanceof HttpError ? e.message : 'Action im
 
 /**
  * Dégustations organisées (lot 6e-1, CDC v0.17 §6) : création, sélection ordonnée, modes classique,
- * à l'aveugle et à révélation progressive, historique. Côté gestion seulement.
+ * à l'aveugle et à révélation progressive, historique. Lot 6e-2 : lien de participation et résultats des invités.
  */
 export function EventsPanel() {
   const [list, setList] = useState<ListState | null>(null);
@@ -83,7 +86,7 @@ export function EventsPanel() {
       {open ? (
         // Le formulaire repart des valeurs enregistrées dès qu'elles changent (clé), sans effet de synchronisation.
         <EventEditor
-          key={[open.id, open.title, open.held_on, open.theme, open.level, open.mode, open.status, open.notes].join('|')}
+          key={[open.id, open.title, open.held_on, open.theme, open.level, open.mode, open.status, open.notes, open.exclude_from_suggestions].join('|')}
           event={open} list={list} busy={busy} run={run} onClose={() => setOpen(null)} />
       ) : (
         <>
@@ -173,7 +176,32 @@ function EventEditor({
   onClose: () => void;
 }) {
   const url = `${base}/${event.id}`;
-  const [form, setForm] = useState({ title: event.title, held_on: event.held_on ?? '', theme: event.theme ?? '', level: event.level ?? '', mode: event.mode, status: event.status, notes: event.notes ?? '' });
+  const [form, setForm] = useState({
+    title: event.title,
+    held_on: event.held_on ?? '',
+    theme: event.theme ?? '',
+    level: event.level ?? '',
+    mode: event.mode,
+    status: event.status,
+    notes: event.notes ?? '',
+    exclude_from_suggestions: event.exclude_from_suggestions,
+  });
+  const [invite, setInvite] = useState<{ url: string; qr: string } | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const createLink = async () => {
+    setLinkError(null);
+    try {
+      const r = await requestJson<{ url: string; qr: string }>('POST', `${url}/lien`);
+      setInvite(r);
+    } catch (e) {
+      // 423 : confirmation récente (mot de passe + code) exigée, comme pour les QR de la carte.
+      if (e instanceof HttpError && e.status === 423) {
+        window.location.assign(`/gestion/confirmer?retour=${encodeURIComponent('/gestion/degustations')}`);
+        return;
+      }
+      setLinkError(explain(e));
+    }
+  };
   const [filter, setFilter] = useState('');
   const [pick, setPick] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -245,7 +273,15 @@ function EventEditor({
               </option>
             ))}
           </select>
-          {form.status === 'terminee' && !frozen && <small>Terminer dévoile toutes les références et fige la sélection.</small>}
+          {form.status === 'terminee' && !frozen && <small>Terminer dévoile toutes les références et fige la sélection. Une dégustation terminée ne se rouvre pas.</small>}
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={form.exclude_from_suggestions}
+            onChange={(e) => setForm({ ...form, exclude_from_suggestions: e.target.checked })}
+          />{' '}
+          Pendant la dégustation, ne pas proposer ces bouteilles aux invités dans « Me conseiller »
         </label>
         <label className="field">
           <span>Notes privées</span>
@@ -255,6 +291,35 @@ function EventEditor({
           Enregistrer
         </button>
       </form>
+
+      <div className="event-invite" data-testid="degustation-participation">
+        <h4>Participation des invités</h4>
+        <p className="muted small">
+          {event.participants} participant(s) inscrit(s) avec Mon carnet. Le lien et son QR ne sont montrés qu’une fois ; en créer un nouveau révoque
+          l’ancien. Les invités doivent avoir ouvert la carte.
+        </p>
+        {!frozen && (
+          <p>
+            <button type="button" className="btn" disabled={busy} onClick={() => void createLink()}>
+              {event.link_active ? 'Nouveau lien et QR' : 'Créer le lien et le QR'}
+            </button>{' '}
+            {event.link_active && (
+              <button type="button" className="link-button" disabled={busy} onClick={() => void run(() => requestJson('DELETE', `${url}/lien`)).then(() => setInvite(null))}>
+                Révoquer le lien
+              </button>
+            )}
+          </p>
+        )}
+        {linkError && <p role="alert">{linkError}</p>}
+        {invite && (
+          <div className="event-qr">
+            <p className="small">
+              <code>{invite.url}</code>
+            </p>
+            <img alt="QR de participation" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(invite.qr)}`} width={220} height={220} />
+          </div>
+        )}
+      </div>
 
       <h4>Parcours ({event.items.length} / {list.max_bottles})</h4>
       {event.items.length === 0 && <p className="muted">Aucune référence : ajoutez-en ci-dessous.</p>}
@@ -268,6 +333,15 @@ function EventEditor({
               {i.bottle === null ? ' · retirée de la collection' : ''}
               {masked && (i.revealed ? ' · dévoilée' : ' · masquée pour les invités')}
             </span>
+            {i.results.count + i.results.comments.length > 0 && (
+              <span className="muted small event-results" data-testid="degustation-resultats">
+                {' '}
+                · invités : {i.results.count} appréciation(s)
+                {i.results.average !== null ? `, moyenne ${i.results.average.toFixed(1)} / 5` : ''}
+                {i.results.favourites ? `, ${i.results.favourites} coup(s) de cœur` : ''}
+                {i.results.comments.length ? ` — « ${i.results.comments.join(' » · « ')} »` : ''}
+              </span>
+            )}
             <span className="event-actions">
               {!frozen && (
                 <>
@@ -285,7 +359,7 @@ function EventEditor({
                   </button>
                 </>
               )}
-              {masked && (
+              {masked && !frozen && (
                 <button
                   type="button"
                   className="link-button"

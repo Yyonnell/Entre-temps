@@ -75,12 +75,17 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
       : null;
   const deferred = useDeferredValue(prefs);
   const synonyms = useMemo(() => buildSynonyms(catalog.synonyms), [catalog.synonyms]);
+  // Lot 6e-2 : les références d'une dégustation en cours ne sont pas suggérées (liste du serveur).
+  const suggestable = useMemo(() => {
+    const out = new Set(catalog.suggestion_exclusions ?? []);
+    return out.size ? catalog.bottles.filter((b) => !out.has(b.id)) : catalog.bottles;
+  }, [catalog.bottles, catalog.suggestion_exclusions]);
   // Associations aromatiques (lot 6d) : rapprochements pour les préférences positives seulement, jamais pour les exclusions.
   const associations = useMemo(() => buildAssociations(catalog.associations ?? []), [catalog.associations]);
   const familyLabels = useMemo(() => Object.fromEntries(catalog.families.map((f) => [f.key, f.label])), [catalog.families]);
   const result = useMemo(
-    () => recommend(catalog.bottles, deferred, catalog.axes, synonyms, familyLabels, active, associations),
-    [catalog, deferred, synonyms, familyLabels, active, associations],
+    () => recommend(suggestable, deferred, catalog.axes, synonyms, familyLabels, active, associations),
+    [suggestable, catalog.axes, deferred, synonyms, familyLabels, active, associations],
   );
   const latest = useRef(0);
   const epochs = useRef({ identity: 0, profile: 0 });
@@ -167,6 +172,22 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
   const othersSet = others.filter((a) => prefs.axes[a.key] !== undefined).length;
   const ids = result.results.map((r) => r.bottle.id);
   const touched = prefs.text !== '' || prefs.category !== null || Object.keys(prefs.axes).length > 0;
+
+  // Dégustation à l'aveugle en cours (lot 6e-2) : aucune suggestion, pour ne rien dévoiler ni gâcher la surprise.
+  if (catalog.advisor_paused) {
+    return (
+      <div className="advisor">
+        <div className="hero">
+          <h1 className="card-title">
+            Me <span>conseiller</span>
+          </h1>
+        </div>
+        <p className="notice" role="status" data-testid="conseil-en-pause">
+          Une dégustation à l’aveugle est en cours : je reviens te conseiller juste après. Bonne découverte !
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="advisor">

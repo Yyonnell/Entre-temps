@@ -178,6 +178,12 @@ class CardAccess
         return hash('sha256', $value);
     }
 
+    /** Jeton aléatoire au même format que les liens de carte (43 caractères base64url). */
+    public static function newRandomToken(): string
+    {
+        return self::encode(random_bytes(32));
+    }
+
     private function newToken(): string
     {
         // 32 octets aléatoires, encodage base64url sans remplissage (43 caractères).

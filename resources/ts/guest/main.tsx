@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import logo from '../../images/marque/logo-horizontal-C.svg';
 import { HttpError, requestJson } from '../shared/http';
 import { extractAccessToken, extractNotebookToken } from './access';
+import { extractEventToken } from './events';
 import { Carnet } from './Carnet';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
 import { NotebookZone } from './NotebookZone';
@@ -32,9 +33,13 @@ const NOTEBOOK_ENABLED = document.getElementById('carte')?.dataset.carnet === '1
 /** Résultat de l'ouverture d'un lien Mon carnet présent dans l'URL, lu une fois par l'application. */
 let notebookLink: { identity: Identity } | 'invalid' | null = null;
 
+/** Jeton d'un lien de dégustation organisée (lot 6e-2), lu une fois puis gardé en mémoire seulement. */
+let eventToken: string | null = null;
+
 async function openSessionFromFragment(): Promise<void> {
   const token = extractAccessToken(window.location.hash);
   const notebookToken = NOTEBOOK_ENABLED ? extractNotebookToken(window.location.hash) : null;
+  eventToken = NOTEBOOK_ENABLED ? extractEventToken(window.location.hash) : null;
   if (window.location.hash) {
     // Le jeton disparaît de la barre d'adresse et de l'historique.
     history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -162,6 +167,11 @@ function App() {
   // Données rattachées à l'adresse (masquée) qui les a chargées : jamais affichées à un autre invité de l'appareil.
   const [carnet, setCarnetState] = useState<{ owner: string; data: NotebookData } | null>(null);
   const [carnetMounted, setCarnetMounted] = useState(false);
+  // Lien d'une dégustation organisée (lot 6e-2) : en mémoire jusqu'à l'inscription, jamais sur l'appareil.
+  const [joinToken, setJoinToken] = useState<string | null>(null);
+  const clearJoin = useCallback(() => setJoinToken(null), []);
+  // QR de dégustation scanné sans accès à la carte sur cet appareil : on explique quoi faire.
+  const [joinWithoutCard, setJoinWithoutCard] = useState(false);
   const [linkOutcome, setLinkOutcome] = useState<'ok' | 'invalid' | null>(null);
   const [advice, setAdvice] = useState<AdvisorPrefs>(EMPTY_PREFS);
   /** Monté à la première ouverture seulement (aucune image chargée tant qu'on reste sur la carte). */
@@ -238,6 +248,15 @@ function App() {
       apply(r, true);
       const link = notebookLink;
       notebookLink = null;
+      const join = eventToken;
+      eventToken = null;
+      if (join && r.kind === 'ready') {
+        setJoinToken(join);
+        setCarnetMounted(true);
+        setTab('carnet');
+      } else if (join) {
+        setJoinWithoutCard(true);
+      }
       if (link === 'invalid') setLinkOutcome('invalid');
       else if (link) {
         setLinkOutcome('ok');
@@ -420,6 +439,11 @@ function App() {
         {state.kind === 'denied' && (
           <div className="notice" role="alert">
             <h1>Accès à la carte</h1>
+            {joinWithoutCard && (
+              <p data-testid="rejoindre-sans-carte">
+                Pour rejoindre la dégustation, ouvre d’abord la carte avec le QR code de ton hôte, puis scanne de nouveau le QR de la dégustation.
+              </p>
+            )}
             {linkOutcome === 'ok' ? (
               <p>
                 Ton carnet est reconnu sur cet appareil. Ouvre maintenant la carte avec le lien ou le QR code de ton hôte pour le
@@ -523,6 +547,8 @@ function App() {
                   bottles={state.catalog.bottles}
                   families={state.catalog.families}
                   onOpen={(id) => openFiche(id, state.catalog.bottles.map((b) => b.id))}
+                  joinToken={joinToken}
+                  onJoined={clearJoin}
                 />
               </div>
             )}

@@ -29,6 +29,8 @@ final class ExportFormat
         'owner_ratings', 'purchase_ideas', 'settings', 'sources', 'tag_synonyms', 'tags',
         // Dégustations organisées (lot 6e-1) : tables facultatives, vidées si l'archive est antérieure.
         'tasting_event_bottles', 'tasting_events',
+        // Participation des invités (lot 6e-2) : vidée si l'archive est antérieure.
+        'tasting_event_participants', 'tasting_event_ratings',
     ];
 
     /** Tables jamais exportées : secrets, sessions, files techniques, schéma. */
@@ -53,6 +55,7 @@ final class ExportFormat
         'guest_sessions' => 'sessions Mon carnet des invités : vidées à la restauration (nouvelle connexion par e-mail)',
         'guest_passkeys' => 'anciennes clés d\'accès des invités (abandonnées, décision 0025) : vidées à la restauration',
         'guest_credentials' => 'mots de passe des invités (empreintes) : vidés à la restauration, à rechoisir par lien e-mail',
+        'tasting_event_links' => 'liens de participation aux dégustations (empreintes de jetons) : vidés à la restauration, à recréer',
         'ai_ledger' => 'registre des coûts IA : conservé tel quel à la restauration (jamais effacé, plafonds durables)',
     ];
 
@@ -63,9 +66,9 @@ final class ExportFormat
      * un identifiant d'invité réutilisé par l'archive. Liste d'envies : remplacer la collection la remplace aussi.
      * Une archive qui les contient les remplace comme les autres tables.
      */
-    public const CLEARED_WHEN_ABSENT = ['guest_profiles', 'guest_favorites', 'guest_tastings', 'guests', 'purchase_ideas', 'tasting_event_bottles', 'tasting_events'];
+    public const CLEARED_WHEN_ABSENT = ['guest_profiles', 'guest_favorites', 'guest_tastings', 'guests', 'purchase_ideas', 'tasting_event_bottles', 'tasting_events', 'tasting_event_participants', 'tasting_event_ratings'];
 
-    public const PURGED_ON_RESTORE = ['ai_proposals', 'ai_jobs', 'guest_passkeys', 'guest_sessions', 'guest_login_links', 'guest_credentials'];
+    public const PURGED_ON_RESTORE = ['ai_proposals', 'ai_jobs', 'guest_passkeys', 'guest_sessions', 'guest_login_links', 'guest_credentials', 'tasting_event_links'];
 
     /**
      * Tables obligatoires dans un export de version 1 (liste figée) : une archive qui en omet

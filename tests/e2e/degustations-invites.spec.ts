@@ -1,0 +1,126 @@
+import { expect, test } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
+import { readFileSync, rmSync } from 'node:fs';
+import { ADMIN_STATE, artisan } from './support';
+
+/**
+ * Lot 6e-2 : un invité identifié rejoint une dégustation à l'aveugle par son lien dédié, apprécie un
+ * verre sans en connaître l'identité, puis Lionel voit les résultats du groupe.
+ */
+const path = (url: string) => url.replace(/^https?:\/\/[^/]+/, '');
+
+async function lastLink(email: string): Promise<string> {
+  let found: string | null = null;
+  await expect
+    .poll(() => {
+      const log = readFileSync('storage/logs/e2e-mail.log', { encoding: 'utf8', flag: 'a+' });
+      const blocks = log.split(/\[\d{4}-\d{2}-\d{2}[^\]]*\]/).filter((b) => b.includes(`To: ${email}`));
+      const match = blocks.at(-1)?.match(/#carnet=([A-Za-z0-9_-]{43})/);
+      found = match ? `/#carnet=${match[1]}` : null;
+      return found;
+    })
+    .not.toBeNull();
+  return found!;
+}
+
+test.setTimeout(90_000);
+
+test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle, résultats pour Lionel', async ({ browser, baseURL }, testInfo) => {
+  rmSync('storage/logs/e2e-mail.log', { force: true });
+  const title = `Aveugle ${testInfo.project.name} ${Date.now() % 100000}`;
+  const token = randomBytes(32).toString('base64url');
+  artisan(
+    'tinker',
+    `--execute=$e = App\\Models\\TastingEvent::create(['uuid' => (string) Illuminate\\Support\\Str::uuid(), 'title' => '${title}', 'mode' => 'aveugle', 'status' => 'en_cours']);` +
+      ` foreach (['Glen d’Or 18 ans', 'Kumo Harmony'] as $i => $n) { $b = App\\Models\\Bottle::where('name', $n)->first(); $e->items()->create(['bottle_id' => $b->id, 'bottle_name' => $b->name, 'position' => $i + 1]); }` +
+      ` $e->links()->create(['token_hash' => App\\Services\\CardAccess::hash('${token}')]);`,
+  );
+
+  const email = `aveugle-${testInfo.project.name}@exemple.invalid`;
+  const cardUrl = path(artisan('card:link', `E2E aveugle ${testInfo.project.name}`));
+  // QR de la dégustation sur un appareil sans accès à la carte : explication, aucun détail.
+  const bare = await browser.newContext({ baseURL });
+  const lost = await bare.newPage();
+  await lost.goto(`/#degustation=${token}`);
+  await expect(lost.getByTestId('rejoindre-sans-carte')).toBeVisible();
+  await bare.close();
+
+  const guest = await browser.newContext({ baseURL });
+  const page = await guest.newPage();
+  await page.goto(cardUrl);
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+
+  // Lien de la dégustation sans identification (QR scanné : nouvel onglet) : invitation à s'identifier.
+  const scan = async () => {
+    const tab = await guest.newPage();
+    await tab.goto(`/#degustation=${token}`);
+    return tab;
+  };
+  let tab = await scan();
+  await expect(tab.getByTestId('rejoindre-identification')).toBeVisible();
+  await tab.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
+  await tab.getByLabel('Ton adresse e-mail').fill(email);
+  await tab.getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(tab.getByRole('status').filter({ hasText: 'Si l’adresse est valide' })).toBeVisible();
+  await tab.close();
+  const mail = await guest.newPage();
+  await mail.goto(await lastLink(email));
+  await expect(mail.locator('.carnet-who')).toBeVisible();
+  await mail.close();
+
+  // Le QR de la dégustation, une fois identifié : inscription et verres numérotés.
+  tab = await scan();
+  const event = tab.getByTestId('evenement');
+  await expect(event.getByRole('heading', { name: title })).toBeVisible();
+  const glasses = event.getByTestId('verre');
+  await expect(glasses).toHaveCount(2);
+  await expect(glasses.first()).toContainText('Verre 1');
+  await expect(event).not.toContainText('Glen d’Or');
+  await expect(event).not.toContainText('Kumo');
+  expect(tab.url()).not.toContain(token);
+  await glasses.first().getByLabel('Ton appréciation').selectOption('5');
+  await glasses.first().getByLabel('Commentaire').fill('Tourbé et doux');
+  await glasses.first().getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(glasses.first().getByLabel('Ton appréciation')).toHaveValue('5');
+  const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+
+  // Pendant l'aveugle, « Me conseiller » est suspendu sans rien dévoiler.
+  await tab.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(tab.getByTestId('conseil-en-pause')).toBeVisible();
+  await tab.getByRole('button', { name: 'Mon carnet' }).click();
+
+  // Autre invité sur le même appareil, sans sortie préalable : plus rien de l'invité précédent.
+  const other = `bis-${testInfo.project.name}@exemple.invalid`;
+  const elsewhere = await browser.newContext({ baseURL });
+  const ask = await elsewhere.newPage();
+  await ask.goto(cardUrl);
+  await ask.getByRole('button', { name: 'Mon carnet' }).click();
+  await ask.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
+  await ask.getByLabel('Ton adresse e-mail').fill(other);
+  await ask.getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(ask.getByRole('status').filter({ hasText: 'Si l’adresse est valide' })).toBeVisible();
+  await elsewhere.close();
+  const switchTab = await guest.newPage();
+  await switchTab.goto(await lastLink(other));
+  await expect(switchTab.locator('.carnet-who')).toContainText('b•••@exemple.invalid');
+  await switchTab.close();
+  await event.getByRole('button', { name: 'Actualiser' }).click();
+  await expect(tab.locator('.carnet-who')).toContainText('b•••@exemple.invalid');
+  await expect(tab.getByTestId('evenement')).toHaveCount(0);
+  await expect(tab.getByTestId('degustations-organisees')).not.toContainText(title);
+  await guest.close();
+
+  // Lionel voit l'appréciation du groupe, sans nom.
+  const admin = await browser.newContext({ baseURL, storageState: ADMIN_STATE });
+  const ap = await admin.newPage();
+  await ap.goto('/gestion/degustations');
+  await ap.getByRole('button', { name: title }).click();
+  const editor = ap.getByTestId('degustation-editeur');
+  await expect(editor.getByTestId('degustation-participation')).toContainText('1 participant(s)');
+  await expect(editor.getByTestId('degustation-resultats').first()).toContainText('1 appréciation(s), moyenne 5.0 / 5');
+  await expect(editor).not.toContainText(email);
+  await admin.close();
+  // Fin de la dégustation : les autres tests retrouvent « Me conseiller ».
+  artisan('tinker', `--execute=App\\Models\\TastingEvent::where('title', '${title}')->update(['status' => 'terminee']);`);
+});

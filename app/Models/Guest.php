@@ -35,6 +35,12 @@ class Guest extends Model implements PasskeyUser
         return $this->hasMany(GuestTasting::class);
     }
 
+    /** Inscriptions aux dégustations organisées (lot 6e-2). */
+    public function tastingParticipations(): HasMany
+    {
+        return $this->hasMany(TastingEventParticipant::class);
+    }
+
     public function favorites(): HasMany
     {
         return $this->hasMany(GuestFavorite::class);

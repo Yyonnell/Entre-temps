@@ -7,6 +7,8 @@ use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\TastingEvent;
 use App\Models\TastingEventBottle;
+use App\Services\CardAccess;
+use App\Services\QrCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -15,8 +17,9 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Dégustations organisées, côté gestion (lot 6e-1, CDC v0.17 §6) : événement, sélection ordonnée
- * de références disponibles, mode et révélation. Administrateur avec TOTP confirmé ; aucune route
- * invitée dans ce lot.
+ * de références disponibles, mode et révélation. Administrateur avec TOTP confirmé. Lot 6e-2 : lien
+ * de participation, résultats du groupe et invariant de fin (une dégustation terminée ne se rouvre
+ * pas et ne remasque rien).
  */
 class TastingEventController extends Controller
 {
@@ -54,7 +57,15 @@ class TastingEventController extends Controller
     public function update(Request $request, TastingEvent $event): JsonResponse
     {
         $data = $this->validated($request, true);
+        // Revue ChatGPT de la PR 56 : une dégustation terminée reste terminée, dans son mode, pour l'historique.
+        if ($event->isFinished() && ($data['status'] !== 'terminee' || $data['mode'] !== $event->mode)) {
+            throw ValidationException::withMessages(['status' => 'Dégustation terminée : elle ne peut être ni rouverte ni changée de mode.']);
+        }
         $event->update($data);
+        if ($event->isFinished()) {
+            // Plus de participation possible : les liens sont révoqués.
+            $event->links()->active()->update(['revoked_at' => now()]);
+        }
         // Fin de l'événement : tout est dévoilé, l'historique reste lisible.
         if ($event->status === 'terminee') {
             $event->items()->whereNull('revealed_at')->update(['revealed_at' => now()]);
@@ -122,6 +133,9 @@ class TastingEventController extends Controller
     public function reveal(Request $request, TastingEvent $event, int $item): JsonResponse
     {
         $data = $request->validate(['revealed' => ['required', 'boolean']]);
+        if ($event->isFinished()) {
+            throw ValidationException::withMessages(['revealed' => 'Dégustation terminée : toutes les références restent dévoilées.']);
+        }
         if ($event->mode === TastingEvent::MODE_CLASSIC) {
             throw ValidationException::withMessages(['revealed' => 'Mode classique : toutes les références sont visibles.']);
         }
@@ -145,6 +159,30 @@ class TastingEventController extends Controller
         return response()->json(['event' => $this->present($event)]);
     }
 
+    /**
+     * Nouveau lien de participation (lot 6e-2) : les précédents sont révoqués. L'URL et le QR ne
+     * sont montrés qu'une fois ; seule l'empreinte du jeton est conservée (table jamais exportée).
+     */
+    public function createLink(TastingEvent $event, QrCode $qr): JsonResponse
+    {
+        $this->editable($event);
+        $token = CardAccess::newRandomToken();
+        $event->links()->active()->update(['revoked_at' => now()]);
+        $event->links()->create(['token_hash' => CardAccess::hash($token)]);
+        AuditLog::record('tasting_event.link_created', $event);
+        $url = rtrim((string) config('app.url'), '/').'/#degustation='.$token;
+
+        return response()->json(['url' => $url, 'qr' => $qr->svg($url), 'event' => $this->present($event)], 201);
+    }
+
+    public function revokeLink(TastingEvent $event): JsonResponse
+    {
+        $event->links()->active()->update(['revoked_at' => now()]);
+        AuditLog::record('tasting_event.link_revoked', $event);
+
+        return response()->json(['event' => $this->present($event)]);
+    }
+
     /** @return array<string, mixed> */
     private function validated(Request $request, bool $update = false): array
     {
@@ -156,6 +194,7 @@ class TastingEventController extends Controller
             'mode' => ['required', Rule::in(TastingEvent::MODES)],
             'notes' => ['nullable', 'string', 'max:5000'],
             'status' => [$update ? 'required' : 'prohibited', Rule::in(TastingEvent::STATUSES)],
+            'exclude_from_suggestions' => ['sometimes', 'boolean'],
         ]);
         $data['title'] = trim($data['title']);
 
@@ -188,21 +227,39 @@ class TastingEventController extends Controller
         return [
             'id' => $e->uuid, 'title' => $e->title, 'held_on' => $e->held_on?->toDateString(), 'theme' => $e->theme,
             'level' => $e->level, 'mode' => $e->mode, 'status' => $e->status, 'notes' => $e->notes,
+            'exclude_from_suggestions' => (bool) $e->exclude_from_suggestions,
         ];
     }
 
     /** @return array<string, mixed> */
     private function present(TastingEvent $e): array
     {
-        $items = $e->items()->with('bottle:id,uuid,status,category_id', 'bottle.category:id,name')->get();
+        $items = $e->items()->with('bottle:id,uuid,status,category_id', 'bottle.category:id,name', 'ratings')->get();
 
         return $this->summary($e) + [
+            'participants' => $e->participants()->count(),
+            'link_active' => $e->links()->active()->exists(),
             'items' => $items->map(fn (TastingEventBottle $i) => [
                 'item' => $i->id, 'position' => $i->position, 'name' => $i->bottle_name,
                 'bottle' => $i->bottle?->uuid, 'category' => $i->bottle?->category?->name,
                 'finished' => $i->bottle ? $i->bottle->status !== Bottle::STATUS_AVAILABLE : null,
                 'revealed' => $e->isRevealed($i),
+                // Appréciations des invités, distinctes de celles de Lionel ; commentaires sans nom.
+                'results' => self::results($i),
             ])->values(),
+        ];
+    }
+
+    /** @return array{count: int, average: ?float, favourites: int, comments: list<string>} */
+    public static function results(TastingEventBottle $item): array
+    {
+        $rated = $item->ratings->whereNotNull('rating');
+
+        return [
+            'count' => $rated->count(),
+            'average' => $rated->isEmpty() ? null : round((float) $rated->avg('rating'), 1),
+            'favourites' => $rated->where('rating', 5)->count(),
+            'comments' => $item->ratings->pluck('comment')->filter()->values()->all(),
         ];
     }
 }
