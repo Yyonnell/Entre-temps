@@ -5,7 +5,7 @@ export interface Analysis {
   reasons: string[];
   counter: string[];
   identity: { status: string; note: string };
-  dimensions: { affinite: { level: string; confidence: string }; complementarite: string; qualite: string; prix: string };
+  dimensions: { affinite: { level: string; confidence: string; scope?: string; basis?: string }; complementarite: string; qualite: string; prix: string };
   similar: { id: string; name: string; category: string | null; similarity: number; active: boolean; score: number | null }[];
   missing: string[];
 }
@@ -31,6 +31,7 @@ export function AnalysisDetails({ analysis }: { analysis: Analysis }) {
       <ul>
         <li>
           Affinité gustative : {analysis.dimensions.affinite.level} (confiance du profil : {analysis.dimensions.affinite.confidence})
+          {analysis.dimensions.affinite.basis && <span className="muted"> · {analysis.dimensions.affinite.basis}</span>}
         </li>
         <li>Complémentarité : {analysis.dimensions.complementarite}</li>
         <li>Qualité documentée : {analysis.dimensions.qualite}</li>
