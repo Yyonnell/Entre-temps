@@ -11,6 +11,7 @@ use App\Http\Controllers\Gestion\AiController;
 use App\Http\Controllers\Gestion\CardLinkController;
 use App\Http\Controllers\Gestion\Collection\BottleController;
 use App\Http\Controllers\Gestion\Collection\BulkController;
+use App\Http\Controllers\Gestion\Collection\CutoutController;
 use App\Http\Controllers\Gestion\Collection\OwnerDataController;
 use App\Http\Controllers\Gestion\Collection\ReferenceController;
 use App\Http\Controllers\Gestion\ExportController;
@@ -106,6 +107,10 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('bottles/{bottle}/photo', [BottleController::class, 'photo']);
             Route::delete('bottles/{bottle}/photo', [BottleController::class, 'destroyPhoto']);
             Route::post('bottles/{bottle}/visuals/{media}/approve', [BottleController::class, 'approveVisual'])->whereUuid('media');
+            // Détourage automatique local (décision 0029) : masque calculé sur l'appareil, sans IA externe.
+            Route::post('bottles/{bottle}/detourage', [CutoutController::class, 'store'])->middleware('throttle:20,1,detourage');
+            Route::post('bottles/{bottle}/detourage/validation', [CutoutController::class, 'approve']);
+            Route::post('bottles/{bottle}/detourage/refus', [CutoutController::class, 'refuse']);
             Route::post('bottles/{bottle}/ratings', [OwnerDataController::class, 'storeRating']);
             Route::put('bottles/{bottle}/ratings/{rating}', [OwnerDataController::class, 'updateRating']);
             Route::delete('bottles/{bottle}/ratings/{rating}', [OwnerDataController::class, 'destroyRating']);

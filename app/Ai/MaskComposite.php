@@ -18,11 +18,24 @@ final class MaskComposite
     /** Côté le plus long du visuel composé (taille du visuel principal). */
     public const MAX_SIDE = 2000;
 
-    public static function compose(GdImage $photo, GdImage $mask): GdImage
+    /** Côté le plus long minimal d'un masque réduit (détourage local, calculé à résolution de travail). */
+    public const MIN_SCALED_SIDE = 320;
+
+    /**
+     * @param  bool  $scaled  masque réduit accepté s'il garde les proportions de la photo (à 1 % près) ;
+     *                        sinon, dimensions exactes exigées.
+     */
+    public static function compose(GdImage $photo, GdImage $mask, bool $scaled = false): GdImage
     {
         $w = imagesx($photo);
         $h = imagesy($photo);
-        if (imagesx($mask) !== $w || imagesy($mask) !== $h) {
+        $mw = imagesx($mask);
+        $mh = imagesy($mask);
+        if ($scaled) {
+            if (max($mw, $mh) < self::MIN_SCALED_SIDE || max($mw, $mh) > max($w, $h) || abs($mw / $mh - $w / $h) > 0.01 * ($w / $h)) {
+                throw ValidationException::withMessages(['masque' => sprintf('Le masque doit garder les proportions de la photo (%d × %d pixels), %d pixels au moins sur le grand côté.', $w, $h, self::MIN_SCALED_SIDE)]);
+            }
+        } elseif ($mw !== $w || $mh !== $h) {
             throw ValidationException::withMessages(['masque' => sprintf('Le masque doit avoir les dimensions de la photo (%d × %d pixels).', $w, $h)]);
         }
         $scale = min(1, self::MAX_SIDE / max($w, $h));

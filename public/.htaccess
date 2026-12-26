@@ -23,3 +23,15 @@
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
 </IfModule>
+
+# Détourage local (décision 0029) : moteur WebAssembly et modèle libre servis par l'application.
+<IfModule mod_mime.c>
+    AddType application/wasm .wasm
+    AddType application/octet-stream .onnx
+</IfModule>
+<IfModule mod_headers.c>
+    <FilesMatch "\.onnx$">
+        Header set Cache-Control "public, max-age=2592000"
+        Header set X-Content-Type-Options "nosniff"
+    </FilesMatch>
+</IfModule>

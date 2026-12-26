@@ -102,7 +102,19 @@ export interface AdminBottle {
   archivedAt: string | null;
   card: PublicBottle;
   form: BottleForm;
-  photos: { id: string; kind: string; variant: string; guestVisible: boolean; needsReview: boolean; url: string; width: number | null; height: number | null }[];
+  photos: {
+    id: string;
+    kind: string;
+    variant: string;
+    guestVisible: boolean;
+    needsReview: boolean;
+    primary?: boolean;
+    url: string;
+    width: number | null;
+    height: number | null;
+    /** Détourage local en attente : empreinte du groupe (validation ou refus). */
+    cutout?: { source: string; model: string | null } | null;
+  }[];
   private: {
     acquisitions: Acquisition[];
     ratings: Rating[];
@@ -154,6 +166,8 @@ export const api = {
   destroy: (id: string, confirmName: string) => requestJson('DELETE', `${base}/bottles/${id}`, { confirm_name: confirmName }),
   approveVisual: (id: string, media: string) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/visuals/${media}/approve`, {}),
   removePhoto: (id: string) => requestJson<{ bottle: AdminBottle }>('DELETE', `${base}/bottles/${id}/photo`),
+  approveCutout: (id: string, source: string) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/detourage/validation`, { source }),
+  refuseCutout: (id: string, source: string) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/detourage/refus`, { source }),
   rating: (id: string, body: unknown, ratingId?: number) =>
     requestJson<{ bottle: AdminBottle }>(ratingId ? 'PUT' : 'POST', `${base}/bottles/${id}/ratings${ratingId ? `/${ratingId}` : ''}`, body),
   deleteRating: (id: string, ratingId: number) => requestJson<{ bottle: AdminBottle }>('DELETE', `${base}/bottles/${id}/ratings/${ratingId}`),
@@ -180,6 +194,30 @@ export async function uploadPhoto(id: string, file: File): Promise<AdminBottle> 
   const body = new FormData();
   body.append('photo', file);
   const response = await fetch(`${base}/bottles/${id}/photo`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      Accept: 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+      'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
+    },
+    body,
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new HttpError(response.status, null, data);
+  }
+  return ((await response.json()) as { bottle: AdminBottle }).bottle;
+}
+
+/** Masque du détourage local (calculé sur l'appareil) : le serveur compose le visuel depuis l'original. */
+export async function uploadCutout(id: string, mask: Blob, original: string, sha256: string, model: string): Promise<AdminBottle> {
+  const body = new FormData();
+  body.append('masque', mask, 'masque.png');
+  body.append('original', original);
+  body.append('photo_sha256', sha256);
+  body.append('model', model);
+  const response = await fetch(`${base}/bottles/${id}/detourage`, {
     method: 'POST',
     credentials: 'same-origin',
     headers: {
