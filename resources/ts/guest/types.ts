@@ -87,4 +87,6 @@ export interface Catalog {
   axes: RefItem[];
   families: RefItem[];
   synonyms: { term: string; tag: string }[];
+  /** Associations aromatiques (lot 6d) : suggestions de « Me conseiller » seulement, jamais la recherche. */
+  associations?: { term: string; tag: string }[];
 }

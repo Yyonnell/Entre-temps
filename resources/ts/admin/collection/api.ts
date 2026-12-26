@@ -133,12 +133,15 @@ export interface TypeFieldDef {
   options?: Record<string, string>;
 }
 
+/** Lot 6d : un vrai synonyme élargit la recherche ; une association aromatique ne sert qu'aux suggestions. */
+export type SynonymKind = 'synonym' | 'association';
+
 export interface Meta {
   categories: { key: string; label: string; parent: string | null; bottles: number }[];
   axes: RefItem[];
   families: RefItem[];
   typeFields: Record<string, Record<string, TypeFieldDef>>;
-  tags: { id: number; label: string; family: string | null; bottles: number; synonyms: { id: number; term: string }[] }[];
+  tags: { id: number; label: string; family: string | null; bottles: number; synonyms: { id: number; term: string; kind: SynonymKind }[] }[];
 }
 
 export interface Duplicates {
@@ -185,7 +188,8 @@ export const api = {
   deleteCategory: (key: string) => requestJson<Meta>('DELETE', `${base}/categories/${key}`),
   updateTag: (id: number, body: unknown) => requestJson<Meta>('PUT', `${base}/tags/${id}`, body),
   deleteTag: (id: number) => requestJson<Meta>('DELETE', `${base}/tags/${id}`),
-  addSynonym: (id: number, term: string) => requestJson<Meta>('POST', `${base}/tags/${id}/synonyms`, { term }),
+  addSynonym: (id: number, term: string, kind: SynonymKind = 'synonym') => requestJson<Meta>('POST', `${base}/tags/${id}/synonyms`, { term, kind }),
+  updateSynonym: (id: number, kind: SynonymKind) => requestJson<Meta>('PUT', `${base}/synonyms/${id}`, { kind }),
   deleteSynonym: (id: number) => requestJson<Meta>('DELETE', `${base}/synonyms/${id}`),
 };
 
