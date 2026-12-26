@@ -44,6 +44,7 @@ Le cahier des charges (§ saisie assistée) demande un audit de toutes les fiche
 ## Complément (lot 5d) : bandeau de la fiche
 
 - La partie privée de chaque fiche affiche un bandeau « Contrôle qualité ». Il applique les mêmes règles que le rapport, à la seule fiche ouverte, via `GET /gestion/api/collection/bottles/{uuid}/qualite` (administrateur avec TOTP confirmé).
-- Le bandeau est relu à chaque changement de la fiche : ajout, modification, photo, détourage. Il guide aussi la saisie d'une nouvelle bouteille.
+- Le bandeau est relu à chaque changement de la fiche : ajout, modification, photo, détourage.
+- **À l'ajout**, le contrôle de la bouteille enregistrée, photo comprise, s'affiche sans réouverture. Avec « Enregistrer et ajouter la suivante », il apparaît en tête de l'éditeur, qui reste prêt pour la suivante. À la fermeture, il apparaît en tête de la collection, avec « Ouvrir la fiche » et « Masquer ». L'enregistrement n'est jamais bloqué.
 - Les doublons sont cherchés parmi les fiches du rapport : fiches en cours, simulations exclues.
 - Le bandeau signale seulement : il ne corrige rien.

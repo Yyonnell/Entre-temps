@@ -51,7 +51,7 @@ export function PrivatePanel({ bottle: b, focus, onUpdate, onEdit, onArchive, on
   return (
     <div className="private" data-testid="private-panel">
       <p className="private-note">Partie privée : visible seulement dans la gestion.</p>
-      <FicheQuality bottle={b} />
+      <FicheQuality id={b.id} version={b} />
       {b.importQuality && (
         <section className="fiche-section" aria-labelledby="p-import" data-testid="import-quality">
           <h3 id="p-import">À vérifier (préparation de la fiche)</h3>

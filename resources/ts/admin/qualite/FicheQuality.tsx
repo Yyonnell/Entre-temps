@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { requestJson } from '../../shared/http';
 import { navigate } from '../router';
 
@@ -21,19 +21,20 @@ const SEVERITY: Record<Severity, string> = { a_corriger: 'À corriger', a_verifi
 
 /**
  * Bandeau qualité de la fiche privée (lot 5d) : mêmes règles que Plus › Contrôle qualité (décision 0032),
- * pour la seule fiche ouverte. Relu à chaque changement de la fiche (ajout, modification, photo).
- * Il signale seulement ; rien n'est corrigé automatiquement.
+ * pour une seule fiche. Relu à chaque changement de `version` (ajout, modification, photo).
+ * Affiché dans la fiche privée et, juste après un enregistrement, dans la collection ou l'éditeur
+ * (« ajouter la suivante »). Il signale seulement ; rien n'est corrigé automatiquement.
  */
-export function FicheQuality({ bottle }: { bottle: { id: string } }) {
+export function FicheQuality({ id, version, heading = 'Contrôle qualité', children }: { id: string; version?: unknown; heading?: string; children?: ReactNode }) {
   const [quality, setQuality] = useState<Quality | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let current = true;
-    requestJson<{ quality: Quality }>('GET', `/gestion/api/collection/bottles/${encodeURIComponent(bottle.id)}/qualite`)
+    requestJson<{ quality: Quality }>('GET', `/gestion/api/collection/bottles/${encodeURIComponent(id)}/qualite`)
       .then((r) => {
         if (!current) return;
-        setQuality(r.quality.id === bottle.id ? r.quality : null);
+        setQuality(r.quality.id === id ? r.quality : null);
         setFailed(false);
       })
       .catch(() => {
@@ -44,14 +45,14 @@ export function FicheQuality({ bottle }: { bottle: { id: string } }) {
     return () => {
       current = false;
     };
-  }, [bottle]);
+  }, [id, version]);
 
   if (failed) return <p className="muted">Contrôle qualité indisponible.</p>;
-  if (!quality || quality.id !== bottle.id) return null;
+  if (!quality || quality.id !== id) return null;
 
   return (
-    <section className={`fiche-section fiche-quality q-${quality.issues.length ? quality.worst : 'ok'}`} aria-labelledby="p-qualite" data-testid="fiche-quality">
-      <h3 id="p-qualite">Contrôle qualité</h3>
+    <section className={`fiche-section fiche-quality q-${quality.issues.length ? quality.worst : 'ok'}`} aria-labelledby={`p-qualite-${id}`} data-testid="fiche-quality">
+      <h3 id={`p-qualite-${id}`}>{heading}</h3>
       {quality.issues.length === 0 ? (
         <p>Aucun point signalé.</p>
       ) : (
@@ -64,7 +65,8 @@ export function FicheQuality({ bottle }: { bottle: { id: string } }) {
           ))}
         </ul>
       )}
-      <p className="muted">
+      <p className="muted link-actions">
+        {children}
         <a href="/gestion/qualite" onClick={(e) => (e.preventDefault(), navigate('/gestion/qualite'))}>
           Toutes les fiches
         </a>

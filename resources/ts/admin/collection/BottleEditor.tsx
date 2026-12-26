@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { HttpError } from '../../shared/http';
+import { FicheQuality } from '../qualite/FicheQuality';
 import { api, explain, uploadPhoto, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
 
 const CERTAINTY: Record<CertaintyLevel, string> = {
@@ -63,7 +64,7 @@ interface Props {
   id: string | null;
   meta: Meta;
   onClose: (changed: boolean) => void;
-  onSaved: (name: string) => void;
+  onSaved: (name: string, id: string) => void;
 }
 
 type TextKey = { [K in keyof BottleForm]: BottleForm[K] extends string | null ? K : never }[keyof BottleForm];
@@ -81,6 +82,8 @@ class PhotoFailed extends Error {
 
 /** Saisie manuelle complète, sans IA : photo d'abord, essentiel visible, le reste replié. */
 export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
+  // Contrôle qualité de la bouteille tout juste enregistrée par « ajouter la suivante » (lot 5d).
+  const [previous, setPrevious] = useState<{ id: string; name: string; at: number } | null>(null);
   const [form, setForm] = useState<BottleForm | null>(id ? null : emptyForm(meta.categories[0]?.key));
   const [photo, setPhoto] = useState<File | null>(null);
   const [duplicates, setDuplicates] = useState<Duplicates | null>(null);
@@ -187,8 +190,9 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
         if (holdPublication) ({ bottle } = await api.save(bottle.id, payload, true));
       }
       setChanged(true);
-      onSaved(bottle.card.name);
+      onSaved(bottle.card.name, bottle.id);
       if (next) {
+        setPrevious({ id: bottle.id, name: bottle.card.name, at: Date.now() });
         setForm(emptyForm(form.category));
         setPhoto(null);
         setTagText('');
@@ -241,6 +245,10 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
             ×
           </button>
         </div>
+
+        {previous && (
+          <FicheQuality id={previous.id} version={previous.at} heading={`Contrôle qualité de « ${previous.name} »`} />
+        )}
 
         {errors.length > 0 && (
           <ul className="error" role="alert">
