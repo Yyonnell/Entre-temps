@@ -46,10 +46,10 @@ export function NotebookZone({
       await notebookData.add(ref, bottle.id, p.input, p.key);
       setEditing(false);
       setAttemptKey(null);
-      setMessage('Dégustation ajoutée à votre carnet.');
+      setMessage('Dégustation ajoutée à ton carnet.');
     } else {
       await notebookData.favorite(ref, bottle.id, !favorite);
-      setMessage(favorite ? 'Retiré de vos favoris.' : 'Ajouté à vos favoris.');
+      setMessage(favorite ? 'Retiré de tes favoris.' : 'Ajouté à tes favoris.');
     }
     setPending(null);
     onData(await notebookData.load(ref));
@@ -148,9 +148,9 @@ export function NotebookZone({
       )}
       {pending && (
         <div className="notebook-identify" role="group" aria-label="Retrouver mon carnet">
-          <p>Pour enregistrer, retrouvez votre carnet. {pending.kind === 'tasting' ? 'Votre saisie est conservée.' : ''}</p>
+          <p>Pour enregistrer, retrouve ton carnet. {pending.kind === 'tasting' ? 'Ta saisie est conservée.' : ''}</p>
           <PasswordLogin idPrefix="zone" linkMinutes={15} onIdentity={(me) => void identified(me)} />
-          <p className="muted">Lien reçu par e-mail ? Ouvrez-le dans ce navigateur, puis revenez ici et touchez « Enregistrer maintenant ».</p>
+          <p className="muted">Lien reçu par e-mail ? Ouvre-le dans ce navigateur, puis reviens ici et touche « Enregistrer maintenant ».</p>
           <div className="notebook-actions">
             <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void attempt(pending)}>
               Enregistrer maintenant

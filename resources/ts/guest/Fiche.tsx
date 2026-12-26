@@ -12,7 +12,7 @@ const SOURCE_TYPES: Record<string, string> = {
   merchant: 'Caviste',
   database: 'Base de données',
   label: 'Étiquette',
-  owner: 'Votre hôte',
+  owner: 'Ton hôte',
   other: 'Autre',
 };
 
@@ -336,7 +336,7 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
 
           {/* 8. Notes et commentaires de Lionel, selon les réglages globaux */}
           {b.owner && (b.owner.score !== null || b.owner.comment) && (
-            <Section title="L’avis de votre hôte" id="hote">
+            <Section title="L’avis de ton hôte" id="hote">
               {b.owner.score !== null && <p className="owner-score">{b.owner.score} / 100</p>}
               {b.owner.comment && <p>{b.owner.comment}</p>}
             </Section>

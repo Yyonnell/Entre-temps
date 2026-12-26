@@ -111,7 +111,7 @@ class GuestIdentityController extends Controller
         ]);
 
         if (! $this->identity->setPassword($guest, $session, $data['password'], $data['current_password'] ?? null)) {
-            throw ValidationException::withMessages(['current_password' => 'Mot de passe actuel incorrect. Sinon, demandez un lien par e-mail.']);
+            throw ValidationException::withMessages(['current_password' => 'Mot de passe actuel incorrect. Sinon, demande un lien par e-mail.']);
         }
 
         return response()->json(['identified' => true] + $this->present($guest->refresh(), $session->refresh()));

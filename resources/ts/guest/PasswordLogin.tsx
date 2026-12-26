@@ -28,7 +28,7 @@ export function PasswordLogin({ idPrefix, linkMinutes, onIdentity }: { idPrefix:
 
   const emailField = (
     <div className="field">
-      <label htmlFor={`${idPrefix}-email`}>Votre adresse e-mail</label>
+      <label htmlFor={`${idPrefix}-email`}>Ton adresse e-mail</label>
       <input
         id={`${idPrefix}-email`}
         type="email"
@@ -84,8 +84,8 @@ export function PasswordLogin({ idPrefix, linkMinutes, onIdentity }: { idPrefix:
         </form>
       ) : sent ? (
         <p className="carnet-sent" role="status">
-          Si l’adresse est valide, un lien personnel vient d’y être envoyé. Il fonctionne une seule fois, pendant {linkMinutes} minutes : ouvrez-le
-          dans ce navigateur, puis choisissez votre mot de passe.
+          Si l’adresse est valide, un lien personnel vient d’y être envoyé. Il fonctionne une seule fois, pendant {linkMinutes} minutes : ouvre-le
+          dans ce navigateur, puis choisis ton mot de passe.
         </p>
       ) : (
         <form
@@ -97,7 +97,7 @@ export function PasswordLogin({ idPrefix, linkMinutes, onIdentity }: { idPrefix:
             })
           }
         >
-          <p className="muted">Recevez un lien par e-mail pour ouvrir votre carnet, puis choisissez votre mot de passe.</p>
+          <p className="muted">Reçois un lien par e-mail pour ouvrir ton carnet, puis choisis ton mot de passe.</p>
           {emailField}
           <button className="btn btn-primary" type="submit" disabled={busy}>
             Recevoir mon lien
@@ -145,7 +145,7 @@ export function PasswordChoice({
       setCurrent('');
       setPassword('');
       setConfirmation('');
-      onSaved('Mot de passe enregistré. Vos autres connexions ont été fermées.');
+      onSaved('Mot de passe enregistré. Tes autres connexions ont été fermées.');
       onIdentity(me);
     } catch (err) {
       if (isGuestChanged(err)) onStale();

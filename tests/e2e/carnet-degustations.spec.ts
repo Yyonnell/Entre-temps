@@ -47,9 +47,9 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   await zone.getByRole('button', { name: 'J’ai dégusté' }).click();
   await zone.getByLabel('Commentaire (facultatif)').fill('Belle découverte au coin du feu');
   await zone.getByRole('button', { name: 'Enregistrer dans mon carnet' }).click();
-  await expect(zone.getByText('Votre saisie est conservée.')).toBeVisible();
+  await expect(zone.getByText('Ta saisie est conservée.')).toBeVisible();
   await zone.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
-  await zone.getByLabel('Votre adresse e-mail').fill(email);
+  await zone.getByLabel('Ton adresse e-mail').fill(email);
   await zone.getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(zone.getByRole('status')).toContainText('Si l’adresse est valide');
 
@@ -117,26 +117,26 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   await second.locator('.carnet').getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
   const other = `autre-${testInfo.project.name}@exemple.invalid`;
   await second.locator('.carnet').getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
-  await second.locator('.carnet').getByLabel('Votre adresse e-mail').fill(other);
+  await second.locator('.carnet').getByLabel('Ton adresse e-mail').fill(other);
   await second.locator('.carnet').getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(second.locator('.carnet').getByRole('status')).toContainText('Si l’adresse est valide');
   await second.goto('about:blank');
   await second.goto(await lastLink(other));
   await expect(second.locator('.carnet-who')).toContainText('a•••@exemple.invalid');
-  await expect(second.locator('.carnet')).toContainText('Votre carnet est vide');
+  await expect(second.locator('.carnet')).toContainText('Ton carnet est vide');
 
   // Le premier onglet affiche encore l'ancien carnet : sa tentative d'écriture est refusée.
   page.once('dialog', (d) => void d.accept());
   await carnet.getByTestId('carnet-tasting').first().getByRole('button', { name: 'Supprimer' }).click();
   await expect(page.locator('.carnet-who')).toContainText('a•••@exemple.invalid');
-  await expect(page.locator('.carnet')).toContainText('Votre carnet est vide');
+  await expect(page.locator('.carnet')).toContainText('Ton carnet est vide');
   await expect(page.locator('.carnet')).not.toContainText('Belle découverte');
 
   // 6. Effacement depuis un onglet périmé : le second onglet rouvre le premier carnet ; le premier
   //    onglet, qui affiche encore « autre », demande l'effacement : refusé, rien n'est effacé.
   await second.locator('.carnet').getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
   await second.locator('.carnet').getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
-  await second.locator('.carnet').getByLabel('Votre adresse e-mail').fill(email);
+  await second.locator('.carnet').getByLabel('Ton adresse e-mail').fill(email);
   await second.locator('.carnet').getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(second.locator('.carnet').getByRole('status')).toContainText('Si l’adresse est valide');
   await second.goto('about:blank');
