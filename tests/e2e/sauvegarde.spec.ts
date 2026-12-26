@@ -58,6 +58,8 @@ test('restaurer une sauvegarde puis revenir en arrière', async ({ page, isMobil
     const restore = page.locator('section.restore');
     await expect(restore.getByRole('heading', { name: 'Restaurer une sauvegarde' })).toBeVisible();
     await expect(restore.getByRole('link', { name: /Imports \(ETIF\)/ })).toBeVisible();
+    // Décision 0031 : état du dernier essai de restauration à blanc (aucun dans l'environnement e2e).
+    await expect(restore.locator('.restore-drill')).toContainText(/essai de restauration à blanc/);
     await restore.getByLabel('Export présent sur l’hébergement').selectOption({ index: 1 });
     await restore.getByLabel('Mot de passe de la sauvegarde').fill('mauvais-mot-de-passe');
     await restore.getByRole('button', { name: 'Contrôler la sauvegarde' }).click();
