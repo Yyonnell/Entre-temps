@@ -80,6 +80,7 @@ final class QualityReport
             'labels' => self::LABELS,
             'severity' => self::SEVERITY,
             'items' => $items,
+            'actions' => ['labels' => QualityActions::LABELS, 'hints' => QualityActions::HINTS],
         ];
     }
 
@@ -208,6 +209,8 @@ final class QualityReport
             ],
             'issues' => $issues,
             'worst' => $worst ?? 'info',
+            // Actions qualité conseillées (lot 6g) : à préparer avec estimation du coût.
+            'actions' => QualityActions::suggested(array_column($issues, 'code')),
         ];
     }
 

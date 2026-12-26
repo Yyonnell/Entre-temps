@@ -93,7 +93,9 @@ class AiController extends Controller
     {
         $data = $request->validate([
             'bottle' => ['required', 'uuid'],
-            'kind' => ['required', Rule::in(AiJob::KINDS)],
+            // Revue ChatGPT de la PR 58 : les actions qualité passent seulement par /ia/qualite,
+            // avec estimation validée et exclusion des brouillons simulés.
+            'kind' => ['required', Rule::in([AiJob::IDENTIFICATION])],
         ]);
         $bottle = Bottle::query()->where('uuid', $data['bottle'])->whereNull('archived_at')->firstOrFail();
         try {

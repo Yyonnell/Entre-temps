@@ -83,3 +83,23 @@ test('gestion : le logo ramène à la collection (mandat du 26.12)', async ({ pa
   await expect(page).toHaveURL(/\/gestion\/collection$/);
   await expect(page.getByRole('heading', { name: 'Collection', level: 1 })).toBeVisible();
 });
+
+test('actions qualité (lot 6g) : estimation du coût avant validation, sans envoi', async ({ page }) => {
+  await page.goto('/gestion');
+  await page.getByRole('link', { name: 'Contrôle qualité' }).click();
+  const block = page.getByTestId('actions-qualite');
+  await expect(block).toContainText('Compléter');
+  const items = page.getByTestId('quality-item');
+  test.skip((await items.count()) === 0, 'aucune fiche signalée');
+  await items.first().getByRole('checkbox').check();
+  await block.getByLabel('Action groupée').selectOption('verifier');
+  await block.getByRole('button', { name: 'Estimer pour 1 fiche(s)' }).click();
+  const est = page.getByTestId('estimation');
+  await expect(est).toContainText('Vérifier');
+  await expect(est).toContainText('coût estimé');
+  await expect(est).toContainText('CHF');
+  await est.getByRole('button', { name: 'Annuler' }).click();
+  await expect(est).toHaveCount(0);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
