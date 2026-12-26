@@ -5,6 +5,7 @@ use App\Http\Controllers\Card\CardPageController;
 use App\Http\Controllers\Card\CardSessionController;
 use App\Http\Controllers\Card\GuestIdentityController;
 use App\Http\Controllers\Card\NotebookController;
+use App\Http\Controllers\Card\TastingParticipationController;
 use App\Http\Controllers\Gestion\AdminPageController;
 use App\Http\Controllers\Gestion\AdviceController;
 use App\Http\Controllers\Gestion\AiController;
@@ -73,6 +74,15 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
                     Route::put('favoris/{bottle}', [NotebookController::class, 'favorite'])->whereUuid('bottle');
                     Route::delete('favoris/{bottle}', [NotebookController::class, 'unfavorite'])->whereUuid('bottle');
                     Route::delete('favoris-enregistres/{favorite}', [NotebookController::class, 'destroyFavorite'])->whereUuid('favorite');
+                });
+
+                // Dégustations organisées (lot 6e-2) : participation par lien dédié, appréciations, résultats.
+                Route::prefix('degustations-organisees')->middleware('serialize.writes')->group(function () {
+                    Route::get('/', [TastingParticipationController::class, 'index']);
+                    Route::post('rejoindre', [TastingParticipationController::class, 'join'])->middleware('throttle:10,1,degustation-rejoindre');
+                    Route::get('{event}', [TastingParticipationController::class, 'show'])->whereUuid('event');
+                    Route::put('{event}/verres/{position}', [TastingParticipationController::class, 'rate'])->whereUuid('event')->whereNumber('position')->middleware('throttle:60,1,carnet-ecritures');
+                    Route::post('{event}/verres/{position}/carnet', [TastingParticipationController::class, 'toNotebook'])->whereUuid('event')->whereNumber('position')->middleware('throttle:60,1,carnet-ecritures');
                 });
             });
         });
@@ -197,6 +207,9 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::put('{event}/ordre', [TastingEventController::class, 'reorder'])->whereUuid('event');
             Route::put('{event}/bouteilles/{item}/revelation', [TastingEventController::class, 'reveal'])->whereUuid('event')->whereNumber('item');
             Route::post('{event}/revelation-suivante', [TastingEventController::class, 'revealNext'])->whereUuid('event');
+            // Lien de participation des invités (lot 6e-2) : révélé une fois, sous confirmation récente comme les QR de la carte.
+            Route::post('{event}/lien', [TastingEventController::class, 'createLink'])->whereUuid('event')->middleware('password.confirm');
+            Route::delete('{event}/lien', [TastingEventController::class, 'revokeLink'])->whereUuid('event');
         });
 
         // Conseils d'achat (lot 4, socle local, décision 0019) : lecture et analyse, sans écriture.

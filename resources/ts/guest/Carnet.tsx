@@ -12,6 +12,7 @@ import {
   type NotebookData,
   type Tasting,
 } from './notebook';
+import { OrganisedTastings } from './OrganisedTastings';
 import { PasswordChoice, PasswordLogin } from './PasswordLogin';
 import { ProfileSection } from './ProfileSection';
 import { TastingForm } from './TastingForm';
@@ -216,7 +217,11 @@ export function Carnet({
   onOpen,
   onStale,
   onProfileChange,
+  joinToken = null,
+  onJoined = () => {},
 }: {
+  joinToken?: string | null;
+  onJoined?: () => void;
   onStale: () => void;
   onProfileChange: () => void;
   identity: Identity | null;
@@ -269,6 +274,11 @@ export function Carnet({
     return (
       <section className="carnet" aria-labelledby="carnet-titre">
         <h1 id="carnet-titre">Mon carnet</h1>
+        {joinToken && (
+          <p className="notice" role="status" data-testid="rejoindre-identification">
+            Identifie-toi pour rejoindre la dégustation : tes appréciations seront gardées dans ton carnet.
+          </p>
+        )}
         <p>
           Garde le souvenir de tes dégustations et retrouve-les sur tous tes appareils. C’est facultatif : la carte reste consultable sans
           identification.
@@ -302,6 +312,14 @@ export function Carnet({
       ) : (
         <p className="muted">Chargement de ton carnet…</p>
       )}
+      <OrganisedTastings
+        ownerRef={identity.ref}
+        joinToken={joinToken}
+        onJoined={onJoined}
+        onOpen={onOpen}
+        onStale={onStale}
+        onNotebookChange={() => void notebookData.load(identity.ref).then(onData, () => undefined)}
+      />
       <ProfileSection ownerRef={identity.ref} revision={data} onStale={onStale} onChange={onProfileChange} />
       <p>
         <a href={notebookData.exportUrl(identity.ref)} download>

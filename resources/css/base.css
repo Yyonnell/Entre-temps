@@ -631,3 +631,14 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .event-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
 .event-actions .link-button { min-height: 44px; }
 .event-add, .event-delete { margin-top: 16px; }
+
+/* Dégustations organisées : participation des invités (lot 6e-2). */
+.event-qr { margin: 8px 0; }
+.event-qr code { overflow-wrap: anywhere; }
+.event-qr img { display: block; background: #fff; padding: 8px; border-radius: var(--radius); max-width: 100%; height: auto; }
+.carnet-events { margin: 24px 0; }
+.event-glasses { padding-left: 0; list-style: none; }
+.event-glass { margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.event-glass > p { margin: 0 0 6px; }
+.event-rate { display: grid; gap: 6px; }
+.event-list { padding-left: 18px; }

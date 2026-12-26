@@ -6,8 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * Dégustation organisée (lot 6e, CDC v0.17 §6). Privée à l'administrateur dans ce lot : aucune
- * route invitée. En mode à l'aveugle ou à révélation progressive, une référence n'est dévoilée
+ * Dégustation organisée (lot 6e, CDC v0.17 §6). Les invités identifiés y participent par un
+ * lien dédié (lot 6e-2). En mode à l'aveugle ou à révélation progressive, une référence n'est dévoilée
  * que lorsque Lionel la révèle ; `isRevealed()` est la seule source de vérité pour le lot invité.
  */
 class TastingEvent extends Model
@@ -31,7 +31,7 @@ class TastingEvent extends Model
 
     protected function casts(): array
     {
-        return ['held_on' => 'date'];
+        return ['held_on' => 'date', 'exclude_from_suggestions' => 'boolean'];
     }
 
     public function getRouteKeyName(): string
@@ -42,6 +42,21 @@ class TastingEvent extends Model
     public function items(): HasMany
     {
         return $this->hasMany(TastingEventBottle::class)->orderBy('position');
+    }
+
+    public function links(): HasMany
+    {
+        return $this->hasMany(TastingEventLink::class);
+    }
+
+    public function participants(): HasMany
+    {
+        return $this->hasMany(TastingEventParticipant::class);
+    }
+
+    public function isFinished(): bool
+    {
+        return $this->status === 'terminee';
     }
 
     public function isRevealed(TastingEventBottle $item): bool
