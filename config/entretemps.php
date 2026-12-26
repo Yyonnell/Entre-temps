@@ -48,6 +48,12 @@ return [
         'task_unlocked' => false,
         'task_fire_url' => env('AI_TASK_FIRE_URL', ''),
         'task_fire_token' => env('AI_TASK_FIRE_TOKEN', ''),
+        // API Anthropic (décision 0030) : verrou FIGÉ à false, comme task_unlocked. Clé de la Console
+        // dans .env sous un nom propre (jamais ANTHROPIC_API_KEY, que d'autres outils liraient).
+        'api_unlocked' => false,
+        'api_key' => env('AI_ANTHROPIC_API_KEY', ''),
+        // Change USD → CHF des bornes de coût, figé et prudent (jamais en dessous de 1).
+        'api_usd_chf' => 1.0,
     ],
 
     // Prototype WebCron (HTTP Basic). Vide = point d'entrée désactivé (404).

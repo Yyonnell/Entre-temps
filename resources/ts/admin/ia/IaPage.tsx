@@ -5,7 +5,7 @@ import { IaReview } from './IaReview';
 
 interface Settings {
   enabled: boolean;
-  provider: 'simule' | 'tache_claude';
+  provider: string;
   monthly_cap_chf: number;
   job_cap_chf: number;
   alert_percent: number;
@@ -38,9 +38,17 @@ interface Job {
   proposals: Proposal[];
 }
 
+interface ProviderInfo {
+  name: string;
+  label: string;
+  billable: boolean;
+  unavailable: string | null;
+}
+
 interface State {
   settings: Settings;
   provider: { name: string; billable: boolean; unavailable: string | null };
+  providers: ProviderInfo[];
   usage: { month_spent_chf: number; month_estimated_chf: number; monthly_cap_chf: number; alert: boolean; jobs_today: number; daily_jobs: number };
   tokens: { id: number; name: string; last_used_at: string | null; created_at: string }[];
   jobs: Job[];
@@ -56,10 +64,7 @@ const STATUS: Record<string, string> = {
   echec: 'Échec',
   annule: 'Annulée',
 };
-const PROVIDERS: Record<Settings['provider'], string> = {
-  simule: 'Moteur simulé (aucune IA, aucun coût)',
-  tache_claude: 'Tâche Claude Code (verrouillée jusqu’à votre validation)',
-};
+const providerLabel = (p: ProviderInfo) => `${p.label}${p.unavailable ? ' — indisponible' : ''}`;
 
 /** Plus › IA (lot 2a) : interrupteur, moteur, plafonds de coût, jeton de la tâche, file des demandes et propositions. */
 export function IaPage() {
@@ -184,7 +189,7 @@ export function IaPage() {
         </p>
         {state.usage.alert && <p role="alert">Seuil d’alerte atteint : aucun envoi facturable au-delà du plafond.</p>}
         <p>
-          Moteur actuel : {PROVIDERS[state.settings.provider]}
+          Moteur actuel : {state.providers.find((p) => p.name === state.settings.provider)?.label ?? state.settings.provider}
           {state.provider.billable ? ' — facturable' : ' — non facturable'}.
         </p>
         {state.provider.unavailable && <p role="alert">{state.provider.unavailable}</p>}
@@ -197,15 +202,26 @@ export function IaPage() {
         </label>
         <label className="field">
           <span>Moteur</span>
-          <select value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value as Settings['provider'] })}>
-            {Object.entries(PROVIDERS).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
+          <select value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}>
+            {state.providers.map((p) => (
+              <option key={p.name} value={p.name}>
+                {providerLabel(p)}
               </option>
             ))}
           </select>
-          <small>Aucun moteur payant n’est proposé : il en faudrait d’abord votre accord. Aucun basculement automatique d’un moteur à l’autre.</small>
+          <small>
+            Un moteur indisponible n’envoie rien ; un moteur facturable reste bloqué par les plafonds ci-dessous (0 CHF par défaut). Les moteurs réels sont verrouillés jusqu’à votre validation.
+            Aucun basculement automatique d’un moteur à l’autre.
+          </small>
         </label>
+        <ul className="ia-providers">
+          {state.providers.map((p) => (
+            <li key={p.name}>
+              <strong>{p.label}</strong> : {p.billable ? 'facturable' : 'non facturable'}
+              {p.unavailable ? ` — ${p.unavailable}` : ' — disponible'}
+            </li>
+          ))}
+        </ul>
         {num('monthly_cap_chf', 'Plafond mensuel facturable (CHF)', '0.5', 'Arrêt avant tout envoi qui le dépasserait. 0 = aucune dépense possible.')}
         {num('job_cap_chf', 'Plafond par demande (CHF)', '0.05')}
         {num('alert_percent', 'Alerte à (% du plafond)')}

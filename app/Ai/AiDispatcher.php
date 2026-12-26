@@ -20,10 +20,7 @@ final class AiDispatcher
 
     public function provider(): AiProvider
     {
-        return match (AiSettings::all()['provider']) {
-            'tache_claude' => $this->app->make(ClaudeTaskProvider::class),
-            default => $this->app->make(SimulatedProvider::class),
-        };
+        return $this->app->make(AiProviders::class)->make(AiSettings::all()['provider']);
     }
 
     /** Une seule demande ouverte par bouteille et par type : la demande existante est renvoyée. */
@@ -112,7 +109,10 @@ final class AiDispatcher
                 // automatique, qui risquerait un double appel. Lionel peut l'annuler.
                 $message = 'Envoi incertain : '.mb_substr($e->getMessage(), 0, 250).' La réservation de coût est maintenue ; annulez la demande si la tâche ne répond pas.';
                 foreach ($jobs as $job) {
-                    $job->forceFill(['error' => $message])->save();
+                    // Une demande déjà close par le moteur (traitement synchrone) garde son issue.
+                    if ($job->refresh()->status === AiJob::SENT || $job->status === AiJob::RUNNING) {
+                        $job->forceFill(['error' => $message])->save();
+                    }
                 }
                 AuditLog::record('ai.dispatch_uncertain', null, ['provider' => $provider->name(), 'error' => mb_substr($e->getMessage(), 0, 300)]);
             }

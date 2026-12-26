@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Ai\Api\MessagesClient;
+use App\Ai\Api\SdkMessagesClient;
 use App\Import\ImportSafety;
 use App\Listeners\RecordAuthEvents;
 use App\Support\AdminRegistrationOptions;
@@ -19,6 +21,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(GenerateRegistrationOptions::class, AdminRegistrationOptions::class);
         // Verrou et sauvegarde des imports : une instance par processus (dernière sauvegarde consultable).
         $this->app->singleton(ImportSafety::class);
+        // API Anthropic (décision 0030) : construit seulement au moment d'un envoi, moteur déverrouillé.
+        $this->app->bind(MessagesClient::class, fn () => new SdkMessagesClient((string) config('entretemps.ai.api_key')));
     }
 
     /**
