@@ -14,6 +14,7 @@ use App\Http\Controllers\Gestion\Collection\BulkController;
 use App\Http\Controllers\Gestion\Collection\CutoutController;
 use App\Http\Controllers\Gestion\Collection\OwnerDataController;
 use App\Http\Controllers\Gestion\Collection\ReferenceController;
+use App\Http\Controllers\Gestion\CutoutModelController;
 use App\Http\Controllers\Gestion\ExportController;
 use App\Http\Controllers\Gestion\GuestController;
 use App\Http\Controllers\Gestion\GuestReviewController;
@@ -88,6 +89,8 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         ->middleware('no-store')
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
+    // Modèle de détourage local (décision 0029, lot 5c) : servi à l'administrateur seulement.
+    Route::get('/modeles/detourage/{model}', CutoutModelController::class)->where('model', '[a-z0-9-]+\.onnx');
 
     // Écritures sérialisées avec la restauration (décision 0016) : rien ne s'intercale pendant un remplacement.
     Route::prefix('api')->middleware(['no-store', 'serialize.writes'])->group(function () {

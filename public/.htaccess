@@ -24,14 +24,8 @@
     RewriteRule ^ index.php [L]
 </IfModule>
 
-# Détourage local (décision 0029) : moteur WebAssembly et modèle libre servis par l'application.
+# Détourage local (décision 0029) : moteur WebAssembly servi par l'application. Le modèle, lui,
+# n'est pas public : il passe par la route réservée /gestion/modeles/detourage/… (lot 5c).
 <IfModule mod_mime.c>
     AddType application/wasm .wasm
-    AddType application/octet-stream .onnx
-</IfModule>
-<IfModule mod_headers.c>
-    <FilesMatch "\.onnx$">
-        Header set Cache-Control "public, max-age=2592000"
-        Header set X-Content-Type-Options "nosniff"
-    </FilesMatch>
 </IfModule>

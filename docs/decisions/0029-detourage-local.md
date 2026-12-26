@@ -34,7 +34,7 @@ Licences :
 ## Décision
 
 1. **Calcul sur l'appareil.**
-   - Dans la fiche privée, le bouton « Détourer automatiquement » charge à la demande ONNX Runtime Web et `silueta`. Les deux sont servis par l'application elle-même (`/modeles/detourage/silueta.onnx`) : aucun service tiers, aucune IA externe.
+   - Dans la fiche privée, le bouton « Détourer automatiquement » charge à la demande ONNX Runtime Web et `silueta`. Les deux sont servis par l'application elle-même : aucun service tiers, aucune IA externe. Depuis le lot 5c, le modèle passe par une route réservée à l'administrateur (`/gestion/modeles/detourage/silueta.onnx`), et non plus par une adresse publique.
    - Le calcul s'exécute sur un seul fil, donc sans isolation inter-origines. L'original est lu à une résolution de travail bornée à 1024 px, à partir de ses dimensions connues, pour ne pas décoder plusieurs dizaines de mégapixels sur un téléphone.
 2. **Le navigateur envoie seulement un masque.**
    - Envoi : `POST /gestion/api/collection/bottles/{id}/detourage`, avec un PNG strict, l'uuid de l'original actuel, l'empreinte SHA-256 de ses octets et le modèle (liste blanche).
@@ -51,8 +51,8 @@ Licences :
    - Journal : `bottle.cutout_proposed`, `bottle.cutout_approved` et `bottle.cutout_refused`.
 5. **Livraison du modèle.**
    - `scripts/fetch-cutout-model.sh` télécharge le modèle depuis les versions publiées de rembg sur GitHub et vérifie son empreinte SHA-256, figée dans le script.
-   - Le modèle n'est pas versionné dans le dépôt (`/public/modeles` est ignoré). Il est ajouté à l'artefact par `deploy/build-artifact.sh` et téléchargé en CI avant le build.
-   - `.htaccess` déclare les types `.wasm` et `.onnx`, avec un cache de 30 jours pour le modèle.
+   - Le modèle n'est pas versionné dans le dépôt (`/resources/modeles` est ignoré depuis le lot 5c, `/public/modeles` auparavant). Il est ajouté à l'artefact par `deploy/build-artifact.sh` et téléchargé en CI avant le build.
+   - `.htaccess` déclare le type `.wasm`. Le modèle est servi par `CutoutModelController` (lot 5c), avec un cache privé de 30 jours dans le navigateur.
 6. **Le reste ne change pas.** Le moteur Claude reste verrouillé, et son masque passe par l'API de la tâche (décision 0028). Le détourage local fonctionne sans aucun réglage d'IA : saisie assistée coupée, plafond à 0 CHF.
 
 ## Tests

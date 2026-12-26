@@ -13,8 +13,8 @@ Ce document recense les composants qui ne sont pas de simples dépendances de d�
 ## Modèle de détourage `silueta`
 
 - Selon la documentation de rembg, `silueta` est une version réduite de U²-Net. Sa source est un échange public du dépôt U²-Net (`xuebinqin/U-2-Net`, issue 295). Le fichier est distribué par rembg sous licence MIT.
-- Le modèle dérive de U²-Net, publié sous licence Apache-2.0. Nous gardons donc l'attribution ci-dessous et la notice `public/modeles/detourage/LISEZMOI.txt`, écrite par le script de téléchargement à côté du fichier.
+- Le modèle dérive de U²-Net, publié sous licence Apache-2.0. Nous gardons donc l'attribution ci-dessous et la notice `resources/modeles/detourage/LISEZMOI.txt`, écrite par le script de téléchargement à côté du fichier.
 - **Point résiduel** : aucune licence propre au fichier de poids réduit n'a été trouvée, hormis sa diffusion par rembg. L'usage est réservé à l'administration (détourage des photos de Lionel). Aucune modification des poids n'est faite, et le fichier n'est ni vendu ni proposé comme service.
-- Le fichier est aujourd'hui servi sous `/modeles/detourage/`, une adresse publique, comme les autres fichiers statiques. Si l'on préfère ne pas le redistribuer à quiconque connaît l'adresse, on peut le servir par une route réservée à l'administrateur. Ce choix est à faire avant la mise en production.
+- Le fichier n'est **pas** à une adresse publique. Il est rangé dans `resources/modeles/detourage/`, hors de `public/`, et servi seulement à l'administrateur connecté avec TOTP confirmé, par `/gestion/modeles/detourage/silueta.onnx` (lot 5c). Il n'est donc redistribué à personne d'autre.
 
 Attribution : *U²-Net: Going Deeper with Nested U-Structure for Salient Object Detection*, Xuebin Qin, Zichen Zhang, Chenyang Huang, Masood Dehghan, Osmar R. Zaiane, Martin Jagersand, Pattern Recognition 106, 2020. Code et poids d'origine sous licence Apache-2.0.

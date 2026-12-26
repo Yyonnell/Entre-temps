@@ -8,7 +8,8 @@ import * as ort from 'onnxruntime-web/wasm';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 
 export const CUTOUT_MODEL = 'silueta';
-const MODEL_URL = `/modeles/detourage/${CUTOUT_MODEL}.onnx`;
+/** Réservé à l'administrateur connecté (route /gestion/modeles/…), jamais à une adresse publique. */
+const MODEL_URL = `/gestion/modeles/detourage/${CUTOUT_MODEL}.onnx`;
 const INPUT = 320;
 const MEAN = [0.485, 0.456, 0.406];
 const STD = [0.229, 0.224, 0.225];
