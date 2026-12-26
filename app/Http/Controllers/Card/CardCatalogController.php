@@ -54,7 +54,20 @@ class CardCatalogController extends Controller
             // Une référence encore masquée (aveugle, révélation progressive) n'y figure pas : la liste ne
             // doit rien révéler de la sélection.
             'suggestion_exclusions' => self::suggestionExclusions(),
+            // Une dégustation à l'aveugle en cours suspend « Me conseiller » (choix du 26.12, sans rien dévoiler).
+            'advisor_paused' => self::advisorPaused(),
         ]);
+    }
+
+    public static function advisorPaused(): bool
+    {
+        if (! config('entretemps.guest.notebook')) {
+            return false;
+        }
+
+        return TastingEvent::query()->where('status', 'en_cours')->where('exclude_from_suggestions', true)
+            ->where('mode', '<>', TastingEvent::MODE_CLASSIC)
+            ->whereHas('items', fn ($q) => $q->whereNull('revealed_at'))->exists();
     }
 
     /** @return list<string> */

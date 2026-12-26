@@ -173,6 +173,22 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
   const ids = result.results.map((r) => r.bottle.id);
   const touched = prefs.text !== '' || prefs.category !== null || Object.keys(prefs.axes).length > 0;
 
+  // Dégustation à l'aveugle en cours (lot 6e-2) : aucune suggestion, pour ne rien dévoiler ni gâcher la surprise.
+  if (catalog.advisor_paused) {
+    return (
+      <div className="advisor">
+        <div className="hero">
+          <h1 className="card-title">
+            Me <span>conseiller</span>
+          </h1>
+        </div>
+        <p className="notice" role="status" data-testid="conseil-en-pause">
+          Une dégustation à l’aveugle est en cours : je reviens te conseiller juste après. Bonne découverte !
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="advisor">
       <div className="hero">

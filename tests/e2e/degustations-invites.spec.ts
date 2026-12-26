@@ -85,6 +85,11 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 
+  // Pendant l'aveugle, « Me conseiller » est suspendu sans rien dévoiler.
+  await tab.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(tab.getByTestId('conseil-en-pause')).toBeVisible();
+  await tab.getByRole('button', { name: 'Mon carnet' }).click();
+
   // Autre invité sur le même appareil, sans sortie préalable : plus rien de l'invité précédent.
   const other = `bis-${testInfo.project.name}@exemple.invalid`;
   const elsewhere = await browser.newContext({ baseURL });
@@ -116,4 +121,6 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   await expect(editor.getByTestId('degustation-resultats').first()).toContainText('1 appréciation(s), moyenne 5.0 / 5');
   await expect(editor).not.toContainText(email);
   await admin.close();
+  // Fin de la dégustation : les autres tests retrouvent « Me conseiller ».
+  artisan('tinker', `--execute=App\\Models\\TastingEvent::where('title', '${title}')->update(['status' => 'terminee']);`);
 });

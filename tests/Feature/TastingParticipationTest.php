@@ -101,8 +101,11 @@ class TastingParticipationTest extends TestCase
         $this->as($ana)->postJson("{$this->base}/rejoindre", ['token' => $token])->assertCreated();
         $this->assertSame(1, TastingEvent::query()->where('uuid', $id)->firstOrFail()->participants()->count());
 
-        // Le catalogue ne liste pas une référence encore masquée parmi les exclusions de suggestions.
-        $this->as($ana)->getJson('/api/card/bottles')->assertOk()->assertJsonPath('suggestion_exclusions', []);
+        // Le catalogue ne liste pas une référence encore masquée ; « Me conseiller » est suspendu.
+        $this->as($ana)->getJson('/api/card/bottles')->assertOk()->assertJsonPath('suggestion_exclusions', [])->assertJsonPath('advisor_paused', true);
+        config(['entretemps.guest.notebook' => false]);
+        $this->getJson('/api/card/bottles')->assertOk()->assertJsonPath('advisor_paused', false);
+        config(['entretemps.guest.notebook' => true]);
     }
 
     public function test_ratings_are_private_until_the_end_then_shown_as_group_results(): void
@@ -170,6 +173,9 @@ class TastingParticipationTest extends TestCase
         $this->assertCount(1, $tastings);
         $this->assertSame([4, 'Fumé', 'Glen d’Or 18 ans'], [$tastings[0]->rating, $tastings[0]->comment, $tastings[0]->bottle_name]);
 
+        // Tout dévoilé : « Me conseiller » reprend, sans les références de la dégustation.
+        $this->admin()->postJson("/gestion/api/degustations/{$id}/revelation-suivante")->assertOk();
+        $this->as($ana)->getJson('/api/card/bottles')->assertOk()->assertJsonPath('advisor_paused', false)->assertJsonCount(2, 'suggestion_exclusions');
         // Option désactivée : plus d'exclusion des suggestions.
         $this->admin()->putJson("/gestion/api/degustations/{$id}", ['title' => 'Soirée', 'mode' => 'aveugle', 'status' => 'en_cours', 'exclude_from_suggestions' => false])->assertOk();
         $this->as($ana)->getJson('/api/card/bottles')->assertOk()->assertJsonPath('suggestion_exclusions', []);

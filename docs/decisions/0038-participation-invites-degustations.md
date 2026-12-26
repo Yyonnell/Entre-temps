@@ -39,7 +39,7 @@ Le socle de gestion a été fusionné avec la PR 56 (décision 0036). La revue C
 8. **Exclusion des suggestions** :
    - L'option est activée par défaut et réglable par événement.
    - Pendant un événement en cours, `suggestion_exclusions` (catalogue de la carte) liste les références à écarter de « Me conseiller ».
-   - Une référence encore masquée n'y figure jamais, sinon la liste dévoilerait la sélection. En mode classique, toutes les références sont écartées ; à l'aveugle, une référence ne l'est qu'une fois dévoilée. **Écart au CDC, à arbitrer par Lionel avant l'activation invitée** (revue ChatGPT de la PR 59) : il n'est pas validé.
+   - Une référence encore masquée n'y figure jamais, sinon la liste dévoilerait la sélection. En mode classique, toutes les références sont écartées ; à l'aveugle, une référence ne l'est qu'une fois dévoilée. Pour ne rien dévoiler sans laisser suggérer une référence masquée (revue ChatGPT de la PR 59), « Me conseiller » est **suspendu** tant qu'une dégustation à l'aveugle ou à révélation progressive en cours garde une référence masquée (`advisor_paused`). Les invités voient alors un court message. Ce choix du 26.12 vient du coordinateur, sur recommandation de Claude ; Lionel peut le changer.
    - La liste est vide tant que Mon carnet est désactivé : la carte n'est pas modifiée.
 9. **Invariant de fin** (revue ChatGPT de la PR 56) :
    - Une dégustation terminée ne se rouvre pas et ne change pas de mode.
