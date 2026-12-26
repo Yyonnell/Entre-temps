@@ -1,0 +1,208 @@
+<?php
+
+namespace App\Http\Controllers\Gestion;
+
+use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
+use App\Models\Bottle;
+use App\Models\TastingEvent;
+use App\Models\TastingEventBottle;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Dégustations organisées, côté gestion (lot 6e-1, CDC v0.17 §6) : événement, sélection ordonnée
+ * de références disponibles, mode et révélation. Administrateur avec TOTP confirmé ; aucune route
+ * invitée dans ce lot.
+ */
+class TastingEventController extends Controller
+{
+    public function index(): JsonResponse
+    {
+        $events = TastingEvent::query()->withCount('items')
+            ->orderByRaw('held_on IS NULL')->orderByDesc('held_on')->orderByDesc('id')->get();
+
+        return response()->json([
+            'events' => $events->map(fn (TastingEvent $e) => $this->summary($e) + ['bottles' => $e->items_count])->values(),
+            // Références sélectionnables : disponibles et validées (pas de brouillon).
+            'available' => Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->whereNull('draft_source')
+                ->with('category:id,name')->orderBy('name')->get(['id', 'uuid', 'name', 'category_id'])
+                ->map(fn (Bottle $b) => ['id' => $b->uuid, 'name' => $b->name, 'category' => $b->category?->name])->values(),
+            'modes' => TastingEvent::MODES,
+            'levels' => TastingEvent::LEVELS,
+            'max_bottles' => TastingEvent::MAX_BOTTLES,
+        ]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $event = TastingEvent::query()->create(['uuid' => (string) Str::uuid()] + $this->validated($request));
+        $event->refresh();
+        AuditLog::record('tasting_event.created', $event);
+
+        return response()->json(['event' => $this->present($event)], 201);
+    }
+
+    public function show(TastingEvent $event): JsonResponse
+    {
+        return response()->json(['event' => $this->present($event)]);
+    }
+
+    public function update(Request $request, TastingEvent $event): JsonResponse
+    {
+        $data = $this->validated($request, true);
+        $event->update($data);
+        // Fin de l'événement : tout est dévoilé, l'historique reste lisible.
+        if ($event->status === 'terminee') {
+            $event->items()->whereNull('revealed_at')->update(['revealed_at' => now()]);
+        }
+        AuditLog::record('tasting_event.updated', $event);
+
+        return response()->json(['event' => $this->present($event->refresh())]);
+    }
+
+    public function destroy(TastingEvent $event): JsonResponse
+    {
+        AuditLog::record('tasting_event.deleted', null, ['title' => $event->title]);
+        $event->delete();
+
+        return response()->json(['deleted' => true]);
+    }
+
+    public function addBottle(Request $request, TastingEvent $event): JsonResponse
+    {
+        $this->editable($event);
+        $data = $request->validate(['bottle' => ['required', 'uuid']]);
+        $bottle = Bottle::query()->where('uuid', $data['bottle'])->where('status', Bottle::STATUS_AVAILABLE)->whereNull('draft_source')->first();
+        if (! $bottle) {
+            throw ValidationException::withMessages(['bottle' => 'Seule une référence disponible et validée peut être ajoutée.']);
+        }
+        if ($event->items()->where('bottle_id', $bottle->id)->exists()) {
+            throw ValidationException::withMessages(['bottle' => 'Cette référence fait déjà partie de la dégustation.']);
+        }
+        if ($event->items()->count() >= TastingEvent::MAX_BOTTLES) {
+            throw ValidationException::withMessages(['bottle' => 'Au plus '.TastingEvent::MAX_BOTTLES.' références par dégustation.']);
+        }
+        $event->items()->create([
+            'bottle_id' => $bottle->id, 'bottle_name' => $bottle->name,
+            'position' => (int) $event->items()->max('position') + 1,
+        ]);
+
+        return response()->json(['event' => $this->present($event)], 201);
+    }
+
+    public function removeBottle(TastingEvent $event, int $item): JsonResponse
+    {
+        $this->editable($event);
+        $this->item($event, $item)->delete();
+        $this->renumber($event, $event->items()->pluck('id')->all());
+
+        return response()->json(['event' => $this->present($event)]);
+    }
+
+    /** Nouvel ordre : la liste exacte des références de l'événement. */
+    public function reorder(Request $request, TastingEvent $event): JsonResponse
+    {
+        $this->editable($event);
+        $data = $request->validate(['order' => ['required', 'array'], 'order.*' => ['integer']]);
+        $current = $event->items()->pluck('id')->sort()->values()->all();
+        $wanted = collect($data['order'])->map(fn ($v) => (int) $v);
+        if ($wanted->sort()->values()->all() !== $current) {
+            throw ValidationException::withMessages(['order' => 'L’ordre doit reprendre chaque référence de la dégustation une seule fois.']);
+        }
+        $this->renumber($event, $wanted->all());
+
+        return response()->json(['event' => $this->present($event)]);
+    }
+
+    /** Révèle ou masque une référence (modes à l'aveugle et à révélation progressive). */
+    public function reveal(Request $request, TastingEvent $event, int $item): JsonResponse
+    {
+        $data = $request->validate(['revealed' => ['required', 'boolean']]);
+        if ($event->mode === TastingEvent::MODE_CLASSIC) {
+            throw ValidationException::withMessages(['revealed' => 'Mode classique : toutes les références sont visibles.']);
+        }
+        $this->item($event, $item)->update(['revealed_at' => $data['revealed'] ? now() : null]);
+
+        return response()->json(['event' => $this->present($event)]);
+    }
+
+    /** Révélation progressive : dévoile la prochaine référence dans l'ordre. */
+    public function revealNext(TastingEvent $event): JsonResponse
+    {
+        if ($event->mode === TastingEvent::MODE_CLASSIC) {
+            throw ValidationException::withMessages(['revealed' => 'Mode classique : toutes les références sont visibles.']);
+        }
+        $next = $event->items()->whereNull('revealed_at')->first();
+        if (! $next) {
+            throw ValidationException::withMessages(['revealed' => 'Toutes les références sont déjà dévoilées.']);
+        }
+        $next->update(['revealed_at' => now()]);
+
+        return response()->json(['event' => $this->present($event)]);
+    }
+
+    /** @return array<string, mixed> */
+    private function validated(Request $request, bool $update = false): array
+    {
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:120'],
+            'held_on' => ['nullable', 'date'],
+            'theme' => ['nullable', 'string', 'max:300'],
+            'level' => ['nullable', Rule::in(TastingEvent::LEVELS)],
+            'mode' => ['required', Rule::in(TastingEvent::MODES)],
+            'notes' => ['nullable', 'string', 'max:5000'],
+            'status' => [$update ? 'required' : 'prohibited', Rule::in(TastingEvent::STATUSES)],
+        ]);
+        $data['title'] = trim($data['title']);
+
+        return $data;
+    }
+
+    private function editable(TastingEvent $event): void
+    {
+        if ($event->status === 'terminee') {
+            throw ValidationException::withMessages(['event' => 'Dégustation terminée : sa sélection est conservée telle quelle.']);
+        }
+    }
+
+    private function item(TastingEvent $event, int $id): TastingEventBottle
+    {
+        return $event->items()->whereKey($id)->firstOrFail();
+    }
+
+    /** @param  list<int>  $ids */
+    private function renumber(TastingEvent $event, array $ids): void
+    {
+        foreach (array_values($ids) as $i => $id) {
+            TastingEventBottle::query()->whereKey($id)->where('tasting_event_id', $event->id)->update(['position' => $i + 1]);
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function summary(TastingEvent $e): array
+    {
+        return [
+            'id' => $e->uuid, 'title' => $e->title, 'held_on' => $e->held_on?->toDateString(), 'theme' => $e->theme,
+            'level' => $e->level, 'mode' => $e->mode, 'status' => $e->status, 'notes' => $e->notes,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function present(TastingEvent $e): array
+    {
+        $items = $e->items()->with('bottle:id,uuid,status,category_id', 'bottle.category:id,name')->get();
+
+        return $this->summary($e) + [
+            'items' => $items->map(fn (TastingEventBottle $i) => [
+                'item' => $i->id, 'position' => $i->position, 'name' => $i->bottle_name,
+                'bottle' => $i->bottle?->uuid, 'category' => $i->bottle?->category?->name,
+                'finished' => $i->bottle ? $i->bottle->status !== Bottle::STATUS_AVAILABLE : null,
+                'revealed' => $e->isRevealed($i),
+            ])->values(),
+        ];
+    }
+}

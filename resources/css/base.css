@@ -621,3 +621,11 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .advisor-aromas legend { padding: 0 6px; font-family: var(--serif); color: var(--champagne); }
 .admin-home { display: inline-flex; align-items: center; min-height: 44px; }
 .tag.tag-association { border-style: dashed; }
+
+/* Dégustations organisées (lot 6e-1) */
+.events-list li { padding: 6px 0; }
+.event-items { padding-left: 22px; }
+.event-items li { padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.event-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
+.event-actions .link-button { min-height: 44px; }
+.event-add, .event-delete { margin-top: 16px; }

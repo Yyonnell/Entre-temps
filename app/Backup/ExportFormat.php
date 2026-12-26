@@ -27,6 +27,8 @@ final class ExportFormat
         'bottle_axis_values', 'bottle_tag', 'bottles', 'categories', 'external_ratings', 'field_provenance',
         'field_provenance_source', 'guest_favorites', 'guest_profiles', 'guest_tastings', 'guests', 'import_batches', 'import_changes', 'import_items', 'media', 'owner_bottle_notes',
         'owner_ratings', 'purchase_ideas', 'settings', 'sources', 'tag_synonyms', 'tags',
+        // Dégustations organisées (lot 6e-1) : tables facultatives, vidées si l'archive est antérieure.
+        'tasting_event_bottles', 'tasting_events',
     ];
 
     /** Tables jamais exportées : secrets, sessions, files techniques, schéma. */
@@ -61,7 +63,7 @@ final class ExportFormat
      * un identifiant d'invité réutilisé par l'archive. Liste d'envies : remplacer la collection la remplace aussi.
      * Une archive qui les contient les remplace comme les autres tables.
      */
-    public const CLEARED_WHEN_ABSENT = ['guest_profiles', 'guest_favorites', 'guest_tastings', 'guests', 'purchase_ideas'];
+    public const CLEARED_WHEN_ABSENT = ['guest_profiles', 'guest_favorites', 'guest_tastings', 'guests', 'purchase_ideas', 'tasting_event_bottles', 'tasting_events'];
 
     public const PURGED_ON_RESTORE = ['ai_proposals', 'ai_jobs', 'guest_passkeys', 'guest_sessions', 'guest_login_links', 'guest_credentials'];
 
