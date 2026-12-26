@@ -20,6 +20,7 @@ use App\Http\Controllers\Gestion\GuestReviewController;
 use App\Http\Controllers\Gestion\ImportController;
 use App\Http\Controllers\Gestion\PasskeyController;
 use App\Http\Controllers\Gestion\PurchaseIdeaController;
+use App\Http\Controllers\Gestion\QualityController;
 use App\Http\Controllers\Gestion\RestoreController;
 use App\Http\Controllers\Gestion\StatisticsController;
 use App\Http\Controllers\MediaController;
@@ -84,7 +85,7 @@ require __DIR__.'/gestion-auth.php';
 
 Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(function () {
     Route::get('/{page?}', AdminPageController::class)
-        ->where('page', 'acces|collection|plus|securite|imports|sauvegarde|ia|conseils|invites|avis|statistiques')
+        ->where('page', 'acces|collection|plus|securite|imports|sauvegarde|ia|conseils|invites|avis|statistiques|qualite')
         ->middleware('no-store')
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
@@ -170,6 +171,9 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
 
         // Statistiques privées (lot 4d, décision 0027) : lecture seule.
         Route::get('statistiques', [StatisticsController::class, 'index']);
+
+        // Contrôle qualité des fiches (lot 5b, décision 0032) : lecture seule, sans IA.
+        Route::get('qualite', [QualityController::class, 'index']);
 
         // Avis invités (lot 3e, CDC §5) : lecture seule des carnets et des profils activés.
         Route::get('avis', [GuestReviewController::class, 'index']);
