@@ -25,6 +25,37 @@ final class AiPayload
         'abv' => 'number', 'age_years' => 'integer', 'vintage' => 'integer', 'bottled_year' => 'integer', 'volume_ml' => 'integer',
     ];
 
+    /** Libellés des champs transmis, pour l'écran « Ce qui est envoyé au moteur ». */
+    private const LABELS = [
+        'name' => 'Nom', 'brand' => 'Marque', 'expression' => 'Expression', 'producer' => 'Producteur', 'distillery' => 'Distillerie',
+        'bottler' => 'Embouteilleur', 'bottler_type' => 'Type d’embouteilleur', 'country' => 'Pays', 'country_code' => 'Code pays',
+        'region' => 'Région', 'abv' => 'Degré', 'age_years' => 'Âge (années)', 'age_statement' => 'Mention d’âge', 'vintage' => 'Millésime',
+        'bottled_year' => 'Année de mise en bouteille', 'edition' => 'Édition', 'batch' => 'Lot', 'cask' => 'Fût', 'volume_ml' => 'Contenance',
+        'character' => 'Caractère', 'description' => 'Description', 'nose' => 'Nez', 'palate' => 'Bouche', 'finish' => 'Finale',
+        'barcode' => 'Code-barres',
+    ];
+
+    /**
+     * Description fidèle de ce qu'une demande transmet, et de ce qu'elle ne transmet jamais.
+     *
+     * @return array{sent: list<string>, photo: string, never: list<string>}
+     */
+    public static function describe(): array
+    {
+        return [
+            'sent' => ['Identifiant technique de la fiche', 'Catégorie', ...array_map(fn (string $f) => self::LABELS[$f] ?? $f, self::FIELDS)],
+            'photo' => 'Une photo de la bouteille, pour lire l’étiquette : l’original privé de préférence, sinon le visuel validé. Les photos sont réencodées dès leur téléversement, sans métadonnées (ni position GPS, ni appareil).',
+            'never' => [
+                'Invités, leurs carnets, avis et adresses e-mail',
+                'Prix d’achat, fournisseurs, dates et commentaires d’acquisition',
+                'Vos notes, commentaires, favoris et intentions de rachat',
+                'Vos profils aromatiques et votre liste d’envies',
+                'Prix de marché et valeur de la collection',
+                'Statut de publication et réglages de la carte',
+            ],
+        ];
+    }
+
     /** @return array<string, mixed> */
     public static function bottle(Bottle $bottle): array
     {

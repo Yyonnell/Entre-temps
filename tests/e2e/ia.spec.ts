@@ -82,3 +82,17 @@ test('audit par règles : corrections mécaniques proposées puis refusées, fic
   await job.getByRole('button', { name: 'Tout refuser' }).click();
   await expect(page.getByRole('status')).toBeVisible();
 });
+
+test('budget par usage et données envoyées au moteur, consultables sans rien envoyer (lot 6f)', async ({ page }) => {
+  await page.goto('/gestion/ia');
+  await expect(page.getByTestId('ia-usages')).toContainText('Enrichissement des fiches');
+  await expect(page.getByTestId('ia-usages')).toContainText('Mon sommelier');
+  await expect(page.getByTestId('ia-usages')).toContainText('Conseils aux invités');
+  await expect(page.getByRole('spinbutton', { name: 'Mon sommelier (CHF)' })).toHaveValue('');
+  const donnees = page.getByTestId('ia-donnees');
+  await donnees.locator('summary').click();
+  await expect(donnees).toContainText('Degré');
+  await expect(donnees).toContainText('Prix d’achat, fournisseurs');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});

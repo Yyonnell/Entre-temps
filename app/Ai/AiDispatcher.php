@@ -69,7 +69,7 @@ final class AiDispatcher
             // Le moteur peut avoir changé depuis la création de la demande : nouvelle borne de coût.
             $job->provider = $provider->name();
             $job->estimated_cost_chf = $provider->estimate($job);
-            if ($refusal = AiBudget::refusal($provider, $job->estimated_cost_chf)) {
+            if ($refusal = AiBudget::refusal($provider, $job->estimated_cost_chf, AiUsage::forKind($job->kind))) {
                 $message = $refusal;
                 break;
             }
