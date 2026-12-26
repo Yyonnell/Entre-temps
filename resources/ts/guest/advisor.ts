@@ -206,7 +206,7 @@ export function recommend(
       s.total += fit * PROFILE_WEIGHT;
       near += fit;
       nearWeight += 1;
-      if (Math.abs(d) <= 1) s.matches.push(`${label} ${describe(v)} (votre profil)`);
+      if (Math.abs(d) <= 1) s.matches.push(`${label} ${describe(v)} (ton profil)`);
     }
     s.near = nearWeight ? near / nearWeight : null;
 

@@ -23,7 +23,7 @@ test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans
 
   // Exclusion explicite, actualisée sans bouton de validation.
   await advisor.getByLabel('Type de spiritueux').selectOption({ label: 'Whisky' });
-  await advisor.getByLabel('Votre envie').fill('sans tourbe');
+  await advisor.getByLabel('Ton envie').fill('sans tourbe');
   await expect(advisor.locator('.advisor-results')).toContainText('écartée');
   await expect(advisor.locator('.advisor-list')).toContainText('Glen d’Or');
   await expect(advisor.locator('.advisor-list')).not.toContainText('Kumo Harmony');
@@ -40,11 +40,11 @@ test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans
   const fiche = page.getByRole('dialog');
   await expect(fiche).toBeVisible();
   await fiche.getByRole('button', { name: 'Fermer la fiche' }).click();
-  await expect(advisor.getByLabel('Votre envie')).toHaveValue('sans tourbe');
+  await expect(advisor.getByLabel('Ton envie')).toHaveValue('sans tourbe');
   await expect(fruity).toHaveAttribute('aria-valuetext', 'Très marqué');
 
   // Résultat vide honnête.
-  await advisor.getByLabel('Votre envie').fill('');
+  await advisor.getByLabel('Ton envie').fill('');
   await advisor.getByLabel('Type de spiritueux').selectOption({ label: 'Mezcal' });
   await advisor.getByRole('button', { name: /Plus d’arômes/ }).click();
   // Chaque axe n'apparaît qu'une fois.

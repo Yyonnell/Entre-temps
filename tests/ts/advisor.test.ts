@@ -142,7 +142,7 @@ describe("Me conseiller : profil gustatif facultatif (lot 3d)", () => {
         expect(names(r)[0]).toBe("Fruité doux");
         expect(r.results[0].kind).toBe("close");
         expect(r.results[0].matches).toContain(
-            "Fruité très marqué (votre profil)",
+            "Fruité très marqué (ton profil)",
         );
         const kinds = Object.fromEntries(
             r.results.map((a) => [a.bottle.name, a.kind]),

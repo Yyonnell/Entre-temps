@@ -81,7 +81,7 @@ export function ProfileSection({
       ) : !current.enabled ? (
         <>
           <p className="muted">
-            Facultatif. Déduit de vos appréciations, il peut aider « Me conseiller » à vous proposer des bouteilles proches de vos goûts. Lionel, votre hôte,
+            Facultatif. Déduit de tes appréciations, il peut aider « Me conseiller » à te proposer des bouteilles proches de tes goûts. Lionel, ton hôte,
             pourra le consulter ; les autres invités, jamais.
           </p>
           <button className="btn" type="button" disabled={busy} onClick={() => void save(true)}>
@@ -103,7 +103,7 @@ export function ProfileSection({
           </p>
           {current.axes.length === 0 ? (
             <p className="muted" data-testid="profile-empty">
-              Pas encore assez d’appréciations notées : donnez un avis à vos prochaines dégustations.
+              Pas encore assez d’appréciations notées : donne un avis à tes prochaines dégustations.
             </p>
           ) : (
             <ul className="profile-axes">
@@ -113,7 +113,7 @@ export function ProfileSection({
                     <strong>{a.label}</strong>{' '}
                     <span className="muted">
                       {a.suggested ? `déduit : ${LEVEL_LABELS[a.suggested as Level].toLowerCase()}` : 'pas de déduction'}
-                      {a.trend === 'up' ? ', plus marqué dans ce que vous appréciez' : a.trend === 'down' ? ', plus discret dans ce que vous appréciez' : ''} (
+                      {a.trend === 'up' ? ', plus marqué dans ce que tu apprécies' : a.trend === 'down' ? ', plus discret dans ce que tu apprécies' : ''} (
                       {CONFIDENCE[a.confidence] ?? a.confidence})
                     </span>
                   </label>
@@ -140,10 +140,10 @@ export function ProfileSection({
             </ul>
           )}
           {current.families.liked.length > 0 && (
-            <p>Arômes récurrents dans ce que vous appréciez : {current.families.liked.map((f) => `${f.label} (${f.names.join(', ')})`).join(' ; ')}.</p>
+            <p>Arômes récurrents dans ce que tu apprécies : {current.families.liked.map((f) => `${f.label} (${f.names.join(', ')})`).join(' ; ')}.</p>
           )}
           {current.families.disliked.length > 0 && (
-            <p className="muted">Plutôt dans ce que vous appréciez moins : {current.families.disliked.map((f) => f.label).join(', ')}.</p>
+            <p className="muted">Plutôt dans ce que tu apprécies moins : {current.families.disliked.map((f) => f.label).join(', ')}.</p>
           )}
           {current.categories.length > 1 && <p className="muted">Types appréciés : {current.categories.map((c) => `${c.name} (${c.count})`).join(', ')}.</p>}
           <button className="btn" type="button" disabled={busy} onClick={() => void save(false)}>

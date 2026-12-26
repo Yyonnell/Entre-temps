@@ -364,7 +364,7 @@ function App() {
 
   const toggleCompare = (id: string) => {
     const r = toggleSelected(liveSelection, id);
-    if (r.full) setNotice(`${MAX_COMPARE} références au plus : retirez-en une pour en ajouter une autre.`);
+    if (r.full) setNotice(`${MAX_COMPARE} références au plus : retires-en une pour en ajouter une autre.`);
     setSelection(r.list);
   };
   const compareFromFiche = (id: string) => {
@@ -422,23 +422,23 @@ function App() {
             <h1>Accès à la carte</h1>
             {linkOutcome === 'ok' ? (
               <p>
-                Votre carnet est reconnu sur cet appareil. Ouvrez maintenant la carte avec le lien ou le QR code de votre hôte pour le
+                Ton carnet est reconnu sur cet appareil. Ouvre maintenant la carte avec le lien ou le QR code de ton hôte pour le
                 retrouver.
               </p>
             ) : (
-              <p>Ce lien n’est pas ou plus valable. Demandez un nouveau lien ou le QR code à votre hôte.</p>
+              <p>Ce lien n’est pas ou plus valable. Demande un nouveau lien ou le QR code à ton hôte.</p>
             )}
           </div>
         )}
         {state.kind === 'expired' && (
           <div className="notice" role="alert">
             <h1>Accès expiré</h1>
-            <p>Votre accès à la carte a expiré ou a été retiré. Demandez un nouveau lien ou le QR code à votre hôte.</p>
+            <p>Ton accès à la carte a expiré ou a été retiré. Demande un nouveau lien ou le QR code à ton hôte.</p>
           </div>
         )}
         {state.kind === 'error' && (
           <div className="notice" role="alert">
-            <p>La carte est momentanément indisponible. Réessayez dans un instant.</p>
+            <p>La carte est momentanément indisponible. Réessaie dans un instant.</p>
           </div>
         )}
         {state.kind === 'ready' && (
@@ -474,7 +474,7 @@ function App() {
             </nav>
             {linkOutcome === 'invalid' && (
               <p className="notice" role="alert">
-                Ce lien Mon carnet n’est plus valable (déjà utilisé ou expiré). Demandez-en un nouveau dans Mon carnet.
+                Ce lien Mon carnet n’est plus valable (déjà utilisé ou expiré). Demandes-en un nouveau dans Mon carnet.
               </p>
             )}
             {/* Les deux vues restent montées : recherche, filtres et préférences sont conservés au retour. */}

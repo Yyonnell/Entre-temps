@@ -36,7 +36,7 @@ export function TastingForm({
         <input id={`${id}-date`} type="date" required max={todayInZurich()} min="2000-01-01" value={date} onChange={(e) => setDate(e.target.value)} />
       </div>
       <fieldset className="tasting-rating">
-        <legend>Votre appréciation (facultative)</legend>
+        <legend>Ton appréciation (facultative)</legend>
         {Object.entries(RATING_LABELS).map(([value, label]) => (
           <label key={value} className={rating === Number(value) ? 'on' : undefined}>
             <input type="radio" name={`${id}-rating`} value={value} checked={rating === Number(value)} onChange={() => setRating(Number(value))} />

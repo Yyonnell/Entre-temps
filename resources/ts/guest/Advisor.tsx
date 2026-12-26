@@ -33,7 +33,7 @@ type ProfileUse =
   | { status: 'inactive' }
   | { status: 'error'; message: string };
 
-const KIND_LABELS: Record<AdviceKind, string> = { tasted: 'Déjà dans votre carnet', close: 'Proche de vos goûts', discovery: 'Découverte' };
+const KIND_LABELS: Record<AdviceKind, string> = { tasted: 'Déjà dans ton carnet', close: 'Proche de tes goûts', discovery: 'Découverte' };
 
 function AxisSlider({ id, label, value, onChange }: { id: string; label: string; value: Level | undefined; onChange: (v: Level | undefined) => void }) {
   const text = value ? LEVEL_LABELS[value] : 'Sans préférence';
@@ -135,7 +135,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
         return;
       }
     }
-    if (id === latest.current) setUse({ status: 'error', message: 'Réessayez dans un instant.' });
+    if (id === latest.current) setUse({ status: 'error', message: 'Réessaie dans un instant.' });
   }, []);
   // Après une sortie ou un changement d'invité, le profil n'est jamais réappliqué sans nouvelle demande.
   const using = use.status === 'on' && use.at.identity === identityEpoch;
@@ -178,7 +178,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
       <div className="advisor-layout">
         <form className="advisor-prefs" role="search" aria-label="Mes préférences" onSubmit={(e) => e.preventDefault()}>
           <label className="field">
-            <span>Votre envie</span>
+            <span>Ton envie</span>
             <input
               type="search"
               value={prefs.text}
@@ -222,7 +222,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
               {active ? (
                 <>
                   <p>
-                    Votre profil gustatif est pris en compte{use.status === 'on' && use.axes === 0 ? ' (aucune caractéristique retenue pour l’instant)' : ''} ;
+                    Ton profil gustatif est pris en compte{use.status === 'on' && use.axes === 0 ? ' (aucune caractéristique retenue pour l’instant)' : ''} ;
                     un curseur réglé ici l’emporte.
                   </p>
                   <button type="button" className="btn" onClick={() => {
@@ -239,7 +239,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
                   </button>
                   {use.status === 'login' && (
                     <p className="muted" role="status">
-                      Ouvrez d’abord{' '}
+                      Ouvre d’abord{' '}
                       <button type="button" className="link-button" onClick={notebook.onCarnet}>
                         Mon carnet
                       </button>{' '}
@@ -248,12 +248,12 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
                   )}
                   {use.status === 'withdrawn' && (
                     <p className="muted" role="status">
-                      Votre profil gustatif n’est plus activé : les suggestions ne s’en servent plus.
+                      Ton profil gustatif n’est plus activé : les suggestions ne s’en servent plus.
                     </p>
                   )}
                   {use.status === 'inactive' && (
                     <p className="muted" role="status">
-                      Votre profil gustatif n’est pas activé : vous pouvez l’activer dans{' '}
+                      Ton profil gustatif n’est pas activé : tu peux l’activer dans{' '}
                       <button type="button" className="link-button" onClick={notebook.onCarnet}>
                         Mon carnet
                       </button>
@@ -291,14 +291,14 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
             result.results.length > 0 && (
               <p className="muted">
                 {result.results.length} suggestion{result.results.length > 1 ? 's' : ''} sur {result.considered} bouteille{result.considered > 1 ? 's' : ''}
-                {result.excluded ? `, dont ${result.excluded} écartée${result.excluded > 1 ? 's' : ''} par vos exclusions` : ''}
+                {result.excluded ? `, dont ${result.excluded} écartée${result.excluded > 1 ? 's' : ''} par tes exclusions` : ''}
                 {result.results.length === MAX_RESULTS ? ' (les plus proches)' : ''}.
               </p>
             )}
           {result.results.length === 0 ? (
             <div className="notice advisor-empty" role="status">
               <p>Aucune bouteille de la carte ne correspond vraiment à ces préférences.</p>
-              <p className="muted">Essayez d’assouplir un curseur, de retirer une exclusion ou de choisir « Tous » les types.</p>
+              <p className="muted">Essaie d’assouplir un curseur, de retirer une exclusion ou de choisir « Tous » les types.</p>
             </div>
           ) : (
             <ol className="advisor-list">
@@ -327,7 +327,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
               ))}
             </ol>
           )}
-          <p className="muted advisor-hint">Des idées, sans obligation : dégustez à votre rythme.</p>
+          <p className="muted advisor-hint">Des idées, sans obligation : déguste à ton rythme.</p>
         </section>
       </div>
     </div>
