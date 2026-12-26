@@ -38,10 +38,10 @@ class ReferenceController extends Controller
             'axes' => Axis::query()->orderBy('sort_order')->get(['key', 'label']),
             'families' => AromaFamily::query()->orderBy('sort_order')->get(['key', 'label']),
             'typeFields' => CategoryFields::definitions(),
-            'tags' => Tag::query()->with(['aromaFamily:id,key', 'synonyms:id,tag_id,term'])->withCount('bottles')->orderBy('label')->get()
+            'tags' => Tag::query()->with(['aromaFamily:id,key', 'synonyms:id,tag_id,term,kind'])->withCount('bottles')->orderBy('label')->get()
                 ->map(fn (Tag $t) => [
                     'id' => $t->id, 'label' => $t->label, 'family' => $t->aromaFamily?->key, 'bottles' => $t->bottles_count,
-                    'synonyms' => $t->synonyms->map(fn (TagSynonym $s) => ['id' => $s->id, 'term' => $s->term])->values(),
+                    'synonyms' => $t->synonyms->map(fn (TagSynonym $s) => ['id' => $s->id, 'term' => $s->term, 'kind' => $s->kind])->values(),
                 ])->values(),
         ]);
     }
@@ -141,12 +141,27 @@ class ReferenceController extends Controller
 
     public function storeSynonym(Request $request, Tag $tag): JsonResponse
     {
-        $data = $request->validate(['term' => ['required', 'string', 'min:2', 'max:60']]);
+        $data = $request->validate([
+            'term' => ['required', 'string', 'min:2', 'max:60'],
+            'kind' => ['sometimes', Rule::in(TagSynonym::KINDS)],
+        ]);
         $term = trim($data['term']);
         abort_if(Str::lower($term) === Str::lower($tag->label), 422, 'Le synonyme doit différer du mot-clé.');
-        $tag->synonyms()->firstOrCreate(['term' => $term]);
+        $synonym = $tag->synonyms()->firstOrCreate(['term' => $term], ['kind' => $data['kind'] ?? TagSynonym::SYNONYM]);
+        if (isset($data['kind']) && $synonym->kind !== $data['kind']) {
+            $synonym->update(['kind' => $data['kind']]);
+        }
 
         return $this->meta()->setStatusCode(201);
+    }
+
+    /** Requalifie un équivalent : vrai synonyme ou association aromatique (lot 6d). */
+    public function updateSynonym(Request $request, TagSynonym $synonym): JsonResponse
+    {
+        $data = $request->validate(['kind' => ['required', Rule::in(TagSynonym::KINDS)]]);
+        $synonym->update(['kind' => $data['kind']]);
+
+        return $this->meta();
     }
 
     public function destroySynonym(TagSynonym $synonym): JsonResponse

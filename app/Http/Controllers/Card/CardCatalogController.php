@@ -35,16 +35,20 @@ class CardCatalogController extends Controller
         // Données de référence publiques : seulement les catégories présentes sur la carte.
         $present = $bottles->pluck('category_id')->unique();
 
+        $equivalents = fn (string $kind) => TagSynonym::query()->with('tag:id,label')->where('kind', $kind)
+            ->whereHas('tag.bottles', fn ($q) => $q->whereIn('bottles.id', $bottles->pluck('id')))
+            ->get()->map(fn (TagSynonym $s) => ['term' => $s->term, 'tag' => $s->tag->label])->values();
+
         return response()->json([
             'bottles' => $bottles->map(fn (Bottle $b) => (new PublicBottleResource($b, $visibility))->toArray($request))->values(),
             'categories' => Category::query()->whereIn('id', $present)->orderBy('sort_order')->get(['slug', 'name'])
                 ->map(fn (Category $c) => ['key' => $c->slug, 'label' => $c->name])->values(),
             'axes' => Axis::query()->orderBy('sort_order')->get(['key', 'label']),
             'families' => AromaFamily::query()->orderBy('sort_order')->get(['key', 'label']),
-            // Synonymes des mots-clés utilisés sur la carte (recherche locale).
-            'synonyms' => TagSynonym::query()->with('tag:id,label')
-                ->whereHas('tag.bottles', fn ($q) => $q->whereIn('bottles.id', $bottles->pluck('id')))
-                ->get()->map(fn (TagSynonym $s) => ['term' => $s->term, 'tag' => $s->tag->label])->values(),
+            // Équivalents des mots-clés utilisés sur la carte (lot 6d) : les vrais synonymes élargissent la recherche,
+            // les associations aromatiques ne servent qu'aux suggestions de « Me conseiller ».
+            'synonyms' => $equivalents(TagSynonym::SYNONYM),
+            'associations' => $equivalents(TagSynonym::ASSOCIATION),
         ]);
     }
 }

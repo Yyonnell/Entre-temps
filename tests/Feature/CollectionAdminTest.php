@@ -571,5 +571,18 @@ class CollectionAdminTest extends TestCase
             ->assertCreated()->json('tags');
         $this->assertSame('mielleux', collect($meta)->firstWhere('label', 'miel')['synonyms'][0]['term']);
         $this->actingAs($this->admin)->postJson("/gestion/api/collection/tags/{$tag->id}/synonyms", ['term' => 'Miel'])->assertUnprocessable();
+        $this->assertSame('synonym', collect($meta)->firstWhere('label', 'miel')['synonyms'][0]['kind']);
+
+        // Lot 6d : une association aromatique se crée ou se requalifie, sans devenir un synonyme de recherche.
+        $meta = $this->actingAs($this->admin)->postJson("/gestion/api/collection/tags/{$tag->id}/synonyms", ['term' => 'gourmand', 'kind' => 'association'])
+            ->assertCreated()->json('tags');
+        $assoc = collect(collect($meta)->firstWhere('label', 'miel')['synonyms'])->firstWhere('term', 'gourmand');
+        $this->assertSame('association', $assoc['kind']);
+        $this->actingAs($this->admin)->putJson("/gestion/api/collection/synonyms/{$assoc['id']}", ['kind' => 'synonym'])->assertOk();
+        $this->assertDatabaseHas('tag_synonyms', ['id' => $assoc['id'], 'kind' => 'synonym']);
+        $this->actingAs($this->admin)->putJson("/gestion/api/collection/synonyms/{$assoc['id']}", ['kind' => 'autre'])->assertUnprocessable();
+        $this->app['auth']->forgetGuards();
+        $this->flushSession();
+        $this->putJson("/gestion/api/collection/synonyms/{$assoc['id']}", ['kind' => 'association'])->assertUnauthorized();
     }
 }

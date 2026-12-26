@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { difference, EMPTY_PREFS, MAX_RESULTS, recommend } from '../../resources/ts/guest/advisor';
+import { buildSynonyms, indexBottle, search } from '../../resources/ts/guest/search';
 import type { PublicBottle } from '../../resources/ts/guest/types';
 
 function bottle(over: Partial<PublicBottle>): PublicBottle {
@@ -182,4 +183,21 @@ describe("Me conseiller : profil gustatif facultatif (lot 3d)", () => {
             r.results.find((a) => a.bottle.name === "Fruité doux")?.kind,
         ).toBe("tasted");
     });
+});
+
+describe('Mots-clés : synonymes et associations (lot 6d)', () => {
+  const card = [bottle({ name: 'Ambre vanillé', tags: ['Vanille'] }), bottle({ name: 'Sec', tags: ['Agrumes'] })];
+  const synonyms = [{ term: 'vanillé', tag: 'Vanille' }];
+  const associations = [{ term: 'patissier', tag: 'Vanille' }];
+
+  it('une association élargit les suggestions de Me conseiller', () => {
+    const r = recommend(card, { ...EMPTY_PREFS, text: 'patissier' }, AXES, buildSynonyms([...synonyms, ...associations]));
+    expect(names(r)[0]).toBe('Ambre vanillé');
+  });
+
+  it('mais jamais la recherche de la carte, qui ne reçoit que les vrais synonymes', () => {
+    const entries = card.map((b) => indexBottle(b));
+    expect(search(entries, 'patissier', buildSynonyms(synonyms)).map((b) => b.name)).toEqual([]);
+    expect(search(entries, 'vanillé', buildSynonyms(synonyms)).map((b) => b.name)).toEqual(['Ambre vanillé']);
+  });
 });

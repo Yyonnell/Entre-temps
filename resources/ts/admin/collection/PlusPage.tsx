@@ -3,7 +3,7 @@ import { CardView } from '../../guest/CardView';
 import { Fiche } from '../../guest/Fiche';
 import type { Catalog } from '../../guest/types';
 import { navigate } from '../router';
-import { api, explain, type Meta } from './api';
+import { api, explain, type Meta, type SynonymKind } from './api';
 
 const SETTINGS: [string, string, string][] = [
   ['show_owner_scores', 'Afficher mes notes sur la carte', 'La dernière note sur 100 apparaît dans la fiche des invités.'],
@@ -213,11 +213,12 @@ function TagsBlock({ meta, onMeta, run }: { meta: Meta; onMeta: (m: Meta) => voi
   return (
     <details className="plus-block plus-fold">
       <summary>
-        <h2 id="tag-titre">Mots-clés et synonymes</h2>
+        <h2 id="tag-titre">Mots-clés, synonymes et associations</h2>
       </summary>
       <p className="muted">
-        Les synonymes servent à la recherche des invités (ex. « PX » trouve « Pedro Ximénez »). La famille rattache un descripteur à la signature
-        aromatique.
+        Un <strong>synonyme</strong> désigne la même chose et élargit la recherche des invités (ex. « PX » trouve « Pedro Ximénez »). Une{' '}
+        <strong>association</strong> désigne une notion voisine (ex. « fumé » pour « tourbé ») : elle sert seulement aux suggestions de Me conseiller,
+        jamais à la recherche ni aux filtres. La famille rattache un descripteur à la signature aromatique.
       </p>
       <div className="field">
         <label htmlFor="tag-filter">Filtrer</label>
@@ -242,15 +243,24 @@ function TagsBlock({ meta, onMeta, run }: { meta: Meta; onMeta: (m: Meta) => voi
             </select>
             <span className="chips">
               {t.synonyms.map((s) => (
-                <span key={s.id} className="tag">
+                <span key={s.id} className={`tag${s.kind === 'association' ? ' tag-association' : ''}`} data-kind={s.kind}>
                   {s.term}{' '}
-                  <button className="link-button" type="button" aria-label={`Retirer le synonyme ${s.term}`} onClick={() => void run(() => api.deleteSynonym(s.id), onMeta)}>
+                  <button
+                    className="link-button small"
+                    type="button"
+                    aria-label={s.kind === 'association' ? `Faire de ${s.term} un synonyme` : `Faire de ${s.term} une association`}
+                    title={s.kind === 'association' ? 'Association aromatique : cliquer pour en faire un synonyme' : 'Synonyme : cliquer pour en faire une association'}
+                    onClick={() => void run(() => api.updateSynonym(s.id, s.kind === 'association' ? 'synonym' : 'association'), onMeta)}
+                  >
+                    {s.kind === 'association' ? 'assoc.' : 'syn.'}
+                  </button>{' '}
+                  <button className="link-button" type="button" aria-label={`Retirer ${s.term}`} onClick={() => void run(() => api.deleteSynonym(s.id), onMeta)}>
                     ×
                   </button>
                 </span>
               ))}
             </span>
-            <SynonymForm onAdd={(term) => run(() => api.addSynonym(t.id, term), onMeta)} label={t.label} />
+            <SynonymForm onAdd={(term, kind) => run(() => api.addSynonym(t.id, term, kind), onMeta)} label={t.label} />
             {t.bottles === 0 && (
               <button className="link-button" type="button" onClick={() => void run(() => api.deleteTag(t.id), onMeta)}>
                 Supprimer
@@ -263,17 +273,22 @@ function TagsBlock({ meta, onMeta, run }: { meta: Meta; onMeta: (m: Meta) => voi
   );
 }
 
-function SynonymForm({ onAdd, label }: { onAdd: (term: string) => Promise<void>; label: string }) {
+function SynonymForm({ onAdd, label }: { onAdd: (term: string, kind: SynonymKind) => Promise<void>; label: string }) {
   const [term, setTerm] = useState('');
+  const [kind, setKind] = useState<SynonymKind>('synonym');
   return (
     <form
       className="inline-edit"
       onSubmit={(e) => {
         e.preventDefault();
-        void onAdd(term).then(() => setTerm(''));
+        void onAdd(term, kind).then(() => setTerm(''));
       }}
     >
-      <input aria-label={`Nouveau synonyme pour ${label}`} placeholder="Synonyme" minLength={2} maxLength={60} required value={term} onChange={(e) => setTerm(e.target.value)} />
+      <input aria-label={`Nouvel équivalent pour ${label}`} placeholder="Terme" minLength={2} maxLength={60} required value={term} onChange={(e) => setTerm(e.target.value)} />
+      <select aria-label={`Nature de l’équivalent pour ${label}`} value={kind} onChange={(e) => setKind(e.target.value as SynonymKind)}>
+        <option value="synonym">Synonyme</option>
+        <option value="association">Association</option>
+      </select>
       <button className="btn" type="submit">
         Ajouter
       </button>

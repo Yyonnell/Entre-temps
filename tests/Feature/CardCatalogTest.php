@@ -151,6 +151,17 @@ class CardCatalogTest extends TestCase
         $this->assertNotContains('invisible', array_column($synonyms, 'term'));
     }
 
+    public function test_associations_are_sent_apart_from_true_synonyms(): void
+    {
+        $vanille = Tag::query()->where('label', 'Vanille')->value('id');
+        TagSynonym::query()->create(['tag_id' => $vanille, 'term' => 'vanillé']);
+        TagSynonym::query()->create(['tag_id' => $vanille, 'term' => 'pâtissier', 'kind' => TagSynonym::ASSOCIATION]);
+
+        $json = $this->catalog();
+        $this->assertSame(['vanillé'], array_column($json->json('synonyms'), 'term'));
+        $this->assertSame([['term' => 'pâtissier', 'tag' => 'Vanille']], $json->json('associations'));
+    }
+
     public function test_finished_or_unpublished_bottles_leave_the_card_immediately(): void
     {
         Bottle::query()->where('name', 'Sylve Botanique')->update(['status' => Bottle::STATUS_FINISHED]);
