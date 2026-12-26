@@ -25,6 +25,7 @@ use App\Http\Controllers\Gestion\QualityActionController;
 use App\Http\Controllers\Gestion\QualityController;
 use App\Http\Controllers\Gestion\RestoreController;
 use App\Http\Controllers\Gestion\StatisticsController;
+use App\Http\Controllers\Gestion\TastingEventController;
 use App\Http\Controllers\MediaController;
 use Illuminate\Support\Facades\Route;
 
@@ -183,6 +184,20 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
 
         // Avis invités (lot 3e, CDC §5) : lecture seule des carnets et des profils activés.
         Route::get('avis', [GuestReviewController::class, 'index']);
+
+        // Dégustations organisées (lot 6e-1, décision 0036) : gestion seulement, aucune route invitée.
+        Route::prefix('degustations')->group(function () {
+            Route::get('/', [TastingEventController::class, 'index']);
+            Route::post('/', [TastingEventController::class, 'store'])->middleware('throttle:30,1,degustations');
+            Route::get('{event}', [TastingEventController::class, 'show'])->whereUuid('event');
+            Route::put('{event}', [TastingEventController::class, 'update'])->whereUuid('event');
+            Route::delete('{event}', [TastingEventController::class, 'destroy'])->whereUuid('event');
+            Route::post('{event}/bouteilles', [TastingEventController::class, 'addBottle'])->whereUuid('event');
+            Route::delete('{event}/bouteilles/{item}', [TastingEventController::class, 'removeBottle'])->whereUuid('event')->whereNumber('item');
+            Route::put('{event}/ordre', [TastingEventController::class, 'reorder'])->whereUuid('event');
+            Route::put('{event}/bouteilles/{item}/revelation', [TastingEventController::class, 'reveal'])->whereUuid('event')->whereNumber('item');
+            Route::post('{event}/revelation-suivante', [TastingEventController::class, 'revealNext'])->whereUuid('event');
+        });
 
         // Conseils d'achat (lot 4, socle local, décision 0019) : lecture et analyse, sans écriture.
         Route::prefix('conseils')->group(function () {

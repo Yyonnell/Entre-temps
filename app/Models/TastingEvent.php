@@ -1,0 +1,51 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/**
+ * Dégustation organisée (lot 6e, CDC v0.17 §6). Privée à l'administrateur dans ce lot : aucune
+ * route invitée. En mode à l'aveugle ou à révélation progressive, une référence n'est dévoilée
+ * que lorsque Lionel la révèle ; `isRevealed()` est la seule source de vérité pour le lot invité.
+ */
+class TastingEvent extends Model
+{
+    public const MODE_CLASSIC = 'classique';
+
+    public const MODE_BLIND = 'aveugle';
+
+    public const MODE_PROGRESSIVE = 'progressive';
+
+    public const MODES = [self::MODE_CLASSIC, self::MODE_BLIND, self::MODE_PROGRESSIVE];
+
+    public const STATUSES = ['brouillon', 'en_cours', 'terminee'];
+
+    public const LEVELS = ['initiation', 'amateur', 'connaisseur', 'expert'];
+
+    /** Nombre de références au plus dans un événement (programme de découverte, pas une quantité). */
+    public const MAX_BOTTLES = 12;
+
+    protected $guarded = ['id'];
+
+    protected function casts(): array
+    {
+        return ['held_on' => 'date'];
+    }
+
+    public function getRouteKeyName(): string
+    {
+        return 'uuid';
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(TastingEventBottle::class)->orderBy('position');
+    }
+
+    public function isRevealed(TastingEventBottle $item): bool
+    {
+        return $this->mode === self::MODE_CLASSIC || $item->revealed_at !== null;
+    }
+}
