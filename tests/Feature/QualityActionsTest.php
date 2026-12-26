@@ -138,4 +138,16 @@ class QualityActionsTest extends TestCase
         $this->assertSame(['description'], $job->proposals()->pluck('field')->all());
         $this->assertSame(0, $job->bottle->media()->where('kind', 'ai_visual')->count());
     }
+
+    /** Revue ChatGPT de la PR 58 : l'ancienne route des demandes n'ouvre pas les actions qualité. */
+    public function test_the_generic_request_route_cannot_bypass_the_estimate(): void
+    {
+        AiSettings::put(['enabled' => true]);
+        $id = $this->uuids(1)[0];
+        foreach (QualityActions::KINDS as $kind) {
+            $this->actingAs($this->admin)->postJson('/gestion/api/ia/demandes', ['bottle' => $id, 'kind' => $kind])->assertUnprocessable();
+        }
+        $this->assertSame(0, AiJob::query()->count());
+        $this->actingAs($this->admin)->postJson('/gestion/api/ia/demandes', ['bottle' => $id, 'kind' => 'identification'])->assertCreated();
+    }
 }

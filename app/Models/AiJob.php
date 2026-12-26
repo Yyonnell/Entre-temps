@@ -25,8 +25,10 @@ class AiJob extends Model
     /** Statuts encore ouverts : une seule demande ouverte par bouteille et par type. */
     public const OPEN = [self::PENDING, self::SENT, self::RUNNING];
 
+    public const IDENTIFICATION = 'identification';
+
     /** Identification par photo (lot 2b) et actions qualité compléter / vérifier / améliorer (lot 6g). */
-    public const KINDS = ['identification', ...QualityActions::KINDS];
+    public const KINDS = [self::IDENTIFICATION, ...QualityActions::KINDS];
 
     protected $guarded = ['id'];
 
