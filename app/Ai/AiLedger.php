@@ -48,9 +48,10 @@ final class AiLedger
         return (float) DB::table('ai_ledger')->where('job_uuid', $job->uuid)->sum('amount_chf');
     }
 
-    public static function monthCommitted(): float
+    public static function monthCommitted(?string $usage = null): float
     {
-        return (float) DB::table('ai_ledger')->where('period', now()->startOfMonth()->toDateString())->sum('amount_chf');
+        return (float) DB::table('ai_ledger')->where('period', now()->startOfMonth()->toDateString())
+            ->when($usage, fn ($q) => $q->where('usage', $usage))->sum('amount_chf');
     }
 
     /** Envois tentés aujourd'hui : réservations du jour, moins les libérations de CES réservations. */
@@ -74,7 +75,7 @@ final class AiLedger
     private static function add(AiJob $job, string $entry, float $amount, ?string $note, string $period, ?int $reservationId): void
     {
         DB::table('ai_ledger')->insert([
-            'job_uuid' => $job->uuid, 'provider' => $job->provider, 'entry' => $entry, 'reservation_id' => $reservationId,
+            'job_uuid' => $job->uuid, 'provider' => $job->provider, 'usage' => AiUsage::forKind((string) $job->kind), 'entry' => $entry, 'reservation_id' => $reservationId,
             'amount_chf' => round($amount, 4), 'period' => $period, 'note' => $note, 'created_at' => now(),
         ]);
     }

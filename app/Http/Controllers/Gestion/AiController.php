@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Gestion;
 use App\Ai\AiBudget;
 use App\Ai\AiDispatcher;
 use App\Ai\AiLedger;
+use App\Ai\AiPayload;
 use App\Ai\AiProviders;
 use App\Ai\AiSettings;
 use App\Ai\AuditRules;
@@ -47,6 +48,8 @@ class AiController extends Controller
             'provider' => ['name' => $provider->name(), 'billable' => $provider->billable(), 'unavailable' => $provider->unavailableReason()],
             'providers' => app(AiProviders::class)->describe(),
             'usage' => AiBudget::summary(),
+            // Ce qui est envoyé au moteur (lot 6f) : décrit à partir de la liste blanche réelle, AiPayload::FIELDS.
+            'payload' => AiPayload::describe(),
             'tokens' => AiToken::query()->whereNull('revoked_at')->latest('id')->get(['id', 'name', 'last_used_at', 'created_at']),
             'jobs' => $jobs->map(fn (AiJob $j) => [
                 'id' => $j->uuid,
@@ -75,6 +78,10 @@ class AiController extends Controller
             'daily_jobs' => ['required', 'integer', 'min:0', 'max:100'],
             'batch_size' => ['required', 'integer', 'min:1', 'max:10'],
             'max_attempts' => ['required', 'integer', 'min:1', 'max:5'],
+            // Plafonds facultatifs par usage (lot 6f) : vide = seul le plafond global s'applique.
+            'cap_enrichissement_chf' => ['nullable', 'numeric', 'min:0', 'max:1000'],
+            'cap_sommelier_chf' => ['nullable', 'numeric', 'min:0', 'max:1000'],
+            'cap_invites_chf' => ['nullable', 'numeric', 'min:0', 'max:1000'],
         ]);
         AiSettings::put($data);
         AuditLog::record('ai.settings', null, AiSettings::all());
