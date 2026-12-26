@@ -49,7 +49,7 @@ test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et e
   await expect(page.locator('article.bottle')).toHaveCount(8);
   let carnet = await openCarnet(page);
   await carnet.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
-  await carnet.getByLabel('Votre adresse e-mail').fill(email);
+  await carnet.getByLabel('Ton adresse e-mail').fill(email);
   await carnet.getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(carnet.getByRole('status')).toContainText('Si l’adresse est valide');
   await first.close();
@@ -60,7 +60,7 @@ test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et e
   const device = await browser.newContext({ baseURL });
   const phone = await device.newPage();
   await open(phone, link);
-  await expect(phone.getByRole('alert')).toContainText('Votre carnet est reconnu sur cet appareil');
+  await expect(phone.getByRole('alert')).toContainText('Ton carnet est reconnu sur cet appareil');
   await expect(phone.locator('article.bottle')).toHaveCount(0);
   expect(phone.url()).not.toContain('carnet=');
 
@@ -77,7 +77,7 @@ test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et e
   // 4. Mot de passe : proposé juste après le lien, puis connexion par e-mail et mot de passe (pas de passkey).
   await open(phone, cardUrl);
   carnet = await openCarnet(phone);
-  await expect(carnet.getByRole('heading', { name: 'Choisissez votre mot de passe' })).toBeVisible();
+  await expect(carnet.getByRole('heading', { name: 'Choisis ton mot de passe' })).toBeVisible();
   await carnet.getByLabel('Nouveau mot de passe (10 caractères au moins)').fill('secret-de-test-e2e');
   await carnet.getByLabel('Confirmer le mot de passe').fill('secret-de-test-e2e');
   await carnet.getByRole('button', { name: 'Enregistrer le mot de passe' }).click();
@@ -86,7 +86,7 @@ test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et e
   await expect(phone.getByText(/empreinte|Face ID|appareils reconnus/)).toHaveCount(0);
 
   await carnet.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
-  await carnet.getByLabel('Votre adresse e-mail').fill(email);
+  await carnet.getByLabel('Ton adresse e-mail').fill(email);
   await carnet.getByLabel('Mot de passe', { exact: true }).fill('mauvais-secret');
   await carnet.getByRole('button', { name: 'Me connecter' }).click();
   await expect(carnet.getByRole('alert')).toContainText('Adresse e-mail ou mot de passe incorrect');

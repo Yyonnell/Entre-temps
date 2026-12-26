@@ -27,7 +27,7 @@ export interface AdvisorPrefs {
 
 export const EMPTY_PREFS: AdvisorPrefs = { text: '', category: null, axes: {} };
 
-/** Axes montrés d'emblée (CDC) ; les autres sont dans « Affiner mes préférences ». */
+/** Axes montrés d'emblée (CDC) ; les autres sont dans « Plus d’arômes », au sein du même ensemble. */
 export const MAIN_AXES = ['fruite', 'douceur', 'intensite'];
 
 export const LEVEL_LABELS: Record<Level, string> = { 1: 'Très faible ou absent', 2: 'Faible', 3: 'Moyen', 4: 'Marqué', 5: 'Très marqué' };
@@ -206,7 +206,7 @@ export function recommend(
       s.total += fit * PROFILE_WEIGHT;
       near += fit;
       nearWeight += 1;
-      if (Math.abs(d) <= 1) s.matches.push(`${label} ${describe(v)} (votre profil)`);
+      if (Math.abs(d) <= 1) s.matches.push(`${label} ${describe(v)} (ton profil)`);
     }
     s.near = nearWeight ? near / nearWeight : null;
 

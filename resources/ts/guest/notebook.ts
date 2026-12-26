@@ -53,12 +53,12 @@ export function notebookError(e: unknown): string {
       const errors = e.body.errors as Record<string, string[]> | undefined;
       return errors ? (Object.values(errors)[0]?.[0] ?? 'Valeur invalide.') : 'Valeur invalide.';
     }
-    if (e.status === 429) return 'Trop d’essais. Réessayez dans quelques minutes, ou demandez un lien par e-mail.';
-    if (e.status === 503) return 'L’envoi d’e-mails est momentanément indisponible. Réessayez plus tard.';
-    if (e.status === 401) return 'Votre identification a expiré. Reconnectez-vous.';
+    if (e.status === 429) return 'Trop d’essais. Réessaie dans quelques minutes, ou demande un lien par e-mail.';
+    if (e.status === 503) return 'L’envoi d’e-mails est momentanément indisponible. Réessaie plus tard.';
+    if (e.status === 401) return 'Ton identification a expiré. Reconnecte-toi.';
     if (e.status === 409 && e.code === 'guest_changed') return 'Un autre carnet a été ouvert dans ce navigateur : rien n’a été modifié.';
   }
-  return 'L’action a échoué. Réessayez.';
+  return 'L’action a échoué. Réessaie.';
 }
 
 /* ---- Mon carnet : dégustations et favoris (lot 3c) ---- */

@@ -36,13 +36,13 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   const advisor = page.locator('.advisor');
   await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
-  await expect(advisor.getByTestId('advisor-profile')).toContainText('Ouvrez d’abord');
+  await expect(advisor.getByTestId('advisor-profile')).toContainText('Ouvre d’abord');
   await advisor.getByTestId('advisor-profile').getByRole('button', { name: 'Mon carnet' }).click();
 
   // Identification par lien e-mail.
   const carnet = page.locator('.carnet');
   await carnet.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
-  await carnet.getByLabel('Votre adresse e-mail').fill(email);
+  await carnet.getByLabel('Ton adresse e-mail').fill(email);
   await carnet.getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(carnet.getByRole('status')).toContainText('Si l’adresse est valide');
   await page.goto('about:blank');
@@ -76,10 +76,10 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
   await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
-  await expect(advisor.getByTestId('advisor-profile')).toContainText('Votre profil gustatif est pris en compte');
-  await advisor.getByLabel('Votre envie').fill('Glen');
-  await expect(advisor.locator('.advisor-item').filter({ hasText: 'Glen d’Or' }).getByTestId('advisor-kind')).toHaveText('Déjà dans votre carnet');
-  await advisor.getByLabel('Votre envie').fill('');
+  await expect(advisor.getByTestId('advisor-profile')).toContainText('Ton profil gustatif est pris en compte');
+  await advisor.getByLabel('Ton envie').fill('Glen');
+  await expect(advisor.locator('.advisor-item').filter({ hasText: 'Glen d’Or' }).getByTestId('advisor-kind')).toHaveText('Déjà dans ton carnet');
+  await advisor.getByLabel('Ton envie').fill('');
   await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
   await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
 
@@ -102,7 +102,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await page.getByRole('button', { name: 'Mon carnet' }).click();
   await carnet.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
   await carnet.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
-  await carnet.getByLabel('Votre adresse e-mail').fill(email);
+  await carnet.getByLabel('Ton adresse e-mail').fill(email);
   await carnet.getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(carnet.getByRole('status')).toContainText('Si l’adresse est valide');
   // Le lien est ouvert dans un autre onglet ; ce premier onglet garde sa page (aucun rechargement).

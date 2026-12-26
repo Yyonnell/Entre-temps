@@ -14,11 +14,16 @@ test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans
   const advisor = page.locator('.advisor');
   await expect(advisor.getByRole('heading', { level: 1 })).toContainText('conseiller');
   await expect(advisor.locator('.advisor-item').first()).toBeVisible();
-  await expect(advisor.getByRole('button', { name: /Affiner mes préférences/ })).toHaveAttribute('aria-expanded', 'false');
+  // Mandat du 26.12 : nouvelle accroche, plus de phrase d'attente, arômes regroupés en un seul ensemble.
+  await expect(advisor).toContainText('Confie-moi tes envies et laisse la magie opérer.');
+  await expect(advisor).not.toContainText('Indiquez une envie');
+  const aromas = advisor.getByRole('group', { name: 'Préférences aromatiques' });
+  await expect(aromas.getByLabel(/^Fruité/)).toBeVisible();
+  await expect(aromas.getByRole('button', { name: /Plus d’arômes/ })).toHaveAttribute('aria-expanded', 'false');
 
   // Exclusion explicite, actualisée sans bouton de validation.
   await advisor.getByLabel('Type de spiritueux').selectOption({ label: 'Whisky' });
-  await advisor.getByLabel('Votre envie').fill('sans tourbe');
+  await advisor.getByLabel('Ton envie').fill('sans tourbe');
   await expect(advisor.locator('.advisor-results')).toContainText('écartée');
   await expect(advisor.locator('.advisor-list')).toContainText('Glen d’Or');
   await expect(advisor.locator('.advisor-list')).not.toContainText('Kumo Harmony');
@@ -35,13 +40,15 @@ test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans
   const fiche = page.getByRole('dialog');
   await expect(fiche).toBeVisible();
   await fiche.getByRole('button', { name: 'Fermer la fiche' }).click();
-  await expect(advisor.getByLabel('Votre envie')).toHaveValue('sans tourbe');
+  await expect(advisor.getByLabel('Ton envie')).toHaveValue('sans tourbe');
   await expect(fruity).toHaveAttribute('aria-valuetext', 'Très marqué');
 
   // Résultat vide honnête.
-  await advisor.getByLabel('Votre envie').fill('');
+  await advisor.getByLabel('Ton envie').fill('');
   await advisor.getByLabel('Type de spiritueux').selectOption({ label: 'Mezcal' });
-  await advisor.getByRole('button', { name: /Affiner mes préférences/ }).click();
+  await advisor.getByRole('button', { name: /Plus d’arômes/ }).click();
+  // Chaque axe n'apparaît qu'une fois.
+  for (const label of [/^Fruité/, /^Fumé/]) await expect(advisor.getByLabel(label)).toHaveCount(1);
   await advisor.getByLabel(/^Fumé/).fill('1');
   await expect(advisor.getByRole('status')).toContainText('Aucune bouteille de la carte ne correspond');
 
@@ -57,4 +64,14 @@ test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans
   // Retour à la carte : la carte est intacte.
   await page.getByRole('button', { name: 'La carte' }).click();
   await expect(page.locator('article.bottle')).toHaveCount(8);
+});
+
+test('le logo ramène à la carte depuis une autre rubrique (mandat du 26.12)', async ({ page }) => {
+  await page.goto(artisan('card:link', 'E2E logo').replace(/^https?:\/\/[^/]+/, ''));
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(page.locator('.advisor')).toBeVisible();
+  await page.getByRole('button', { name: 'L’Entre-Temps — retour à l’accueil' }).click();
+  await expect(page.getByRole('button', { name: 'La carte' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('article.bottle').first()).toBeVisible();
 });

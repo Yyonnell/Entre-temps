@@ -16,7 +16,7 @@ class GuestLoginLinkMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Votre lien pour Mon carnet — L’Entre-Temps');
+        return new Envelope(subject: 'Ton lien pour Mon carnet — L’Entre-Temps');
     }
 
     public function content(): Content

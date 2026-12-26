@@ -33,7 +33,7 @@ type ProfileUse =
   | { status: 'inactive' }
   | { status: 'error'; message: string };
 
-const KIND_LABELS: Record<AdviceKind, string> = { tasted: 'Déjà dans votre carnet', close: 'Proche de vos goûts', discovery: 'Découverte' };
+const KIND_LABELS: Record<AdviceKind, string> = { tasted: 'Déjà dans ton carnet', close: 'Proche de tes goûts', discovery: 'Découverte' };
 
 function AxisSlider({ id, label, value, onChange }: { id: string; label: string; value: Level | undefined; onChange: (v: Level | undefined) => void }) {
   const text = value ? LEVEL_LABELS[value] : 'Sans préférence';
@@ -135,7 +135,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
         return;
       }
     }
-    if (id === latest.current) setUse({ status: 'error', message: 'Réessayez dans un instant.' });
+    if (id === latest.current) setUse({ status: 'error', message: 'Réessaie dans un instant.' });
   }, []);
   // Après une sortie ou un changement d'invité, le profil n'est jamais réappliqué sans nouvelle demande.
   const using = use.status === 'on' && use.at.identity === identityEpoch;
@@ -172,13 +172,13 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
         <h1 className="card-title">
           Me <span>conseiller</span>
         </h1>
-        <p className="muted">Quelques idées parmi les bouteilles de la carte, selon vos envies. Rien n’est enregistré.</p>
+        <p className="muted">Confie-moi tes envies et laisse la magie opérer.</p>
       </div>
 
       <div className="advisor-layout">
         <form className="advisor-prefs" role="search" aria-label="Mes préférences" onSubmit={(e) => e.preventDefault()}>
           <label className="field">
-            <span>Votre envie</span>
+            <span>Ton envie</span>
             <input
               type="search"
               value={prefs.text}
@@ -198,13 +198,20 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
               ))}
             </select>
           </label>
-          {main.map((a) => (
-            <AxisSlider key={a.key} id={`axe-${a.key}`} label={a.label} value={prefs.axes[a.key]} onChange={(v) => setAxis(a.key, v)} />
-          ))}
-          <button type="button" className="btn advisor-refine" aria-expanded={refine} onClick={() => setRefine((v) => !v)}>
-            Affiner mes préférences{othersSet ? ` (${othersSet})` : ''}
-          </button>
-          {refine && others.map((a) => <AxisSlider key={a.key} id={`axe-${a.key}`} label={a.label} value={prefs.axes[a.key]} onChange={(v) => setAxis(a.key, v)} />)}
+          {/* Un seul ensemble aromatique (mandat du 26.12) : les principaux, puis les autres sur demande, chaque axe une seule fois. */}
+          <fieldset className="advisor-aromas">
+            <legend>Préférences aromatiques</legend>
+            {main.map((a) => (
+              <AxisSlider key={a.key} id={`axe-${a.key}`} label={a.label} value={prefs.axes[a.key]} onChange={(v) => setAxis(a.key, v)} />
+            ))}
+            {others.length > 0 && (
+              <button type="button" className="btn advisor-refine" aria-expanded={refine} onClick={() => setRefine((v) => !v)}>
+                {refine ? 'Moins d’arômes' : 'Plus d’arômes'}
+                {othersSet ? ` (${othersSet})` : ''}
+              </button>
+            )}
+            {refine && others.map((a) => <AxisSlider key={a.key} id={`axe-${a.key}`} label={a.label} value={prefs.axes[a.key]} onChange={(v) => setAxis(a.key, v)} />)}
+          </fieldset>
           {touched && (
             <button type="button" className="btn" onClick={() => onChange(EMPTY_PREFS)}>
               Réinitialiser
@@ -215,7 +222,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
               {active ? (
                 <>
                   <p>
-                    Votre profil gustatif est pris en compte{use.status === 'on' && use.axes === 0 ? ' (aucune caractéristique retenue pour l’instant)' : ''} ;
+                    Ton profil gustatif est pris en compte{use.status === 'on' && use.axes === 0 ? ' (aucune caractéristique retenue pour l’instant)' : ''} ;
                     un curseur réglé ici l’emporte.
                   </p>
                   <button type="button" className="btn" onClick={() => {
@@ -232,7 +239,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
                   </button>
                   {use.status === 'login' && (
                     <p className="muted" role="status">
-                      Ouvrez d’abord{' '}
+                      Ouvre d’abord{' '}
                       <button type="button" className="link-button" onClick={notebook.onCarnet}>
                         Mon carnet
                       </button>{' '}
@@ -241,12 +248,12 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
                   )}
                   {use.status === 'withdrawn' && (
                     <p className="muted" role="status">
-                      Votre profil gustatif n’est plus activé : les suggestions ne s’en servent plus.
+                      Ton profil gustatif n’est plus activé : les suggestions ne s’en servent plus.
                     </p>
                   )}
                   {use.status === 'inactive' && (
                     <p className="muted" role="status">
-                      Votre profil gustatif n’est pas activé : vous pouvez l’activer dans{' '}
+                      Ton profil gustatif n’est pas activé : tu peux l’activer dans{' '}
                       <button type="button" className="link-button" onClick={notebook.onCarnet}>
                         Mon carnet
                       </button>
@@ -280,21 +287,18 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
               garantissent pas son absence.
             </p>
           )}
-          {result.neutral ? (
-            <p className="muted">Indiquez une envie, un type ou un curseur : voici en attendant quelques bouteilles de la carte.</p>
-          ) : (
+          {!result.neutral &&
             result.results.length > 0 && (
               <p className="muted">
                 {result.results.length} suggestion{result.results.length > 1 ? 's' : ''} sur {result.considered} bouteille{result.considered > 1 ? 's' : ''}
-                {result.excluded ? `, dont ${result.excluded} écartée${result.excluded > 1 ? 's' : ''} par vos exclusions` : ''}
+                {result.excluded ? `, dont ${result.excluded} écartée${result.excluded > 1 ? 's' : ''} par tes exclusions` : ''}
                 {result.results.length === MAX_RESULTS ? ' (les plus proches)' : ''}.
               </p>
-            )
-          )}
+            )}
           {result.results.length === 0 ? (
             <div className="notice advisor-empty" role="status">
               <p>Aucune bouteille de la carte ne correspond vraiment à ces préférences.</p>
-              <p className="muted">Essayez d’assouplir un curseur, de retirer une exclusion ou de choisir « Tous » les types.</p>
+              <p className="muted">Essaie d’assouplir un curseur, de retirer une exclusion ou de choisir « Tous » les types.</p>
             </div>
           ) : (
             <ol className="advisor-list">
@@ -323,7 +327,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
               ))}
             </ol>
           )}
-          <p className="muted advisor-hint">Des idées, sans obligation : dégustez à votre rythme.</p>
+          <p className="muted advisor-hint">Des idées, sans obligation : déguste à ton rythme.</p>
         </section>
       </div>
     </div>

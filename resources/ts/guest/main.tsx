@@ -68,7 +68,7 @@ const COMPACT_RANGE = 120;
  * En-tête fixe et opaque, compacté progressivement : logo centré au repos sur smartphone,
  * qui rapetisse et glisse vers la gauche au fil du défilement (aucun saut, aucun recouvrement).
  */
-function Header() {
+function Header({ onHome }: { onHome?: () => void }) {
   const ref = useRef<HTMLElement>(null);
   const img = useRef<HTMLImageElement>(null);
   useEffect(() => {
@@ -103,7 +103,14 @@ function Header() {
   return (
     <>
       <header className="card-top" ref={ref}>
-        <img ref={img} src={logo} alt="L’Entre-Temps — L’harmonie des sens" />
+        {onHome ? (
+          // Le logo ramène à la carte (mandat du 26.12, point 1).
+          <button type="button" className="card-home" onClick={onHome} aria-label="L’Entre-Temps — retour à l’accueil">
+            <img ref={img} src={logo} alt="" />
+          </button>
+        ) : (
+          <img ref={img} src={logo} alt="L’Entre-Temps — L’harmonie des sens" />
+        )}
       </header>
       <div className="card-top-spacer" aria-hidden="true" />
     </>
@@ -357,7 +364,7 @@ function App() {
 
   const toggleCompare = (id: string) => {
     const r = toggleSelected(liveSelection, id);
-    if (r.full) setNotice(`${MAX_COMPARE} références au plus : retirez-en une pour en ajouter une autre.`);
+    if (r.full) setNotice(`${MAX_COMPARE} références au plus : retires-en une pour en ajouter une autre.`);
     setSelection(r.list);
   };
   const compareFromFiche = (id: string) => {
@@ -391,7 +398,19 @@ function App() {
 
   return (
     <>
-      <Header />
+      <Header
+        onHome={
+          state.kind === 'ready'
+            ? () => {
+                closeFiche();
+                setComparing(null);
+                setPendingAdd(null);
+                setTab('carte');
+                window.scrollTo({ top: 0 });
+              }
+            : undefined
+        }
+      />
       <main className={selecting ? 'card-wrap with-tray' : 'card-wrap'} aria-hidden={open || comparing ? true : undefined}>
         {state.kind === 'loading' && (
           <p className="muted" role="status">
@@ -403,23 +422,23 @@ function App() {
             <h1>Accès à la carte</h1>
             {linkOutcome === 'ok' ? (
               <p>
-                Votre carnet est reconnu sur cet appareil. Ouvrez maintenant la carte avec le lien ou le QR code de votre hôte pour le
+                Ton carnet est reconnu sur cet appareil. Ouvre maintenant la carte avec le lien ou le QR code de ton hôte pour le
                 retrouver.
               </p>
             ) : (
-              <p>Ce lien n’est pas ou plus valable. Demandez un nouveau lien ou le QR code à votre hôte.</p>
+              <p>Ce lien n’est pas ou plus valable. Demande un nouveau lien ou le QR code à ton hôte.</p>
             )}
           </div>
         )}
         {state.kind === 'expired' && (
           <div className="notice" role="alert">
             <h1>Accès expiré</h1>
-            <p>Votre accès à la carte a expiré ou a été retiré. Demandez un nouveau lien ou le QR code à votre hôte.</p>
+            <p>Ton accès à la carte a expiré ou a été retiré. Demande un nouveau lien ou le QR code à ton hôte.</p>
           </div>
         )}
         {state.kind === 'error' && (
           <div className="notice" role="alert">
-            <p>La carte est momentanément indisponible. Réessayez dans un instant.</p>
+            <p>La carte est momentanément indisponible. Réessaie dans un instant.</p>
           </div>
         )}
         {state.kind === 'ready' && (
@@ -455,7 +474,7 @@ function App() {
             </nav>
             {linkOutcome === 'invalid' && (
               <p className="notice" role="alert">
-                Ce lien Mon carnet n’est plus valable (déjà utilisé ou expiré). Demandez-en un nouveau dans Mon carnet.
+                Ce lien Mon carnet n’est plus valable (déjà utilisé ou expiré). Demandes-en un nouveau dans Mon carnet.
               </p>
             )}
             {/* Les deux vues restent montées : recherche, filtres et préférences sont conservés au retour. */}

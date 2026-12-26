@@ -129,7 +129,7 @@ function Tastings({
     <div className="carnet-tastings">
       {data.tastings.length === 0 ? (
         <p className="muted">
-          Votre carnet est vide. Sur une fiche, touchez « J’ai dégusté » pour garder le souvenir d’une bouteille, avec ou sans appréciation.
+          Ton carnet est vide. Sur une fiche, touche « J’ai dégusté » pour garder le souvenir d’une bouteille, avec ou sans appréciation.
         </p>
       ) : (
         <>
@@ -181,7 +181,7 @@ function Tastings({
                   onClick={() =>
                     void run(async () => {
                       await notebookData.removeFavorite(ownerRef, f.id);
-                      setMessage('Retiré de vos favoris.');
+                      setMessage('Retiré de tes favoris.');
                     })
                   }
                 >
@@ -270,11 +270,11 @@ export function Carnet({
       <section className="carnet" aria-labelledby="carnet-titre">
         <h1 id="carnet-titre">Mon carnet</h1>
         <p>
-          Gardez le souvenir de vos dégustations et retrouvez-les sur tous vos appareils. C’est facultatif : la carte reste consultable sans
+          Garde le souvenir de tes dégustations et retrouve-les sur tous tes appareils. C’est facultatif : la carte reste consultable sans
           identification.
         </p>
         <PasswordLogin idPrefix="carnet" linkMinutes={LINK_MINUTES} onIdentity={onIdentity} />
-        <p className="muted carnet-note">Votre adresse sert uniquement à retrouver votre carnet. Aucune publicité, aucun partage.</p>
+        <p className="muted carnet-note">Ton adresse sert uniquement à retrouver ton carnet. Aucune publicité, aucun partage.</p>
         {message && (
           <p className="carnet-error" role="alert">
             {message}
@@ -292,15 +292,15 @@ export function Carnet({
       </p>
       {identity.canSetPassword && !identity.hasPassword && (
         <div className="carnet-password-first">
-          <h2>Choisissez votre mot de passe</h2>
-          <p className="muted">La prochaine fois, votre adresse e-mail et ce mot de passe suffiront pour retrouver votre carnet.</p>
+          <h2>Choisis ton mot de passe</h2>
+          <p className="muted">La prochaine fois, ton adresse e-mail et ce mot de passe suffiront pour retrouver ton carnet.</p>
           <PasswordChoice identity={identity} onIdentity={onIdentity} onStale={onStale} onSaved={setMessage} />
         </div>
       )}
       {data ? (
         <Tastings ownerRef={identity.ref} data={data} bottles={bottles} families={families} onData={onData} onOpen={onOpen} onStale={onStale} />
       ) : (
-        <p className="muted">Chargement de votre carnet…</p>
+        <p className="muted">Chargement de ton carnet…</p>
       )}
       <ProfileSection ownerRef={identity.ref} revision={data} onStale={onStale} onChange={onProfileChange} />
       <p>
@@ -315,7 +315,7 @@ export function Carnet({
           {identity.hasPassword ? (
             <PasswordChoice identity={identity} onIdentity={onIdentity} onStale={onStale} onSaved={setMessage} />
           ) : (
-            <p className="muted">Pas encore de mot de passe : demandez un lien par e-mail depuis l’écran de connexion pour en choisir un.</p>
+            <p className="muted">Pas encore de mot de passe : demande un lien par e-mail depuis l’écran de connexion pour en choisir un.</p>
           )}
         </>
       )}
@@ -353,11 +353,11 @@ export function Carnet({
           type="button"
           disabled={busy}
           onClick={() => {
-            if (!window.confirm('Effacer votre carnet ? Votre adresse, votre mot de passe et vos dégustations seront supprimés définitivement.')) return;
+            if (!window.confirm('Effacer ton carnet ? Ton adresse, ton mot de passe et tes dégustations seront supprimés définitivement.')) return;
             void run(async () => {
               await notebookApi.erase(identity.ref);
               onIdentity({ identified: false });
-              setMessage('Votre carnet et votre adresse ont été effacés.');
+              setMessage('Ton carnet et ton adresse ont été effacés.');
             });
           }}
         >

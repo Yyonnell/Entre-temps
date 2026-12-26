@@ -28,6 +28,13 @@ test('contrôle qualité : bilan, filtre par point, fiche ouvrable', async ({ pa
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
+test('gestion : le logo ramène à la collection (mandat du 26.12)', async ({ page }) => {
+  await page.goto('/gestion/plus');
+  await page.getByRole('link', { name: 'L’Entre-Temps — Collection' }).click();
+  await expect(page).toHaveURL(/\/gestion\/collection$/);
+  await expect(page.getByRole('heading', { name: 'Collection', level: 1 })).toBeVisible();
+});
+
 test('ajout réel : contrôle qualité affiché après « ajouter la suivante » et après fermeture, sans bloquer', async ({ page }, testInfo) => {
   const name = `E2E Qualité ${testInfo.project.name} ${Date.now()}`;
   await page.goto('/gestion/collection');
