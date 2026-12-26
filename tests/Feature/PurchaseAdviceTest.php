@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Advice\TasteProfile;
 use App\Models\Bottle;
 use App\Models\OwnerBottleNote;
 use App\Models\OwnerRating;
@@ -9,6 +10,7 @@ use App\Models\User;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /** Conseils d'achat (lot 4, socle local) : profil explicable et analyse critique sans recherche externe. */
@@ -148,5 +150,50 @@ class PurchaseAdviceTest extends TestCase
         $this->assertSame('favorable', $a['dimensions']['affinite']['level']);
         $this->assertNotSame('Très pertinent', $a['verdict']);
         $this->assertStringStartsWith('indéterminée', $a['dimensions']['complementarite']);
+    }
+
+    public function test_profiles_by_category_separate_owned_from_liked_with_specific_dimensions_and_evolution(): void
+    {
+        // Le Glen d’Or est réévalué à la baisse : l'évolution est visible, la dernière note fait foi.
+        OwnerRating::query()->create(['bottle_id' => $this->bottle('Glen d’Or 18 ans')->id, 'rated_on' => '2026-12-20', 'score_100' => 78]);
+        $r = $this->actingAs($this->admin)->getJson('/gestion/api/conseils/profil')->assertOk();
+        $whisky = collect($r->json('by_category'))->firstWhere('scope.category', 'whisky');
+
+        $this->assertSame('Whisky', $whisky['scope']['category_name']);
+        $this->assertSame(['Kumo Harmony'], collect($whisky['liked'])->pluck('name')->all());
+        $this->assertSame(2, $whisky['owned']['available']);
+        $this->assertSame(2, $whisky['owned']['rated']);
+        $this->assertSame(1, $whisky['owned']['liked']);
+        $this->assertSame('faible', $whisky['confidence']);
+        // Dimension propre au whisky : la tourbe, avec les références qui la justifient.
+        $peat = collect($whisky['specific'])->firstWhere('key', 'peat_level');
+        $this->assertSame('Tourbe', $peat['label']);
+        $this->assertSame(['Kumo Harmony'], collect($peat['options'])->firstWhere('value', 'light')['liked']);
+        // Évolution des appréciations : 90 puis 78.
+        $glen = collect($whisky['evolution'])->firstWhere('name', 'Glen d’Or 18 ans');
+        $this->assertSame([90, 78], array_column($glen['points'], 'score'));
+        $this->assertSame(-12, $glen['delta']);
+        // Une catégorie ne contient que ses bouteilles : aucun rhum dans le profil whisky.
+        $this->assertNotContains('Port Royal Réserve', collect($whisky['liked'])->pluck('name'));
+        // Pas de dimension propre au profil global, et pas de sous-catégorie sans assez d'évaluations.
+        $this->assertSame([], $r->json('profile.specific'));
+        $this->assertSame([], $whisky['subcategories']);
+        $this->assertSame(TasteProfile::SUBCATEGORY_MIN, $r->json('subcategory_min'));
+    }
+
+    public function test_advice_in_a_category_relies_on_that_category_when_its_ratings_suffice(): void
+    {
+        // Trois avis en rhum (deux appréciés, un moins apprécié) : le conseil s'appuie sur le profil rhum.
+        $extra = Bottle::query()->create(['uuid' => (string) Str::uuid(), 'slug' => 'rhum-test', 'name' => 'Rhum test moins apprécié', 'category_id' => $this->bottle('Port Royal Réserve')->category_id, 'status' => Bottle::STATUS_AVAILABLE]);
+        OwnerRating::query()->create(['bottle_id' => $extra->id, 'rated_on' => '2026-12-01', 'score_100' => 62]);
+        $rhum = $this->analyse(['name' => 'Rhum envisagé', 'category' => 'rhum']);
+        $this->assertSame('Rhum', $rhum['dimensions']['affinite']['scope']);
+        $this->assertStringContainsString('catégorie Rhum (3)', $rhum['dimensions']['affinite']['basis']);
+
+        // Whisky : deux avis seulement, le profil global sert de repli et le dit.
+        $whisky = $this->analyse(['name' => 'Whisky envisagé', 'category' => 'whisky']);
+        $this->assertSame('global', $whisky['dimensions']['affinite']['scope']);
+        $this->assertStringContainsString('trop peu d’évaluations en Whisky', $whisky['dimensions']['affinite']['basis']);
+        $this->assertSame('global', $this->analyse(['name' => 'Sans catégorie'])['dimensions']['affinite']['scope']);
     }
 }

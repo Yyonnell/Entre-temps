@@ -1,0 +1,163 @@
+import { useState } from 'react';
+
+export interface Evidence {
+  id: string;
+  name: string;
+  category: string | null;
+  score: number | null;
+  rated_on: string | null;
+  favorite: boolean;
+  repurchase: string | null;
+  archived: boolean;
+}
+interface AxisRow {
+  key: string;
+  label: string;
+  liked_mean: number | null;
+  disliked_mean: number | null;
+  trend: string | null;
+  confidence: string;
+  liked: { name: string; value: number }[];
+  disliked: { name: string; value: number }[];
+}
+export interface Profile {
+  scope: { category: string | null; category_name: string | null; subcategory: string | null; subcategory_name: string | null };
+  owned: { available: number; finished: number; rated: number; liked: number; disliked: number; liked_available: number };
+  basis: number;
+  specific: { key: string; label: string; options: { value: string; label: string; liked: string[]; disliked: string[] }[] }[];
+  evolution: { id: string; name: string; points: { rated_on: string | null; score: number }[]; delta: number }[];
+  liked: Evidence[];
+  disliked: Evidence[];
+  axes: AxisRow[];
+  families: { key: string; label: string; liked: string[]; disliked: string[]; tendency: string }[];
+  categories: { category: string | null; liked: number; rated: number; mean_score: number | null }[];
+  missing: { rated: number; active_unrated: number; liked_without_profile: number };
+  confidence: string;
+}
+export type CategoryProfile = Profile & { subcategories: Profile[] };
+
+const date = (d: string | null) => (d ? new Date(d).toLocaleDateString('fr-CH') : 's. d.');
+const who = (e: Evidence) =>
+  `${e.name}${e.score !== null ? ` (${e.score}/100${e.rated_on ? `, ${date(e.rated_on)}` : ''})` : ''}${e.favorite ? ' ★' : ''}${e.archived ? ' · terminée' : ''}`;
+const keyOf = (p: Profile) => [p.scope.category ?? 'global', p.scope.subcategory ?? ''].join('/');
+const titleOf = (p: Profile) =>
+  p.scope.category_name ? `${p.scope.category_name}${p.scope.subcategory_name ? ` › ${p.scope.subcategory_name}` : ''}` : 'Profil global';
+
+/**
+ * Profils aromatiques de Mon sommelier (lot 6c, mandat du 26.12) : global, par catégorie, par sous-catégorie
+ * lorsque les évaluations suffisent. Chaque profil sépare ce qui est possédé de ce qui est apprécié et dit sa fiabilité.
+ */
+export function ProfileView({
+  global,
+  byCategory,
+  thresholds,
+  subcategoryMin,
+}: {
+  global: Profile;
+  byCategory: CategoryProfile[];
+  thresholds: { liked_min: number; disliked_max: number };
+  subcategoryMin: number;
+}) {
+  const all: Profile[] = [global, ...byCategory.flatMap((c) => [c, ...c.subcategories])];
+  const [selected, setSelected] = useState(keyOf(global));
+  const p = all.find((x) => keyOf(x) === selected) ?? global;
+
+  return (
+    <div className="plus-block" data-testid="profil-aromatique">
+      <h2>Profils aromatiques</h2>
+      <label className="field">
+        <span>Profil</span>
+        <select value={selected} onChange={(e) => setSelected(e.target.value)}>
+          <option value={keyOf(global)}>Profil global</option>
+          {byCategory.map((c) => [
+            <option key={keyOf(c)} value={keyOf(c)}>
+              {c.scope.category_name} ({c.basis} avis)
+            </option>,
+            ...c.subcategories.map((s) => (
+              <option key={keyOf(s)} value={keyOf(s)}>
+                {`\u00a0\u00a0${titleOf(s)} (${s.basis} avis)`}
+              </option>
+            )),
+          ])}
+        </select>
+      </label>
+      <h3>{titleOf(p)}</h3>
+      <p>
+        Fiabilité : <strong>{p.confidence}</strong> ({p.basis} référence(s) appréciée(s) ou moins appréciée(s)).
+        {p.scope.category && p.confidence === 'faible' && ' Les conseils dans cette catégorie s’appuient sur le profil global tant que les avis manquent.'}
+      </p>
+      <p className="muted" data-testid="possede-apprecie">
+        Possédées : {p.owned.available} disponible(s), {p.owned.finished} terminée(s) · évaluées : {p.owned.rated} · appréciées : {p.owned.liked} (dont{' '}
+        {p.owned.liked_available} disponible(s)) · moins appréciées : {p.owned.disliked}. Posséder une bouteille ne veut pas dire l’apprécier.
+      </p>
+      <p className="muted">
+        Appréciées : note ≥ {thresholds.liked_min} ou favori. Moins appréciées : note ≤ {thresholds.disliked_max}. Une bouteille non évaluée ne compte pas comme
+        un avis négatif. Une sous-catégorie a son propre profil à partir de {subcategoryMin} évaluations.
+      </p>
+      <h4>Appréciées</h4>
+      {p.liked.length ? <ul>{p.liked.map((e) => <li key={e.id}>{who(e)}</li>)}</ul> : <p className="muted">Aucune pour l’instant.</p>}
+      <h4>Moins appréciées</h4>
+      {p.disliked.length ? <ul>{p.disliked.map((e) => <li key={e.id}>{who(e)}</li>)}</ul> : <p className="muted">Aucune.</p>}
+      <h4>Tendances par axe</h4>
+      {p.axes.length ? (
+        <ul className="advice-axes">
+          {p.axes.map((a) => (
+            <li key={a.key}>
+              <strong>{a.label}</strong> : {a.trend ?? 'pas de tendance nette'}
+              {a.liked_mean !== null && ` · appréciées ${a.liked_mean}/5`}
+              {a.disliked_mean !== null && ` · moins appréciées ${a.disliked_mean}/5`}
+              <details>
+                <summary>Justification</summary>
+                <p className="muted">
+                  {[...a.liked.map((x) => `${x.name} ${x.value}/5`), ...a.disliked.map((x) => `${x.name} ${x.value}/5 (moins appréciée)`)].join(' · ')}
+                </p>
+              </details>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">Pas encore d’axe documenté.</p>
+      )}
+      {p.specific.length > 0 && (
+        <>
+          <h4>Propre à la catégorie</h4>
+          <ul data-testid="dimensions-categorie">
+            {p.specific.map((d) => (
+              <li key={d.key}>
+                <strong>{d.label}</strong> :{' '}
+                {d.options
+                  .map((o) => `${o.label}${o.liked.length ? ` (appréciée : ${o.liked.join(', ')})` : ''}${o.disliked.length ? ` (moins appréciée : ${o.disliked.join(', ')})` : ''}`)
+                  .join(' · ')}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {p.families.length > 0 && (
+        <>
+          <h4>Familles aromatiques</h4>
+          <ul>
+            {p.families.map((f) => (
+              <li key={f.key}>
+                {f.label} : {f.tendency} ({[...f.liked, ...f.disliked.map((n) => `${n} −`)].join(', ')})
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {p.evolution.length > 0 && (
+        <>
+          <h4>Évolution des appréciations</h4>
+          <ul data-testid="evolution">
+            {p.evolution.map((e) => (
+              <li key={e.id}>
+                {e.name} : {e.points.map((x) => `${x.score} (${date(x.rated_on)})`).join(' → ')}{' '}
+                <span className="muted">{e.delta > 0 ? `+${e.delta}` : e.delta === 0 ? 'stable' : e.delta}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}

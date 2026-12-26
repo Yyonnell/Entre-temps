@@ -19,6 +19,8 @@ class AdviceController extends Controller
     {
         return response()->json([
             'profile' => TasteProfile::build(),
+            'by_category' => TasteProfile::byCategory(),
+            'subcategory_min' => TasteProfile::SUBCATEGORY_MIN,
             'thresholds' => ['liked_min' => TasteProfile::LIKED_MIN, 'disliked_max' => TasteProfile::DISLIKED_MAX],
             'axes' => Axis::query()->orderBy('sort_order')->get(['key', 'label']),
             'families' => AromaFamily::query()->orderBy('label')->get(['key', 'label']),

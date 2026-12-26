@@ -1,43 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
 import { type Analysis, AnalysisDetails } from './AnalysisView';
+import { type CategoryProfile, type Profile, ProfileView } from './ProfileView';
 import { Wishlist } from './Wishlist';
 
-interface Evidence {
-  id: string;
-  name: string;
-  category: string | null;
-  score: number | null;
-  rated_on: string | null;
-  favorite: boolean;
-  repurchase: string | null;
-  archived: boolean;
-}
-interface AxisRow {
-  key: string;
-  label: string;
-  liked_mean: number | null;
-  disliked_mean: number | null;
-  trend: string | null;
-  confidence: string;
-  liked: { name: string; value: number }[];
-  disliked: { name: string; value: number }[];
-}
-interface Profile {
-  liked: Evidence[];
-  disliked: Evidence[];
-  axes: AxisRow[];
-  families: { key: string; label: string; liked: string[]; disliked: string[]; tendency: string }[];
-  categories: { category: string | null; liked: number; rated: number; mean_score: number | null }[];
-  missing: { rated: number; active_unrated: number; liked_without_profile: number };
-  confidence: string;
-}
 interface Ref {
   key: string;
   label: string;
 }
 interface State {
   profile: Profile;
+  by_category: CategoryProfile[];
+  subcategory_min: number;
   thresholds: { liked_min: number; disliked_max: number };
   axes: Ref[];
   families: Ref[];
@@ -52,8 +26,6 @@ interface Criteria {
 }
 
 const base = '/gestion/api/conseils';
-const who = (e: Evidence) =>
-  `${e.name}${e.score !== null ? ` (${e.score}/100${e.rated_on ? `, ${new Date(e.rated_on).toLocaleDateString('fr-CH')}` : ''})` : ''}${e.favorite ? ' ★' : ''}${e.archived ? ' · terminée' : ''}`;
 
 /** Conseils d'achat (lot 4, socle local) : profil explicable et analyse critique, sans recherche externe. */
 export function AdvicePage() {
@@ -80,7 +52,6 @@ export function AdvicePage() {
   }, []);
 
   if (!state) return <section className="plus">{error ? <p role="alert">{error}</p> : <p>Chargement…</p>}</section>;
-  const p = state.profile;
 
   const edit = (apply: () => void) => {
     apply();
@@ -142,49 +113,7 @@ export function AdvicePage() {
         aucun prix inventé.
       </p>
 
-      <div className="plus-block">
-        <h2>Votre profil</h2>
-        <p>
-          Appréciées : note ≥ {state.thresholds.liked_min} ou favori. Moins appréciées : note ≤ {state.thresholds.disliked_max}. Une bouteille non évaluée ne
-          compte pas comme un avis négatif. Confiance : <strong>{p.confidence}</strong>.
-        </p>
-        <p className="muted">
-          {p.missing.rated} bouteille(s) évaluée(s) · {p.missing.active_unrated} en collection sans évaluation · {p.missing.liked_without_profile} appréciée(s)
-          sans profil gustatif.
-        </p>
-        <h3>Appréciées</h3>
-        {p.liked.length ? <ul>{p.liked.map((e) => <li key={e.id}>{who(e)}</li>)}</ul> : <p className="muted">Aucune pour l’instant.</p>}
-        <h3>Moins appréciées</h3>
-        {p.disliked.length ? <ul>{p.disliked.map((e) => <li key={e.id}>{who(e)}</li>)}</ul> : <p className="muted">Aucune.</p>}
-        <h3>Tendances par axe</h3>
-        <ul className="advice-axes">
-          {p.axes.map((a) => (
-            <li key={a.key}>
-              <strong>{a.label}</strong> : {a.trend ?? 'pas de tendance nette'}
-              {a.liked_mean !== null && ` · appréciées ${a.liked_mean}/5`}
-              {a.disliked_mean !== null && ` · moins appréciées ${a.disliked_mean}/5`}
-              <details>
-                <summary>Justification</summary>
-                <p className="muted">
-                  {[...a.liked.map((x) => `${x.name} ${x.value}/5`), ...a.disliked.map((x) => `${x.name} ${x.value}/5 (moins appréciée)`)].join(' · ')}
-                </p>
-              </details>
-            </li>
-          ))}
-        </ul>
-        {p.families.length > 0 && (
-          <>
-            <h3>Familles aromatiques</h3>
-            <ul>
-              {p.families.map((f) => (
-                <li key={f.key}>
-                  {f.label} : {f.tendency} ({[...f.liked, ...f.disliked.map((n) => `${n} −`)].join(', ')})
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </div>
+      <ProfileView global={state.profile} byCategory={state.by_category} thresholds={state.thresholds} subcategoryMin={state.subcategory_min} />
 
       <div className="plus-block">
         <h2>Analyser une bouteille envisagée</h2>

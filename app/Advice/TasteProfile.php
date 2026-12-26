@@ -4,7 +4,9 @@ namespace App\Advice;
 
 use App\Models\Axis;
 use App\Models\Bottle;
+use App\Models\Category;
 use App\Models\OwnerRating;
+use App\Support\CategoryFields;
 
 /**
  * Profil gustatif explicable de Lionel (lot 4, CDC §4.4) : calculé localement à partir de ses
@@ -24,6 +26,12 @@ final class TasteProfile
     /** Écart minimal (sur 5) entre appréciées et moins appréciées pour parler de tendance. */
     private const TREND_GAP = 1.0;
 
+    /** Évaluations nécessaires pour qu'une sous-catégorie ait son propre profil (mandat du 26.12, point 5). */
+    public const SUBCATEGORY_MIN = 5;
+
+    /** Appréciées et moins appréciées nécessaires pour fonder un conseil sur le profil d'une catégorie plutôt que sur le profil global. */
+    public const CATEGORY_BASIS_MIN = 3;
+
     /**
      * @return array{
      *   liked: list<array<string, mixed>>, disliked: list<array<string, mixed>>,
@@ -31,14 +39,17 @@ final class TasteProfile
      *   missing: array<string, int>, confidence: string
      * }
      */
-    public static function build(): array
+    public static function build(?Category $category = null, ?Category $subcategory = null): array
     {
         $axes = Axis::query()->orderBy('sort_order')->get(['id', 'key', 'label'])->keyBy('id');
         $bottles = Bottle::query()->whereNull('draft_source')
+            ->when($category, fn ($q) => $q->where('category_id', $category->id))
+            ->when($subcategory, fn ($q) => $q->where('subcategory_id', $subcategory->id))
             ->with(['category:id,slug,name', 'axisValues', 'aromaFamilies:id,key,label', 'ownerNote'])
             ->get()->keyBy('id');
-        $latest = OwnerRating::query()->whereNotNull('score_100')->orderBy('rated_on')->orderBy('id')->get()
-            ->groupBy('bottle_id')->map(fn ($r) => $r->last());
+        $history = OwnerRating::query()->whereNotNull('score_100')->whereIn('bottle_id', $bottles->keys())
+            ->orderBy('rated_on')->orderBy('id')->get()->groupBy('bottle_id');
+        $latest = $history->map(fn ($r) => $r->last());
 
         $liked = [];
         $disliked = [];
@@ -96,6 +107,20 @@ final class TasteProfile
         $active = $bottles->where('status', Bottle::STATUS_AVAILABLE);
 
         return [
+            'scope' => [
+                'category' => $category?->slug, 'category_name' => $category?->name,
+                'subcategory' => $subcategory?->slug, 'subcategory_name' => $subcategory?->name,
+            ],
+            // Ce que Lionel possède n'est pas ce qu'il apprécie (mandat du 26.12, point 5).
+            'owned' => [
+                'available' => $active->count(),
+                'finished' => $bottles->where('status', Bottle::STATUS_FINISHED)->count(),
+                'rated' => $rated, 'liked' => count($liked), 'disliked' => count($disliked),
+                'liked_available' => collect($liked)->where('archived', false)->count(),
+            ],
+            'basis' => count($liked) + count($disliked),
+            'specific' => $category ? self::specific($category->slug, $bottles, $liked, $disliked) : [],
+            'evolution' => self::evolution($bottles, $history),
             'liked' => self::strip($liked), 'disliked' => self::strip($disliked),
             'axes' => $axisRows, 'families' => $families, 'categories' => $categories,
             'missing' => [
@@ -107,9 +132,110 @@ final class TasteProfile
         ];
     }
 
+    /**
+     * Profils par catégorie, et par sous-catégorie lorsque les évaluations suffisent. Une catégorie sans
+     * évaluation figure quand même : elle montre ce qui est possédé, avec une fiabilité faible.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function byCategory(): array
+    {
+        $used = Bottle::query()->whereNull('draft_source')->select('category_id', 'subcategory_id')->get();
+        $out = [];
+        foreach (Category::query()->whereNull('parent_id')->whereIn('id', $used->pluck('category_id')->unique())->orderBy('sort_order')->get() as $cat) {
+            $profile = self::build($cat);
+            $subs = [];
+            $subIds = $used->where('category_id', $cat->id)->pluck('subcategory_id')->filter()->unique();
+            foreach (Category::query()->whereIn('id', $subIds)->orderBy('sort_order')->orderBy('name')->get() as $sub) {
+                $sp = self::build($cat, $sub);
+                if ($sp['owned']['rated'] >= self::SUBCATEGORY_MIN) {
+                    $subs[] = $sp;
+                }
+            }
+            $out[] = $profile + ['subcategories' => $subs];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Profil sur lequel fonder un conseil dans une catégorie : celui de la catégorie s'il est assez étayé,
+     * sinon le profil global, en le disant.
+     *
+     * @return array{profile: array<string, mixed>, scope: string, note: string}
+     */
+    public static function forAdvice(?string $categorySlug): array
+    {
+        $cat = $categorySlug ? Category::query()->whereNull('parent_id')->where('slug', $categorySlug)->first() : null;
+        if ($cat) {
+            $own = self::build($cat);
+            if ($own['basis'] >= self::CATEGORY_BASIS_MIN) {
+                return ['profile' => $own, 'scope' => $cat->name, 'note' => "Fondé sur vos évaluations de la catégorie {$cat->name} ({$own['basis']})."];
+            }
+
+            return ['profile' => self::build(), 'scope' => 'global',
+                'note' => "Profil global : trop peu d’évaluations en {$cat->name} ({$own['basis']}, il en faut ".self::CATEGORY_BASIS_MIN.').'];
+        }
+
+        return ['profile' => self::build(), 'scope' => 'global', 'note' => 'Profil global : catégorie non précisée.'];
+    }
+
     public static function confidence(int $n): string
     {
         return $n >= 7 ? 'élevée' : ($n >= 3 ? 'moyenne' : 'faible');
+    }
+
+    /**
+     * Dimensions propres à la catégorie (p. ex. tourbe du whisky, matière première du rhum) : options
+     * rencontrées chez les références appréciées ou moins appréciées. Une option inconnue n'est pas comptée.
+     *
+     * @return list<array{key: string, label: string, options: list<array{value: string, label: string, liked: list<string>, disliked: list<string>}>}>
+     */
+    private static function specific(string $slug, $bottles, array $liked, array $disliked): array
+    {
+        $out = [];
+        foreach (CategoryFields::for($slug) as $key => $def) {
+            if ($def['type'] !== 'enum') {
+                continue;
+            }
+            $opts = [];
+            foreach (['liked' => $liked, 'disliked' => $disliked] as $side => $list) {
+                foreach ($list as $e) {
+                    $v = $bottles[$e['bottle_id']]->type_details[$key] ?? null;
+                    if (! is_string($v) || ! isset($def['options'][$v])) {
+                        continue;
+                    }
+                    $opts[$v] ??= ['value' => $v, 'label' => $def['options'][$v], 'liked' => [], 'disliked' => []];
+                    $opts[$v][$side][] = $e['name'];
+                }
+            }
+            if ($opts) {
+                $out[] = ['key' => $key, 'label' => $def['label'], 'options' => array_values($opts)];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Évolution des appréciations : références évaluées au moins deux fois, du plus ancien au plus récent.
+     *
+     * @return list<array{id: string, name: string, points: list<array{rated_on: ?string, score: int}>, delta: int}>
+     */
+    private static function evolution($bottles, $history): array
+    {
+        $out = [];
+        foreach ($history as $bottleId => $ratings) {
+            if ($ratings->count() < 2 || ! isset($bottles[$bottleId])) {
+                continue;
+            }
+            $points = $ratings->map(fn ($r) => ['rated_on' => $r->rated_on?->toDateString(), 'score' => (int) $r->score_100])->values()->all();
+            $out[] = ['id' => $bottles[$bottleId]->uuid, 'name' => $bottles[$bottleId]->name, 'points' => $points,
+                'delta' => end($points)['score'] - $points[0]['score']];
+        }
+        usort($out, fn ($a, $b) => abs($b['delta']) <=> abs($a['delta']));
+
+        return $out;
     }
 
     /** @return array<string, mixed> */

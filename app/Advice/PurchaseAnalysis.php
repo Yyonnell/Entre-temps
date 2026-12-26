@@ -33,7 +33,9 @@ final class PurchaseAnalysis
     {
         $axisKeys = Axis::query()->pluck('key', 'id');
         $candidate = ['axes' => array_filter($in['axes'] ?? [], fn ($v) => $v !== null), 'families' => array_values($in['families'] ?? []), 'category' => $in['category'] ?? null];
-        $profile = TasteProfile::build();
+        // Mandat du 26.12 (point 5) : dans une catégorie, le conseil s'appuie d'abord sur les évaluations de cette catégorie.
+        $basis = TasteProfile::forAdvice($in['category'] ?? null);
+        $profile = $basis['profile'];
         $bottles = Bottle::query()->whereNull('draft_source')->with(['category:id,slug,name', 'axisValues', 'aromaFamilies:id,key', 'ownerNote'])->get();
         $latest = OwnerRating::query()->whereNotNull('score_100')->orderBy('rated_on')->orderBy('id')->get()->groupBy('bottle_id')->map(fn ($r) => $r->last()->score_100);
         $missing = [];
@@ -121,7 +123,7 @@ final class PurchaseAnalysis
             'counter' => $counter,
             'identity' => $sameName ? ['status' => 'à confirmer', 'note' => 'Même nom que '.implode(', ', $sameName).' : vérifiez l’expression exacte (âge, degré, édition, format).'] : ['status' => 'non vérifiée', 'note' => 'Expression non vérifiée : aucune recherche externe dans cette version.'],
             'dimensions' => [
-                'affinite' => ['level' => $affinity['level'], 'confidence' => $profile['confidence']],
+                'affinite' => ['level' => $affinity['level'], 'confidence' => $profile['confidence'], 'scope' => $basis['scope'], 'basis' => $basis['note']],
                 'complementarite' => match (true) {
                     $redundant->isNotEmpty() => 'risque de doublon',
                     ! $comparable => 'indéterminée : aucune comparaison possible (profil trop parcellaire ou sans axes communs)',

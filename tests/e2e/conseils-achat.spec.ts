@@ -92,3 +92,16 @@ test('une envie avec son lien devient une fiche de collection non publiée (lot 
   await wish.getByRole('link', { name }).click();
   await expect(page.getByRole('dialog')).toContainText(name);
 });
+
+test('Mon sommelier : profils par catégorie, possédé et apprécié distingués (lot 6c)', async ({ page }) => {
+  await page.goto('/gestion/sommelier');
+  const profil = page.getByTestId('profil-aromatique');
+  await expect(profil.getByRole('heading', { name: 'Profil global', level: 3 })).toBeVisible();
+  await profil.getByLabel('Profil').selectOption('whisky/');
+  await expect(profil.getByRole('heading', { name: 'Whisky', level: 3 })).toBeVisible();
+  await expect(profil.getByTestId('possede-apprecie')).toContainText('Posséder une bouteille ne veut pas dire l’apprécier.');
+  await expect(profil.getByTestId('dimensions-categorie')).toContainText('Tourbe');
+  await expect(profil).not.toContainText('Port Royal Réserve');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
