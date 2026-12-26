@@ -38,6 +38,13 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
 
   const email = `aveugle-${testInfo.project.name}@exemple.invalid`;
   const cardUrl = path(artisan('card:link', `E2E aveugle ${testInfo.project.name}`));
+  // QR de la dégustation sur un appareil sans accès à la carte : explication, aucun détail.
+  const bare = await browser.newContext({ baseURL });
+  const lost = await bare.newPage();
+  await lost.goto(`/#degustation=${token}`);
+  await expect(lost.getByTestId('rejoindre-sans-carte')).toBeVisible();
+  await bare.close();
+
   const guest = await browser.newContext({ baseURL });
   const page = await guest.newPage();
   await page.goto(cardUrl);
@@ -77,6 +84,26 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   await expect(glasses.first().getByLabel('Ton appréciation')).toHaveValue('5');
   const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
+
+  // Autre invité sur le même appareil, sans sortie préalable : plus rien de l'invité précédent.
+  const other = `bis-${testInfo.project.name}@exemple.invalid`;
+  const elsewhere = await browser.newContext({ baseURL });
+  const ask = await elsewhere.newPage();
+  await ask.goto(cardUrl);
+  await ask.getByRole('button', { name: 'Mon carnet' }).click();
+  await ask.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
+  await ask.getByLabel('Ton adresse e-mail').fill(other);
+  await ask.getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(ask.getByRole('status').filter({ hasText: 'Si l’adresse est valide' })).toBeVisible();
+  await elsewhere.close();
+  const switchTab = await guest.newPage();
+  await switchTab.goto(await lastLink(other));
+  await expect(switchTab.locator('.carnet-who')).toContainText('b•••@exemple.invalid');
+  await switchTab.close();
+  await event.getByRole('button', { name: 'Actualiser' }).click();
+  await expect(tab.locator('.carnet-who')).toContainText('b•••@exemple.invalid');
+  await expect(tab.getByTestId('evenement')).toHaveCount(0);
+  await expect(tab.getByTestId('degustations-organisees')).not.toContainText(title);
   await guest.close();
 
   // Lionel voit l'appréciation du groupe, sans nom.

@@ -313,6 +313,7 @@ export function Carnet({
         <p className="muted">Chargement de ton carnet…</p>
       )}
       <OrganisedTastings
+        key={identity.ref}
         ownerRef={identity.ref}
         joinToken={joinToken}
         onJoined={onJoined}

@@ -60,6 +60,10 @@ class CardCatalogController extends Controller
     /** @return list<string> */
     public static function suggestionExclusions(): array
     {
+        // Revue ChatGPT de la PR 59 : livré désactivé avec Mon carnet, sans effet sur la carte.
+        if (! config('entretemps.guest.notebook')) {
+            return [];
+        }
         $events = TastingEvent::query()->where('status', 'en_cours')->where('exclude_from_suggestions', true)
             ->with('items.bottle:id,uuid,status,published_at,draft_source')->get();
 

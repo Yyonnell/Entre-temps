@@ -182,6 +182,13 @@ class TastingParticipationTest extends TestCase
         config(['entretemps.guest.notebook' => false]);
         $this->as($ana)->postJson("{$this->base}/rejoindre", ['token' => $token])->assertNotFound();
         $this->as($ana)->getJson($this->base)->assertNotFound();
+        // Même une dégustation classique en cours ne change pas les suggestions de la carte.
+        config(['entretemps.guest.notebook' => true]);
+        [$classic] = $this->event('classique');
+        $this->assertNotEmpty($this->as($ana)->getJson('/api/card/bottles')->json('suggestion_exclusions'));
+        config(['entretemps.guest.notebook' => false]);
+        $this->as($ana)->getJson('/api/card/bottles')->assertOk()->assertJsonPath('suggestion_exclusions', []);
+        $this->assertNotNull($classic);
 
         $this->assertContains('tasting_event_ratings', ExportFormat::TABLES);
         $this->assertContains('tasting_event_participants', ExportFormat::CLEARED_WHEN_ABSENT);

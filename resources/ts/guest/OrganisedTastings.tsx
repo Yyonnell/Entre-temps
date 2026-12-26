@@ -88,6 +88,17 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const joined = useRef(false);
+  // Réponses d'un précédent invité ignorées : le composant est aussi recréé à chaque changement d'identité.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const keep = <T,>(set: (v: T) => void) => (v: T) => {
+    if (alive.current) set(v);
+  };
 
   const run = useCallback(
     async (action: () => Promise<void>) => {
@@ -110,12 +121,12 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
       if (joinToken && !joined.current) {
         joined.current = true;
         try {
-          setCurrent((await eventsApi.join(ownerRef, joinToken)).event);
+          keep(setCurrent)((await eventsApi.join(ownerRef, joinToken)).event);
         } finally {
           onJoined();
         }
       }
-      setEvents((await eventsApi.list(ownerRef)).events);
+      keep(setEvents)((await eventsApi.list(ownerRef)).events);
     });
   }, [ownerRef, joinToken, onJoined, run]);
 

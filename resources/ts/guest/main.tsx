@@ -170,6 +170,8 @@ function App() {
   // Lien d'une dégustation organisée (lot 6e-2) : en mémoire jusqu'à l'inscription, jamais sur l'appareil.
   const [joinToken, setJoinToken] = useState<string | null>(null);
   const clearJoin = useCallback(() => setJoinToken(null), []);
+  // QR de dégustation scanné sans accès à la carte sur cet appareil : on explique quoi faire.
+  const [joinWithoutCard, setJoinWithoutCard] = useState(false);
   const [linkOutcome, setLinkOutcome] = useState<'ok' | 'invalid' | null>(null);
   const [advice, setAdvice] = useState<AdvisorPrefs>(EMPTY_PREFS);
   /** Monté à la première ouverture seulement (aucune image chargée tant qu'on reste sur la carte). */
@@ -252,6 +254,8 @@ function App() {
         setJoinToken(join);
         setCarnetMounted(true);
         setTab('carnet');
+      } else if (join) {
+        setJoinWithoutCard(true);
       }
       if (link === 'invalid') setLinkOutcome('invalid');
       else if (link) {
@@ -435,6 +439,11 @@ function App() {
         {state.kind === 'denied' && (
           <div className="notice" role="alert">
             <h1>Accès à la carte</h1>
+            {joinWithoutCard && (
+              <p data-testid="rejoindre-sans-carte">
+                Pour rejoindre la dégustation, ouvre d’abord la carte avec le QR code de ton hôte, puis scanne de nouveau le QR de la dégustation.
+              </p>
+            )}
             {linkOutcome === 'ok' ? (
               <p>
                 Ton carnet est reconnu sur cet appareil. Ouvre maintenant la carte avec le lien ou le QR code de ton hôte pour le
