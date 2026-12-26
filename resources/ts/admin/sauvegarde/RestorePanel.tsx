@@ -169,7 +169,7 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
       <p className="muted">
         Remplace <strong>toute la collection</strong> (fiches, photos, notes, évaluations, achats, imports, réglages) par celle d’une sauvegarde.
         Votre compte, vos passkeys et les liens des invités sont conservés. Pour <em>ajouter</em> des fiches préparées par ChatGPT, utilisez
-        plutôt <a href="/gestion/imports">Plus › Imports (ETIF)</a>.
+        plutôt <a href="/gestion/imports">Paramètres › Avancé › Imports (ETIF)</a>.
       </p>
 
       {done && (

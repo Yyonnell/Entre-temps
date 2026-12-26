@@ -5,7 +5,9 @@ import { ADMIN_STATE, artisan } from './support';
 test.use({ storageState: ADMIN_STATE });
 
 test('créer un export chiffré, le télécharger puis le supprimer', async ({ page, isMobile }) => {
-  await page.goto('/gestion/plus');
+  // Lot 6b : Paramètres › Avancé.
+  await page.goto('/gestion/parametres');
+  await page.getByTestId('parametres-avances').locator('summary').click();
   await page.getByRole('link', { name: /^Sauvegarde/ }).click();
   await expect(page.getByRole('heading', { name: 'Sauvegarde', level: 1 })).toBeVisible();
 
