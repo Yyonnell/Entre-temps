@@ -37,6 +37,8 @@ const TARGET: Record<Level, number> = { 1: 0.5, 2: 1.5, 3: 2.5, 4: 3.75, 5: 5 };
 
 /** Poids d'un critère dont la donnée est inconnue : ni correspondance, ni rejet. */
 const UNKNOWN_CREDIT = 0.4;
+/** Crédit d'un rapprochement par association aromatique : moins qu'une correspondance, plus qu'une inconnue. */
+const ASSOCIATION_CREDIT = 0.6;
 
 /** Score minimal (0 à 1) pour être proposé. */
 export const MIN_SCORE = 0.55;
@@ -116,6 +118,7 @@ export function recommend(
   synonyms: SynonymTable = buildSynonyms(),
   familyLabels: Record<string, string> = {},
   profile: AdvisorProfile | null = null,
+  associations: SynonymTable = new Map(),
 ): AdviceResult {
   const pool = prefs.category ? bottles.filter((b) => b.categoryKey === prefs.category) : bottles;
   const index = pool.map((b) => indexBottle(b, familyLabels));
@@ -126,8 +129,10 @@ export function recommend(
 
   // Un mot qui ne correspond à rien dans toute la carte n'est pas exploitable localement : on le dit.
   const allIndex = prefs.category ? bottles.map((b) => indexBottle(b, familyLabels)) : index;
+  // Rapprochement par association (lot 6d) : vaut aussi pour une notion structurée (« tourbé » pour « fumé »).
+  const associated = (entry: IndexedBottle, term: string) => (associations.get(term) ?? []).find((alt) => termMatches(entry, alt, synonyms, false));
   const ignoredWords = positives
-    .filter(({ term }) => !CONCEPT_BY_TERM.has(term) && !allIndex.some((e) => termMatches(e, term, synonyms, false)))
+    .filter(({ term }) => !CONCEPT_BY_TERM.has(term) && !allIndex.some((e) => termMatches(e, term, synonyms, false) || associated(e, term)))
     .map((t) => t.term);
   const usable = positives.filter((t) => !ignoredWords.includes(t.term));
   // Exclusion d'un mot que ni les notions ni aucune fiche ne connaissent : inexploitable localement.
@@ -215,9 +220,13 @@ export function recommend(
       const concept = CONCEPT_BY_TERM.get(term);
       if (concept) {
         const p = CONCEPTS[concept].positive(b);
+        const near = p === 'yes' || termMatches(entry, term, synonyms, false) ? undefined : associated(entry, term);
         if (p === 'yes' || termMatches(entry, term, synonyms, false)) {
           s.total += 1;
           s.matches.push(`« ${term} »`);
+        } else if (near) {
+          s.total += ASSOCIATION_CREDIT;
+          s.matches.push(`proche de « ${term} » (${near})`);
         } else if (p === 'unknown') {
           s.total += UNKNOWN_CREDIT;
           s.unknown.push(`« ${term} » : non documenté`);
@@ -227,6 +236,9 @@ export function recommend(
       } else if (termMatches(entry, term, synonyms, false)) {
         s.total += 1;
         s.matches.push(`« ${term} »`);
+      } else if (associated(entry, term)) {
+        s.total += ASSOCIATION_CREDIT;
+        s.matches.push(`proche de « ${term} » (${associated(entry, term)})`);
       } else {
         s.compromises.push(`ne correspond pas à « ${term} »`);
       }
