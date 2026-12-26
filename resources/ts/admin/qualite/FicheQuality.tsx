@@ -47,7 +47,12 @@ export function FicheQuality({ id, version, heading = 'Contrôle qualité', chil
     };
   }, [id, version]);
 
-  if (failed) return <p className="muted">Contrôle qualité indisponible.</p>;
+  if (failed)
+    return (
+      <p className="muted link-actions">
+        Contrôle qualité indisponible. {children}
+      </p>
+    );
   if (!quality || quality.id !== id) return null;
 
   return (

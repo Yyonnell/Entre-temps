@@ -5,9 +5,9 @@ import { normalize } from '../../guest/search';
 import { HttpError } from '../../shared/http';
 import type { PublicBottle } from '../../guest/types';
 import { AdminFiche } from './AdminFiche';
-import { api, explain, type Meta, type Row, type Status } from './api';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { navigate } from '../router';
+import { api, explain, type Meta, type Row, type Status } from './api';
 import { BottleEditor } from './BottleEditor';
 
 interface Toast {
@@ -32,9 +32,9 @@ export function CollectionPage() {
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkCategory, setBulkCategory] = useState('');
   const [editing, setEditing] = useState<string | 'new' | null>(null);
-  // « ?fiche=<id> » (lien depuis la liste d'envies, lot 4c) ouvre directement la fiche.
   // Contrôle qualité affiché juste après l'enregistrement d'une bouteille (lot 5d), sans bloquer.
   const [checked, setChecked] = useState<{ id: string; name: string; at: number } | null>(null);
+  // « ?fiche=<id> » (lien depuis la liste d'envies, lot 4c) ouvre directement la fiche.
   const [viewing, setViewing] = useState<{ id: string; focus?: 'rating' } | null>(() => {
     const id = new URLSearchParams(window.location.search).get('fiche');
     return id && /^[0-9a-f-]{36}$/i.test(id) ? { id } : null;
