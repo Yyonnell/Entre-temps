@@ -21,6 +21,8 @@ test('contrôle qualité : bilan, filtre par point, fiche ouvrable', async ({ pa
     const name = (await link.innerText()).trim();
     await link.click();
     await expect(page.getByRole('dialog')).toContainText(name);
+    // Lot 5d : la fiche privée reprend le même point dans son bandeau qualité.
+    await expect(page.getByTestId('fiche-quality')).toContainText(label);
   }
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
@@ -31,4 +33,29 @@ test('gestion : le logo ramène à la collection (mandat du 26.12)', async ({ pa
   await page.getByRole('link', { name: 'L’Entre-Temps — Collection' }).click();
   await expect(page).toHaveURL(/\/gestion\/collection$/);
   await expect(page.getByRole('heading', { name: 'Collection', level: 1 })).toBeVisible();
+});
+
+test('ajout réel : contrôle qualité affiché après « ajouter la suivante » et après fermeture, sans bloquer', async ({ page }, testInfo) => {
+  const name = `E2E Qualité ${testInfo.project.name} ${Date.now()}`;
+  await page.goto('/gestion/collection');
+  await page.getByRole('button', { name: '+ Ajouter' }).click();
+  const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
+  await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+  await editor.getByLabel('Catégorie *').selectOption('rhum');
+  await editor.getByLabel('Nom *').fill(name);
+  await editor.getByRole('button', { name: 'Enregistrer et ajouter la suivante' }).click();
+
+  // L'éditeur reste ouvert pour la suivante et montre le contrôle de la bouteille enregistrée.
+  const inEditor = editor.getByTestId('fiche-quality');
+  await expect(inEditor).toContainText(`Contrôle qualité de « ${name} »`);
+  await expect(inEditor).toContainText('Identité incomplète');
+  await expect(editor.getByLabel('Nom *')).toHaveValue('');
+
+  // Après fermeture, la collection garde le contrôle, avec accès direct à la fiche.
+  await editor.getByRole('button', { name: 'Fermer' }).click();
+  const inCollection = page.getByTestId('fiche-quality');
+  await expect(inCollection).toContainText(`Contrôle qualité de « ${name} »`);
+  await expect(inCollection).toContainText('Identité incomplète');
+  await inCollection.getByRole('button', { name: 'Ouvrir la fiche' }).click();
+  await expect(page.getByTestId('private-panel').getByTestId('fiche-quality')).toContainText('Identité incomplète');
 });

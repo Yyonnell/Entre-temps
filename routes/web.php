@@ -107,6 +107,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('bottles/{bottle}/archive', [BottleController::class, 'archive']);
             Route::post('bottles/{bottle}/restore', [BottleController::class, 'restore']);
             Route::get('bottles/{bottle}/deletion-impact', [BottleController::class, 'deletionImpact']);
+            Route::get('bottles/{bottle}/qualite', [QualityController::class, 'bottle']);
             Route::delete('bottles/{bottle}', [BottleController::class, 'destroy'])->middleware('password.confirm');
             Route::post('bottles/{bottle}/photo', [BottleController::class, 'photo']);
             Route::delete('bottles/{bottle}/photo', [BottleController::class, 'destroyPhoto']);
