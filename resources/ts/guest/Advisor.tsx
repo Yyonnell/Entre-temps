@@ -172,7 +172,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
         <h1 className="card-title">
           Me <span>conseiller</span>
         </h1>
-        <p className="muted">Quelques idées parmi les bouteilles de la carte, selon vos envies. Rien n’est enregistré.</p>
+        <p className="muted">Confie-moi tes envies et laisse la magie opérer.</p>
       </div>
 
       <div className="advisor-layout">
@@ -198,13 +198,20 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
               ))}
             </select>
           </label>
-          {main.map((a) => (
-            <AxisSlider key={a.key} id={`axe-${a.key}`} label={a.label} value={prefs.axes[a.key]} onChange={(v) => setAxis(a.key, v)} />
-          ))}
-          <button type="button" className="btn advisor-refine" aria-expanded={refine} onClick={() => setRefine((v) => !v)}>
-            Affiner mes préférences{othersSet ? ` (${othersSet})` : ''}
-          </button>
-          {refine && others.map((a) => <AxisSlider key={a.key} id={`axe-${a.key}`} label={a.label} value={prefs.axes[a.key]} onChange={(v) => setAxis(a.key, v)} />)}
+          {/* Un seul ensemble aromatique (mandat du 26.12) : les principaux, puis les autres sur demande, chaque axe une seule fois. */}
+          <fieldset className="advisor-aromas">
+            <legend>Préférences aromatiques</legend>
+            {main.map((a) => (
+              <AxisSlider key={a.key} id={`axe-${a.key}`} label={a.label} value={prefs.axes[a.key]} onChange={(v) => setAxis(a.key, v)} />
+            ))}
+            {others.length > 0 && (
+              <button type="button" className="btn advisor-refine" aria-expanded={refine} onClick={() => setRefine((v) => !v)}>
+                {refine ? 'Moins d’arômes' : 'Plus d’arômes'}
+                {othersSet ? ` (${othersSet})` : ''}
+              </button>
+            )}
+            {refine && others.map((a) => <AxisSlider key={a.key} id={`axe-${a.key}`} label={a.label} value={prefs.axes[a.key]} onChange={(v) => setAxis(a.key, v)} />)}
+          </fieldset>
           {touched && (
             <button type="button" className="btn" onClick={() => onChange(EMPTY_PREFS)}>
               Réinitialiser
@@ -280,17 +287,14 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
               garantissent pas son absence.
             </p>
           )}
-          {result.neutral ? (
-            <p className="muted">Indiquez une envie, un type ou un curseur : voici en attendant quelques bouteilles de la carte.</p>
-          ) : (
+          {!result.neutral &&
             result.results.length > 0 && (
               <p className="muted">
                 {result.results.length} suggestion{result.results.length > 1 ? 's' : ''} sur {result.considered} bouteille{result.considered > 1 ? 's' : ''}
                 {result.excluded ? `, dont ${result.excluded} écartée${result.excluded > 1 ? 's' : ''} par vos exclusions` : ''}
                 {result.results.length === MAX_RESULTS ? ' (les plus proches)' : ''}.
               </p>
-            )
-          )}
+            )}
           {result.results.length === 0 ? (
             <div className="notice advisor-empty" role="status">
               <p>Aucune bouteille de la carte ne correspond vraiment à ces préférences.</p>

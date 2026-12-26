@@ -40,7 +40,17 @@ function App({ logoutUrl }: { logoutUrl: string }) {
   return (
     <>
       <header className="admin-top">
-        <img src={logo} alt="L’Entre-Temps" />
+        {/* Le logo ramène à la collection (mandat du 26.12, point 1). */}
+        <a
+          className="admin-home"
+          href="/gestion/collection"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate('/gestion/collection');
+          }}
+        >
+          <img src={logo} alt="L’Entre-Temps — Collection" />
+        </a>
         <nav className="admin-nav" aria-label="Gestion">
           {link('/gestion/collection', 'Collection', section === 'collection')}
           {link('/gestion/plus', 'Plus', section === 'plus')}

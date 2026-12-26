@@ -91,7 +91,7 @@ test('fiche : ordre des sections, navigation sans boucle, retour sans perte (R5,
   await expect(fiche.getByRole('button', { name: 'Fiche précédente' })).toBeDisabled();
 
   const order = await fiche.locator('[data-section]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')));
-  expect(order).toEqual(['identite', 'signature', 'degustation', 'histoire', 'profil', 'details', 'avis', 'carnet']);
+  expect(order).toEqual(['identite', 'signature', 'degustation', 'histoire', 'profil', 'details', 'sources', 'avis', 'carnet']);
 
   // Estimations signalées, absent affiché, avis externe distinct.
   await expect(fiche.locator('.estimated').first()).toBeVisible();
@@ -113,9 +113,12 @@ test('fiche : ordre des sections, navigation sans boucle, retour sans perte (R5,
   await page.keyboard.press('ArrowRight');
   await expect(fiche.getByRole('heading', { name: 'Kumo Harmony' })).toBeVisible();
 
-  // Section « Détails techniques » repliée par défaut, caractéristiques du type.
-  await fiche.getByText('Détails techniques et sources').click();
+  // « Détails techniques » repliés par défaut, caractéristiques du type ; sources dans un volet distinct, replié aussi.
+  await expect(fiche.getByText('Légèrement tourbé')).toBeHidden();
+  await fiche.getByText('Détails techniques', { exact: true }).click();
   await expect(fiche.getByText('Légèrement tourbé')).toBeVisible();
+  const sources = fiche.locator('details[data-section="sources"]');
+  if (await sources.count()) await expect(sources).not.toHaveAttribute('open', '');
 
   // Retour : la recherche est conservée et l'URL nettoyée.
   await page.keyboard.press('Escape');
