@@ -70,7 +70,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await page.keyboard.press('Escape');
 
     // Aperçu invité : la référence est là, l'évaluation privée non (réglages masqués par défaut).
-    await page.getByRole('link', { name: 'Plus' }).click();
+    await page.getByRole('link', { name: 'Paramètres' }).click();
     await page.getByRole('button', { name: 'Voir la carte comme un invité' }).click();
     const preview = page.getByRole('dialog', { name: 'Aperçu de la carte' });
     await expect(preview.locator('article.bottle').filter({ hasText: NAME })).toHaveCount(1);

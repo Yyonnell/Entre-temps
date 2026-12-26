@@ -20,7 +20,8 @@ async function openImports(browser: Browser, baseURL: string): Promise<Page> {
   const context = await browser.newContext({ storageState: ADMIN_STATE, baseURL });
   const page = await context.newPage();
   page.on('dialog', (dialog) => void dialog.accept());
-  await page.goto('/gestion/plus');
+  await page.goto('/gestion/parametres');
+  await page.getByTestId('parametres-avances').locator('summary').click();
   await page.getByRole('link', { name: /^Imports/ }).click();
   await expect(page.getByRole('heading', { name: 'Imports', level: 1 })).toBeVisible();
   return page;

@@ -12,19 +12,38 @@ const SETTINGS: [string, string, string][] = [
 
 /** Navigation progressive : une ligne par écran, le détail s’ouvre sur sa propre page. */
 const LINKS: [string, string, string][] = [
-  ['/gestion/statistiques', 'Statistiques', 'Tableau de bord privé : références, catégories, origines, achats et valeur d’achat saisie, notes, fiches à compléter.'],
-  ['/gestion/qualite', 'Contrôle qualité', 'Audit de toutes les fiches, sans IA : identité, sources, doublons, visuels, description, profil, anecdote. Signale seulement.'],
-  ['/gestion/conseils', 'Conseils d’achat', 'Votre profil de goût expliqué par vos évaluations, et analyse critique d’une bouteille envisagée. Local, sans recherche externe.'],
-  ['/gestion/ia', 'Saisie assistée (IA)', 'Propositions de fiche par un moteur IA, toujours validées par vous. Coupée par défaut, plafonds de coût.'],
-  ['/gestion/sauvegarde', 'Sauvegarde et restauration', 'Copie chiffrée de toute la collection ; restauration qui la remplace entièrement, avec retour arrière.'],
-  ['/gestion/imports', 'Imports (ETIF)', 'Ajouter des fiches préparées par ChatGPT : revue, visuels, application, annulation. Ne remplace rien.'],
-  ['/gestion/invites', 'Invités de Mon carnet', 'Adresses confirmées par lien e-mail, mot de passe choisi ou non, effacement à la demande.'],
-  ['/gestion/avis', 'Avis invités', 'Dégustations, favoris et appréciations enregistrés par les invités ; profils qu’ils ont activés.'],
   ['/gestion/acces', 'Accès et QR', 'Liens privés de la carte, QR à imprimer, révocation.'],
   ['/gestion/securite', 'Sécurité', 'Clés d’accès (passkeys), codes de secours.'],
+  ['/gestion/ia', 'IA et budget', 'Saisie assistée, moteur utilisé, plafonds de coût. Coupée par défaut.'],
 ];
 
-/** « Plus » : réglages de visibilité, aperçu invité, accès et QR, catégories, mots-clés et synonymes. */
+/** Réglages techniques, repliés par défaut (mandat du 26.12). */
+const ADVANCED: [string, string, string][] = [
+  ['/gestion/sauvegarde', 'Sauvegarde et restauration', 'Copie chiffrée de toute la collection ; restauration qui la remplace entièrement, avec retour arrière.'],
+  ['/gestion/imports', 'Imports (ETIF)', 'Ajouter des fiches préparées par ChatGPT : revue, visuels, application, annulation. Ne remplace rien.'],
+];
+
+function LinkList({ label, links }: { label: string; links: [string, string, string][] }) {
+  return (
+    <nav aria-label={label} className="plus-nav">
+      <ul>
+        {links.map(([href, title, help]) => (
+          <li key={href}>
+            <a href={href} onClick={(e) => (e.preventDefault(), navigate(href))}>
+              <strong>{title}</strong>
+              <span className="muted small">{help}</span>
+              <span className="chevron" aria-hidden="true">
+                ›
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+/** « Paramètres » (ancien « Plus », lot 6b) : visibilité, aperçu invité, accès, sécurité, IA ; en « Avancé » : sauvegarde, imports, catégories, mots-clés. */
 export function PlusPage() {
   const [settings, setSettings] = useState<Record<string, boolean> | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
@@ -56,7 +75,7 @@ export function PlusPage() {
 
   return (
     <section aria-labelledby="plus-titre" className="plus">
-      <h1 id="plus-titre">Plus</h1>
+      <h1 id="plus-titre">Paramètres</h1>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -85,24 +104,16 @@ export function PlusPage() {
         </button>
       </section>
 
-      <nav aria-label="Autres réglages" className="plus-nav">
-        <ul>
-          {LINKS.map(([href, title, help]) => (
-            <li key={href}>
-              <a href={href} onClick={(e) => (e.preventDefault(), navigate(href))}>
-                <strong>{title}</strong>
-                <span className="muted small">{help}</span>
-                <span className="chevron" aria-hidden="true">
-                  ›
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      <LinkList label="Autres réglages" links={LINKS} />
 
+      <details className="plus-block plus-fold plus-advanced" data-testid="parametres-avances">
+        <summary>
+          <h2>Avancé</h2>
+        </summary>
+        <LinkList label="Réglages avancés" links={ADVANCED} />
       {meta && <CategoriesBlock meta={meta} onMeta={setMeta} run={run} />}
       {meta && <TagsBlock meta={meta} onMeta={setMeta} run={run} />}
+      </details>
 
       {preview && <Preview catalog={preview} onClose={() => setPreview(null)} />}
     </section>

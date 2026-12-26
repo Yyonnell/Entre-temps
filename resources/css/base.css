@@ -611,12 +611,12 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .quality-tag.quality-a_corriger { border-color: #c9806b; }
 .quality-tag.quality-a_verifier { border-color: var(--champagne); }
 
-/* Mandat du 26.12 (lot 6a) : préférences aromatiques regroupées, logo cliquable en gestion */
-.advisor-aromas { display: grid; gap: 4px; margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
-.advisor-aromas legend { padding: 0 6px; font-family: var(--serif); color: var(--champagne); }
-.admin-home { display: inline-flex; align-items: center; min-height: 44px; }
-
 /* Bandeau qualité de la fiche privée (lot 5d) */
 .fiche-quality { border-left: 4px solid var(--line); padding-left: 12px; }
 .fiche-quality.q-a_corriger { border-left-color: #c9806b; }
 .fiche-quality.q-a_verifier { border-left-color: var(--champagne); }
+
+/* Mandat du 26.12 (lot 6a) : préférences aromatiques regroupées, logo cliquable en gestion */
+.advisor-aromas { display: grid; gap: 4px; margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.advisor-aromas legend { padding: 0 6px; font-family: var(--serif); color: var(--champagne); }
+.admin-home { display: inline-flex; align-items: center; min-height: 44px; }

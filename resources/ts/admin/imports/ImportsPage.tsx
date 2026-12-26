@@ -49,15 +49,15 @@ function ImportList() {
   return (
     <section className="imports" aria-labelledby="imports-title">
       <p>
-        <a href="/gestion/plus" onClick={(e) => (e.preventDefault(), navigate('/gestion/plus'))}>
-          ← Plus
+        <a href="/gestion/parametres" onClick={(e) => (e.preventDefault(), navigate('/gestion/parametres'))}>
+          ← Paramètres
         </a>
       </p>
       <h1 id="imports-title">Imports</h1>
       <p className="muted">
         Dossiers préparés par ChatGPT (format ETIF) : ils <strong>ajoutent</strong> des fiches. Importer d’abord le catalogue, puis les notes
         personnelles. Rien n’est écrit dans la collection avant votre validation. Pour remettre une sauvegarde complète, utilisez{' '}
-        <a href="/gestion/sauvegarde">Plus › Sauvegarde › Restaurer</a>.
+        <a href="/gestion/sauvegarde">Paramètres › Avancé › Sauvegarde › Restaurer</a>.
       </p>
       <label className="btn btn-primary upload">
         <input type="file" accept=".zip,application/zip" hidden disabled={busy} onChange={(e) => void send(e.target.files?.[0])} />

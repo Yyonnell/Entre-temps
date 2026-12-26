@@ -28,13 +28,6 @@ test('contrôle qualité : bilan, filtre par point, fiche ouvrable', async ({ pa
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test('gestion : le logo ramène à la collection (mandat du 26.12)', async ({ page }) => {
-  await page.goto('/gestion/plus');
-  await page.getByRole('link', { name: 'L’Entre-Temps — Collection' }).click();
-  await expect(page).toHaveURL(/\/gestion\/collection$/);
-  await expect(page.getByRole('heading', { name: 'Collection', level: 1 })).toBeVisible();
-});
-
 test('ajout réel : contrôle qualité affiché après « ajouter la suivante » et après fermeture, sans bloquer', async ({ page }, testInfo) => {
   const name = `E2E Qualité ${testInfo.project.name} ${Date.now()}`;
   await page.goto('/gestion/collection');
@@ -58,4 +51,35 @@ test('ajout réel : contrôle qualité affiché après « ajouter la suivante »
   await expect(inCollection).toContainText('Identité incomplète');
   await inCollection.getByRole('button', { name: 'Ouvrir la fiche' }).click();
   await expect(page.getByTestId('private-panel').getByTestId('fiche-quality')).toContainText('Identité incomplète');
+});
+
+test('gestion : quatre rubriques, anciennes adresses conservées (lot 6b)', async ({ page }) => {
+  await page.goto('/gestion/collection');
+  const nav = page.getByRole('navigation', { name: 'Gestion' });
+  await expect(nav.getByRole('link')).toHaveText(['Collection', 'Dégustations', 'Mon sommelier', 'Paramètres']);
+  await nav.getByRole('link', { name: 'Paramètres' }).click();
+  await expect(page.getByRole('heading', { name: 'Paramètres', level: 1 })).toBeVisible();
+  // Réglages techniques repliés par défaut.
+  await expect(page.getByRole('link', { name: /^Sauvegarde/ })).toBeHidden();
+  await page.getByRole('link', { name: /^Accès et QR/ }).click();
+  await page.getByRole('link', { name: '← Paramètres' }).click();
+  await expect(page).toHaveURL(/\/gestion\/parametres$/);
+  // Anciennes adresses : toujours servies, dans la bonne rubrique.
+  await page.goto('/gestion/plus');
+  await expect(page.getByRole('heading', { name: 'Paramètres', level: 1 })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Paramètres' })).toHaveAttribute('aria-current', 'page');
+  await page.goto('/gestion/conseils');
+  await expect(page.getByRole('heading', { name: 'Mon sommelier', level: 1 })).toBeVisible();
+  await page.goto('/gestion/qualite');
+  await expect(nav.getByRole('link', { name: 'Collection' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: '← Collection' })).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('gestion : le logo ramène à la collection (mandat du 26.12)', async ({ page }) => {
+  await page.goto('/gestion/plus');
+  await page.getByRole('link', { name: 'L’Entre-Temps — Collection' }).click();
+  await expect(page).toHaveURL(/\/gestion\/collection$/);
+  await expect(page.getByRole('heading', { name: 'Collection', level: 1 })).toBeVisible();
 });

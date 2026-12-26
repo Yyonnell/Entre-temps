@@ -187,9 +187,15 @@ export function CollectionPage() {
     <section aria-labelledby="collection-titre" className="collection">
       <div className="collection-head">
         <h1 id="collection-titre">Collection</h1>
-        <a className="collection-quality muted small" href="/gestion/qualite" onClick={(e) => (e.preventDefault(), navigate('/gestion/qualite'))}>
-          Contrôle qualité
-        </a>
+        <span className="collection-quality muted small">
+          <a href="/gestion/qualite" onClick={(e) => (e.preventDefault(), navigate('/gestion/qualite'))}>
+            Contrôle qualité
+          </a>
+          {' · '}
+          <a href="/gestion/statistiques" onClick={(e) => (e.preventDefault(), navigate('/gestion/statistiques'))}>
+            Statistiques
+          </a>
+        </span>
         <button className="btn btn-primary" type="button" onClick={() => setEditing('new')}>
           + Ajouter
         </button>

@@ -5,8 +5,9 @@ import { ADMIN_STATE } from './support';
 test.use({ storageState: ADMIN_STATE });
 
 test('statistiques privées : chiffres, valeur d’achat expliquée, fiches à compléter ouvrables', async ({ page }) => {
-  await page.goto('/gestion/plus');
-  await page.getByRole('link', { name: /^Statistiques/ }).click();
+  // Lot 6b : lien discret en tête de la Collection.
+  await page.goto('/gestion/collection');
+  await page.getByRole('link', { name: 'Statistiques', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Statistiques', level: 1 })).toBeVisible();
   await expect(page.getByText(/disponible\(s\), dont/)).toBeVisible();
   await expect(page.getByRole('table', { name: 'Par catégorie' })).toBeVisible();

@@ -5,9 +5,11 @@ import { ADMIN_STATE } from './support';
 test.use({ storageState: ADMIN_STATE });
 
 test('profil expliqué puis analyse critique sans prix inventé', async ({ page }) => {
-  await page.goto('/gestion/plus');
-  await page.getByRole('link', { name: /^Conseils d’achat/ }).click();
-  await expect(page.getByRole('heading', { name: 'Conseils d’achat', level: 1 })).toBeVisible();
+  // Lot 6b : rubrique « Mon sommelier ».
+  await page.goto('/gestion/collection');
+  await page.getByRole('navigation', { name: 'Gestion' }).getByRole('link', { name: 'Mon sommelier' }).click();
+  await expect(page).toHaveURL(/\/gestion\/sommelier$/);
+  await expect(page.getByRole('heading', { name: 'Mon sommelier', level: 1 })).toBeVisible();
   await expect(page.getByText(/ne compte pas comme un avis négatif/)).toBeVisible();
 
   await page.getByLabel('Nom (expression exacte si possible)').fill('Bouteille envisagée');

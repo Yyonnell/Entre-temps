@@ -86,7 +86,7 @@ require __DIR__.'/gestion-auth.php';
 
 Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(function () {
     Route::get('/{page?}', AdminPageController::class)
-        ->where('page', 'acces|collection|plus|securite|imports|sauvegarde|ia|conseils|invites|avis|statistiques|qualite')
+        ->where('page', 'acces|collection|plus|parametres|degustations|sommelier|securite|imports|sauvegarde|ia|conseils|invites|avis|statistiques|qualite')
         ->middleware('no-store')
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');

@@ -136,7 +136,7 @@ export function AdvicePage() {
 
   return (
     <section className="plus advice" aria-labelledby="conseils-titre">
-      <h1 id="conseils-titre">Conseils d’achat</h1>
+      <h1 id="conseils-titre">Mon sommelier</h1>
       <p className="muted">
         Pour éclairer une décision, pas pour pousser à l’achat. Tout est calculé ici, à partir de vos évaluations : aucune recherche externe, aucune offre ni
         aucun prix inventé.

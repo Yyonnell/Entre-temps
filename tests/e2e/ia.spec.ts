@@ -9,8 +9,8 @@ test.afterAll(() => {
 });
 
 test('activer le moteur simulé, demander une proposition et la consulter', async ({ page }) => {
-  await page.goto('/gestion/plus');
-  await page.getByRole('link', { name: /^Saisie assistée/ }).click();
+  await page.goto('/gestion/parametres');
+  await page.getByRole('link', { name: /^IA et budget/ }).click();
   await expect(page.getByRole('heading', { name: 'Saisie assistée (IA)', level: 1 })).toBeVisible();
   await expect(page.getByText(/Engagé : 0,00 CHF/)).toBeVisible();
   // Moteurs interchangeables (décision 0030) : les moteurs réels sont listés, verrouillés.

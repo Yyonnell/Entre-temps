@@ -75,7 +75,7 @@ export function StatisticsPage() {
           </li>
           {r.simulations > 0 && (
             <li>
-              <strong>{r.simulations}</strong> simulation(s) IA non comptée(s), à traiter dans Plus › IA
+              <strong>{r.simulations}</strong> simulation(s) IA non comptée(s), à traiter dans Paramètres › IA et budget
             </li>
           )}
         </ul>
