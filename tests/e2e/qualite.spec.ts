@@ -21,6 +21,8 @@ test('contrôle qualité : bilan, filtre par point, fiche ouvrable', async ({ pa
     const name = (await link.innerText()).trim();
     await link.click();
     await expect(page.getByRole('dialog')).toContainText(name);
+    // Lot 5d : la fiche privée reprend le même point dans son bandeau qualité.
+    await expect(page.getByTestId('fiche-quality')).toContainText(label);
   }
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);

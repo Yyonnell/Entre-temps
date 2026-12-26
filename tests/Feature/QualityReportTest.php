@@ -147,4 +147,26 @@ class QualityReportTest extends TestCase
     {
         $this->actingAs($this->makeAdmin())->get('/gestion/qualite')->assertOk();
     }
+
+    public function test_single_bottle_check_uses_the_same_rules_and_requires_two_factor(): void
+    {
+        $base = Bottle::query()->whereNull('archived_at')->whereHas('media', fn ($q) => $q->where('kind', 'harmonized')->where('guest_visible', true))->orderBy('id')->firstOrFail();
+        $dup = $this->copy($base, ['country' => null, 'description' => ' ']);
+        $url = fn (Bottle $b) => '/gestion/api/collection/bottles/'.$b->uuid.'/qualite';
+
+        $this->getJson($url($dup))->assertUnauthorized();
+        $admin = $this->makeAdmin();
+        $this->actingAs($admin)->getJson('/gestion/api/collection/bottles/'.Str::uuid7().'/qualite')->assertNotFound();
+
+        $report = $this->actingAs($admin)->getJson(self::URL)->assertOk()->json();
+        $one = $this->actingAs($admin)->getJson($url($dup))->assertOk()->json('quality');
+        $this->assertSame($dup->uuid, $one['id']);
+        $this->assertSame($this->item($report, $dup)['issues'], $one['issues']);
+        $this->assertContains('duplicate', array_column($one['issues'], 'code'));
+        $this->assertContains('identity_missing', array_column($one['issues'], 'code'));
+
+        // Une simulation n'est pas comptée comme doublon de la fiche ; la fiche simulée reste contrôlable.
+        $sim = $this->copy($base, ['name' => 'Simulation', 'draft_source' => Bottle::DRAFT_SIMULATION]);
+        $this->actingAs($admin)->getJson($url($sim))->assertOk()->assertJsonPath('quality.id', $sim->uuid);
+    }
 }

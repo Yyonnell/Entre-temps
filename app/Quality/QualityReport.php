@@ -6,6 +6,7 @@ use App\Models\Bottle;
 use App\Models\FieldProvenance;
 use App\Models\Media;
 use App\Support\DuplicateFinder;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 
@@ -53,10 +54,7 @@ final class QualityReport
      */
     public static function build(): array
     {
-        $bottles = Bottle::query()->whereNull('archived_at')
-            ->where(fn ($w) => $w->whereNull('draft_source')->orWhere('draft_source', '<>', Bottle::DRAFT_SIMULATION))
-            ->with(['category:id,slug,name', 'media:id,bottle_id,kind,variant,path,guest_visible,has_alpha,is_primary,needs_owner_review'])
-            ->withCount(['sources', 'axisValues'])->orderBy('name')->get();
+        $bottles = self::active()->orderBy('name')->get();
         $provenance = FieldProvenance::query()->whereIn('bottle_id', $bottles->pluck('id'))->get(['bottle_id', 'field', 'certainty'])->groupBy('bottle_id');
         $keys = $bottles->groupBy(fn (Bottle $b) => DuplicateFinder::key($b->getAttributes()));
 
@@ -83,6 +81,33 @@ final class QualityReport
             'severity' => self::SEVERITY,
             'items' => $items,
         ];
+    }
+
+    /**
+     * Contrôle d'une seule fiche (bandeau de la fiche privée, lot 5d) : mêmes règles que le rapport.
+     * Les doublons sont cherchés parmi les fiches du rapport (en cours, hors simulations).
+     *
+     * @return array<string, mixed>
+     */
+    public static function forBottle(Bottle $bottle): array
+    {
+        $b = Bottle::query()->whereKey($bottle->getKey())
+            ->with(self::WITH)->withCount(['sources', 'axisValues'])->firstOrFail();
+        $provenance = FieldProvenance::query()->where('bottle_id', $b->id)->get(['bottle_id', 'field', 'certainty']);
+        $key = DuplicateFinder::key($b->getAttributes());
+        $sameKey = self::active()->get()->filter(fn (Bottle $o) => DuplicateFinder::key($o->getAttributes()) === $key)->values();
+
+        return self::issues($b, $provenance, $sameKey) + ['labels' => self::LABELS];
+    }
+
+    private const WITH = ['category:id,slug,name', 'media:id,bottle_id,kind,variant,path,guest_visible,has_alpha,is_primary,needs_owner_review'];
+
+    /** @return Builder<Bottle> */
+    private static function active(): Builder
+    {
+        return Bottle::query()->whereNull('archived_at')
+            ->where(fn ($w) => $w->whereNull('draft_source')->orWhere('draft_source', '<>', Bottle::DRAFT_SIMULATION))
+            ->with(self::WITH)->withCount(['sources', 'axisValues']);
     }
 
     /**
