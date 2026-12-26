@@ -5,7 +5,9 @@ import { ADMIN_STATE } from './support';
  * Décision 0029 : détourage automatique local. Le modèle libre (u2netp) tourne dans le navigateur ;
  * seul un masque part vers l'application, qui compose le visuel depuis l'original. Aucun appel externe.
  */
-test.use({ storageState: ADMIN_STATE });
+// Pas de trace Playwright ici : elle garderait la réponse réseau du modèle (poids) dans le rapport
+// publié par la CI en cas d'échec. Les captures d'écran restent.
+test.use({ storageState: ADMIN_STATE, trace: 'off' });
 test.skip(({ isMobile }) => isMobile, 'Calcul du modèle vérifié sur ordinateur (le téléphone est vérifié en recette TEST)');
 
 test('détourer automatiquement une photo fictive, puis valider le visuel', async ({ page, baseURL }) => {
