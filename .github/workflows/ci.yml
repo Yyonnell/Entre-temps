@@ -125,7 +125,7 @@ jobs:
 
       - name: Captures et rapport
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e
           path: |
@@ -151,7 +151,7 @@ jobs:
       - run: deploy/build-artifact.sh
         env:
           ET_SANS_MODELE: '1'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: entre-temps-${{ github.sha }}
           path: build/*.tar.gz
