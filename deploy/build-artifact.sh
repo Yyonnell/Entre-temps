@@ -13,7 +13,7 @@ npm ci
 # l'artefact destiné à l'hébergement est construit avec lui.
 MODEL_EXCLUDE=()
 if [ "${ET_SANS_MODELE:-0}" = 1 ]; then
-  MODEL_EXCLUDE=(--exclude='./resources/modeles')
+  MODEL_EXCLUDE=(--exclude='./resources/modeles' --exclude='./public/modeles')
   echo "Artefact sans modèle de détourage (ET_SANS_MODELE=1)."
 else
   scripts/fetch-cutout-model.sh
