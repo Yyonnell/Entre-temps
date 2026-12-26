@@ -2,7 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { EMPTY_PREFS, LEVEL_LABELS, MAIN_AXES, MAX_RESULTS, recommend, type AdviceKind, type AdvisorPrefs, type AdvisorProfile, type Level } from './advisor';
 import { isGuestChanged, notebookApi, notebookData, notebookError, type Identity } from './notebook';
 import { photoLoaded } from './photo';
-import { buildSynonyms } from './search';
+import { buildAssociations, buildSynonyms } from './search';
 import type { Catalog } from './types';
 
 interface Props {
@@ -74,12 +74,13 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
       ? use.profile
       : null;
   const deferred = useDeferredValue(prefs);
-  // Les associations aromatiques élargissent les suggestions, pas la recherche de la carte (lot 6d).
-  const synonyms = useMemo(() => buildSynonyms([...catalog.synonyms, ...(catalog.associations ?? [])]), [catalog.synonyms, catalog.associations]);
+  const synonyms = useMemo(() => buildSynonyms(catalog.synonyms), [catalog.synonyms]);
+  // Associations aromatiques (lot 6d) : rapprochements pour les préférences positives seulement, jamais pour les exclusions.
+  const associations = useMemo(() => buildAssociations(catalog.associations ?? []), [catalog.associations]);
   const familyLabels = useMemo(() => Object.fromEntries(catalog.families.map((f) => [f.key, f.label])), [catalog.families]);
   const result = useMemo(
-    () => recommend(catalog.bottles, deferred, catalog.axes, synonyms, familyLabels, active),
-    [catalog, deferred, synonyms, familyLabels, active],
+    () => recommend(catalog.bottles, deferred, catalog.axes, synonyms, familyLabels, active, associations),
+    [catalog, deferred, synonyms, familyLabels, active, associations],
   );
   const latest = useRef(0);
   const epochs = useRef({ identity: 0, profile: 0 });

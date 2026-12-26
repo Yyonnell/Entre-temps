@@ -3,12 +3,14 @@
 namespace Tests\Feature;
 
 use App\Advice\TasteProfile;
+use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\OwnerBottleNote;
 use App\Models\OwnerRating;
 use App\Models\User;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -195,5 +197,39 @@ class PurchaseAdviceTest extends TestCase
         $this->assertSame('global', $whisky['dimensions']['affinite']['scope']);
         $this->assertStringContainsString('trop peu d’évaluations en Whisky', $whisky['dimensions']['affinite']['basis']);
         $this->assertSame('global', $this->analyse(['name' => 'Sans catégorie'])['dimensions']['affinite']['scope']);
+    }
+
+    /** Revue ChatGPT de la PR 53 : des goûts divergents entre catégories ne s'imposent pas l'un à l'autre. */
+    public function test_a_disliked_whisky_does_not_veto_a_rum_judged_on_the_rum_profile(): void
+    {
+        $rhum = $this->bottle('Port Royal Réserve');
+        $axes = ['fruite' => 5, 'boise' => 2, 'douceur' => 3, 'epices' => 4, 'fume' => 0, 'intensite' => 5, 'complexite' => 5, 'fraicheur' => 2];
+        $axisIds = Axis::query()->pluck('id', 'key');
+        $make = function (string $name, int $categoryId, array $profile, int $score) use ($axisIds): Bottle {
+            $b = Bottle::query()->create(['uuid' => (string) Str::uuid(), 'slug' => Str::slug($name), 'name' => $name, 'category_id' => $categoryId, 'status' => Bottle::STATUS_AVAILABLE]);
+            foreach ($profile as $key => $v) {
+                DB::table('bottle_axis_values')->insert(['bottle_id' => $b->id, 'axis_id' => $axisIds[$key], 'value' => $v, 'certainty' => 'sourced']);
+            }
+            OwnerRating::query()->create(['bottle_id' => $b->id, 'rated_on' => '2026-12-01', 'score_100' => $score]);
+
+            return $b;
+        };
+        // Un whisky moins apprécié au profil identique au candidat, et un troisième avis en rhum (éloigné).
+        $make('Whisky épais', $this->bottle('Glen d’Or 18 ans')->category_id, $axes, 55);
+        $make('Rhum sec', $rhum->category_id, ['fruite' => 1, 'boise' => 5, 'douceur' => 0, 'epices' => 1, 'fume' => 3, 'intensite' => 2, 'complexite' => 1, 'fraicheur' => 5], 60);
+        // Le rhum apprécié est terminé, avec une intention de rachat : candidat à envisager.
+        $rhum->forceFill(['status' => Bottle::STATUS_FINISHED, 'archived_at' => now()])->save();
+        OwnerBottleNote::query()->updateOrCreate(['bottle_id' => $rhum->id], ['repurchase_intent' => 'yes']);
+
+        $inRum = $this->analyse(['name' => 'Rhum candidat', 'category' => 'rhum', 'axes' => $axes, 'families' => ['fruite', 'epice']]);
+        $this->assertSame('Rhum', $inRum['dimensions']['affinite']['scope']);
+        $this->assertSame('À envisager', $inRum['verdict']);
+        $this->assertStringContainsString('hors catégorie', implode(' ', $inRum['counter']));
+        $this->assertStringNotContainsString('Réserve : profil proche de Whisky épais', implode(' ', $inRum['counter']));
+
+        // Sans catégorie, le profil global s'applique : la proximité avec le whisky moins apprécié impose la réserve.
+        $global = $this->analyse(['name' => 'Candidat sans catégorie', 'axes' => $axes, 'families' => ['fruite', 'epice']]);
+        $this->assertSame('global', $global['dimensions']['affinite']['scope']);
+        $this->assertSame('À découvrir avant de décider', $global['verdict']);
     }
 }

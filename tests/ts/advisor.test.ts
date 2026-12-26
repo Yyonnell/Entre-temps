@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { difference, EMPTY_PREFS, MAX_RESULTS, recommend } from '../../resources/ts/guest/advisor';
-import { buildSynonyms, indexBottle, search } from '../../resources/ts/guest/search';
+import { buildAssociations, buildSynonyms, indexBottle, search } from '../../resources/ts/guest/search';
 import type { PublicBottle } from '../../resources/ts/guest/types';
 
 function bottle(over: Partial<PublicBottle>): PublicBottle {
@@ -185,19 +185,39 @@ describe("Me conseiller : profil gustatif facultatif (lot 3d)", () => {
     });
 });
 
-describe('Mots-clés : synonymes et associations (lot 6d)', () => {
-  const card = [bottle({ name: 'Ambre vanillé', tags: ['Vanille'] }), bottle({ name: 'Sec', tags: ['Agrumes'] })];
-  const synonyms = [{ term: 'vanillé', tag: 'Vanille' }];
-  const associations = [{ term: 'patissier', tag: 'Vanille' }];
+describe('Mots-clés : synonymes et associations (lot 6d, revue ChatGPT de la PR 54)', () => {
+  const card = [
+    bottle({ name: 'Ambre vanillé', tags: ['Vanille'] }),
+    bottle({ name: 'Sec', tags: ['Agrumes'] }),
+    bottle({ name: 'Islay', categoryKey: 'whisky', typeDetails: peat('heavy'), axes: { fruite: sourced(1) } }),
+  ];
+  const synonyms = buildSynonyms([{ term: 'vanillé', tag: 'Vanille' }]);
+  const associations = buildAssociations([
+    { term: 'patissier', tag: 'Vanille' },
+    { term: 'fume', tag: 'tourbe' },
+  ]);
 
-  it('une association élargit les suggestions de Me conseiller', () => {
-    const r = recommend(card, { ...EMPTY_PREFS, text: 'patissier' }, AXES, buildSynonyms([...synonyms, ...associations]));
+  it('une association rapproche une préférence positive, avec un crédit moindre et la raison', () => {
+    const r = recommend(card, { ...EMPTY_PREFS, text: 'patissier' }, AXES, synonyms, {}, null, associations);
     expect(names(r)[0]).toBe('Ambre vanillé');
+    expect(r.results[0].matches.join(' ')).toContain('proche de « patissier »');
   });
 
-  it('mais jamais la recherche de la carte, qui ne reçoit que les vrais synonymes', () => {
+  it('elle vaut aussi pour une notion structurée : « fumé » rapproche une référence tourbée', () => {
+    const r = recommend(card, { ...EMPTY_PREFS, text: 'fumé' }, AXES, synonyms, {}, null, associations);
+    expect(names(r)[0]).toBe('Islay');
+    expect(r.results[0].matches.join(' ')).toContain('proche de « fume » (tourbe)');
+  });
+
+  it('jamais une exclusion : « sans pâtissier » n’écarte pas une bouteille vanillée', () => {
+    const r = recommend(card, { ...EMPTY_PREFS, text: 'sans patissier' }, AXES, synonyms, {}, null, associations);
+    expect(r.excluded).toBe(0);
+    expect(names(r)).toContain('Ambre vanillé');
+  });
+
+  it('et jamais la recherche de la carte, qui ne reçoit que les vrais synonymes', () => {
     const entries = card.map((b) => indexBottle(b));
-    expect(search(entries, 'patissier', buildSynonyms(synonyms)).map((b) => b.name)).toEqual([]);
-    expect(search(entries, 'vanillé', buildSynonyms(synonyms)).map((b) => b.name)).toEqual(['Ambre vanillé']);
+    expect(search(entries, 'patissier', synonyms).map((b) => b.name)).toEqual([]);
+    expect(search(entries, 'vanillé', synonyms).map((b) => b.name)).toEqual(['Ambre vanillé']);
   });
 });

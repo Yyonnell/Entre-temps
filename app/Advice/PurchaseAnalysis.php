@@ -71,7 +71,12 @@ final class PurchaseAnalysis
         // Redondance = même catégorie connue des deux côtés ; une autre catégorie n'est qu'une proximité aromatique.
         $redundant = $close->filter(fn ($x) => $x['active'] && $x['same_category'] === true)->values();
         $aromaticOnly = $close->filter(fn ($x) => $x['active'] && $x['same_category'] !== true)->values();
-        $nearDisliked = $close->filter(fn ($s) => $s['score'] !== null && $s['score'] <= TasteProfile::DISLIKED_MAX)->values();
+        $disliked = $close->filter(fn ($s) => $s['score'] !== null && $s['score'] <= TasteProfile::DISLIKED_MAX);
+        // Revue ChatGPT de la PR 53 : quand le profil de la catégorie est retenu, seule une référence moins appréciée
+        // de cette catégorie peut imposer la réserve ; hors catégorie, la proximité reste un contexte, sans veto.
+        $categoryScoped = $basis['scope'] !== 'global';
+        $nearDisliked = ($categoryScoped ? $disliked->filter(fn ($s) => $s['same_category'] === true) : $disliked)->values();
+        $nearDislikedElsewhere = $categoryScoped ? $disliked->filter(fn ($s) => $s['same_category'] !== true)->values() : collect();
         $wantedAgain = $close->filter(fn ($s) => ! $s['active'] && $s['repurchase'] === 'yes' && $s['same_category'] !== false)->values();
 
         $reasons = [];
@@ -84,6 +89,9 @@ final class PurchaseAnalysis
         }
         if ($nearDisliked->isNotEmpty()) {
             $counter[] = 'Réserve : profil proche de '.$nearDisliked->take(3)->map(fn ($s) => "{$s['name']} ({$s['score']}/100)")->implode(', ').', moins appréciée.';
+        }
+        if ($nearDislikedElsewhere->isNotEmpty()) {
+            $counter[] = 'À titre indicatif, hors catégorie : profil proche de '.$nearDislikedElsewhere->take(3)->map(fn ($s) => "{$s['name']} ({$s['score']}/100, {$s['category']})")->implode(', ').', moins appréciée ; sans incidence sur le verdict, fondé sur la catégorie.';
         }
         if ($wantedAgain->isNotEmpty()) {
             $reasons[] = 'Proche de '.$wantedAgain->pluck('name')->implode(', ').', terminée avec une intention de rachat.';

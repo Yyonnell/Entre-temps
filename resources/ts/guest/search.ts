@@ -244,6 +244,26 @@ export function buildSynonyms(server: { term: string; tag: string }[] = []): Syn
   return table;
 }
 
+/**
+ * Associations aromatiques du serveur (lot 6d), dans les deux sens et sans la table intégrée : des
+ * rapprochements pour les seules préférences positives de Me conseiller, jamais des équivalences de
+ * recherche ni d'exclusion (revue ChatGPT de la PR 54).
+ */
+export function buildAssociations(server: { term: string; tag: string }[] = []): SynonymTable {
+  const table: SynonymTable = new Map();
+  const add = (a: string, b: string) => {
+    const k = normalize(a);
+    const v = normalize(b);
+    if (!k || !v || k === v) return;
+    table.set(k, [...new Set([...(table.get(k) ?? []), v])]);
+  };
+  for (const { term, tag } of server) {
+    add(term, tag);
+    add(tag, term);
+  }
+  return table;
+}
+
 function textMatches(entry: IndexedBottle, alternative: string, fuzzy: boolean): boolean {
   if (alternative.includes(' ')) return entry.text.includes(alternative);
   return entry.words.some((w) => wordMatches(alternative, w, fuzzy));
