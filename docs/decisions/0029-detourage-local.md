@@ -16,8 +16,8 @@ Essai du 26.12 dans Chromium sans tête, sur un seul fil d'exécution, avec 4 ph
 
 | Modèle (rembg) | Taille | Calcul | IoU moyenne | Erreur moyenne |
 |---|---|---|---|---|
-| u2netp | 4,6 Mo | 1,3 s | 0,992 | 0,005 |
-| **silueta** (U²-Net réduit) | 44 Mo | 2,5 s | 0,993 | 0,004 |
+| **u2netp** (retenu au lot 5c) | 4,6 Mo | 1,3 s | 0,992 | 0,005 |
+| silueta (U²-Net réduit, retenu d'abord) | 44 Mo | 2,5 s | 0,993 | 0,004 |
 | isnet-general-use | 179 Mo | 9,7 s | 0,996 | 0,003 |
 
 L'IoU mesure la part commune entre le masque calculé et le masque exact : 1 = identiques. L'erreur moyenne est l'écart moyen d'opacité par pixel, sur une échelle de 0 à 1.
@@ -69,3 +69,10 @@ Licences :
   - photo fictive, calcul réel du modèle dans le navigateur, puis validation ;
   - fond du visuel transparent et bouteille opaque ;
   - **aucune requête hors de l'application**.
+
+## Révision (lot 5c, 26.12.2026)
+
+- **Le modèle est remplacé par `u2netp`.** La revue ChatGPT de la PR 46 a relevé que les poids réduits de `silueta` n'ont pas de licence propre établie. Les poids `u2netp` sont publiés par les auteurs de U²-Net sous Apache-2.0 (voir `docs/licences/composants-tiers.md`). Ils sont dix fois plus légers et deux fois plus rapides, et leur qualité est équivalente à l'essai ci-dessus (IoU 0,992 contre 0,993). La qualité sur des photos réelles est à vérifier en recette.
+- **Le modèle est servi par `/gestion/modeles/detourage/{modèle}.onnx`**, à l'administrateur avec TOTP confirmé. Il n'est plus dans `public/`.
+- **L'artefact publié par la CI est construit sans le modèle.** Seul celui destiné à l'hébergement l'embarque, avec ses notices.
+

@@ -9,7 +9,15 @@ OUT="build/entre-temps-${VERSION}.tar.gz"
 
 npm ci
 # Modèle libre du détourage local (décision 0029) : servi par l'application, empreinte vérifiée.
-scripts/fetch-cutout-model.sh
+# ET_SANS_MODELE=1 (artefact publié par la CI sur le dépôt public) : le modèle n'est pas embarqué ;
+# l'artefact destiné à l'hébergement est construit avec lui.
+MODEL_EXCLUDE=()
+if [ "${ET_SANS_MODELE:-0}" = 1 ]; then
+  MODEL_EXCLUDE=(--exclude='./resources/modeles')
+  echo "Artefact sans modèle de détourage (ET_SANS_MODELE=1)."
+else
+  scripts/fetch-cutout-model.sh
+fi
 npm run build
 composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
 
@@ -18,6 +26,7 @@ tar --exclude-vcs \
     --exclude='./node_modules' --exclude='./tests' --exclude='./build' \
     --exclude='./storage' --exclude='./.env' --exclude='./.env.*' \
     --exclude='./playwright.config.ts' --exclude='./vitest.config.ts' \
+    "${MODEL_EXCLUDE[@]}" \
     -czf "$OUT" .
 
 echo "$VERSION" > build/VERSION

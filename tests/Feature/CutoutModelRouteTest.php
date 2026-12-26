@@ -10,14 +10,14 @@ class CutoutModelRouteTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const URL = '/gestion/modeles/detourage/silueta.onnx';
+    private const URL = '/gestion/modeles/detourage/u2netp.onnx';
 
     private ?string $created = null;
 
     protected function setUp(): void
     {
         parent::setUp();
-        $path = resource_path('modeles/detourage/silueta.onnx');
+        $path = resource_path('modeles/detourage/u2netp.onnx');
         if (! is_file($path)) {
             @mkdir(dirname($path), 0755, true);
             file_put_contents($path, 'modele-fictif');
@@ -50,8 +50,8 @@ class CutoutModelRouteTest extends TestCase
     public function test_unknown_models_and_the_old_public_address_are_not_served(): void
     {
         $admin = $this->actingAs($this->makeAdmin());
-        $admin->get('/gestion/modeles/detourage/u2net.onnx')->assertNotFound();
+        $admin->get('/gestion/modeles/detourage/silueta.onnx')->assertNotFound();
         $admin->get('/gestion/modeles/detourage/..%2F..%2F.env')->assertNotFound();
-        $this->assertFileDoesNotExist(public_path('modeles/detourage/silueta.onnx'));
+        $this->assertFileDoesNotExist(public_path('modeles/detourage/u2netp.onnx'));
     }
 }

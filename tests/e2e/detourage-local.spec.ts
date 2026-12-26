@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { ADMIN_STATE } from './support';
 
 /**
- * Décision 0029 : détourage automatique local. Le modèle libre (silueta) tourne dans le navigateur ;
+ * Décision 0029 : détourage automatique local. Le modèle libre (u2netp) tourne dans le navigateur ;
  * seul un masque part vers l'application, qui compose le visuel depuis l'original. Aucun appel externe.
  */
 test.use({ storageState: ADMIN_STATE });
