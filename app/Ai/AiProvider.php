@@ -6,7 +6,7 @@ use App\Models\AiJob;
 
 /**
  * Moteur d'analyse (décision 0017). Un moteur facturable n'est jamais choisi automatiquement :
- * il faudrait l'ajouter à AiSettings::PROVIDERS après accord de Lionel, et AiBudget l'arrête
+ * il est déclaré dans le registre AiProviders (décision 0030), verrouillé jusqu'à l'accord de Lionel, et AiBudget l'arrête
  * avant toute dépense au-delà des plafonds.
  */
 interface AiProvider

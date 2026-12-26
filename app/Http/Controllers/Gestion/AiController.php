@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Gestion;
 use App\Ai\AiBudget;
 use App\Ai\AiDispatcher;
 use App\Ai\AiLedger;
+use App\Ai\AiProviders;
 use App\Ai\AiSettings;
 use App\Ai\AuditRules;
 use App\Ai\ProposalApplier;
@@ -44,6 +45,7 @@ class AiController extends Controller
         return response()->json([
             'settings' => AiSettings::all(),
             'provider' => ['name' => $provider->name(), 'billable' => $provider->billable(), 'unavailable' => $provider->unavailableReason()],
+            'providers' => app(AiProviders::class)->describe(),
             'usage' => AiBudget::summary(),
             'tokens' => AiToken::query()->whereNull('revoked_at')->latest('id')->get(['id', 'name', 'last_used_at', 'created_at']),
             'jobs' => $jobs->map(fn (AiJob $j) => [
