@@ -147,7 +147,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # Artefact publié ici (dépôt public) : sans les poids du modèle de détourage (lot 5c).
       - run: deploy/build-artifact.sh
+        env:
+          ET_SANS_MODELE: '1'
       - uses: actions/upload-artifact@v4
         with:
           name: entre-temps-${{ github.sha }}
