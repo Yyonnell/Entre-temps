@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Gestion;
 
+use App\Backup\RestoreDrill;
 use App\Backup\RestoreService;
 use App\Backup\StalePreview;
 use App\Http\Controllers\Controller;
@@ -29,6 +30,7 @@ class RestoreController extends Controller
     {
         return response()->json([
             'last' => RestoreService::last(),
+            'drill' => self::drill(),
             'confirmation' => RestoreService::CONFIRMATION,
             // Confirmation renforcée déjà faite : sinon l'écran la demande avant de commencer.
             'strong' => RecentAuth::isStrong($request),
@@ -101,5 +103,16 @@ class RestoreController extends Controller
             'confirmation.in' => 'Saisissez exactement '.RestoreService::CONFIRMATION.' pour confirmer.',
             'confirmation.required' => 'Saisissez exactement '.RestoreService::CONFIRMATION.' pour confirmer.',
         ]);
+    }
+
+    /** Dernier essai de restauration à blanc (app:restore-drill), sans le détail des tables. */
+    private static function drill(): ?array
+    {
+        $d = RestoreDrill::last();
+
+        return $d ? [
+            'at' => $d['at'] ?? null, 'ok' => (bool) ($d['ok'] ?? false), 'error' => $d['error'] ?? null,
+            'tables' => count($d['tables'] ?? []), 'rows' => (int) ($d['rows'] ?? 0), 'files' => (int) ($d['files'] ?? 0), 'seconds' => (float) ($d['seconds'] ?? 0),
+        ] : null;
     }
 }

@@ -20,6 +20,16 @@ interface Preview {
   tables: { table: string; label: string; current: number; restored: number }[];
 }
 
+interface Drill {
+  at: string | null;
+  ok: boolean;
+  error: string | null;
+  tables: number;
+  rows: number;
+  files: number;
+  seconds: number;
+}
+
 interface LastRestore {
   at: string | null;
   source: string | null;
@@ -47,6 +57,7 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
   const [strong, setStrong] = useState<boolean | null>(null);
   const [phrase, setPhrase] = useState('RESTAURER');
   const [last, setLast] = useState<LastRestore | null>(null);
+  const [drill, setDrill] = useState<Drill | null | undefined>(undefined);
   const [source, setSource] = useState<Source | null>(null);
   const [password, setPassword] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -56,11 +67,12 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
   const [done, setDone] = useState<string | null>(null);
 
   useEffect(() => {
-    requestJson<{ last: LastRestore | null; confirmation: string; strong: boolean }>('GET', `${base}/derniere`)
+    requestJson<{ last: LastRestore | null; drill: Drill | null; confirmation: string; strong: boolean }>('GET', `${base}/derniere`)
       .then((d) => {
         setStrong(d.strong);
         setPhrase(d.confirmation);
         setLast(d.last);
+        setDrill(d.drill);
       })
       .catch((e: unknown) => setError(explain(e)));
   }, []);
@@ -163,6 +175,22 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
       {done && (
         <p className="success" role="status">
           {done}
+        </p>
+      )}
+      {drill !== undefined && (
+        <p className="restore-drill" role="note">
+          {drill === null ? (
+            <>Aucun essai de restauration à blanc enregistré (commande <code>php artisan app:restore-drill</code>, prérequis de la mise en production).</>
+          ) : drill.ok ? (
+            <>
+              Dernier essai de restauration à blanc réussi le {drill.at ? when(drill.at) : '—'} : {drill.tables} tables, {drill.rows} lignes et {drill.files} fichier(s)
+              identiques, en {drill.seconds.toLocaleString('fr-CH')} s.
+            </>
+          ) : (
+            <>
+              Dernier essai de restauration à blanc en échec le {drill.at ? when(drill.at) : '—'} : {drill.error}
+            </>
+          )}
         </p>
       )}
       {last && (
