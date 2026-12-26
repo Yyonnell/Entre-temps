@@ -1,14 +1,15 @@
 /**
- * Détourage automatique local (décision 0029) : un modèle libre de la famille rembg (« silueta »,
- * U²-Net allégé) s'exécute dans ce navigateur, en WebAssembly. Aucune photo ne quitte l'appareil vers
+ * Détourage automatique local (décision 0029) : le modèle libre u2netp (U²-Net léger
+ * des auteurs d'origine, Apache-2.0, fichier diffusé par rembg) s'exécute dans ce navigateur, en WebAssembly. Aucune photo ne quitte l'appareil vers
  * un service tiers : seul un MASQUE (PNG) est envoyé à l'application, qui compose elle-même le visuel
  * à partir de la photo originale. Ce module est chargé à la demande (admin seulement).
  */
 import * as ort from 'onnxruntime-web/wasm';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 
-export const CUTOUT_MODEL = 'silueta';
-const MODEL_URL = `/modeles/detourage/${CUTOUT_MODEL}.onnx`;
+export const CUTOUT_MODEL = 'u2netp';
+/** Réservé à l'administrateur connecté (route /gestion/modeles/…), jamais à une adresse publique. */
+const MODEL_URL = `/gestion/modeles/detourage/${CUTOUT_MODEL}.onnx`;
 const INPUT = 320;
 const MEAN = [0.485, 0.456, 0.406];
 const STD = [0.229, 0.224, 0.225];

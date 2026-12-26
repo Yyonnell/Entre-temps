@@ -16,8 +16,8 @@ Essai du 26.12 dans Chromium sans tête, sur un seul fil d'exécution, avec 4 ph
 
 | Modèle (rembg) | Taille | Calcul | IoU moyenne | Erreur moyenne |
 |---|---|---|---|---|
-| u2netp | 4,6 Mo | 1,3 s | 0,992 | 0,005 |
-| **silueta** (U²-Net réduit) | 44 Mo | 2,5 s | 0,993 | 0,004 |
+| **u2netp** (retenu au lot 5c) | 4,6 Mo | 1,3 s | 0,992 | 0,005 |
+| silueta (U²-Net réduit, retenu d'abord) | 44 Mo | 2,5 s | 0,993 | 0,004 |
 | isnet-general-use | 179 Mo | 9,7 s | 0,996 | 0,003 |
 
 L'IoU mesure la part commune entre le masque calculé et le masque exact : 1 = identiques. L'erreur moyenne est l'écart moyen d'opacité par pixel, sur une échelle de 0 à 1.
@@ -34,7 +34,7 @@ Licences :
 ## Décision
 
 1. **Calcul sur l'appareil.**
-   - Dans la fiche privée, le bouton « Détourer automatiquement » charge à la demande ONNX Runtime Web et `silueta`. Les deux sont servis par l'application elle-même (`/modeles/detourage/silueta.onnx`) : aucun service tiers, aucune IA externe.
+   - Dans la fiche privée, le bouton « Détourer automatiquement » charge à la demande ONNX Runtime Web et `silueta`. Les deux sont servis par l'application elle-même : aucun service tiers, aucune IA externe. Depuis le lot 5c, le modèle passe par une route réservée à l'administrateur (`/gestion/modeles/detourage/silueta.onnx`), et non plus par une adresse publique.
    - Le calcul s'exécute sur un seul fil, donc sans isolation inter-origines. L'original est lu à une résolution de travail bornée à 1024 px, à partir de ses dimensions connues, pour ne pas décoder plusieurs dizaines de mégapixels sur un téléphone.
 2. **Le navigateur envoie seulement un masque.**
    - Envoi : `POST /gestion/api/collection/bottles/{id}/detourage`, avec un PNG strict, l'uuid de l'original actuel, l'empreinte SHA-256 de ses octets et le modèle (liste blanche).
@@ -51,8 +51,8 @@ Licences :
    - Journal : `bottle.cutout_proposed`, `bottle.cutout_approved` et `bottle.cutout_refused`.
 5. **Livraison du modèle.**
    - `scripts/fetch-cutout-model.sh` télécharge le modèle depuis les versions publiées de rembg sur GitHub et vérifie son empreinte SHA-256, figée dans le script.
-   - Le modèle n'est pas versionné dans le dépôt (`/public/modeles` est ignoré). Il est ajouté à l'artefact par `deploy/build-artifact.sh` et téléchargé en CI avant le build.
-   - `.htaccess` déclare les types `.wasm` et `.onnx`, avec un cache de 30 jours pour le modèle.
+   - Le modèle n'est pas versionné dans le dépôt (`/resources/modeles` est ignoré depuis le lot 5c, `/public/modeles` auparavant). Il est ajouté à l'artefact par `deploy/build-artifact.sh` et téléchargé en CI avant le build.
+   - `.htaccess` déclare le type `.wasm`. Le modèle est servi par `CutoutModelController` (lot 5c), avec un cache privé de 30 jours dans le navigateur.
 6. **Le reste ne change pas.** Le moteur Claude reste verrouillé, et son masque passe par l'API de la tâche (décision 0028). Le détourage local fonctionne sans aucun réglage d'IA : saisie assistée coupée, plafond à 0 CHF.
 
 ## Tests
@@ -69,3 +69,10 @@ Licences :
   - photo fictive, calcul réel du modèle dans le navigateur, puis validation ;
   - fond du visuel transparent et bouteille opaque ;
   - **aucune requête hors de l'application**.
+
+## Révision (lot 5c, 26.12.2026)
+
+- **Le modèle est remplacé par `u2netp`.** La revue ChatGPT de la PR 46 a relevé que les poids réduits de `silueta` n'ont pas de licence propre établie. Les poids `u2netp` sont publiés par les auteurs de U²-Net sous Apache-2.0 (voir `docs/licences/composants-tiers.md`). Ils sont dix fois plus légers et deux fois plus rapides, et leur qualité est équivalente à l'essai ci-dessus (IoU 0,992 contre 0,993). La qualité sur des photos réelles est à vérifier en recette.
+- **Le modèle est servi par `/gestion/modeles/detourage/{modèle}.onnx`**, à l'administrateur avec TOTP confirmé. Il n'est plus dans `public/`.
+- **L'artefact publié par la CI est construit sans le modèle.** Seul celui destiné à l'hébergement l'embarque, avec ses notices.
+
