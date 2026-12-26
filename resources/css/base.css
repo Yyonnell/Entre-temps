@@ -206,6 +206,7 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
 .check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 8px 0; }
 .check input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--gold); }
 .collection-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.collection-head .collection-quality { margin-left: auto; }
 .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
 .tab { min-height: 44px; padding: 8px 16px; border-radius: 30px; border: 1px solid var(--line); background: var(--surface); }
 .tab[aria-selected="true"] { background: var(--gold); border-color: var(--gold); color: #19181c; font-weight: 600; }
@@ -596,3 +597,14 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .carnet-rating, .carnet-comment { margin: 0; }
 .carnet .badge { margin-left: 8px; font-size: 0.8em; border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; }
 .carnet-filters { display: grid; gap: 8px; }
+
+/* Contrôle qualité (lot 5b) */
+.quality-list { list-style: none; margin: 0; padding: 0; }
+.quality-item { margin-bottom: 12px; padding: 12px 14px; border: 1px solid var(--line); border-left-width: 4px; border-radius: var(--radius); background: var(--surface); overflow-wrap: anywhere; }
+.quality-item > p { margin: 0 0 4px; }
+.quality-item ul { margin: 6px 0 0; padding-left: 18px; }
+.quality-item.quality-a_corriger { border-left-color: #c9806b; }
+.quality-item.quality-a_verifier { border-left-color: var(--champagne); }
+.quality-tag { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 12px; border: 1px solid var(--line); }
+.quality-tag.quality-a_corriger { border-color: #c9806b; }
+.quality-tag.quality-a_verifier { border-color: var(--champagne); }

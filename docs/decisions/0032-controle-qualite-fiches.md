@@ -1,0 +1,40 @@
+# 0032 — Contrôle qualité des fiches, sans IA (lot 5b)
+
+Date : 26.12.2026. Statut : proposé, en revue ChatGPT.
+
+## Contexte
+
+Le cahier des charges (§ saisie assistée) demande un audit de toutes les fiches à la demande. Il doit être accessible discrètement depuis Collection, par Lionel seulement. Il porte sur l'identification, les sources, les doublons, les visuels, le descriptif, le profil et l'anecdote, et il distingue le contenu vérifié, incertain et non renseigné. L'audit par l'IA reste verrouillé, et l'audit par règles (décision, lot 2d) ne propose que des corrections mécaniques. Ce lot ajoute la vue d'ensemble, sans IA, avant l'import des 80 bouteilles.
+
+## Décision
+
+1. **`App\Quality\QualityReport`** : un rapport déterministe, local et gratuit, **en lecture seule**. Il signale et ne corrige rien.
+2. **Périmètre** : toutes les fiches non archivées, publiées ou non, disponibles ou terminées. Les simulations IA sont exclues : elles se traitent dans Plus › IA.
+3. **Points contrôlés**, chacun avec une gravité :
+
+   | Point | Gravité |
+   |---|---|
+   | Identité incomplète : nom, pays, degré, contenance, marque ou producteur ou distillerie | À corriger |
+   | Doublon probable (même clé que `DuplicateFinder`) | À corriger |
+   | Aucun visuel publiable | À corriger |
+   | Sans description | À corriger |
+   | Identité ni vérifiée par Lionel ni sourcée (`field_provenance`) | À vérifier |
+   | Aucune source | À vérifier |
+   | Visuel en attente de validation | À vérifier |
+   | Sans profil gustatif | À vérifier |
+   | Anecdote présente mais non validée | À vérifier |
+   | Visuel publiable non détouré | Confort |
+
+4. **Ce qui n'est pas un défaut** : une anecdote **absente** n'est jamais signalée.
+5. **Vérifié, incertain, non renseigné** : chaque fiche affiche le décompte de ses champs d'identité dans ces trois états. Un champ est vérifié s'il est `verified_by_owner` ou `sourced`, incertain s'il est estimé, inconnu ou sans provenance, et non renseigné s'il est vide.
+6. **Accès** :
+   - `GET /gestion/api/qualite`, réservé à l'administrateur avec TOTP confirmé, comme le reste de `/gestion/api` ;
+   - page Plus › Contrôle qualité ;
+   - lien discret « Contrôle qualité » dans l'en-tête de Collection.
+7. **Affichage** : la page est relue au retour au premier plan. Les fiches les plus graves viennent d'abord. Un filtre affiche un seul point, et chaque fiche s'ouvre dans l'administration.
+8. **Confidentialité** : rien n'est exposé à la carte, et `PublicBottleResource` est inchangé.
+
+## Hors champ
+
+- Pas de correction automatique ni de proposition : les corrections mécaniques restent celles de l'audit par règles (Plus › IA).
+- Le contrôle à l'ajout dans la fiche même (bandeau dans la fiche privée) pourra réutiliser `QualityReport` dans un lot ultérieur.

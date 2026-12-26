@@ -1,0 +1,174 @@
+<?php
+
+namespace App\Quality;
+
+use App\Models\Bottle;
+use App\Models\FieldProvenance;
+use App\Models\Media;
+use App\Support\DuplicateFinder;
+use Illuminate\Support\Collection;
+
+/**
+ * Contrôle qualité des fiches (décision 0032) : déterministe, local, gratuit, sans IA ni réseau,
+ * en lecture seule. Il signale ; il ne corrige rien. Pour chaque fiche, il distingue le contenu
+ * vérifié, incertain et non renseigné. Une anecdote absente n'est pas un défaut.
+ */
+final class QualityReport
+{
+    /** Champs d'identité attendus sur toute fiche. */
+    public const IDENTITY = ['name', 'country', 'abv', 'volume_ml'];
+
+    /** Au moins un de ces champs nomme qui fait la bouteille. */
+    public const MAKER = ['brand', 'producer', 'distillery'];
+
+    public const LABELS = [
+        'identity_missing' => 'Identité incomplète',
+        'uncertain' => 'Identité non vérifiée ni sourcée',
+        'no_source' => 'Aucune source',
+        'duplicate' => 'Doublon probable',
+        'photo_missing' => 'Aucun visuel publiable',
+        'photo_pending' => 'Visuel en attente de validation',
+        'photo_opaque' => 'Visuel publiable non détouré',
+        'description_missing' => 'Sans description',
+        'profile_missing' => 'Sans profil gustatif',
+        'story_unvalidated' => 'Anecdote non validée',
+    ];
+
+    /** « a_corriger » bloque une bonne fiche ; « a_verifier » demande un regard ; « info » est un confort. */
+    public const SEVERITY = [
+        'identity_missing' => 'a_corriger', 'duplicate' => 'a_corriger', 'photo_missing' => 'a_corriger', 'description_missing' => 'a_corriger',
+        'uncertain' => 'a_verifier', 'no_source' => 'a_verifier', 'photo_pending' => 'a_verifier', 'profile_missing' => 'a_verifier', 'story_unvalidated' => 'a_verifier',
+        'photo_opaque' => 'info',
+    ];
+
+    private const FIELD_LABELS = [
+        'name' => 'nom', 'country' => 'pays', 'abv' => 'degré', 'volume_ml' => 'contenance', 'maker' => 'marque ou producteur',
+        'brand' => 'marque', 'producer' => 'producteur', 'distillery' => 'distillerie',
+    ];
+
+    /**
+     * @return array{generated_at: string, bottles: int, with_issues: int, counts: array<string, int>, labels: array<string, string>, severity: array<string, string>, items: list<array<string, mixed>>}
+     */
+    public static function build(): array
+    {
+        $bottles = Bottle::query()->whereNull('archived_at')
+            ->where(fn ($w) => $w->whereNull('draft_source')->orWhere('draft_source', '<>', Bottle::DRAFT_SIMULATION))
+            ->with(['category:id,slug,name', 'media:id,bottle_id,kind,variant,guest_visible,has_alpha,needs_owner_review'])
+            ->withCount(['sources', 'axisValues'])->orderBy('name')->get();
+        $provenance = FieldProvenance::query()->whereIn('bottle_id', $bottles->pluck('id'))->get(['bottle_id', 'field', 'certainty'])->groupBy('bottle_id');
+        $keys = $bottles->groupBy(fn (Bottle $b) => DuplicateFinder::key($b->getAttributes()));
+
+        $counts = array_fill_keys(array_keys(self::LABELS), 0);
+        $items = [];
+        foreach ($bottles as $b) {
+            $issues = self::issues($b, $provenance->get($b->id, collect()), $keys->get(DuplicateFinder::key($b->getAttributes()), collect()));
+            foreach ($issues['issues'] as $i) {
+                $counts[$i['code']]++;
+            }
+            if ($issues['issues']) {
+                $items[] = $issues;
+            }
+        }
+        $rank = ['a_corriger' => 0, 'a_verifier' => 1, 'info' => 2];
+        usort($items, fn ($x, $y) => [$rank[$x['worst']], -count($x['issues']), $x['name']] <=> [$rank[$y['worst']], -count($y['issues']), $y['name']]);
+
+        return [
+            'generated_at' => now()->toIso8601String(),
+            'bottles' => $bottles->count(),
+            'with_issues' => count($items),
+            'counts' => $counts,
+            'labels' => self::LABELS,
+            'severity' => self::SEVERITY,
+            'items' => $items,
+        ];
+    }
+
+    /**
+     * @param  Collection<int, FieldProvenance>  $provenance
+     * @param  Collection<int, Bottle>  $sameKey
+     * @return array<string, mixed>
+     */
+    private static function issues(Bottle $b, Collection $provenance, Collection $sameKey): array
+    {
+        $certainty = $provenance->mapWithKeys(fn (FieldProvenance $p) => [str_contains($p->field, '.') ? substr($p->field, strpos($p->field, '.') + 1) : $p->field => $p->certainty]);
+        $state = ['verified' => [], 'uncertain' => [], 'missing' => []];
+        foreach ([...self::IDENTITY, 'maker'] as $field) {
+            if ($field === 'maker') {
+                $present = array_values(array_filter(self::MAKER, fn ($f) => self::filled($b->getAttribute($f))));
+                if (! $present) {
+                    $state['missing'][] = 'maker';
+
+                    continue;
+                }
+                $c = collect($present)->map(fn ($f) => $certainty->get($f))->first(fn ($c) => in_array($c, ['verified_by_owner', 'sourced'], true));
+                $state[$c ? 'verified' : 'uncertain'][] = 'maker';
+
+                continue;
+            }
+            if (! self::filled($b->getAttribute($field))) {
+                $state['missing'][] = $field;
+
+                continue;
+            }
+            $state[in_array($certainty->get($field), ['verified_by_owner', 'sourced'], true) ? 'verified' : 'uncertain'][] = $field;
+        }
+
+        $issues = [];
+        $add = function (string $code, ?string $detail = null) use (&$issues) {
+            $issues[] = ['code' => $code, 'severity' => self::SEVERITY[$code], 'label' => self::LABELS[$code], 'detail' => $detail];
+        };
+        $names = fn (array $fields) => implode(', ', array_map(fn ($f) => self::FIELD_LABELS[$f] ?? $f, $fields));
+        if ($state['missing']) {
+            $add('identity_missing', $names($state['missing']));
+        }
+        if ($state['uncertain']) {
+            $add('uncertain', $names($state['uncertain']));
+        }
+        if ($b->sources_count === 0) {
+            $add('no_source');
+        }
+        $others = $sameKey->reject(fn (Bottle $o) => $o->id === $b->id);
+        if ($others->isNotEmpty()) {
+            $add('duplicate', 'même référence que '.$others->pluck('name')->take(3)->implode(', '));
+        }
+        $publishable = $b->media->filter(fn (Media $m) => $m->kind === 'harmonized' && $m->guest_visible && ! $m->needs_owner_review);
+        if ($publishable->isEmpty()) {
+            $add('photo_missing');
+        } elseif ($publishable->every(fn (Media $m) => ! $m->has_alpha)) {
+            $add('photo_opaque');
+        }
+        if ($b->media->contains(fn (Media $m) => $m->needs_owner_review)) {
+            $add('photo_pending');
+        }
+        if (! self::filled($b->description)) {
+            $add('description_missing');
+        }
+        if ($b->axis_values_count === 0) {
+            $add('profile_missing');
+        }
+        if (self::filled($b->story_text) && $b->story_validated_at === null) {
+            $add('story_unvalidated');
+        }
+        $worst = collect($issues)->pluck('severity')->sortBy(fn ($s) => ['a_corriger' => 0, 'a_verifier' => 1, 'info' => 2][$s])->first();
+
+        return [
+            'id' => $b->uuid,
+            'name' => $b->name,
+            'category' => $b->category?->name,
+            'published' => $b->published_at !== null,
+            'status' => $b->status,
+            'state' => [
+                'verified' => count($state['verified']),
+                'uncertain' => count($state['uncertain']),
+                'missing' => count($state['missing']),
+            ],
+            'issues' => $issues,
+            'worst' => $worst ?? 'info',
+        ];
+    }
+
+    private static function filled(mixed $v): bool
+    {
+        return $v !== null && (! is_string($v) || trim($v) !== '');
+    }
+}
