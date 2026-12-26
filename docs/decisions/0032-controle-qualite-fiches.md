@@ -1,6 +1,6 @@
 # 0032 — Contrôle qualité des fiches, sans IA (lot 5b)
 
-Date : 26.12.2026. Statut : proposé, en revue ChatGPT.
+Date : 26.12.2026. Statut : proposé, en revue ChatGPT (revue 1/2 traitée : visuels contrôlés par variante).
 
 ## Contexte
 
@@ -17,14 +17,16 @@ Le cahier des charges (§ saisie assistée) demande un audit de toutes les fiche
    | Identité incomplète : nom, pays, degré, contenance, marque ou producteur ou distillerie | À corriger |
    | Doublon probable (même clé que `DuplicateFinder`) | À corriger |
    | Aucun visuel publiable | À corriger |
+   | Visuel de la carte incomplet : miniature ou détail absent, ou fichier introuvable sur le disque | À corriger |
    | Sans description | À corriger |
    | Identité ni vérifiée par Lionel ni sourcée (`field_provenance`) | À vérifier |
    | Aucune source | À vérifier |
    | Visuel en attente de validation | À vérifier |
    | Sans profil gustatif | À vérifier |
    | Anecdote présente mais non validée | À vérifier |
-   | Visuel publiable non détouré | Confort |
+   | Visuel publiable non détouré, variante par variante (miniature, détail) | À vérifier |
 
+   Les visuels sont contrôlés comme la carte les choisit (`PublicBottleResource::photo`) : visuels harmonisés visibles, principal d'abord, miniature et détail. Pour chaque variante utilisée, le contrôle vérifie que le fichier existe sur le disque et qu'il a un canal alpha (revue ChatGPT 1/2). Aucun résultat rassurant n'est donc donné sur une variante absente ou opaque. La carte, elle, n'est pas bloquée.
 4. **Ce qui n'est pas un défaut** : une anecdote **absente** n'est jamais signalée.
 5. **Vérifié, incertain, non renseigné** : chaque fiche affiche le décompte de ses champs d'identité dans ces trois états. Un champ est vérifié s'il est `verified_by_owner` ou `sourced`, incertain s'il est estimé, inconnu ou sans provenance, et non renseigné s'il est vide.
 6. **Accès** :

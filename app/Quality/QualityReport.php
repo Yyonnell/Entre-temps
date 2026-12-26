@@ -7,6 +7,7 @@ use App\Models\FieldProvenance;
 use App\Models\Media;
 use App\Support\DuplicateFinder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Contrôle qualité des fiches (décision 0032) : déterministe, local, gratuit, sans IA ni réseau,
@@ -27,6 +28,7 @@ final class QualityReport
         'no_source' => 'Aucune source',
         'duplicate' => 'Doublon probable',
         'photo_missing' => 'Aucun visuel publiable',
+        'photo_incomplete' => 'Visuel de la carte incomplet',
         'photo_pending' => 'Visuel en attente de validation',
         'photo_opaque' => 'Visuel publiable non détouré',
         'description_missing' => 'Sans description',
@@ -36,9 +38,9 @@ final class QualityReport
 
     /** « a_corriger » bloque une bonne fiche ; « a_verifier » demande un regard ; « info » est un confort. */
     public const SEVERITY = [
-        'identity_missing' => 'a_corriger', 'duplicate' => 'a_corriger', 'photo_missing' => 'a_corriger', 'description_missing' => 'a_corriger',
+        'identity_missing' => 'a_corriger', 'duplicate' => 'a_corriger', 'photo_missing' => 'a_corriger', 'photo_incomplete' => 'a_corriger', 'description_missing' => 'a_corriger',
         'uncertain' => 'a_verifier', 'no_source' => 'a_verifier', 'photo_pending' => 'a_verifier', 'profile_missing' => 'a_verifier', 'story_unvalidated' => 'a_verifier',
-        'photo_opaque' => 'info',
+        'photo_opaque' => 'a_verifier',
     ];
 
     private const FIELD_LABELS = [
@@ -53,7 +55,7 @@ final class QualityReport
     {
         $bottles = Bottle::query()->whereNull('archived_at')
             ->where(fn ($w) => $w->whereNull('draft_source')->orWhere('draft_source', '<>', Bottle::DRAFT_SIMULATION))
-            ->with(['category:id,slug,name', 'media:id,bottle_id,kind,variant,guest_visible,has_alpha,needs_owner_review'])
+            ->with(['category:id,slug,name', 'media:id,bottle_id,kind,variant,path,guest_visible,has_alpha,is_primary,needs_owner_review'])
             ->withCount(['sources', 'axisValues'])->orderBy('name')->get();
         $provenance = FieldProvenance::query()->whereIn('bottle_id', $bottles->pluck('id'))->get(['bottle_id', 'field', 'certainty'])->groupBy('bottle_id');
         $keys = $bottles->groupBy(fn (Bottle $b) => DuplicateFinder::key($b->getAttributes()));
@@ -131,11 +133,28 @@ final class QualityReport
         if ($others->isNotEmpty()) {
             $add('duplicate', 'même référence que '.$others->pluck('name')->take(3)->implode(', '));
         }
-        $publishable = $b->media->filter(fn (Media $m) => $m->kind === 'harmonized' && $m->guest_visible && ! $m->needs_owner_review);
-        if ($publishable->isEmpty()) {
+        // Mêmes variantes que la carte (PublicBottleResource::photo) : miniature et détail visibles, principale d'abord.
+        $visible = $b->media->filter(fn (Media $m) => $m->kind === 'harmonized' && $m->guest_visible)->sortByDesc(fn (Media $m) => $m->is_primary ? 1 : 0);
+        $used = array_filter(['miniature' => $visible->firstWhere('variant', 'thumb'), 'détail' => $visible->firstWhere('variant', 'detail')]);
+        if ($used === []) {
             $add('photo_missing');
-        } elseif ($publishable->every(fn (Media $m) => ! $m->has_alpha)) {
-            $add('photo_opaque');
+        } else {
+            $disk = Storage::disk('local');
+            $problems = [];
+            foreach (['miniature', 'détail'] as $variant) {
+                if (! isset($used[$variant])) {
+                    $problems[] = $variant.' absente';
+                } elseif (! $disk->exists($used[$variant]->path)) {
+                    $problems[] = $variant.' : fichier introuvable';
+                }
+            }
+            if ($problems) {
+                $add('photo_incomplete', implode(', ', $problems));
+            }
+            $opaque = array_keys(array_filter($used, fn (Media $m) => ! $m->has_alpha));
+            if ($opaque) {
+                $add('photo_opaque', implode(', ', $opaque));
+            }
         }
         if ($b->media->contains(fn (Media $m) => $m->needs_owner_review)) {
             $add('photo_pending');

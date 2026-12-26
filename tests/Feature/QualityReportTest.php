@@ -9,6 +9,7 @@ use App\Models\Source;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -100,6 +101,45 @@ class QualityReportTest extends TestCase
         $this->assertNotContains('story_unvalidated', $codes);
         if ($item) {
             $this->assertSame(['verified' => 5, 'uncertain' => 0, 'missing' => 0], $item['state']);
+        }
+    }
+
+    public function test_visuals_are_checked_like_the_card_variant_by_variant_and_on_disk(): void
+    {
+        Storage::fake('local');
+        $base = Bottle::query()->whereNull('archived_at')->orderBy('id')->firstOrFail();
+        $media = function (Bottle $b, string $variant, bool $alpha, bool $onDisk = true) {
+            $path = 'media/'.Str::uuid7().'.webp';
+            if ($onDisk) {
+                Storage::disk('local')->put($path, 'x');
+            }
+            Media::query()->create([
+                'uuid' => (string) Str::uuid7(), 'bottle_id' => $b->id, 'kind' => 'harmonized', 'variant' => $variant, 'path' => $path, 'mime' => 'image/webp',
+                'sha256' => str_repeat('b', 64), 'guest_visible' => true, 'has_alpha' => $alpha, 'is_primary' => true,
+            ]);
+        };
+        $mixed = $this->copy($base, ['name' => 'Miniature détourée, détail opaque']);
+        $media($mixed, 'thumb', true);
+        $media($mixed, 'detail', false);
+        $lost = $this->copy($base, ['name' => 'Détail absent du disque']);
+        $media($lost, 'thumb', true);
+        $media($lost, 'detail', true, false);
+        $half = $this->copy($base, ['name' => 'Miniature seule']);
+        $media($half, 'thumb', true);
+        $complete = $this->copy($base, ['name' => 'Visuel complet']);
+        $media($complete, 'thumb', true);
+        $media($complete, 'detail', true);
+
+        $r = $this->report();
+        $issue = fn (Bottle $b, string $code) => collect($this->item($r, $b)['issues'] ?? [])->firstWhere('code', $code);
+        $this->assertSame('détail', $issue($mixed, 'photo_opaque')['detail']);
+        $this->assertSame('a_verifier', $issue($mixed, 'photo_opaque')['severity']);
+        $this->assertNull($issue($mixed, 'photo_incomplete'));
+        $this->assertSame('détail : fichier introuvable', $issue($lost, 'photo_incomplete')['detail']);
+        $this->assertSame('a_corriger', $issue($lost, 'photo_incomplete')['severity']);
+        $this->assertSame('détail absente', $issue($half, 'photo_incomplete')['detail']);
+        foreach (['photo_missing', 'photo_incomplete', 'photo_opaque'] as $code) {
+            $this->assertNull($issue($complete, $code));
         }
     }
 
