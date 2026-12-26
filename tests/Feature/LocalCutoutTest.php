@@ -91,7 +91,7 @@ class LocalCutoutTest extends TestCase
             'masque' => $mask instanceof UploadedFile ? $mask : $this->file($mask),
             'original' => $original->uuid,
             'photo_sha256' => hash_file('sha256', Storage::disk('local')->path($original->path)),
-            'model' => 'silueta',
+            'model' => 'u2netp',
         ], ['Accept' => 'application/json']);
     }
 
@@ -115,7 +115,7 @@ class LocalCutoutTest extends TestCase
         $pending = LocalCutout::pending($bottle)->get();
         $this->assertCount(3, $pending);
         $this->assertTrue($pending->every(fn (Media $m) => ! $m->guest_visible && ! $m->is_primary && $m->has_alpha));
-        $this->assertSame(['source' => $source, 'model' => 'silueta'], collect($r->json('bottle.photos'))->firstWhere('variant', 'master')['cutout'] ?? collect($r->json('bottle.photos'))->whereNotNull('cutout')->first()['cutout']);
+        $this->assertSame(['source' => $source, 'model' => 'u2netp'], collect($r->json('bottle.photos'))->firstWhere('variant', 'master')['cutout'] ?? collect($r->json('bottle.photos'))->whereNotNull('cutout')->first()['cutout']);
         Http::assertNothingSent();
 
         // Fidélité : la partie opaque garde la couleur de la photo (à la compression WebP près).
@@ -158,7 +158,7 @@ class LocalCutoutTest extends TestCase
         $other = Bottle::query()->whereNull('archived_at')->where('id', '<>', $bottle->id)->orderBy('id')->firstOrFail();
         $this->admin()->post("/gestion/api/collection/bottles/{$other->uuid}/detourage", [
             'masque' => $this->file($this->mask()), 'original' => $original->uuid,
-            'photo_sha256' => hash_file('sha256', Storage::disk('local')->path($original->path)), 'model' => 'silueta',
+            'photo_sha256' => hash_file('sha256', Storage::disk('local')->path($original->path)), 'model' => 'u2netp',
         ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('photo_sha256'); // original d'une autre fiche
         $this->assertSame(0, LocalCutout::pending($bottle)->count());
 

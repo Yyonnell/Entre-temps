@@ -23,7 +23,7 @@ final class LocalCutout
     public const ENGINE = 'detourage_local';
 
     /** Modèles acceptés (fichiers servis par l'application elle-même, jamais par un service tiers). */
-    public const MODELS = ['silueta'];
+    public const MODELS = ['u2netp'];
 
     /** Visuels détourés localement encore en attente pour cette fiche. */
     public static function pending(Bottle $bottle): Builder
