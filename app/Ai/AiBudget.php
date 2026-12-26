@@ -17,7 +17,7 @@ final class AiBudget
     }
 
     /** Raison du refus, ou null si l'envoi est permis. */
-    public static function refusal(AiProvider $provider, float $bound): ?string
+    public static function refusal(AiProvider $provider, float $bound, string $usage = AiUsage::ENRICHMENT): ?string
     {
         if (! $provider->billable()) {
             return null;
@@ -29,11 +29,16 @@ final class AiBudget
         if (self::monthSpent() + $bound > $s['monthly_cap_chf']) {
             return sprintf('Plafond mensuel atteint (%.2f CHF) : aucun envoi facturable.', $s['monthly_cap_chf']);
         }
+        // Plafond propre à l'usage (lot 6f), en plus du plafond global.
+        $cap = $s[AiUsage::settingKey($usage)] ?? null;
+        if ($cap !== null && AiLedger::monthCommitted($usage) + $bound > $cap) {
+            return sprintf('Plafond « %s » atteint (%.2f CHF) : aucun envoi facturable pour cet usage.', AiUsage::LABELS[$usage] ?? $usage, $cap);
+        }
 
         return null;
     }
 
-    /** @return array{month_spent_chf: float, month_estimated_chf: float, monthly_cap_chf: float, alert: bool, jobs_today: int, daily_jobs: int} */
+    /** @return array{month_spent_chf: float, month_estimated_chf: float, monthly_cap_chf: float, alert: bool, jobs_today: int, daily_jobs: int, usages: list<array{key: string, label: string, cap_chf: ?float, spent_chf: float}>} */
     public static function summary(): array
     {
         $s = AiSettings::all();
@@ -47,6 +52,10 @@ final class AiBudget
             'alert' => $s['monthly_cap_chf'] > 0 && $spent >= $s['monthly_cap_chf'] * $s['alert_percent'] / 100,
             'jobs_today' => self::jobsToday(),
             'daily_jobs' => $s['daily_jobs'],
+            'usages' => array_map(fn (string $key) => [
+                'key' => $key, 'label' => AiUsage::LABELS[$key],
+                'cap_chf' => $s[AiUsage::settingKey($key)], 'spent_chf' => round(AiLedger::monthCommitted($key), 2),
+            ], array_keys(AiUsage::LABELS)),
         ];
     }
 

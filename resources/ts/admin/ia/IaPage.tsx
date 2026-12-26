@@ -12,7 +12,13 @@ interface Settings {
   daily_jobs: number;
   batch_size: number;
   max_attempts: number;
+  cap_enrichissement_chf: number | null;
+  cap_sommelier_chf: number | null;
+  cap_invites_chf: number | null;
 }
+
+type UsageCapKey = 'cap_enrichissement_chf' | 'cap_sommelier_chf' | 'cap_invites_chf';
+const usageCapKey = (usage: string) => `cap_${usage}_chf` as UsageCapKey;
 
 interface Proposal {
   field: string;
@@ -49,7 +55,16 @@ interface State {
   settings: Settings;
   provider: { name: string; billable: boolean; unavailable: string | null };
   providers: ProviderInfo[];
-  usage: { month_spent_chf: number; month_estimated_chf: number; monthly_cap_chf: number; alert: boolean; jobs_today: number; daily_jobs: number };
+  usage: {
+    month_spent_chf: number;
+    month_estimated_chf: number;
+    monthly_cap_chf: number;
+    alert: boolean;
+    jobs_today: number;
+    daily_jobs: number;
+    usages: { key: string; label: string; cap_chf: number | null; spent_chf: number }[];
+  };
+  payload: { sent: string[]; photo: string; never: string[] };
   tokens: { id: number; name: string; last_used_at: string | null; created_at: string }[];
   jobs: Job[];
 }
@@ -188,12 +203,38 @@ export function IaPage() {
           plafond {chf(state.usage.monthly_cap_chf)} · demandes envoyées aujourd’hui {state.usage.jobs_today} / {state.usage.daily_jobs}
         </p>
         {state.usage.alert && <p role="alert">Seuil d’alerte atteint : aucun envoi facturable au-delà du plafond.</p>}
+        <ul data-testid="ia-usages">
+          {state.usage.usages.map((u) => (
+            <li key={u.key}>
+              {u.label} : {chf(u.spent_chf)} · {u.cap_chf === null ? 'pas de plafond propre (plafond global)' : `plafond ${chf(u.cap_chf)}`}
+            </li>
+          ))}
+        </ul>
         <p>
           Moteur actuel : {state.providers.find((p) => p.name === state.settings.provider)?.label ?? state.settings.provider}
           {state.provider.billable ? ' — facturable' : ' — non facturable'}.
         </p>
         {state.provider.unavailable && <p role="alert">{state.provider.unavailable}</p>}
       </div>
+
+      <details className="plus-block plus-fold" data-testid="ia-donnees">
+        <summary>
+          <h2>Ce qui est envoyé au moteur</h2>
+        </summary>
+        <p className="muted">Pour chaque demande, et seulement lorsque vous l’envoyez :</p>
+        <ul>
+          {state.payload.sent.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+        </ul>
+        <p className="muted">{state.payload.photo}</p>
+        <h3>Jamais envoyé</h3>
+        <ul>
+          {state.payload.never.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+        </ul>
+      </details>
 
       <form className="plus-block" onSubmit={save}>
         <h2>Réglages</h2>
@@ -224,6 +265,26 @@ export function IaPage() {
         </ul>
         {num('monthly_cap_chf', 'Plafond mensuel facturable (CHF)', '0.5', 'Arrêt avant tout envoi qui le dépasserait. 0 = aucune dépense possible.')}
         {num('job_cap_chf', 'Plafond par demande (CHF)', '0.05')}
+        <fieldset className="ia-usage-caps">
+          <legend>Plafonds mensuels par usage (facultatifs)</legend>
+          <small>Vide : seul le plafond global s’applique. Le plafond global reste toujours vérifié : un plafond par usage ne peut que restreindre davantage.</small>
+          {state.usage.usages.map((u) => {
+            const key = usageCapKey(u.key);
+            return (
+              <label key={u.key} className="field">
+                <span>{u.label} (CHF)</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  placeholder="Plafond global"
+                  value={form[key] === null ? '' : String(form[key])}
+                  onChange={(e) => setForm({ ...form, [key]: e.target.value === '' ? null : Number(e.target.value) })}
+                />
+              </label>
+            );
+          })}
+        </fieldset>
         {num('alert_percent', 'Alerte à (% du plafond)')}
         {num('daily_jobs', 'Demandes envoyées au plus par jour')}
         {num('batch_size', 'Bouteilles par envoi groupé')}
