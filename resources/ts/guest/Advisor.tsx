@@ -74,7 +74,8 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
       ? use.profile
       : null;
   const deferred = useDeferredValue(prefs);
-  const synonyms = useMemo(() => buildSynonyms(catalog.synonyms), [catalog.synonyms]);
+  // Les associations aromatiques élargissent les suggestions, pas la recherche de la carte (lot 6d).
+  const synonyms = useMemo(() => buildSynonyms([...catalog.synonyms, ...(catalog.associations ?? [])]), [catalog.synonyms, catalog.associations]);
   const familyLabels = useMemo(() => Object.fromEntries(catalog.families.map((f) => [f.key, f.label])), [catalog.families]);
   const result = useMemo(
     () => recommend(catalog.bottles, deferred, catalog.axes, synonyms, familyLabels, active),

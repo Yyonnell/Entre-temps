@@ -133,6 +133,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::put('tags/{tag}', [ReferenceController::class, 'updateTag']);
             Route::delete('tags/{tag}', [ReferenceController::class, 'destroyTag']);
             Route::post('tags/{tag}/synonyms', [ReferenceController::class, 'storeSynonym']);
+            Route::put('synonyms/{synonym}', [ReferenceController::class, 'updateSynonym']);
             Route::delete('synonyms/{synonym}', [ReferenceController::class, 'destroySynonym']);
         });
 
