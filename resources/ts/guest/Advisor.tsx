@@ -5,11 +5,19 @@ import { photoLoaded } from './photo';
 import { buildAssociations, buildSynonyms } from './search';
 import type { Catalog } from './types';
 
+export type AdvisorGate = 'checking' | 'ok' | 'failed';
+
 interface Props {
   catalog: Catalog;
   prefs: AdvisorPrefs;
   onChange: (prefs: AdvisorPrefs) => void;
   onOpen: (id: string, ids: string[]) => void;
+  /**
+   * Vérification de la pause (dégustation à l'aveugle en cours) : aucune suggestion tant qu'elle n'a pas abouti ;
+   * en cas d'échec, suggestions indisponibles et « Réessayer » (revues ChatGPT des PR 59 et 60).
+   */
+  gate?: AdvisorGate;
+  onRetryGate?: () => void;
   /** Mon carnet activé sur cette carte : propose, à la demande, de tenir compte du profil gustatif. */
   notebook?: {
     identityRef: string | null;
@@ -96,7 +104,7 @@ function AdviceList({ list, ids, onOpen }: { list: Advice[]; ids: string[]; onOp
 }
 
 /** « Me conseiller » : classement local instantané, actualisé à chaque changement (CDC §3.3). */
-export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
+export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok', onRetryGate }: Props) {
   const [use, setUse] = useState<ProfileUse>({ status: 'off' });
   // Profil appliqué seulement s'il appartient à l'invité connecté maintenant et que rien n'a changé depuis
   // sa lecture (sortie puis retour, autre onglet, désactivation ou correction) : sinon conseils sans profil.
@@ -327,7 +335,20 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
           </p>
         </form>
 
-        <section className="advisor-results" aria-live="polite" aria-label="Suggestions">
+        <section className="advisor-results" aria-live="polite" aria-label="Suggestions" aria-busy={gate === 'checking'}>
+          {gate === 'checking' ? (
+            <p className="muted" data-testid="conseil-verification">
+              Un instant…
+            </p>
+          ) : gate === 'failed' ? (
+            <div className="notice" role="status" data-testid="conseil-indisponible">
+              <p>Je n’arrive pas à vérifier la carte pour l’instant : mes suggestions reviennent dès que la connexion le permet.</p>
+              <button type="button" className="btn" onClick={onRetryGate}>
+                Réessayer
+              </button>
+            </div>
+          ) : (
+            <>
           {result.ignoredWords.length > 0 && (
             <p className="muted" role="note">
               Non pris en compte : {result.ignoredWords.map((w) => `« ${w} »`).join(', ')} (aucune bouteille de la carte n’y correspond).
@@ -367,6 +388,8 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
               <p className="muted">À un niveau près sur tes préférences d’arômes.</p>
               <AdviceList list={result.nearby} ids={result.nearby.map((r) => r.bottle.id)} onOpen={onOpen} />
             </section>
+          )}
+            </>
           )}
         </section>
       </div>

@@ -105,7 +105,15 @@ class TastingParticipationTest extends TestCase
         $this->as($ana)->getJson('/api/card/bottles')->assertOk()->assertJsonPath('suggestion_exclusions', [])->assertJsonPath('advisor_paused', true);
         config(['entretemps.guest.notebook' => false]);
         $this->getJson('/api/card/bottles')->assertOk()->assertJsonPath('advisor_paused', false);
+        $this->getJson('/api/card/conseil')->assertOk()->assertExactJson(['advisor_paused' => false, 'suggestion_exclusions' => []]);
         config(['entretemps.guest.notebook' => true]);
+        // État léger revérifié par « Me conseiller » : la pause seule, sans aucune donnée de bouteille.
+        $this->getJson('/api/card/conseil')->assertOk()->assertExactJson(['advisor_paused' => true, 'suggestion_exclusions' => []]);
+    }
+
+    public function test_the_advisor_state_requires_the_card_session(): void
+    {
+        $this->getJson('/api/card/conseil')->assertUnauthorized();
     }
 
     public function test_ratings_are_private_until_the_end_then_shown_as_group_results(): void

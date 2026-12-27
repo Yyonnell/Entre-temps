@@ -124,3 +124,73 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   // Fin de la dégustation : les autres tests retrouvent « Me conseiller ».
   artisan('tinker', `--execute=App\\Models\\TastingEvent::where('title', '${title}')->update(['status' => 'terminee']);`);
 });
+
+test('« Me conseiller » se met en pause dès qu’une dégustation à l’aveugle démarre, carte déjà ouverte', async ({ page }, testInfo) => {
+  const title = `Démarrage ${testInfo.project.name} ${Date.now() % 100000}`;
+  await page.goto(path(artisan('card:link', `E2E démarrage ${testInfo.project.name}`)));
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(page.getByTestId('conseil-en-pause')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /conseiller/i })).toBeVisible();
+
+  // Lionel démarre la dégustation après l'ouverture de la carte, sans rechargement côté invité.
+  artisan(
+    'tinker',
+    `--execute=$e = App\\Models\\TastingEvent::create(['uuid' => (string) Illuminate\\Support\\Str::uuid(), 'title' => '${title}', 'mode' => 'aveugle', 'status' => 'en_cours']);` +
+      ` $b = App\\Models\\Bottle::where('name', 'Kumo Harmony')->first(); $e->items()->create(['bottle_id' => $b->id, 'bottle_name' => $b->name, 'position' => 1]);`,
+  );
+  await page.getByRole('button', { name: 'La carte' }).click();
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(page.getByTestId('conseil-en-pause')).toBeVisible();
+
+  // Fin de la dégustation : retour des suggestions à l'ouverture suivante.
+  artisan('tinker', `--execute=App\\Models\\TastingEvent::where('title', '${title}')->update(['status' => 'terminee']);`);
+  await page.getByRole('button', { name: 'La carte' }).click();
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(page.getByTestId('conseil-en-pause')).toHaveCount(0);
+  await expect(page.locator('.advisor-results')).toBeVisible();
+});
+
+test('« Me conseiller » : vérification de la pause en échec, aucune suggestion puis reprise au réessai', async ({ page }, testInfo) => {
+  await page.goto(path(artisan('card:link', `E2E échec ${testInfo.project.name}`)));
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+  // Panne à l'entrée : les suggestions restent indisponibles, sans attendre le rafraîchissement du catalogue.
+  await page.route('**/api/card/conseil', (route) => route.fulfill({ status: 503, body: '{}' }));
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(page.getByTestId('conseil-indisponible')).toBeVisible();
+  await expect(page.locator('.advisor-item')).toHaveCount(0);
+  // Retour du service : « Réessayer » rétablit les suggestions.
+  await page.unroute('**/api/card/conseil');
+  await page.getByTestId('conseil-indisponible').getByRole('button', { name: 'Réessayer' }).click();
+  await expect(page.getByTestId('conseil-indisponible')).toHaveCount(0);
+  await expect(page.locator('.advisor-item').first()).toBeVisible();
+});
+
+test('« Me conseiller » : un catalogue ancien arrivé après la vérification ne lève pas la pause', async ({ page }, testInfo) => {
+  const title = `Inversion ${testInfo.project.name} ${Date.now() % 100000}`;
+  await page.goto(path(artisan('card:link', `E2E inversion ${testInfo.project.name}`)));
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+  // Catalogue « d'avant » (sans pause), renvoyé avec retard à la prochaine revalidation complète.
+  const stale = await page.evaluate(() => fetch('/api/card/bottles', { headers: { Accept: 'application/json' } }).then((r) => r.text()));
+  expect(JSON.parse(stale).advisor_paused).toBe(false);
+  await page.route('**/api/card/bottles', async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: stale });
+  });
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(page.locator('.advisor-item').first()).toBeVisible();
+
+  artisan(
+    'tinker',
+    `--execute=$e = App\\Models\\TastingEvent::create(['uuid' => (string) Illuminate\\Support\\Str::uuid(), 'title' => '${title}', 'mode' => 'aveugle', 'status' => 'en_cours']);` +
+      ` $b = App\\Models\\Bottle::where('name', 'Kumo Harmony')->first(); $e->items()->create(['bottle_id' => $b->id, 'bottle_name' => $b->name, 'position' => 1]);`,
+  );
+  // Retour au premier plan : catalogue complet (retardé, ancien) et vérification légère (récente) se chevauchent.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('conseil-en-pause')).toBeVisible();
+  await page.waitForTimeout(2500);
+  await expect(page.getByTestId('conseil-en-pause')).toBeVisible();
+  await expect(page.locator('.advisor-item')).toHaveCount(0);
+
+  await page.unroute('**/api/card/bottles');
+  artisan('tinker', `--execute=App\\Models\\TastingEvent::where('title', '${title}')->update(['status' => 'terminee']);`);
+});

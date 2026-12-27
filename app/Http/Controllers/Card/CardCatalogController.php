@@ -59,6 +59,19 @@ class CardCatalogController extends Controller
         ]);
     }
 
+    /**
+     * État léger de « Me conseiller » (revue ChatGPT après fusion de la PR 59) : revalidé à l'ouverture de
+     * l'onglet et pendant son affichage, pour qu'une dégustation démarrée après l'ouverture de la carte suspende
+     * aussitôt les suggestions. Aucune donnée de bouteille, seulement la pause et les exclusions.
+     */
+    public function advisorState(): JsonResponse
+    {
+        return response()->json([
+            'advisor_paused' => self::advisorPaused(),
+            'suggestion_exclusions' => self::suggestionExclusions(),
+        ]);
+    }
+
     public static function advisorPaused(): bool
     {
         if (! config('entretemps.guest.notebook')) {
