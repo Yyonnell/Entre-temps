@@ -49,6 +49,14 @@ class AddHost extends Command
             return self::FAILURE;
         }
 
+        // Revue ChatGPT de la PR 65 : le compte principal est réservé. Tant que l'hôte principal n'est relié à
+        // aucun compte (après une restauration), aucune liaison n'est faite : elle pourrait viser ce compte-là.
+        $owner = Host::owner();
+        if ($owner->user_id === null) {
+            $this->error('Hôte principal non relié : connectez-vous d\'abord avec le compte principal, puis relancez la commande.');
+
+            return self::FAILURE;
+        }
         $existing = User::query()->where('email', $email)->first();
         if ($existing && Host::query()->where('user_id', $existing->id)->exists()) {
             $this->error('Ce compte est déjà relié à un hôte.');

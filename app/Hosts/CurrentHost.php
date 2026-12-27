@@ -15,6 +15,8 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  * - Propriétaire historique sans compte relié (après une restauration, ou avant toute connexion) : il est
  *   rattaché au PLUS ANCIEN compte, seulement si celui-ci n'a pas déjà son propre hôte.
  * - Autre compte sans hôte : refus (un second hôte n'existe que par la commande admin:add-host).
+ * - Second hôte tant que HOSTS_SECOND_ENABLED est faux : refus (activation = décision distincte).
+ * Vérifié pour TOUTE requête de gestion par RequireConfirmedTwoFactor, et pour les médias privés.
  * - Hors requête authentifiée (console, import en ligne de commande) : propriétaire historique.
  */
 class CurrentHost
@@ -34,19 +36,40 @@ class CurrentHost
         if (! $user instanceof User) {
             return Host::owner();
         }
+
         // Mémorisé pour le seul compte qui l'a résolu (jamais réutilisé pour un autre compte).
+        return $this->resolveFor($user);
+    }
+
+    /** Le compte peut-il agir en gestion ? (rattache le propriétaire historique au plus ancien compte.) */
+    public static function allows(User $user): bool
+    {
+        try {
+            return app(self::class)->resolveFor($user) instanceof Host;
+        } catch (HttpException) {
+            return false;
+        }
+    }
+
+    private function resolveFor(User $user): Host
+    {
         if ($this->host && $this->userId === $user->id) {
             return $this->host;
         }
+        $host = self::forUser($user);
         $this->userId = $user->id;
 
-        return $this->host = self::forUser($user);
+        return $this->host = $host;
     }
 
     public static function forUser(User $user): Host
     {
         $linked = Host::query()->where('user_id', $user->id)->first();
         if ($linked) {
+            if (! $linked->is_owner && ! config('entretemps.hosts.second_enabled')) {
+                throw new HttpException(403, 'Second hôte pas encore activé.');
+            }
+
             return $linked;
         }
         $owner = Host::owner();

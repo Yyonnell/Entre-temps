@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Hosts\CurrentHost;
 use App\Models\Media;
+use App\Models\User;
 use App\Services\CardAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -21,7 +23,8 @@ class MediaController extends Controller
     public function show(Request $request, Media $media): Response
     {
         $user = $request->user();
-        $isAdmin = $user !== null && $user->hasConfirmedTwoFactor();
+        // Lot 8b : seul un compte d'hôte actif voit les images privées ; sinon, règles de la carte.
+        $isAdmin = $user instanceof User && $user->hasConfirmedTwoFactor() && CurrentHost::allows($user);
 
         if (! $isAdmin) {
             $session = $this->access->resolveSession($request->cookie(config('entretemps.card_cookie')));
