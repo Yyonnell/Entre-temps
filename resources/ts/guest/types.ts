@@ -94,4 +94,6 @@ export interface Catalog {
   suggestion_exclusions?: string[];
   /** Dégustation à l'aveugle en cours : « Me conseiller » est suspendu (lot 6e-2). */
   advisor_paused?: boolean;
+  /** Lot 9D : « Demander au sommelier » activé. */
+  ai_advisor?: boolean;
 }

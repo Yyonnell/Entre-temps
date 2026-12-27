@@ -105,10 +105,14 @@ class TastingParticipationTest extends TestCase
         $this->as($ana)->getJson('/api/card/bottles')->assertOk()->assertJsonPath('suggestion_exclusions', [])->assertJsonPath('advisor_paused', true);
         config(['entretemps.guest.notebook' => false]);
         $this->getJson('/api/card/bottles')->assertOk()->assertJsonPath('advisor_paused', false);
-        $this->getJson('/api/card/conseil')->assertOk()->assertExactJson(['advisor_paused' => false, 'suggestion_exclusions' => []]);
+        $this->getJson('/api/card/conseil')->assertOk()->assertExactJson(['advisor_paused' => false, 'suggestion_exclusions' => [], 'ai_advisor' => false]);
         config(['entretemps.guest.notebook' => true]);
         // État léger revérifié par « Me conseiller » : la pause seule, sans aucune donnée de bouteille.
-        $this->getJson('/api/card/conseil')->assertOk()->assertExactJson(['advisor_paused' => true, 'suggestion_exclusions' => []]);
+        $this->getJson('/api/card/conseil')->assertOk()->assertExactJson(['advisor_paused' => true, 'suggestion_exclusions' => [], 'ai_advisor' => false]);
+        // Lot 9D : « Demander au sommelier » est suspendu de même, sans rien dévoiler de la sélection.
+        config(['entretemps.guest_ai.enabled' => true]);
+        $r = $this->postJson('/api/card/conseil/sommelier', ['text' => 'un whisky japonais'])->assertStatus(409);
+        $this->assertStringNotContainsString('Kumo', $r->getContent());
     }
 
     public function test_the_advisor_state_requires_the_card_session(): void

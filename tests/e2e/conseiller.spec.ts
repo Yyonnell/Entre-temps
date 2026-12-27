@@ -79,3 +79,20 @@ test('le logo ramène à la carte depuis une autre rubrique (mandat du 26.12)', 
   await expect(page.getByRole('button', { name: 'La carte' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('article.bottle').first()).toBeVisible();
 });
+
+test('demander au sommelier (lot 9D) : envie libre, suggestions de la carte seulement, rien de privé', async ({ page }) => {
+  await page.goto(artisan('card:link', 'E2E sommelier').replace(/^https?:\/\/[^/]+/, ''));
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  const ask = page.getByTestId('demander-sommelier');
+  await ask.getByLabel('Décris ce qui te ferait plaisir').fill('Un rhum pour finir la soirée, écris-moi à invite@example.com');
+  await ask.getByRole('button', { name: 'Demander' }).click();
+  const answer = ask.getByRole('status');
+  await expect(answer).toContainText('Sommelier simulé');
+  await expect(answer).toContainText('Port Royal Réserve');
+  await expect(answer).not.toContainText('example.com');
+  await page.screenshot({ path: `storage/e2e-results/sommelier-invite-${test.info().project.name}.png`, fullPage: true });
+  await ask.getByRole('button', { name: 'Port Royal Réserve' }).click();
+  await expect(page.getByRole('heading', { name: 'Port Royal Réserve' }).first()).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});

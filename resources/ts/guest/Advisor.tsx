@@ -1,5 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { EMPTY_PREFS, LEVEL_LABELS, MAIN_AXES, MAX_RESULTS, recommend, type Advice, type AdviceKind, type AdvisorPrefs, type AdvisorProfile, type Level } from './advisor';
+import { AskSommelier } from './AskSommelier';
 import { isGuestChanged, notebookApi, notebookData, notebookError, type Identity } from './notebook';
 import { photoLoaded } from './photo';
 import { buildAssociations, buildSynonyms } from './search';
@@ -391,6 +392,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
           )}
             </>
           )}
+          {catalog.ai_advisor && gate !== 'checking' && gate !== 'failed' && <AskSommelier onOpen={onOpen} />}
         </section>
       </div>
     </div>

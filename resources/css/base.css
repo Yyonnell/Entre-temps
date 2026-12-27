@@ -812,3 +812,8 @@ button.stats-tile:hover { border-color: var(--gold); }
 /* Lecture du sommelier (lot 9C). */
 .sommelier-reading { display: grid; gap: 8px; margin-top: 12px; }
 .sommelier-reading pre { max-height: 320px; overflow: auto; font-size: 12px; white-space: pre-wrap; background: var(--surface); padding: 8px; border-radius: 8px; }
+/* Demander au sommelier (lot 9D). */
+.advisor-ask { margin-top: 28px; display: grid; gap: 10px; }
+.advisor-ask form { display: grid; gap: 8px; }
+.advisor-ask textarea { width: 100%; }
+.advisor-ask form .btn { justify-self: start; }

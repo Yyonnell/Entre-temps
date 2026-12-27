@@ -45,6 +45,8 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
     Route::middleware('card')->group(function () {
         Route::get('bottles', [CardCatalogController::class, 'index']);
         Route::get('conseil', [CardCatalogController::class, 'advisorState']);
+        // Lot 9D : « Demander au sommelier » (désactivé par défaut, moteur simulé), quotas en plus de cette limite.
+        Route::post('conseil/sommelier', [CardCatalogController::class, 'askSommelier'])->middleware('throttle:6,1,conseil-sommelier');
     });
 
     // Mon carnet : identité invitée (lot 3b, décision 0020), distincte de l'accès à la carte.

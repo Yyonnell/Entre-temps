@@ -28,6 +28,14 @@ return [
         'cookie' => 'et_carnet',
     ],
 
+    // Lot 9D (décision 0051) : « Demander au sommelier » côté invités. Désactivé par défaut ; moteur simulé tant que
+    // l'IA réelle n'est pas activée. Quotas anti-abus par session de carte et pour toute la carte, par jour.
+    'guest_ai' => [
+        'enabled' => (bool) env('GUEST_AI_ADVISOR', false),
+        'per_session_per_day' => max(1, (int) env('GUEST_AI_PER_SESSION_PER_DAY', 10)),
+        'per_day' => max(1, (int) env('GUEST_AI_PER_DAY', 100)),
+    ],
+
     // Import groupé ETIF (lot 1c) : plafonds de l'archive et durée d'annulation (décision de Lionel : 90 jours).
     'import_max_files' => (int) env('IMPORT_MAX_FILES', 2000),
     'import_max_bytes' => (int) env('IMPORT_MAX_BYTES', 600 * 1024 * 1024),
