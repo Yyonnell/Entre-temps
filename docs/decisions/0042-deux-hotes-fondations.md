@@ -14,7 +14,7 @@ Date : 27.12.2026. Statut : proposé (revue ChatGPT), principe accepté par Lion
 - Sauvegarde : `hosts` et `host_bottle_notes` exportés ; les liens vers les comptes sont neutralisés à l'export et à l'import (une archive qui en porterait est refusée au contrôle final). Après restauration, l'hôte principal se rattache au compte le plus ancien à sa première connexion ; `admin:add-host` refuse toute liaison tant que l'hôte principal n'est pas rattaché, puis relie le second.
 - `owner_ratings.host_id` et `host_bottle_notes.host_id` : suppression d'un hôte refusée (`restrict`), jamais de bascule de ses évaluations vers l'historique principal.
 
-## Points à arbitrer
+## Arbitrages de Lionel (27.12)
 
-- Droits du second hôte au-delà de ses données (paramètres, sauvegardes, restauration, IA, comptes invités) : identiques pour l'instant, à confirmer par Lionel avant activation.
-- Export CSV : évaluations de l'hôte principal seulement.
+- Le second hôte a les mêmes droits de gestion que l'hôte principal (paramètres, sauvegardes, restauration, IA, comptes invités).
+- L'export CSV porte aussi la dernière évaluation, le favori et l'intention de racheter du second hôte (colonnes ajoutées en fin de ligne, lot 8b-2) ; ses notes libres restent dans l'export chiffré complet.

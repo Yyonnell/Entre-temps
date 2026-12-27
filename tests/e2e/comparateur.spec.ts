@@ -184,7 +184,7 @@ test('collection : la comparaison survit à la fiche et toutes les références 
   await page.getByRole('dialog').getByRole('searchbox').fill('port royal');
   await page.getByRole('dialog').getByRole('button', { name: /Port Royal Réserve/ }).click();
   const three = page.getByRole('dialog', { name: /Comparaison · 3 références/ });
-  const note = three.locator('.compare-line').filter({ has: page.getByRole('heading', { name: 'Note de Lionel' }) });
+  const note = three.locator('.compare-line').filter({ has: page.getByRole('heading', { name: 'Note de ton hôte' }) });
   await expect(note.locator('.compare-row > div')).toHaveText([/^\d+\/100$/, /^\d+\/100$/, '93/100']);
 
   // Fiche depuis la comparaison, puis retour sans perte.

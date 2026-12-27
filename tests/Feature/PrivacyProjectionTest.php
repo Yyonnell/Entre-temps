@@ -48,6 +48,7 @@ class PrivacyProjectionTest extends TestCase
         $this->assertFalse(Setting::bool('show_owner_scores'));
         $this->assertFalse(Setting::bool('show_owner_comments'));
         $this->assertStringNotContainsString('"owner"', $this->catalog());
+        $this->assertStringNotContainsString('"hosts"', $this->catalog());
     }
 
     public function test_the_two_settings_are_independent_and_apply_immediately(): void

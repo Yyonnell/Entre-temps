@@ -400,6 +400,10 @@ class ExportRestoreTest extends TestCase
         DB::table('owner_ratings')->insert(['bottle_id' => $bottle->id, 'host_id' => $second, 'rated_on' => '2026-12-20', 'score_100' => 66, 'liked_signals' => '["fruite"]', 'comment' => 'Avis B', 'created_at' => now(), 'updated_at' => now()]);
         DB::table('host_bottle_notes')->insert(['host_id' => $second, 'bottle_id' => $bottle->id, 'favorite' => true, 'repurchase_intent' => 'maybe', 'notes' => 'Note B', 'created_at' => now(), 'updated_at' => now()]);
         $principal = DB::table('owner_ratings')->whereNull('host_id')->count();
+        // Lot 8b-2 : réglages de carte et exclusion d'une évaluation font partie de la sauvegarde.
+        DB::table('hosts')->where('id', $second)->update(['card_comments' => true]);
+        DB::table('owner_ratings')->where('host_id', $second)->update(['hidden_from_card' => true]);
+        DB::table('settings')->updateOrInsert(['key' => 'show_owner_favorites'], ['value' => json_encode(true)]);
 
         $path = $this->export();
         // Une archive modifiée qui porterait un lien de compte n'est jamais reprise : restauration refusée, rien d'écrit.
@@ -423,6 +427,10 @@ class ExportRestoreTest extends TestCase
         $b = $db->table('owner_ratings')->where('host_id', $second)->first();
         $this->assertSame([66, '["fruite"]', 'Avis B'], [(int) $b->score_100, $b->liked_signals, $b->comment]);
         $this->assertSame($principal, $db->table('owner_ratings')->whereNull('host_id')->count());
+        $this->assertSame(1, (int) $db->table('hosts')->where('id', $second)->value('card_comments'));
+        $this->assertSame(0, (int) $db->table('hosts')->where('id', $second)->value('card_scores'));
+        $this->assertSame(1, (int) $b->hidden_from_card);
+        $this->assertNotNull($db->table('settings')->where('key', 'show_owner_favorites')->value('value'));
         $note = $db->table('host_bottle_notes')->where('host_id', $second)->first();
         $this->assertSame([1, 'maybe', 'Note B'], [(int) $note->favorite, $note->repurchase_intent, $note->notes]);
 

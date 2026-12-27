@@ -2,14 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { CardView } from '../../guest/CardView';
 import { Fiche } from '../../guest/Fiche';
 import type { Catalog } from '../../guest/types';
-import { HostsBlock } from '../hotes/HostsBlock';
+import { HostsBlock, MyCardOpinion } from '../hotes/HostsBlock';
 import { navigate } from '../router';
 import { api, explain, type Meta, type SynonymKind } from './api';
-
-const SETTINGS: [string, string, string][] = [
-  ['show_owner_scores', 'Afficher mes notes sur la carte', 'La dernière note sur 100 apparaît dans la fiche des invités.'],
-  ['show_owner_comments', 'Afficher mes commentaires sur la carte', 'Le commentaire de la dernière évaluation apparaît dans la fiche.'],
-];
 
 /** Navigation progressive : une ligne par écran, le détail s’ouvre sur sa propre page. */
 const LINKS: [string, string, string][] = [
@@ -46,19 +41,15 @@ function LinkList({ label, links }: { label: string; links: [string, string, str
 
 /** « Paramètres » (ancien « Plus », lot 6b) : visibilité, aperçu invité, accès, sécurité, IA ; en « Avancé » : sauvegarde, imports, catégories, mots-clés. */
 export function PlusPage() {
-  const [settings, setSettings] = useState<Record<string, boolean> | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [preview, setPreview] = useState<Catalog | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([api.settings(), api.meta()])
-      .then(([s, m]) => {
-        if (cancelled) return;
-        setSettings(s.settings);
-        setMeta(m);
-      })
+    api
+      .meta()
+      .then((m) => !cancelled && setMeta(m))
       .catch(() => !cancelled && setError('Impossible de charger les réglages.'));
     return () => {
       cancelled = true;
@@ -86,20 +77,7 @@ export function PlusPage() {
       <section className="plus-block" aria-labelledby="vis-titre">
         <h2 id="vis-titre">Ce que voient les invités</h2>
         <p className="muted">Masqués par défaut. Réglages indépendants : sur une carte déjà ouverte, le changement s’applique dès son retour au premier plan, et au plus tard en 10 minutes.</p>
-        {settings &&
-          SETTINGS.map(([key, label, help]) => (
-            <label key={key} className="check">
-              <input
-                type="checkbox"
-                checked={settings[key] ?? false}
-                onChange={(e) => void run(() => api.saveSettings({ [key]: e.target.checked }), (r) => setSettings(r.settings))}
-              />
-              <span>
-                {label}
-                <span className="muted small"> — {help}</span>
-              </span>
-            </label>
-          ))}
+        <MyCardOpinion />
         <button className="btn" type="button" onClick={() => void run(() => api.preview(), setPreview)}>
           Voir la carte comme un invité
         </button>

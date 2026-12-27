@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { axisRows, MAX_COMPARE, sameTags, sameValues, suggestions, summary, toggleSelected } from '../../resources/ts/guest/compare';
+import { axisRows, hostLines, MAX_COMPARE, sameTags, sameValues, suggestions, summary, toggleSelected } from '../../resources/ts/guest/compare';
 import type { PublicBottle } from '../../resources/ts/guest/types';
 
 function bottle(id: string, over: Partial<PublicBottle> = {}): PublicBottle {
@@ -68,5 +68,24 @@ describe('comparateur', () => {
     expect(sameValues(['Vanille', 'Vanille', 'Tourbe'])).toBe(false);
     expect(sameTags([['Vanille', 'Tourbe'], ['tourbe', 'vanille']])).toBe(true);
     expect(sameTags([['Vanille'], ['Vanille', 'Tourbe']])).toBe(false);
+  });
+});
+
+describe('comparateur : l’avis des hôtes par auteur (lot 8b-2)', () => {
+  it('ne fusionne jamais deux auteurs au même nom et garde les publications partielles', () => {
+    const a = bottle('a', { hosts: [{ key: 'h1', name: 'Hôte fictif', score: 90, comment: null, favorite: null }, { key: 'h2', name: 'Hôte fictif', score: 70, comment: 'B seul', favorite: null }] });
+    const b = bottle('b', { hosts: [{ key: 'h2', name: 'Hôte fictif', score: 60, comment: null, favorite: null }] });
+    const c = bottle('c');
+    const lines = hostLines([a, b, c]);
+    expect(lines.map((l) => [l.key, l.label])).toEqual([
+      ['h1', 'Hôte fictif (1)'],
+      ['h2', 'Hôte fictif (2)'],
+    ]);
+    expect(lines[0].scores).toEqual([90, null, null]);
+    expect(lines[1].scores).toEqual([70, 60, null]);
+    expect(lines[1].comments).toEqual(['B seul', null, null]);
+  });
+  it('garde le nom seul quand il est unique', () => {
+    expect(hostLines([bottle('a', { hosts: [{ key: 'h1', name: 'ton hôte', score: 80, comment: null, favorite: null }] })])[0].label).toBe('ton hôte');
   });
 });

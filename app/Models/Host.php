@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -20,7 +21,7 @@ class Host extends Model
 
     protected function casts(): array
     {
-        return ['is_owner' => 'boolean'];
+        return ['is_owner' => 'boolean', 'card_scores' => 'boolean', 'card_comments' => 'boolean', 'card_favorites' => 'boolean'];
     }
 
     /** @return BelongsTo<User, $this> */
@@ -41,8 +42,63 @@ class Host extends Model
         return $this->display_name ?: ($this->is_owner ? 'Hôte principal' : 'Second hôte');
     }
 
+    /** Nom présenté aux invités sur la carte (jamais l'adresse e-mail). */
+    public function cardName(): string
+    {
+        return $this->display_name ?: ($this->is_owner ? 'ton hôte' : 'ton autre hôte');
+    }
+
+    /**
+     * Lot 8b-2 : ce que cet hôte publie sur la carte, tout privé par défaut. Le propriétaire historique garde
+     * les réglages existants ; un second hôte n'apparaît que s'il est activé et relié à un compte.
+     *
+     * @return array{scores: bool, comments: bool, favorites: bool}
+     */
+    public function cardVisibility(): array
+    {
+        if ($this->is_owner) {
+            return [
+                'scores' => Setting::bool('show_owner_scores'),
+                'comments' => Setting::bool('show_owner_comments'),
+                'favorites' => Setting::bool('show_owner_favorites'),
+            ];
+        }
+        $active = (bool) config('entretemps.hosts.second_enabled') && $this->user_id !== null;
+
+        return [
+            'scores' => $active && $this->card_scores,
+            'comments' => $active && $this->card_comments,
+            'favorites' => $active && $this->card_favorites,
+        ];
+    }
+
+    /** @param  array{scores?: bool, comments?: bool, favorites?: bool}  $v */
+    public function setCardVisibility(array $v): void
+    {
+        foreach (['scores' => 'show_owner_scores', 'comments' => 'show_owner_comments', 'favorites' => 'show_owner_favorites'] as $k => $setting) {
+            if (! array_key_exists($k, $v)) {
+                continue;
+            }
+            if ($this->is_owner) {
+                Setting::put($setting, (bool) $v[$k]);
+            } else {
+                $this->{"card_$k"} = (bool) $v[$k];
+            }
+        }
+        $this->save();
+    }
+
     /** Restreint une requête d'évaluations aux siennes. */
     public function restrict(Builder $ratings): Builder
+    {
+        return $this->is_owner ? $ratings->whereNull('host_id') : $ratings->where('host_id', $this->id);
+    }
+
+    /**
+     * @param  Collection<int, OwnerRating>  $ratings
+     * @return Collection<int, OwnerRating>
+     */
+    public function restrictCollection(Collection $ratings): Collection
     {
         return $this->is_owner ? $ratings->whereNull('host_id') : $ratings->where('host_id', $this->id);
     }

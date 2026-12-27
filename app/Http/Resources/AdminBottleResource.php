@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Cutout\LocalCutout;
+use App\Hosts\CardHosts;
 use App\Hosts\CurrentHost;
 use App\Models\Acquisition;
 use App\Models\Bottle;
@@ -73,6 +74,7 @@ class AdminBottleResource extends JsonResource
             'likedSignals' => $r->liked_signals ?? [],
             'dislikedSignals' => $r->disliked_signals ?? [],
             'comment' => $r->comment,
+            'hiddenFromCard' => (bool) $r->hidden_from_card,
         ];
 
         return [
@@ -84,7 +86,7 @@ class AdminBottleResource extends JsonResource
             'archivedAt' => $b->archived_at?->toIso8601String(),
             'createdAt' => $b->created_at?->toIso8601String(),
             'updatedAt' => $b->updated_at?->toIso8601String(),
-            'card' => (new PublicBottleResource($b, ['scores' => true, 'comments' => true]))->toArray($request),
+            'card' => (new PublicBottleResource($b, CardHosts::preview()))->toArray($request),
             'form' => $this->form($b),
             'photos' => $b->media->sortBy('id')->map(fn (Media $m) => [
                 'id' => $m->uuid,

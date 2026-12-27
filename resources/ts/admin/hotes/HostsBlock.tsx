@@ -9,9 +9,71 @@ interface HostRow {
   me: boolean;
   linked: boolean;
 }
+interface CardVisibility {
+  scores: boolean;
+  comments: boolean;
+  favorites: boolean;
+}
 interface Hosts {
   hosts: HostRow[];
   secondEnabled: boolean;
+  myCard: CardVisibility;
+}
+
+const CARD_TOGGLES: [keyof CardVisibility, string, string][] = [
+  ['scores', 'Afficher mes notes sur la carte', 'Ma dernière note sur 100 (hors évaluations exclues) apparaît dans « L’avis des hôtes ».'],
+  ['comments', 'Afficher mes commentaires sur la carte', 'Le commentaire de cette évaluation apparaît sous mon nom affiché.'],
+  ['favorites', 'Afficher mes favoris sur la carte', 'Un cœur signale mes bouteilles favorites.'],
+];
+
+/**
+ * Lot 8b-2 : ce que l'hôte connecté publie dans « L'avis des hôtes ». Chaque hôte règle les siens,
+ * indépendamment de l'autre ; tout est privé par défaut, aucune moyenne, jamais d'adresse e-mail.
+ */
+export function MyCardOpinion() {
+  const [card, setCard] = useState<CardVisibility | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    requestJson<Hosts>('GET', '/gestion/api/hotes')
+      .then((d) => alive && setCard(d.myCard))
+      .catch((e: unknown) => alive && setError(explain(e)));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const save = async (key: keyof CardVisibility, value: boolean) => {
+    setError(null);
+    try {
+      const d = await requestJson<Hosts>('PUT', '/gestion/api/hotes/moi', { card: { [key]: value } });
+      setCard(d.myCard);
+    } catch (e) {
+      setError(explain(e));
+    }
+  };
+
+  return (
+    <div data-testid="mon-avis-carte">
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {card &&
+        CARD_TOGGLES.map(([key, label, help]) => (
+          <label key={key} className="check">
+            <input type="checkbox" checked={card[key]} onChange={(e) => void save(key, e.target.checked)} />
+            <span>
+              {label}
+              <span className="muted small"> — {help}</span>
+            </span>
+          </label>
+        ))}
+      <p className="muted small">Ces choix ne concernent que vous : l’autre hôte règle les siens. Une évaluation précise peut être exclue depuis la fiche.</p>
+    </div>
+  );
 }
 
 /**

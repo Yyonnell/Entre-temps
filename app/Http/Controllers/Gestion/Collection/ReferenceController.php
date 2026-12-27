@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Gestion\Collection;
 
 use App\Advice\TastingSignals;
+use App\Hosts\CurrentHost;
 use App\Http\Controllers\Card\CardCatalogController;
 use App\Http\Controllers\Controller;
 use App\Models\AromaFamily;
@@ -48,13 +49,26 @@ class ReferenceController extends Controller
         ]);
     }
 
+    /**
+     * Ancienne voie (v0.18) des réglages « mes notes / mes commentaires sur la carte » : ce sont ceux de l'hôte
+     * principal. Revue ChatGPT de la PR 66 : réservée à l'hôte principal, en lecture comme en écriture ; chaque
+     * hôte règle les siens par PUT /gestion/api/hotes/moi.
+     */
+    private function ownerOnly(): void
+    {
+        abort_unless(CurrentHost::get()->is_owner, 403, 'Réglage de l’hôte principal : réglez les vôtres dans Paramètres.');
+    }
+
     public function settings(): JsonResponse
     {
+        $this->ownerOnly();
+
         return response()->json(['settings' => $this->currentSettings()]);
     }
 
     public function updateSettings(Request $request): JsonResponse
     {
+        $this->ownerOnly();
         $data = $request->validate(collect(self::SETTINGS)->mapWithKeys(fn ($k) => [$k => ['sometimes', 'boolean']])->all());
         foreach ($data as $key => $value) {
             Setting::put($key, (bool) $value);
