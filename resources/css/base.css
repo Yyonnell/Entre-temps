@@ -726,6 +726,8 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
   .admin-tabbar a[aria-current='page'] .tabbar-icon { stroke: var(--gold); }
   /* Rien n'est masqué par la barre : la page réserve sa hauteur, zone sûre comprise. */
   .admin-wrap { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  /* Un élément amené à l'écran (focus clavier, ancre, défilement automatique) s'arrête au-dessus de la barre. */
+  html:has(.admin-tabbar) { scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
   /* Saisie au clavier ou panneau ouvert : la barre s'efface aussitôt pour laisser la place. Elle revient avec
      un court délai, pour ne pas recouvrir le bouton touché juste au moment où le champ perd le focus. */
   .admin-tabbar { visibility: visible; transition: visibility 0s linear 0.3s; }
