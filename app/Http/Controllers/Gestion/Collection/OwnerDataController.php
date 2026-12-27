@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Gestion\Collection;
 
+use App\Advice\TastingSignals;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminBottleResource;
 use App\Models\Acquisition;
@@ -23,10 +24,32 @@ class OwnerDataController extends Controller
 {
     public const DETAIL_KEYS = ['nose', 'palate', 'finish', 'balance', 'pleasure'];
 
+    /** « Mes dégustations » (mandat du 27.12) : mes évaluations personnelles, les plus récentes d'abord. */
+    public function history(): JsonResponse
+    {
+        $ratings = OwnerRating::query()->with('bottle:id,uuid,name,category_id,status,draft_source', 'bottle.category:id,name')
+            ->whereHas('bottle', fn ($q) => $q->whereNull('draft_source'))
+            ->orderByDesc('rated_on')->orderByDesc('id')->limit(200)->get();
+
+        return response()->json([
+            'ratings' => $ratings->map(fn (OwnerRating $r) => [
+                'id' => $r->id,
+                'bottle' => ['id' => $r->bottle->uuid, 'name' => $r->bottle->name, 'category' => $r->bottle->category?->name, 'status' => $r->bottle->status],
+                'ratedOn' => $r->rated_on?->toDateString(),
+                'score100' => $r->score_100,
+                'valueForMoney10' => $r->value_for_money,
+                'likedSignals' => $r->liked_signals ?? [],
+                'dislikedSignals' => $r->disliked_signals ?? [],
+                'comment' => $r->comment,
+            ])->values(),
+        ]);
+    }
+
     public function storeRating(Request $request, Bottle $bottle): JsonResponse
     {
         $data = $this->validateRating($request);
         $bottle->ownerRatings()->create($data);
+        $this->saveIntent($request, $bottle);
         AuditLog::record('owner_rating.created', $bottle);
 
         return $this->fresh($bottle);
@@ -36,6 +59,7 @@ class OwnerDataController extends Controller
     {
         abort_unless($rating->bottle_id === $bottle->id, 404);
         $rating->update($this->validateRating($request));
+        $this->saveIntent($request, $bottle);
         AuditLog::record('owner_rating.updated', $bottle);
 
         return $this->fresh($bottle);
@@ -98,6 +122,13 @@ class OwnerDataController extends Controller
             'detail_20' => ['nullable', 'array:'.implode(',', self::DETAIL_KEYS)],
             'value_for_money_10' => ['nullable', 'integer', 'min:0', 'max:10'],
             'comment' => ['nullable', 'string', 'max:2000'],
+            // Évaluation rapide (lot 7b) : signaux facultatifs dans une liste fermée, sans doublon.
+            // Liste JSON imposée (revue ChatGPT de la PR 62) : un objet {"a": "fruite"} serait relu comme un objet.
+            'liked_signals' => ['sometimes', 'nullable', 'list', 'max:'.count(TastingSignals::POSITIVE)],
+            'liked_signals.*' => ['distinct', Rule::in(array_keys(TastingSignals::POSITIVE))],
+            'disliked_signals' => ['sometimes', 'nullable', 'list', 'max:'.count(TastingSignals::NEGATIVE)],
+            'disliked_signals.*' => ['distinct', Rule::in(array_keys(TastingSignals::NEGATIVE))],
+            'repurchase_intent' => ['sometimes', 'nullable', Rule::in(['yes', 'maybe', 'no'])],
         ];
         foreach (self::DETAIL_KEYS as $k) {
             // Demi-points acceptés, comme ETIF (17,5).
@@ -120,7 +151,18 @@ class OwnerDataController extends Controller
             'detail_20' => $detail,
             'value_for_money' => $data['value_for_money_10'] ?? null,
             'comment' => $data['comment'] ?? null,
+            // Liste vide = aucun signal (jamais un rejet) : enregistrée comme absente.
+            'liked_signals' => array_values($data['liked_signals'] ?? []) ?: null,
+            'disliked_signals' => array_values($data['disliked_signals'] ?? []) ?: null,
         ];
+    }
+
+    /** Intention de racheter, saisie avec l'évaluation rapide : elle reste une donnée de la bouteille. */
+    private function saveIntent(Request $request, Bottle $bottle): void
+    {
+        if ($request->exists('repurchase_intent')) {
+            OwnerBottleNote::query()->updateOrCreate(['bottle_id' => $bottle->id], ['repurchase_intent' => $request->input('repurchase_intent')]);
+        }
     }
 
     private function validateAcquisition(Request $request): array

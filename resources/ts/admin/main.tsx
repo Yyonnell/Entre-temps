@@ -14,6 +14,8 @@ import { ImportsPage } from './imports/ImportsPage';
 import { SauvegardePage } from './sauvegarde/SauvegardePage';
 import { IaPage } from './ia/IaPage';
 import { DegustationsPage } from './DegustationsPage';
+import { HomePage } from './accueil/HomePage';
+import { MyTastingsPage } from './mes-degustations/MyTastingsPage';
 import { navigate, usePath } from './router';
 import { isHome, SECTIONS, sectionOf } from './sections';
 
@@ -31,7 +33,14 @@ function App({ logoutUrl }: { logoutUrl: string }) {
   };
   const at = (p: string) => path === p || path.startsWith(`${p}/`);
 
-  const page = at('/gestion/imports') ? (
+  // Accueil en tuiles (mandat du 27.12, lot 7b) : « /gestion », écran d'arrivée après connexion.
+  // Les anciens liens « /gestion?fiche=<id> » ouvrent toujours la fiche dans la collection.
+  const home = ((path === '/gestion' || path === '/gestion/') && !new URLSearchParams(location.search).has('fiche')) || at('/gestion/accueil');
+  const page = home ? (
+    <HomePage />
+  ) : at('/gestion/mes-degustations') ? (
+    <MyTastingsPage />
+  ) : at('/gestion/imports') ? (
     <ImportsPage lot={importLot(path)} />
   ) : at('/gestion/securite') ? (
     <SecurityPage />
@@ -62,13 +71,13 @@ function App({ logoutUrl }: { logoutUrl: string }) {
   return (
     <>
       <header className="admin-top">
-        {/* Le logo ramène à la collection (mandat du 26.12, point 1). */}
-        <a className="admin-home" href="/gestion/collection" onClick={go('/gestion/collection')}>
-          <img src={logo} alt="L’Entre-Temps — Collection" />
+        {/* Le logo ramène à l'accueil en tuiles (mandat du 27.12 ; auparavant la collection, mandat du 26.12). */}
+        <a className="admin-home" href="/gestion" onClick={go('/gestion')}>
+          <img src={logo} alt="L’Entre-Temps — Accueil" />
         </a>
         <nav className="admin-nav" aria-label="Gestion">
           {SECTIONS.map((s) => (
-            <a key={s.key} href={s.home} aria-current={section.key === s.key ? 'page' : undefined} onClick={go(s.home)}>
+            <a key={s.key} href={s.home} aria-current={!home && section.key === s.key ? 'page' : undefined} onClick={go(s.home)}>
               {s.label}
             </a>
           ))}

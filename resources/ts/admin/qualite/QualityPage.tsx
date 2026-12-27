@@ -60,7 +60,7 @@ function errText(e: unknown, fallback: string): string {
 }
 
 const SEVERITY: Record<Severity, string> = { a_corriger: 'À corriger', a_verifier: 'À vérifier', info: 'Confort' };
-const fiche = (id: string) => `/gestion?fiche=${id}`;
+const fiche = (id: string) => `/gestion/collection?fiche=${id}`;
 
 /**
  * Plus › Contrôle qualité (lot 5b, décision 0032) : audit de toutes les fiches, déterministe et sans IA.

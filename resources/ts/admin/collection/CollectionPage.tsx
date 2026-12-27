@@ -5,6 +5,7 @@ import { normalize } from '../../guest/search';
 import { HttpError } from '../../shared/http';
 import type { PublicBottle } from '../../guest/types';
 import { AdminFiche } from './AdminFiche';
+import { RatingPanel } from './RatingPanel';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { navigate } from '../router';
 import { api, explain, type Meta, type Row, type Status } from './api';
@@ -31,7 +32,11 @@ export function CollectionPage() {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkCategory, setBulkCategory] = useState('');
-  const [editing, setEditing] = useState<string | 'new' | null>(null);
+  // « ?ajouter=1 » (tuile « Ajouter » de l'accueil, lot 7b) ouvre directement la saisie d'une nouvelle bouteille.
+  const [editing, setEditing] = useState<string | 'new' | null>(() => (new URLSearchParams(window.location.search).get('ajouter') === '1' ? 'new' : null));
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has('ajouter')) history.replaceState(null, '', '/gestion/collection');
+  }, []);
   // Contrôle qualité affiché juste après l'enregistrement d'une bouteille (lot 5d), sans bloquer.
   const [checked, setChecked] = useState<{ id: string; name: string; at: number } | null>(null);
   // « ?fiche=<id> » (lien depuis la liste d'envies, lot 4c) ouvre directement la fiche.
@@ -42,6 +47,7 @@ export function CollectionPage() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [rating, setRating] = useState<{ id: string; name: string } | null>(null);
   /**
    * Comparateur (1b-C) : références comparées, toujours lues par la gestion (notes et commentaires
    * de Lionel compris), et réserve pour l'ajout. La comparaison reste ouverte derrière une fiche.
@@ -309,6 +315,10 @@ export function CollectionPage() {
                   </span>
                 </span>
               </button>
+              {/* Évaluation rapide directement depuis la liste (lot 7b). */}
+              <button className="row-rate" type="button" aria-label={`Évaluer ${r.name}`} title="Évaluer" onClick={() => setRating({ id: r.id, name: r.name })}>
+                ★
+              </button>
               <details className="row-menu">
                 <summary aria-label={`Actions pour ${r.name}`}>⋯</summary>
                 <div className="row-menu-list">
@@ -380,6 +390,18 @@ export function CollectionPage() {
         />
       )}
 
+      {rating && meta && (
+        <RatingPanel
+          bottle={rating}
+          signals={meta.signals}
+          onClose={() => setRating(null)}
+          onSaved={() => {
+            setRating(null);
+            setToast({ message: `Évaluation de « ${rating.name} » enregistrée.` });
+            reload();
+          }}
+        />
+      )}
       {viewing && meta && (
         <AdminFiche
           id={viewing.id}

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Gestion\Collection;
 
+use App\Advice\TastingSignals;
 use App\Http\Controllers\Card\CardCatalogController;
 use App\Http\Controllers\Controller;
 use App\Models\AromaFamily;
@@ -38,6 +39,7 @@ class ReferenceController extends Controller
             'axes' => Axis::query()->orderBy('sort_order')->get(['key', 'label']),
             'families' => AromaFamily::query()->orderBy('sort_order')->get(['key', 'label']),
             'typeFields' => CategoryFields::definitions(),
+            'signals' => TastingSignals::catalogue(),
             'tags' => Tag::query()->with(['aromaFamily:id,key', 'synonyms:id,tag_id,term,kind'])->withCount('bottles')->orderBy('label')->get()
                 ->map(fn (Tag $t) => [
                     'id' => $t->id, 'label' => $t->label, 'family' => $t->aromaFamily?->key, 'bottles' => $t->bottles_count,
