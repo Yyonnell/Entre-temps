@@ -9,8 +9,10 @@ use App\Models\TastingEvent;
 use App\Models\TastingEventBottle;
 use App\Services\CardAccess;
 use App\Services\QrCode;
+use App\Tasting\RouteSuggester;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -57,22 +59,27 @@ class TastingEventController extends Controller
     public function update(Request $request, TastingEvent $event): JsonResponse
     {
         $data = $this->validated($request, true);
-        // Revue ChatGPT de la PR 56 : une dégustation terminée reste terminée, dans son mode, pour l'historique.
-        if ($event->isFinished() && ($data['status'] !== 'terminee' || $data['mode'] !== $event->mode)) {
-            throw ValidationException::withMessages(['status' => 'Dégustation terminée : elle ne peut être ni rouverte ni changée de mode.']);
-        }
-        $event->update($data);
-        if ($event->isFinished()) {
-            // Plus de participation possible : les liens sont révoqués.
-            $event->links()->active()->update(['revoked_at' => now()]);
-        }
-        // Fin de l'événement : tout est dévoilé, l'historique reste lisible.
-        if ($event->status === 'terminee') {
-            $event->items()->whereNull('revealed_at')->update(['revealed_at' => now()]);
-        }
-        AuditLog::record('tasting_event.updated', $event);
 
-        return response()->json(['event' => $this->present($event->refresh())]);
+        // Revue 1/2 de la PR 76 : même verrou que l'ajout et le parcours, conditions relues après acquisition.
+        return DB::transaction(function () use ($event, $data) {
+            $event = TastingEvent::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+            // Revue ChatGPT de la PR 56 : une dégustation terminée reste terminée, dans son mode, pour l'historique.
+            if ($event->isFinished() && ($data['status'] !== 'terminee' || $data['mode'] !== $event->mode)) {
+                throw ValidationException::withMessages(['status' => 'Dégustation terminée : elle ne peut être ni rouverte ni changée de mode.']);
+            }
+            $event->update($data);
+            if ($event->isFinished()) {
+                // Plus de participation possible : les liens sont révoqués.
+                $event->links()->active()->update(['revoked_at' => now()]);
+            }
+            // Fin de l'événement : tout est dévoilé, l'historique reste lisible.
+            if ($event->status === 'terminee') {
+                $event->items()->whereNull('revealed_at')->update(['revealed_at' => now()]);
+            }
+            AuditLog::record('tasting_event.updated', $event);
+
+            return response()->json(['event' => $this->present($event->refresh())]);
+        });
     }
 
     public function destroy(TastingEvent $event): JsonResponse
@@ -85,40 +92,96 @@ class TastingEventController extends Controller
 
     public function addBottle(Request $request, TastingEvent $event): JsonResponse
     {
-        $this->editable($event);
         $data = $request->validate(['bottle' => ['required', 'uuid']]);
-        $bottle = Bottle::query()->where('uuid', $data['bottle'])->where('status', Bottle::STATUS_AVAILABLE)->whereNull('draft_source')->first();
-        if (! $bottle) {
-            throw ValidationException::withMessages(['bottle' => 'Seule une référence disponible et validée peut être ajoutée.']);
-        }
-        if ($event->items()->where('bottle_id', $bottle->id)->exists()) {
-            throw ValidationException::withMessages(['bottle' => 'Cette référence fait déjà partie de la dégustation.']);
-        }
-        if ($event->items()->count() >= TastingEvent::MAX_BOTTLES) {
-            throw ValidationException::withMessages(['bottle' => 'Au plus '.TastingEvent::MAX_BOTTLES.' références par dégustation.']);
-        }
-        $event->items()->create([
-            'bottle_id' => $bottle->id, 'bottle_name' => $bottle->name,
-            'position' => (int) $event->items()->max('position') + 1,
+
+        return DB::transaction(function () use ($event, $data) {
+            $event = TastingEvent::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+            $this->editable($event);
+            $bottle = Bottle::query()->where('uuid', $data['bottle'])->where('status', Bottle::STATUS_AVAILABLE)->whereNull('draft_source')->first();
+            if (! $bottle) {
+                throw ValidationException::withMessages(['bottle' => 'Seule une référence disponible et validée peut être ajoutée.']);
+            }
+            if ($event->items()->where('bottle_id', $bottle->id)->exists()) {
+                throw ValidationException::withMessages(['bottle' => 'Cette référence fait déjà partie de la dégustation.']);
+            }
+            if ($event->items()->count() >= TastingEvent::MAX_BOTTLES) {
+                throw ValidationException::withMessages(['bottle' => 'Au plus '.TastingEvent::MAX_BOTTLES.' références par dégustation.']);
+            }
+            $event->items()->create([
+                'bottle_id' => $bottle->id, 'bottle_name' => $bottle->name,
+                'position' => (int) $event->items()->max('position') + 1,
+            ]);
+
+            return response()->json(['event' => $this->present($event)], 201);
+        });
+    }
+
+    /** Parcours proposé (lot 9F, décision 0053) : lecture seule, rien n'est écrit. */
+    public function proposeRoute(Request $request, TastingEvent $event): JsonResponse
+    {
+        $data = $request->validate([
+            'nombre' => ['nullable', 'integer', 'between:'.RouteSuggester::MIN.','.RouteSuggester::MAX],
+            'categorie' => ['nullable', 'string', Rule::exists('categories', 'slug')],
         ]);
 
-        return response()->json(['event' => $this->present($event)], 201);
+        return response()->json(RouteSuggester::suggest($event, (int) ($data['nombre'] ?? 5), $data['categorie'] ?? null));
+    }
+
+    /**
+     * Applique le parcours vu par l'hôte, dans son ordre : seulement sur une dégustation modifiable et encore
+     * vide (aucun écrasement d'une sélection existante), avec des références toutes autorisées.
+     */
+    public function applyRoute(Request $request, TastingEvent $event): JsonResponse
+    {
+        $data = $request->validate([
+            'bottles' => ['required', 'array', 'min:'.RouteSuggester::MIN, 'max:'.RouteSuggester::MAX],
+            'bottles.*' => ['required', 'uuid', 'distinct'],
+        ]);
+
+        return DB::transaction(function () use ($event, $data) {
+            $event = TastingEvent::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+            $this->editable($event);
+            if ($event->items()->exists()) {
+                return response()->json(['code' => 'parcours_existant', 'message' => 'La dégustation a déjà une sélection : elle est conservée. Retirez-la d’abord pour appliquer un parcours.'], 409);
+            }
+            $bottles = RouteSuggester::authorised()->whereIn('uuid', $data['bottles'])->get()->keyBy('uuid');
+            if ($bottles->count() !== count($data['bottles'])) {
+                throw ValidationException::withMessages(['bottles' => 'Seules des références disponibles et validées peuvent former le parcours.']);
+            }
+            foreach (array_values($data['bottles']) as $i => $uuid) {
+                $b = $bottles[$uuid];
+                $event->items()->create(['bottle_id' => $b->id, 'bottle_name' => $b->name, 'position' => $i + 1]);
+            }
+            AuditLog::record('tasting_event.route_applied', null, ['event' => $event->uuid, 'bottles' => count($data['bottles'])]);
+
+            return response()->json(['event' => $this->present($event)], 201);
+        });
     }
 
     public function removeBottle(TastingEvent $event, int $item): JsonResponse
     {
-        $this->editable($event);
-        $this->item($event, $item)->delete();
-        $this->renumber($event, $event->items()->pluck('id')->all());
+        return DB::transaction(function () use ($event, $item) {
+            $event = TastingEvent::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+            $this->editable($event);
+            $this->item($event, $item)->delete();
+            $this->renumber($event, $event->items()->pluck('id')->all());
 
-        return response()->json(['event' => $this->present($event)]);
+            return response()->json(['event' => $this->present($event)]);
+        });
     }
 
     /** Nouvel ordre : la liste exacte des références de l'événement. */
     public function reorder(Request $request, TastingEvent $event): JsonResponse
     {
-        $this->editable($event);
         $data = $request->validate(['order' => ['required', 'array'], 'order.*' => ['integer']]);
+
+        return DB::transaction(fn () => $this->reorderLocked(TastingEvent::query()->whereKey($event->id)->lockForUpdate()->firstOrFail(), $data));
+    }
+
+    /** @param  array{order: list<int>}  $data */
+    private function reorderLocked(TastingEvent $event, array $data): JsonResponse
+    {
+        $this->editable($event);
         $current = $event->items()->pluck('id')->sort()->values()->all();
         $wanted = collect($data['order'])->map(fn ($v) => (int) $v);
         if ($wanted->sort()->values()->all() !== $current) {

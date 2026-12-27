@@ -186,6 +186,9 @@ class AiController extends Controller
                 'simulation' => $bottle->draft_source === Bottle::DRAFT_SIMULATION, 'published' => $bottle->published_at !== null,
             ],
             'values' => $current,
+            // Lot 9F : valeurs existantes que la proposition remplacerait, avec le jeton à renvoyer pour confirmer.
+            'replacing' => in_array($job->provider, [SimulatedProvider::NAME, AuditRules::NAME], true) ? [] : collect($job->proposals)->filter(fn ($p) => ProposalApplier::replaces($current[$p->field] ?? null, $p->value))
+                ->mapWithKeys(fn ($p) => [$p->field => ['token' => ProposalApplier::token($current[$p->field]), 'sourced' => $p->source_url !== null && ! $p->is_estimate]])->all(),
             'proposals' => $job->proposals->sortBy('id')->values()->map(fn ($p) => $p->only(['field', 'value', 'source_label', 'source_url', 'confidence', 'is_estimate', 'status']))->all(),
             // Photo principale actuelle et visuel en attente de CETTE demande seulement.
             'current' => ($c = $bottle->media->where('kind', 'harmonized')->where('variant', 'detail')->where('is_primary', true)->where('needs_owner_review', false)->sortByDesc('id')->first())
@@ -203,9 +206,10 @@ class AiController extends Controller
         $data = $request->validate([
             'accept' => ['present', 'array', 'max:30'], 'accept.*' => ['string', 'max:40'],
             'refuse' => ['present', 'array', 'max:30'], 'refuse.*' => ['string', 'max:40'],
+            'replace' => ['sometimes', 'array', 'max:30'], 'replace.*' => ['string', 'size:64'],
         ]);
 
-        return response()->json($applier->decide($job, array_values(array_unique($data['accept'])), array_values(array_unique($data['refuse']))));
+        return response()->json($applier->decide($job, array_values(array_unique($data['accept'])), array_values(array_unique($data['refuse'])), $data['replace'] ?? []));
     }
 
     /** Validation du visuel exact de la demande (empreinte vue dans la revue) : il devient la photo principale. */

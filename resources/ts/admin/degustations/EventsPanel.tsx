@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
+import { RouteProposal } from './RouteProposal';
 
 type Mode = 'classique' | 'aveugle' | 'progressive';
 type Status = 'brouillon' | 'en_cours' | 'terminee';
@@ -389,6 +390,8 @@ function EventEditor({
           Dévoiler la suivante
         </button>
       )}
+
+      {!frozen && <RouteProposal url={url} empty={event.items.length === 0} onApplied={(ev) => void run(async () => ({ event: ev as Event }))} />}
 
       {!frozen && (
         <div className="event-add">
