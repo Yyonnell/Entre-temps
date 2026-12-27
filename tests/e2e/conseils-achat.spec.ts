@@ -156,3 +156,16 @@ test('Conseils d’achat : « Demander une suggestion » donne des pistes locale
   await expect(result.getByRole('link', { name: 'Voir ma liste d’envies' })).toBeVisible();
   expect(outside).toEqual([]);
 });
+
+test('Mes goûts : lecture du sommelier simulée, prudente, données transmissibles consultables (lot 9C)', async ({ page }) => {
+  await page.goto('/gestion/sommelier/gouts');
+  const panel = page.getByTestId('gouts-synthese').getByTestId('lecture-sommelier');
+  await panel.getByRole('button', { name: 'Lecture du sommelier' }).click();
+  await expect(panel).toContainText('Moteur simulé');
+  await expect(panel).toContainText('Ce que vous possédez n’est pas ce que vous appréciez');
+  await panel.getByText('Données qui seraient transmises au moteur').click();
+  await expect(panel.locator('pre')).toContainText('"profile": "individuel"');
+  await expect(panel.locator('pre')).not.toContainText('price');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
 import { type CategoryProfile, type Profile, ProfileView, keyOf } from './ProfileView';
+import { SommelierReadingPanel } from './SommelierReadingPanel';
 
 interface Feedback {
   scope: string;
@@ -144,6 +145,7 @@ export function TastesPage() {
             </p>
           </>
         )}
+        <SommelierReadingPanel category={p.scope.category ?? null} subcategory={p.scope.subcategory ?? null} />
         {error && <p role="alert">{error}</p>}
       </div>
     );
