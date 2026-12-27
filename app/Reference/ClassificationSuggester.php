@@ -20,16 +20,28 @@ final class ClassificationSuggester
     /** Notions de démonstration, pour éprouver réutilisation, association et création. */
     private const VOCABULARY = ['tourbé', 'fumé', 'gourmand', 'sucré', 'vanillé', 'épicé', 'agrumes', 'single malt', 'agricole'];
 
-    /** @return array{source: string, subcategories: list<array<string, mixed>>, tags: list<array<string, mixed>>} */
+    /** @return array{source: string, types: list<array<string, mixed>>, subcategories: list<array<string, mixed>>, tags: list<array<string, mixed>>} */
     public static function suggest(Bottle $bottle): array
     {
         $type = $bottle->category;
         $text = ' '.ReferenceMatcher::normalize(implode(' ', array_filter([$bottle->name, $bottle->expression, $bottle->description, $bottle->character]))).' ';
         $has = fn (string $label) => ($n = ReferenceMatcher::normalize($label)) !== '' && str_contains($text, " {$n} ");
 
+        // Type de spiritueux : proposé seulement s'il diffère de celui de la fiche et qu'un seul est reconnu.
+        $types = [];
+        $roots = Category::query()->whereNull('parent_id')->orderBy('sort_order')->pluck('name');
+        $found = $roots->filter(fn ($name) => $has($name) && ReferenceMatcher::normalize($name) !== ReferenceMatcher::normalize((string) $type?->name))->values();
+        if ($found->count() === 1) {
+            $types[] = ReferenceMatcher::type($found[0]) + ['reason' => "« {$found[0]} » figure dans la fiche"];
+        }
+        $rootNorms = $roots->map(fn ($n) => ReferenceMatcher::normalize($n))->all();
+
         $subs = [];
         if ($type) {
-            foreach (Category::query()->orderBy('sort_order')->pluck('name')->merge(['single malt', 'agricole']) as $name) {
+            foreach (Category::query()->whereNotNull('parent_id')->orderBy('sort_order')->pluck('name')->merge(['single malt', 'agricole']) as $name) {
+                if (in_array(ReferenceMatcher::normalize($name), $rootNorms, true)) {
+                    continue;
+                }
                 if ($has($name) && ReferenceMatcher::normalize($name) !== ReferenceMatcher::normalize($type->name)) {
                     $m = ReferenceMatcher::subcategory($name, $type);
                     $subs[ReferenceMatcher::normalize($name)] = $m + ['reason' => "« {$name} » figure dans la fiche"];
@@ -51,6 +63,6 @@ final class ClassificationSuggester
             $tags[$key] = $m + ['reason' => "« {$label} » figure dans la fiche"];
         }
 
-        return ['source' => self::SOURCE, 'subcategories' => array_values($subs), 'tags' => array_values(array_slice($tags, 0, 8))];
+        return ['source' => self::SOURCE, 'types' => $types, 'subcategories' => array_values($subs), 'tags' => array_values(array_slice($tags, 0, 8))];
     }
 }

@@ -60,6 +60,11 @@ test('ajouter une bouteille par photo, revoir les propositions et valider le vis
   await expect(review.getByRole('status')).toContainText('n’est pas publiée');
   await review.getByRole('button', { name: 'Valider le visuel' }).click();
   await expect(review.getByRole('status')).toContainText('Visuel validé');
+  // Lot 9B : classement proposé pendant la revue de l'ajout (moteur simulé), rien sans geste.
+  const classement = review.getByTestId('classement');
+  await expect(classement.getByRole('heading', { name: 'Type, sous-catégorie et mots-clés proposés' })).toBeVisible();
+  await classement.getByRole('button', { name: 'Proposer un classement' }).click();
+  await expect(classement).toContainText('Moteur simulé');
   await page.screenshot({ path: `storage/e2e-results/ia-revue-${test.info().project.name}.png`, fullPage: true });
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

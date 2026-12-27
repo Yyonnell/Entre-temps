@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { requestJson } from '../../shared/http';
 import { explain } from '../collection/api';
+import { ClassificationPanel } from '../collection/ClassificationPanel';
 
 interface Proposal {
   field: string;
@@ -251,6 +252,9 @@ export function IaReview({ id, onChanged, onNext }: { id: string; onChanged: () 
         <p className="muted small" data-testid="ia-inconnus">
           Inconnu (ni lu ni proposé, rien n’est inventé) : {unknown.map((f) => FIELDS[f] ?? f).join(', ')}.
         </p>
+      )}
+      {detail.bottle.draft && (
+        <ClassificationPanel bottleId={detail.bottle.id} onApplied={() => void load()} title="Type, sous-catégorie et mots-clés proposés" />
       )}
       {pending.length > 0 && (
         <p className="ia-actions">

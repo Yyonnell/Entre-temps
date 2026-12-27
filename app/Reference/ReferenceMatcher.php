@@ -42,18 +42,39 @@ final class ReferenceMatcher
         }
         $all = Category::query()->get(['id', 'parent_id', 'slug', 'name']);
         $same = $all->filter(fn (Category $c) => self::normalize($c->name) === $n);
-        $here = $same->first(fn (Category $c) => $c->parent_id === $type->id);
-        if ($here) {
-            return ['status' => 'exact', 'match' => ['slug' => $here->slug, 'name' => $here->name]] + $out;
-        }
         $parents = $all->keyBy('id');
         $out['candidates'] = $same->map(fn (Category $c) => ['slug' => $c->slug, 'name' => $c->name, 'parent' => $c->parent_id ? $parents[$c->parent_id]?->name : null])->values()->all();
-        // Un type de spiritueux (« Rhum ») n'est jamais une classification d'un autre type.
+        // Un type de spiritueux (« Rhum ») n'est jamais une classification, même s'il existe à tort comme sous-catégorie.
         if ($same->contains(fn (Category $c) => $c->parent_id === null)) {
-            return ['status' => 'incompatible'] + $out;
+            return ['status' => 'incompatible', 'reason' => 'C’est un type de spiritueux'] + $out;
+        }
+        $here = $same->filter(fn (Category $c) => $c->parent_id === $type->id)->values();
+        if ($here->count() > 1) {
+            // Doublon du référentiel dans ce type : signalé, jamais choisi au hasard.
+            return ['status' => 'uncertain', 'reason' => 'Plusieurs sous-catégories presque identiques dans ce type'] + $out;
+        }
+        if ($here->count() === 1) {
+            return ['status' => 'exact', 'match' => ['slug' => $here[0]->slug, 'name' => $here[0]->name], 'candidates' => []] + $out;
         }
 
         return ['status' => $same->isNotEmpty() ? 'homonym' : 'new'] + $out;
+    }
+
+    /**
+     * Type de spiritueux (catégorie racine) proposé. La liste des types est fixe : un type inconnu n'est jamais créé.
+     *
+     * @return array{status: string, label: string, match: ?array{slug: string, name: string}, candidates: list<array<string, mixed>>}
+     */
+    public static function type(string $label): array
+    {
+        $n = self::normalize($label);
+        $out = ['label' => trim($label), 'match' => null, 'candidates' => []];
+        $same = Category::query()->whereNull('parent_id')->get(['slug', 'name'])->filter(fn (Category $c) => self::normalize($c->name) === $n)->values();
+        if ($same->count() === 1) {
+            return ['status' => 'exact', 'match' => ['slug' => $same[0]->slug, 'name' => $same[0]->name]] + $out;
+        }
+
+        return ['status' => $same->isEmpty() ? 'new' : 'uncertain', 'reason' => 'Les types de spiritueux sont fixes : aucun n’est créé ici'] + $out;
     }
 
     /**
@@ -70,15 +91,21 @@ final class ReferenceMatcher
         }
         $tags = Tag::query()->get(['id', 'label']);
         $exact = $tags->filter(fn (Tag $t) => self::normalize($t->label) === $n)->values();
-        if ($exact->count() === 1) {
-            return ['status' => 'exact', 'match' => ['id' => $exact[0]->id, 'label' => $exact[0]->label]] + $out;
-        }
-        if ($exact->count() > 1) {
-            // Doublon existant du référentiel : signalé, jamais choisi au hasard.
-            return ['status' => 'uncertain', 'candidates' => $exact->map(fn (Tag $t) => ['id' => $t->id, 'label' => $t->label])->all()] + $out;
-        }
         $syn = TagSynonym::query()->with('tag:id,label')->get()->filter(fn (TagSynonym $s) => self::normalize($s->term) === $n)
             ->pluck('tag')->filter()->unique('id')->values();
+        if ($exact->count() > 1) {
+            // Doublon existant du référentiel : signalé, jamais choisi au hasard.
+            return ['status' => 'uncertain', 'reason' => 'Plusieurs mots-clés presque identiques', 'candidates' => $exact->map(fn (Tag $t) => ['id' => $t->id, 'label' => $t->label])->all()] + $out;
+        }
+        if ($exact->count() === 1) {
+            // Un terme qui est à la fois un mot-clé et le synonyme d'un AUTRE mot-clé est ambigu : rien n'est réutilisé.
+            $others = $syn->filter(fn (Tag $t) => $t->id !== $exact[0]->id);
+            if ($others->isNotEmpty()) {
+                return ['status' => 'uncertain', 'reason' => 'Mot-clé qui est aussi le synonyme d’un autre', 'candidates' => $exact->merge($others)->map(fn (Tag $t) => ['id' => $t->id, 'label' => $t->label])->values()->all()] + $out;
+            }
+
+            return ['status' => 'exact', 'match' => ['id' => $exact[0]->id, 'label' => $exact[0]->label]] + $out;
+        }
         if ($syn->count() === 1) {
             return ['status' => 'synonym', 'match' => ['id' => $syn[0]->id, 'label' => $syn[0]->label]] + $out;
         }
