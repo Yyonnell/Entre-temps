@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use App\Ai\Api\MessagesClient;
 use App\Ai\Api\SdkMessagesClient;
+use App\Ai\Gemini\GeminiClient;
+use App\Ai\Gemini\HttpGeminiClient;
 use App\Hosts\CurrentHost;
 use App\Import\ImportSafety;
 use App\Listeners\RecordAuthEvents;
@@ -26,6 +28,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(CurrentHost::class);
         // API Anthropic (décision 0030) : construit seulement au moment d'un envoi, moteur déverrouillé.
         $this->app->bind(MessagesClient::class, fn () => new SdkMessagesClient((string) config('entretemps.ai.api_key')));
+        $this->app->bind(GeminiClient::class, fn () => new HttpGeminiClient((string) config('entretemps.ai.gemini_api_key')));
     }
 
     /**

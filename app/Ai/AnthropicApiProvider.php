@@ -6,9 +6,7 @@ use App\Ai\Api\MessagesClient;
 use App\Ai\Label\LabelRequest;
 use App\Ai\Label\LabelResponse;
 use App\Models\AiJob;
-use App\Support\BottlePhoto;
 use Illuminate\Contracts\Container\Container;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * API Claude d'Anthropic avec une clé de la Console (décision 0030) : la voie documentée pour
@@ -78,7 +76,7 @@ final class AnthropicApiProvider implements AiProvider
             if ($job->kind !== 'identification') {
                 throw new DispatchRefused('Type de demande non pris en charge par l’API.');
             }
-            $jpeg = self::photo($job);
+            $jpeg = TaskPhoto::jpeg($job, LabelRequest::PHOTO_SIDE);
             if ($jpeg === null) {
                 AiLedger::release($job, 'aucune photo');
                 $this->writer->finish($job, 'Aucune photo exploitable pour lire l’étiquette.', 0.0, self::NAME);
@@ -129,27 +127,5 @@ final class AnthropicApiProvider implements AiProvider
     private static function usdChf(): float
     {
         return max(1.0, (float) config('entretemps.ai.api_usd_chf'));
-    }
-
-    /** Photo réduite à LabelRequest::PHOTO_SIDE, en JPEG ; décodage borné par BottlePhoto. */
-    private static function photo(AiJob $job): ?string
-    {
-        $media = TaskPhoto::source($job);
-        if (! $media) {
-            return null;
-        }
-        $src = BottlePhoto::decode(Storage::disk('local')->path($media->path));
-        $scale = min(1, LabelRequest::PHOTO_SIDE / max(imagesx($src), imagesy($src)));
-        $w = max(1, (int) round(imagesx($src) * $scale));
-        $h = max(1, (int) round(imagesy($src) * $scale));
-        $out = imagecreatetruecolor($w, $h);
-        imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
-        imagecopyresampled($out, $src, 0, 0, 0, 0, $w, $h, imagesx($src), imagesy($src));
-        imagedestroy($src);
-        ob_start();
-        imagejpeg($out, null, 85);
-        imagedestroy($out);
-
-        return (string) ob_get_clean();
     }
 }

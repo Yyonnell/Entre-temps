@@ -119,9 +119,12 @@ class AiApiProviderTest extends TestCase
         $this->admin()->getJson('/gestion/api/ia')->assertOk()
             ->assertJsonPath('providers.0.name', 'simule')
             ->assertJsonPath('providers.0.unavailable', null)
-            ->assertJsonPath('providers.2.name', 'api_anthropic')
+            ->assertJsonPath('providers.2.name', 'api_gemini')
             ->assertJsonPath('providers.2.billable', true)
-            ->assertJsonPath('providers.2.unavailable', fn ($m) => str_contains($m, 'verrouillé'));
+            ->assertJsonPath('providers.2.unavailable', fn ($m) => str_contains($m, 'verrouillé'))
+            ->assertJsonPath('providers.3.name', 'api_anthropic')
+            ->assertJsonPath('providers.3.billable', true)
+            ->assertJsonPath('providers.3.unavailable', fn ($m) => str_contains($m, 'verrouillé'));
         $base = ['enabled' => true, 'monthly_cap_chf' => 0, 'job_cap_chf' => 0, 'alert_percent' => 80, 'daily_jobs' => 10, 'batch_size' => 5, 'max_attempts' => 2];
         $this->admin()->putJson('/gestion/api/ia/reglages', $base + ['provider' => 'autre'])->assertUnprocessable();
         $this->admin()->putJson('/gestion/api/ia/reglages', $base + ['provider' => 'api_anthropic'])->assertOk()->assertJsonPath('settings.provider', 'api_anthropic');

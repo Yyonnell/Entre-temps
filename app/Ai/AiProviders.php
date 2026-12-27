@@ -17,6 +17,7 @@ final class AiProviders
     public const ALL = [
         SimulatedProvider::NAME => ['class' => SimulatedProvider::class, 'label' => 'Simulé (aucune IA, aucun coût)'],
         ClaudeTaskProvider::NAME => ['class' => ClaudeTaskProvider::class, 'label' => 'Tâche Claude Code (abonnement)'],
+        GeminiApiProvider::NAME => ['class' => GeminiApiProvider::class, 'label' => 'API Gemini (Google, clé facturée à l’usage)'],
         AnthropicApiProvider::NAME => ['class' => AnthropicApiProvider::class, 'label' => 'API Anthropic (clé de la Console, facturée à l’usage)'],
     ];
 

@@ -38,7 +38,7 @@ final class AiBudget
         return null;
     }
 
-    /** @return array{month_spent_chf: float, month_estimated_chf: float, monthly_cap_chf: float, alert: bool, jobs_today: int, daily_jobs: int, usages: list<array{key: string, label: string, cap_chf: ?float, spent_chf: float}>} */
+    /** @return array{month_spent_chf: float, month_estimated_chf: float, monthly_cap_chf: float, alert: bool, reached: bool, remaining_chf: float, jobs_today: int, daily_jobs: int, usages: list<array{key: string, label: string, cap_chf: ?float, spent_chf: float}>} */
     public static function summary(): array
     {
         $s = AiSettings::all();
@@ -50,6 +50,9 @@ final class AiBudget
             'month_estimated_chf' => round((float) DB::table('ai_ledger')->whereIn('entry', ['reservation', 'release'])->where('created_at', '>=', now()->startOfMonth())->sum('amount_chf'), 2),
             'monthly_cap_chf' => $s['monthly_cap_chf'],
             'alert' => $s['monthly_cap_chf'] > 0 && $spent >= $s['monthly_cap_chf'] * $s['alert_percent'] / 100,
+            // Lot 9A : seconde alerte à 100 % ; montant restant jamais négatif.
+            'reached' => $spent >= $s['monthly_cap_chf'],
+            'remaining_chf' => round(max(0.0, $s['monthly_cap_chf'] - $spent), 2),
             'jobs_today' => self::jobsToday(),
             'daily_jobs' => $s['daily_jobs'],
             'usages' => array_map(fn (string $key) => [

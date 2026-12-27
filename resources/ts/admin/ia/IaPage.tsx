@@ -60,6 +60,8 @@ interface State {
     month_estimated_chf: number;
     monthly_cap_chf: number;
     alert: boolean;
+    reached: boolean;
+    remaining_chf: number;
     jobs_today: number;
     daily_jobs: number;
     usages: { key: string; label: string; cap_chf: number | null; spent_chf: number }[];
@@ -205,7 +207,14 @@ export function IaPage() {
           Engagé : <strong>{chf(state.usage.month_spent_chf)}</strong> (dont estimé {chf(state.usage.month_estimated_chf)}, le reste ajusté aux coûts réels saisis) ·
           plafond {chf(state.usage.monthly_cap_chf)} · demandes envoyées aujourd’hui {state.usage.jobs_today} / {state.usage.daily_jobs}
         </p>
-        {state.usage.alert && <p role="alert">Seuil d’alerte atteint : aucun envoi facturable au-delà du plafond.</p>}
+        <p data-testid="ia-reste">
+          Reste ce mois-ci : <strong>{chf(state.usage.remaining_chf)}</strong>
+        </p>
+        {state.usage.reached ? (
+          <p role="alert">Plafond mensuel atteint : plus aucun envoi facturable ce mois-ci.</p>
+        ) : (
+          state.usage.alert && <p role="alert">Seuil d’alerte atteint : aucun envoi facturable au-delà du plafond.</p>
+        )}
         <ul data-testid="ia-usages">
           {state.usage.usages.map((u) => (
             <li key={u.key}>

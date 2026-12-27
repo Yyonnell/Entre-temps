@@ -89,7 +89,8 @@ class AiSocleTest extends TestCase
 
     public function test_defaults_are_off_free_and_simulated(): void
     {
-        $this->assertSame(['enabled' => false, 'provider' => 'simule', 'monthly_cap_chf' => 0.0, 'job_cap_chf' => 0.0], array_intersect_key(AiSettings::all(), array_flip(['enabled', 'provider', 'monthly_cap_chf', 'job_cap_chf'])));
+        // Lot 9A : plafond mensuel cible de 5 CHF, mais plafond par demande nul : aucun envoi facturable possible.
+        $this->assertSame(['enabled' => false, 'provider' => 'simule', 'monthly_cap_chf' => 5.0, 'job_cap_chf' => 0.0], array_intersect_key(AiSettings::all(), array_flip(['enabled', 'provider', 'monthly_cap_chf', 'job_cap_chf'])));
         // IA coupée : aucune demande, aucun envoi ; l'application reste entièrement utilisable.
         $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $this->bottle()->uuid, 'kind' => 'identification'])->assertUnprocessable();
         $this->admin()->postJson('/gestion/api/ia/envois')->assertUnprocessable();
@@ -180,6 +181,12 @@ class AiSocleTest extends TestCase
         $this->assertSame(2, $calls);
         $this->assertEqualsWithDelta(0.8, AiBudget::monthSpent(), 0.001);
         $this->assertTrue(AiBudget::summary()['alert']);
+        // 0,8 sur 1 : seuil d'alerte (80 %) atteint, plafond pas encore atteint, reste 0,20.
+        $this->assertFalse(AiBudget::summary()['reached']);
+        $this->assertEqualsWithDelta(0.2, AiBudget::summary()['remaining_chf'], 0.001);
+        AiSettings::put(['monthly_cap_chf' => 0.8]);
+        $this->assertSame([true, 0.0], [AiBudget::summary()['reached'], AiBudget::summary()['remaining_chf']]);
+        AiSettings::put(['monthly_cap_chf' => 1]);
 
         // Plafond par demande inférieur à l'estimation : aucun envoi.
         AiSettings::put(['job_cap_chf' => 0.3, 'monthly_cap_chf' => 100]);

@@ -78,8 +78,8 @@ class AiUsageCapsTest extends TestCase
         // Un plafond par usage plus haut que le global ne lève jamais le plafond global.
         AiSettings::put(['cap_enrichissement_chf' => 500]);
         $this->assertStringContainsString('Plafond mensuel atteint', (string) AiBudget::refusal($this->billable(), 7.5));
-        // Pas de plafond propre par défaut pour les invités.
-        $this->assertNull(AiSettings::all()['cap_invites_chf']);
+        // Lot 9A : priorité aux hôtes, les invités ont par défaut leur propre plafond (1 CHF).
+        $this->assertSame(1.0, AiSettings::all()['cap_invites_chf']);
     }
 
     public function test_settings_and_summary_expose_usage_caps_and_the_data_sent(): void
