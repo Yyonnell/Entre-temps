@@ -14,6 +14,9 @@ export function SommelierReadingPanel({ category, subcategory }: { category: str
   const [data, setData] = useState<Reading | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Le composant est monté par profil (clé = portée, voir TastesPage) : changer de filtre repart d'une lecture vide,
+  // et une réponse arrivée après ce changement tombe sur l'ancienne instance, démontée (revue ChatGPT 1/2, PR 73).
+  const scope = `${category ?? 'global'}/${subcategory ?? ''}`;
   const load = async () => {
     setBusy(true);
     setError(null);
@@ -21,7 +24,8 @@ export function SommelierReadingPanel({ category, subcategory }: { category: str
       const q = new URLSearchParams();
       if (category) q.set('categorie', category);
       if (subcategory) q.set('sous_categorie', subcategory);
-      setData(await requestJson<Reading>('GET', `/gestion/api/conseils/lecture${q.size ? `?${q}` : ''}`));
+      const r = await requestJson<Reading>('GET', `/gestion/api/conseils/lecture${q.size ? `?${q}` : ''}`);
+      setData(r);
     } catch {
       setError('Lecture indisponible.');
     } finally {
@@ -29,7 +33,7 @@ export function SommelierReadingPanel({ category, subcategory }: { category: str
     }
   };
   return (
-    <div className="sommelier-reading" data-testid="lecture-sommelier">
+    <div className="sommelier-reading" data-testid="lecture-sommelier" data-scope={scope}>
       <button className="btn" type="button" disabled={busy} onClick={() => void load()}>
         {data ? 'Relire' : 'Lecture du sommelier'}
       </button>

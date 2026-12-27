@@ -12,3 +12,9 @@ Date : 27.12.2026. Statut : proposé, en revue ChatGPT. Mandat lot 9 (issue 26, 
 ## Sécurité
 
 Route de gestion (administrateur avec TOTP confirmé) ; aucune donnée ajoutée à la carte ; aucune migration.
+
+## Compléments après la revue ChatGPT 1/2
+
+- **Retour lié au sens jugé** : la clé d'une conclusion porte son sens (`famille:fruite:liked`, `axe:fume:disliked`). Après une inversion de tendance, l'ancien verdict ne confirme ni ne masque la conclusion inverse ; un retour antérieur sans sens reste sans effet.
+- **Lecture liée au filtre** : changer de profil (global, catégorie, sous-catégorie) efface la lecture, et une réponse arrivée après le changement n'est pas affichée.
+- **Avant toute activation réelle** : revoir la minimisation des noms de fiches et des libellés de mots-clés saisis librement (ils peuvent contenir un détail personnel), avec la PR d'activation.

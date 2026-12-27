@@ -45,7 +45,7 @@ class SommelierReadingTest extends TestCase
         $this->assertTrue($ctx['enough']);
         $this->assertContains('miel', array_column($ctx['comment_words'], 'label'));
         $this->assertContains('Fruité', array_column($ctx['tags'], 'label'));
-        $this->assertContains('axe:fume', array_column($ctx['conclusions'], 'key'));
+        $this->assertContains('axe:fume:disliked', array_column($ctx['conclusions'], 'key'));
         $this->assertSame('Moteur simulé (aucune IA, lecture déterministe de vos données)', $r['reading']['source']);
         $this->assertNotEmpty($r['reading']['sentences']);
         // Minimisation : ni texte libre, ni prix, ni identifiant, ni nom d'hôte dans ce que le moteur recevrait.
@@ -56,13 +56,38 @@ class SommelierReadingTest extends TestCase
         // « À corriger » écarte la conclusion, « juste » la marque confirmée ; aucune évaluation ne change.
         $ratings = OwnerRating::query()->orderBy('id')->get()->toArray();
         $put = fn (string $key, string $verdict) => $this->actingAs($this->admin)->putJson('/gestion/api/conseils/retours', ['scope' => 'global', 'conclusion' => $key, 'statement' => $key, 'verdict' => $verdict])->assertOk();
-        $put('axe:fume', 'wrong');
-        $put('famille:fruite', 'right');
+        $put('axe:fume:disliked', 'wrong');
+        $put('famille:fruite:liked', 'right');
         $ctx = $this->reading()['context'];
-        $this->assertNotContains('axe:fume', array_column($ctx['conclusions'], 'key'));
-        $this->assertSame('axe:fume', $ctx['corrected'][0]['key']);
-        $this->assertTrue(collect($ctx['conclusions'])->firstWhere('key', 'famille:fruite')['confirmed']);
+        $this->assertNotContains('axe:fume:disliked', array_column($ctx['conclusions'], 'key'));
+        $this->assertSame('axe:fume:disliked', $ctx['corrected'][0]['key']);
+        $this->assertTrue(collect($ctx['conclusions'])->firstWhere('key', 'famille:fruite:liked')['confirmed']);
         $this->assertSame($ratings, OwnerRating::query()->orderBy('id')->get()->toArray());
+    }
+
+    public function test_feedback_follows_the_judged_direction_and_old_feedback_without_direction_has_no_effect(): void
+    {
+        $put = fn (string $key, string $verdict) => $this->actingAs($this->admin)->putJson('/gestion/api/conseils/retours', ['scope' => 'global', 'conclusion' => $key, 'statement' => $key, 'verdict' => $verdict])->assertOk();
+        // Retour antérieur, sans sens : sans effet sur la conclusion actuelle.
+        $put('axe:fume', 'wrong');
+        // Retour sur la conclusion inverse : sans effet non plus.
+        $put('axe:fume:liked', 'right');
+        $fume = collect($this->reading()['context']['conclusions'])->firstWhere('key', 'axe:fume:disliked');
+        $this->assertNotNull($fume, 'la conclusion actuelle n’est ni masquée ni confirmée par un autre verdict');
+        $this->assertFalse($fume['confirmed']);
+
+        // Inversion de tendance après de nouvelles évaluations : l'ancien « à corriger » ne masque pas la nouvelle conclusion.
+        $put('axe:fume:disliked', 'wrong');
+        $niebla = Bottle::query()->where('name', 'Sierra de Niebla')->value('id');
+        OwnerRating::query()->create(['bottle_id' => $niebla, 'rated_on' => '2026-12-20', 'score_100' => 96]);
+        foreach (Bottle::query()->whereNull('draft_source')->where('id', '<>', $niebla)->whereHas('axisValues', fn ($q) => $q->whereHas('axis', fn ($a) => $a->where('key', 'fume'))->where('value', '<=', 1))->pluck('id') as $id) {
+            OwnerRating::query()->create(['bottle_id' => $id, 'rated_on' => '2026-12-21', 'score_100' => 50]);
+        }
+        $ctx = $this->reading()['context'];
+        $keys = array_column($ctx['conclusions'], 'key');
+        $this->assertContains('axe:fume:liked', $keys, json_encode($keys));
+        $this->assertTrue(collect($ctx['conclusions'])->firstWhere('key', 'axe:fume:liked')['confirmed'], 'le « juste » donné à ce sens-là s’applique');
+        $this->assertSame([], $ctx['corrected'], 'le « à corriger » de l’ancien sens ne vise plus rien');
     }
 
     public function test_scarce_data_gives_no_conclusion_and_each_host_has_an_individual_reading(): void

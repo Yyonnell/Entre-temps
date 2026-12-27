@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN_STATE } from './support';
+import { ADMIN_STATE, artisan } from './support';
 
 /** Lot 9B (décision 0049) : classement contrôlé, propositions simulées, création justifiée, incohérences signalées. */
 test.use({ storageState: ADMIN_STATE });
@@ -55,4 +55,40 @@ test('contrôle qualité : incohérences du référentiel signalées sans correc
   const block = page.getByTestId('referentiel-incoherences');
   await expect(block.getByRole('heading', { name: 'Référentiel' })).toBeVisible();
   await expect(block).toContainText(/Aucune incohérence|Signalé seulement/);
+});
+
+test('ajout en cours : type seul proposé, puis sous-catégorie recalculée pour le nouveau type', async ({ page }) => {
+  const name = `Rhum agricole fictif ${test.info().project.name} ${Date.now()}`;
+  const id = artisan(
+    'tinker',
+    `--execute=$b = App\\Models\\Bottle::query()->create(["uuid" => (string) Illuminate\\Support\\Str::uuid7(), "category_id" => App\\Models\\Category::query()->where("slug", "whisky")->value("id"), "name" => "${name}", "draft_source" => "photo_ia"]); echo $b->uuid;`,
+  )
+    .split('\n')
+    .pop()!;
+  await page.goto(`/gestion/collection?fiche=${id}`);
+  const panel = page.getByTestId('classement');
+  await panel.getByRole('button', { name: 'Proposer un classement' }).click();
+  const type = panel.locator('[data-kind="category"]');
+  await expect(type).toContainText('Rhum');
+  // La fiche a déjà un type : rien n'est remplacé sans choix explicite.
+  await type.getByRole('button', { name: 'Utiliser « Rhum »' }).click();
+  const replace = panel.getByTestId('classement-remplacer');
+  await expect(replace).toContainText('La fiche a déjà « Whisky »');
+  await replace.getByRole('button', { name: 'Remplacer par « Rhum »' }).click();
+  await expect(panel.getByRole('status')).toContainText('Appliqué : Rhum');
+  // Propositions recalculées pour le rhum : plus de type proposé, la sous-catégorie se crée sous le nouveau type.
+  await expect(panel.locator('[data-kind="category"]')).toHaveCount(0);
+  const agricole = panel.locator('[data-kind="subcategory"]').filter({ hasText: /^agricole/ });
+  const create = agricole.getByRole('button', { name: /^Créer/ });
+  if (await create.count()) {
+    await create.click();
+    await agricole.getByLabel('Pourquoi cette notion nouvelle ? (obligatoire)').fill('Classification usuelle des rhums.');
+    await agricole.getByRole('button', { name: 'Créer et appliquer' }).click();
+    await expect(panel.getByRole('status')).toContainText('Créé et appliqué : agricole');
+  } else {
+    await agricole.getByRole('button', { name: /^Utiliser/ }).click();
+    await expect(panel.getByRole('status')).toContainText('Appliqué');
+  }
+  const sub = artisan('tinker', `--execute=echo App\\Models\\Bottle::query()->where("uuid", "${id}")->first()->subcategory?->parent?->slug;`).split('\n').pop();
+  expect(sub).toBe('rhum');
 });

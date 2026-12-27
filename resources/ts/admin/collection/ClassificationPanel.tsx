@@ -51,6 +51,9 @@ export function ClassificationPanel({ bottleId, onApplied, title = 'Classement e
   const load = async () => {
     setBusy(true);
     setMessage(null);
+    // Confirmations en cours devenues obsolètes : effacées avec les anciennes propositions.
+    setCreating(null);
+    setReplace(null);
     try {
       setData((await requestJson<{ classement: Suggestions }>('GET', `/gestion/api/collection/bottles/${bottleId}/classement`)).classement);
       setDone([]);
@@ -73,10 +76,15 @@ export function ClassificationPanel({ bottleId, onApplied, title = 'Classement e
         confirm_distinct: distinct,
         replace: replaceIt,
       });
-      setDone((d) => [...d, `${kind}:${label}`]);
       setCreating(null);
-      setMessage(`${action === 'create' ? 'Créé et appliqué' : 'Appliqué'} : ${nameOf(r.applied)}.`);
       onApplied();
+      if (kind === 'category') {
+        // Le type a changé : les sous-catégories proposées pour l'ancien type sont obsolètes, tout est recalculé.
+        await load();
+      } else {
+        setDone((d) => [...d, `${kind}:${label}`]);
+      }
+      setMessage(`${action === 'create' ? 'Créé et appliqué' : 'Appliqué'} : ${nameOf(r.applied)}.`);
     } catch (e) {
       // Une valeur déjà présente n'est remplacée que sur choix explicite.
       if (e instanceof HttpError && e.status === 409 && e.body.code === 'replace_required') {
@@ -96,7 +104,7 @@ export function ClassificationPanel({ bottleId, onApplied, title = 'Classement e
     const creatable = kind !== 'category' && (m.status === 'new' || m.status === 'homonym' || m.status === 'associated');
     const open = creating?.kind === kind && creating.label === m.label;
     return (
-      <li key={key} className="classif-item" data-testid="classement-proposition">
+      <li key={key} className="classif-item" data-testid="classement-proposition" data-kind={kind}>
         <span>
           {kind === 'category' && <span className="muted small">Type : </span>}
           <strong>{m.label}</strong>{' '}
@@ -165,7 +173,7 @@ export function ClassificationPanel({ bottleId, onApplied, title = 'Classement e
       {data && (
         <>
           <p className="muted small">{data.source}</p>
-          {data.subcategories.length + data.tags.length === 0 ? (
+          {(data.types ?? []).length + data.subcategories.length + data.tags.length === 0 ? (
             <p className="muted">Aucune proposition pour cette fiche.</p>
           ) : (
             <ul className="plain-list">
