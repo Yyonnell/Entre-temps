@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Hosts\CardHosts;
 use App\Http\Resources\PublicBottleResource;
 use App\Models\Bottle;
 use App\Models\OwnerRating;
@@ -93,7 +94,7 @@ class QuickRatingTest extends TestCase
         auth()->logout();
         $this->getJson('/gestion/api/collection/evaluations')->assertUnauthorized();
         // La carte n'expose jamais les signaux.
-        $this->assertStringNotContainsString('liked', json_encode((new PublicBottleResource($this->bottle('Glen d’Or 18 ans')->load('ownerRatings'), ['scores' => true, 'comments' => true]))->toArray(request())));
+        $this->assertStringNotContainsString('liked', json_encode((new PublicBottleResource($this->bottle('Glen d’Or 18 ans')->load(['ownerRatings', 'ownerNote', 'hostNotes']), CardHosts::preview()))->toArray(request())));
     }
 
     public function test_signals_feed_the_profile_as_trends_counted_per_bottle_and_the_purchase_advice(): void

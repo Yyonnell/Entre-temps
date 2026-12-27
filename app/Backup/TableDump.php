@@ -90,6 +90,12 @@ final class TableDump
      */
     public function neutral(string $table, array $row): array
     {
+        // Lot 8b : les comptes (secrets) ne sont jamais exportés, donc le lien hôte → compte non plus. Après une
+        // restauration, le propriétaire historique se rattache au plus ancien compte ; un second hôte est relié
+        // de nouveau par la commande admin:add-host.
+        if ($table === 'hosts' && array_key_exists('user_id', $row)) {
+            $row['user_id'] = null;
+        }
         if ($table === 'import_batches' && is_string($row['storage_path'] ?? null)) {
             $root = rtrim($this->privateRoot, '/').'/';
             if (str_starts_with($row['storage_path'], $root)) {
@@ -106,6 +112,10 @@ final class TableDump
      */
     public function local(string $table, array $row): array
     {
+        // Lot 8b : un lien de compte venu d'une archive n'est jamais repris (les comptes ne sont pas restaurés).
+        if ($table === 'hosts' && array_key_exists('user_id', $row)) {
+            $row['user_id'] = null;
+        }
         if ($table === 'import_batches' && is_string($row['storage_path'] ?? null) && str_starts_with($row['storage_path'], ExportFormat::PRIVATE_ROOT)) {
             $row['storage_path'] = rtrim($this->privateRoot, '/').'/'.substr($row['storage_path'], strlen(ExportFormat::PRIVATE_ROOT));
         }

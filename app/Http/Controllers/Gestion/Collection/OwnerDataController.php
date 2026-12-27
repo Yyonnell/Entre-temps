@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Gestion\Collection;
 
 use App\Advice\TastingSignals;
+use App\Hosts\CurrentHost;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminBottleResource;
 use App\Models\Acquisition;
@@ -16,9 +17,12 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 /**
- * Données PRIVÉES de Lionel sur une référence : évaluations datées, achats,
- * favori, intention de racheter, notes. Jamais exposées à la carte, sauf la
- * dernière note /100 et son commentaire selon les deux réglages globaux.
+ * Données PRIVÉES sur une référence : évaluations datées, achats, favori, intention de racheter, notes.
+ * Jamais exposées à la carte, sauf la dernière note /100 et son commentaire selon les réglages.
+ *
+ * Lot 8b (deux hôtes) : évaluations, favori, intention et notes appartiennent à l'hôte du compte
+ * AUTHENTIFIÉ (CurrentHost), jamais à un identifiant transmis par le client ; un hôte ne modifie ni ne
+ * supprime l'évaluation de l'autre. Achats et prix de marché restent communs à la collection.
  */
 class OwnerDataController extends Controller
 {
@@ -27,7 +31,7 @@ class OwnerDataController extends Controller
     /** « Mes dégustations » (mandat du 27.12) : mes évaluations personnelles, les plus récentes d'abord. */
     public function history(): JsonResponse
     {
-        $ratings = OwnerRating::query()->with('bottle:id,uuid,name,category_id,status,draft_source', 'bottle.category:id,name')
+        $ratings = CurrentHost::get()->restrict(OwnerRating::query())->with('bottle:id,uuid,name,category_id,status,draft_source', 'bottle.category:id,name')
             ->whereHas('bottle', fn ($q) => $q->whereNull('draft_source'))
             ->orderByDesc('rated_on')->orderByDesc('id')->limit(200)->get();
 
@@ -48,7 +52,7 @@ class OwnerDataController extends Controller
     public function storeRating(Request $request, Bottle $bottle): JsonResponse
     {
         $data = $this->validateRating($request);
-        $bottle->ownerRatings()->create($data);
+        $bottle->ownerRatings()->create($data + ['host_id' => CurrentHost::get()->ratingKey()]);
         $this->saveIntent($request, $bottle);
         AuditLog::record('owner_rating.created', $bottle);
 
@@ -57,7 +61,7 @@ class OwnerDataController extends Controller
 
     public function updateRating(Request $request, Bottle $bottle, OwnerRating $rating): JsonResponse
     {
-        abort_unless($rating->bottle_id === $bottle->id, 404);
+        abort_unless($rating->bottle_id === $bottle->id && CurrentHost::get()->owns($rating), 404);
         $rating->update($this->validateRating($request));
         $this->saveIntent($request, $bottle);
         AuditLog::record('owner_rating.updated', $bottle);
@@ -65,9 +69,20 @@ class OwnerDataController extends Controller
         return $this->fresh($bottle);
     }
 
+    /** Lot 8b-2 : exclure (ou réintégrer) une de ses évaluations de « L'avis des hôtes ». */
+    public function ratingCard(Request $request, Bottle $bottle, OwnerRating $rating): JsonResponse
+    {
+        abort_unless($rating->bottle_id === $bottle->id && CurrentHost::get()->owns($rating), 404);
+        $data = $request->validate(['hidden' => ['required', 'boolean']]);
+        $rating->update(['hidden_from_card' => (bool) $data['hidden']]);
+        AuditLog::record($data['hidden'] ? 'owner_rating.hidden_from_card' : 'owner_rating.shown_on_card', $bottle);
+
+        return $this->fresh($bottle);
+    }
+
     public function destroyRating(Bottle $bottle, OwnerRating $rating): JsonResponse
     {
-        abort_unless($rating->bottle_id === $bottle->id, 404);
+        abort_unless($rating->bottle_id === $bottle->id && CurrentHost::get()->owns($rating), 404);
         $rating->delete();
         AuditLog::record('owner_rating.deleted', $bottle);
 
@@ -82,7 +97,11 @@ class OwnerDataController extends Controller
             'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'market_price_chf' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:1000000', 'decimal:0,2'],
         ]);
-        OwnerBottleNote::query()->updateOrCreate(['bottle_id' => $bottle->id], $data);
+        CurrentHost::get()->saveNote($bottle, $data);
+        // Prix de marché : estimation commune de la collection, quel que soit l'hôte.
+        if (array_key_exists('market_price_chf', $data)) {
+            OwnerBottleNote::query()->updateOrCreate(['bottle_id' => $bottle->id], ['market_price_chf' => $data['market_price_chf']]);
+        }
 
         return $this->fresh($bottle);
     }
@@ -161,7 +180,7 @@ class OwnerDataController extends Controller
     private function saveIntent(Request $request, Bottle $bottle): void
     {
         if ($request->exists('repurchase_intent')) {
-            OwnerBottleNote::query()->updateOrCreate(['bottle_id' => $bottle->id], ['repurchase_intent' => $request->input('repurchase_intent')]);
+            CurrentHost::get()->saveNote($bottle, ['repurchase_intent' => $request->input('repurchase_intent')]);
         }
     }
 

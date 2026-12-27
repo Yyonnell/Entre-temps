@@ -2,6 +2,7 @@
 
 namespace App\Advice;
 
+use App\Hosts\CurrentHost;
 use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\OwnerRating;
@@ -66,8 +67,10 @@ final class PurchaseAnalysis
         // Mandat du 26.12 (point 5) : dans une catégorie, le conseil s'appuie d'abord sur les évaluations de cette catégorie.
         $basis = TasteProfile::forAdvice($in['category'] ?? null);
         $profile = $basis['profile'];
-        $bottles = Bottle::query()->whereNull('draft_source')->with(['category:id,slug,name', 'axisValues', 'aromaFamilies:id,key', 'ownerNote'])->get();
-        $latest = OwnerRating::query()->whereNotNull('score_100')->orderBy('rated_on')->orderBy('id')->get()->groupBy('bottle_id')->map(fn ($r) => $r->last()->score_100);
+        $bottles = Bottle::query()->whereNull('draft_source')->with(['category:id,slug,name', 'axisValues', 'aromaFamilies:id,key', 'ownerNote', 'hostNotes'])->get();
+        // Lot 8b : conseil individuel, fondé sur les seules évaluations de l'hôte connecté.
+        $host = CurrentHost::get();
+        $latest = $host->restrict(OwnerRating::query())->whereNotNull('score_100')->orderBy('rated_on')->orderBy('id')->get()->groupBy('bottle_id')->map(fn ($r) => $r->last()->score_100);
         $missing = [];
         if (! $candidate['axes']) {
             $missing[] = 'profil gustatif (aucun axe renseigné)';
@@ -80,14 +83,14 @@ final class PurchaseAnalysis
         }
 
         // Comparaison avec chaque référence connue (actives et archivées).
-        $similar = $bottles->map(function (Bottle $b) use ($candidate, $axisKeys, $latest) {
+        $similar = $bottles->map(function (Bottle $b) use ($candidate, $axisKeys, $latest, $host) {
             $axes = $b->axisValues->whereNotNull('value')->mapWithKeys(fn ($v) => [$axisKeys[$v->axis_id] => (int) $v->value])->all();
             $cmp = self::compare($candidate, ['axes' => $axes, 'families' => $b->aromaFamilies->pluck('key')->all(), 'category' => $b->category?->slug]);
 
             return $cmp === null ? null : $cmp + [
                 'id' => $b->uuid, 'name' => $b->name, 'category' => $b->category?->name,
                 'active' => $b->status === Bottle::STATUS_AVAILABLE, 'score' => $latest->get($b->id),
-                'repurchase' => $b->ownerNote?->repurchase_intent, 'favorite' => (bool) $b->ownerNote?->favorite,
+                'repurchase' => $host->noteFor($b)?->repurchase_intent, 'favorite' => (bool) $host->noteFor($b)?->favorite,
             ];
         })->filter()->sortByDesc('similarity')->values();
         $close = $similar->filter(fn ($x) => self::isClose($x))->values();

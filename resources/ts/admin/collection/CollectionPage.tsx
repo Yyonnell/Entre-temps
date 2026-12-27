@@ -7,7 +7,7 @@ import type { PublicBottle } from '../../guest/types';
 import { AdminFiche } from './AdminFiche';
 import { RatingPanel } from './RatingPanel';
 import { FicheQuality } from '../qualite/FicheQuality';
-import { api, explain, type Meta, type Row, type Status } from './api';
+import { api, explain, uploadCutout, type AdminBottle, type Meta, type Row, type Status } from './api';
 import { BottleEditor } from './BottleEditor';
 import { rememberRecent } from '../recent';
 
@@ -190,6 +190,24 @@ export function CollectionPage() {
     setFicheFromCompare(false);
   };
 
+  /**
+   * Lot 8a : détourage local demandé à l'ajout. Il tourne sur cet appareil après l'enregistrement, sans bloquer
+   * la saisie suivante ; le résultat reste masqué aux invités jusqu'à validation dans la fiche (reprise manuelle
+   * possible depuis la fiche en cas d'échec).
+   */
+  const cutout = async (b: AdminBottle) => {
+    const original = b.photos.find((p) => p.kind === 'original');
+    if (!original?.width || !original.height) return;
+    try {
+      const { computeMask, CUTOUT_MODEL } = await import('../detourage/cutout');
+      const { mask, sha256 } = await computeMask(original.url, original.width, original.height);
+      await uploadCutout(b.id, mask, original.id, sha256, CUTOUT_MODEL);
+      showToast({ message: `Détourage de « ${b.card.name} » prêt : à valider dans sa fiche.` });
+    } catch {
+      showToast({ message: `Le détourage de « ${b.card.name} » n’a pas abouti : il reste possible depuis sa fiche.` });
+    }
+  };
+
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const ids = visible.map((r) => r.id);
 
@@ -359,6 +377,7 @@ export function CollectionPage() {
               void refreshCompared();
             }
           }}
+          onCutout={(b) => void cutout(b)}
           onSaved={(name, id) => {
             showToast({ message: `« ${name} » est enregistrée.` });
             setChecked({ id, name, at: Date.now() });

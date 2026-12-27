@@ -6,3 +6,5 @@ e354ff97c6a95acf048e9c84e4adf0a3f1daab75:tests/Feature/AdminSecurityTest.php:gen
 c36c82a572746bce93eff2107036dbadde62a878:tests/Feature/CollectionAdminTest.php:generic-api-key:89
 # Faux positif : phrase de passe fictive du parcours de test (remplacée depuis par la valeur commune des tests).
 960cf12346f6b8cd97e4283fb577afbeb1562e5d:tests/Feature/ParcoursFictifLot1Test.php:generic-api-key:34
+# Faux positif : mot de passe fictif de test (remplacé depuis par la constante de TestCase).
+28e14b8d8f14d4dd616a1ba929dd22229083d2d7:tests/Feature/ExportRestoreTest.php:generic-api-key:398
