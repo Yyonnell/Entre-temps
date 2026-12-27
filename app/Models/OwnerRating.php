@@ -15,6 +15,12 @@ class OwnerRating extends Model
         return ['rated_on' => 'date', 'detail_20' => 'array', 'liked_signals' => 'array', 'disliked_signals' => 'array', 'is_demo' => 'boolean'];
     }
 
+    /** @return BelongsTo<Host, $this> Lot 8b : NULL = propriétaire historique. */
+    public function host(): BelongsTo
+    {
+        return $this->belongsTo(Host::class);
+    }
+
     /** @return BelongsTo<Bottle, $this> */
     public function bottle(): BelongsTo
     {

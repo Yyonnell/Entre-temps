@@ -3,24 +3,22 @@
 namespace App\Console\Commands;
 
 use App\Models\AuditLog;
-use App\Models\User;
 use App\Support\AdminSessions;
 use Illuminate\Console\Command;
 
 class ResetAdminTwoFactor extends Command
 {
     use ConfiguresTwoFactor;
+    use SelectsAdmin;
 
-    protected $signature = 'admin:reset-2fa';
+    protected $signature = 'admin:reset-2fa {--email= : Compte visé, obligatoire s\'il y en a plusieurs (lot 8b)}';
 
     protected $description = 'Remplace le secret TOTP et les codes de secours de l\'administrateur (téléphone perdu)';
 
     public function handle(): int
     {
-        $user = User::query()->first();
+        $user = $this->admin();
         if ($user === null) {
-            $this->error('Aucun administrateur.');
-
             return self::FAILURE;
         }
 

@@ -2,6 +2,7 @@
 
 namespace App\Advice;
 
+use App\Hosts\CurrentHost;
 use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\Category;
@@ -45,9 +46,11 @@ final class TasteProfile
         $bottles = Bottle::query()->whereNull('draft_source')
             ->when($category, fn ($q) => $q->where('category_id', $category->id))
             ->when($subcategory, fn ($q) => $q->where('subcategory_id', $subcategory->id))
-            ->with(['category:id,slug,name', 'axisValues', 'aromaFamilies:id,key,label', 'ownerNote'])
+            ->with(['category:id,slug,name', 'axisValues', 'aromaFamilies:id,key,label', 'ownerNote', 'hostNotes'])
             ->get()->keyBy('id');
-        $history = OwnerRating::query()->whereNotNull('score_100')->whereIn('bottle_id', $bottles->keys())
+        // Lot 8b : profil individuel de l'hôte connecté, jamais une moyenne des deux.
+        $host = CurrentHost::get();
+        $history = $host->restrict(OwnerRating::query())->whereNotNull('score_100')->whereIn('bottle_id', $bottles->keys())
             ->orderBy('rated_on')->orderBy('id')->get()->groupBy('bottle_id');
         $latest = $history->map(fn ($r) => $r->last());
 
@@ -55,7 +58,7 @@ final class TasteProfile
         $disliked = [];
         foreach ($bottles as $b) {
             $r = $latest->get($b->id);
-            $fav = (bool) $b->ownerNote?->favorite;
+            $fav = (bool) $host->noteFor($b)?->favorite;
             if (($r && $r->score_100 >= self::LIKED_MIN) || ($fav && (! $r || $r->score_100 > self::DISLIKED_MAX))) {
                 $liked[] = self::evidence($b, $r, 'liked');
             } elseif ($r && $r->score_100 <= self::DISLIKED_MAX) {
@@ -276,8 +279,8 @@ final class TasteProfile
     {
         return [
             'bottle_id' => $b->id, 'id' => $b->uuid, 'name' => $b->name, 'category' => $b->category?->name,
-            'score' => $r?->score_100, 'rated_on' => $r?->rated_on?->toDateString(), 'favorite' => (bool) $b->ownerNote?->favorite,
-            'repurchase' => $b->ownerNote?->repurchase_intent, 'archived' => $b->status === Bottle::STATUS_FINISHED, 'side' => $side,
+            'score' => $r?->score_100, 'rated_on' => $r?->rated_on?->toDateString(), 'favorite' => (bool) CurrentHost::get()->noteFor($b)?->favorite,
+            'repurchase' => CurrentHost::get()->noteFor($b)?->repurchase_intent, 'archived' => $b->status === Bottle::STATUS_FINISHED, 'side' => $side,
         ];
     }
 

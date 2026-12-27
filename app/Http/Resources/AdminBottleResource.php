@@ -3,8 +3,10 @@
 namespace App\Http\Resources;
 
 use App\Cutout\LocalCutout;
+use App\Hosts\CurrentHost;
 use App\Models\Acquisition;
 use App\Models\Bottle;
+use App\Models\Host;
 use App\Models\Media;
 use App\Models\OwnerRating;
 use App\Models\Source;
@@ -23,13 +25,15 @@ class AdminBottleResource extends JsonResource
 {
     public const WITH = [
         'category', 'subcategory', 'tags', 'aromaFamilies', 'axisValues.axis', 'media', 'fieldProvenance',
-        'sources', 'externalRatings.source', 'ownerRatings', 'acquisitions', 'ownerNote',
+        'sources', 'externalRatings.source', 'ownerRatings', 'acquisitions', 'ownerNote', 'hostNotes',
     ];
 
     /** Ligne de liste : léger, sans les textes longs. */
     public static function row(Bottle $b): array
     {
-        $rating = $b->ownerRatings->sortByDesc('rated_on')->first();
+        // Lot 8b : note et favori de l'hôte connecté.
+        $host = CurrentHost::get();
+        $rating = $b->ownerRatings->filter(fn (OwnerRating $r) => $host->owns($r))->sortByDesc('rated_on')->first();
         $thumb = $b->media->where('kind', 'harmonized')->where('variant', 'thumb')->sortByDesc('is_primary')->first();
 
         return [
@@ -50,7 +54,7 @@ class AdminBottleResource extends JsonResource
             'updatedAt' => $b->updated_at?->toIso8601String(),
             'thumb' => $thumb ? route('media.show', $thumb) : null,
             'score' => $rating?->score_100,
-            'favorite' => (bool) $b->ownerNote?->favorite,
+            'favorite' => (bool) $host->noteFor($b)?->favorite,
         ];
     }
 
@@ -58,6 +62,18 @@ class AdminBottleResource extends JsonResource
     {
         /** @var Bottle $b */
         $b = $this->resource;
+        $host = CurrentHost::get();
+        $note = $host->noteFor($b);
+        $rating = fn (OwnerRating $r) => [
+            'id' => $r->id,
+            'ratedOn' => $r->rated_on?->toDateString(),
+            'score100' => $r->score_100,
+            'detail20' => $r->detail_20,
+            'valueForMoney10' => $r->value_for_money,
+            'likedSignals' => $r->liked_signals ?? [],
+            'dislikedSignals' => $r->disliked_signals ?? [],
+            'comment' => $r->comment,
+        ];
 
         return [
             'id' => $b->uuid,
@@ -94,19 +110,18 @@ class AdminBottleResource extends JsonResource
                     'supplier' => $a->supplier,
                     'comment' => $a->comment,
                 ])->values(),
-                'ratings' => $b->ownerRatings->sortByDesc('rated_on')->map(fn (OwnerRating $r) => [
-                    'id' => $r->id,
-                    'ratedOn' => $r->rated_on?->toDateString(),
-                    'score100' => $r->score_100,
-                    'detail20' => $r->detail_20,
-                    'valueForMoney10' => $r->value_for_money,
-                    'likedSignals' => $r->liked_signals ?? [],
-                    'dislikedSignals' => $r->disliked_signals ?? [],
-                    'comment' => $r->comment,
-                ])->values(),
-                'favorite' => (bool) $b->ownerNote?->favorite,
-                'repurchaseIntent' => $b->ownerNote?->repurchase_intent,
-                'notes' => $b->ownerNote?->notes,
+                // Lot 8b : mes évaluations (hôte connecté), modifiables par moi seul.
+                'ratings' => $b->ownerRatings->filter(fn (OwnerRating $r) => $host->owns($r))->sortByDesc('rated_on')->map($rating)->values(),
+                'favorite' => (bool) $note?->favorite,
+                'repurchaseIntent' => $note?->repurchase_intent,
+                'notes' => $note?->notes,
+                // Avis de l'autre hôte, en lecture seule : évaluations, favori, intention. Ses notes libres restent à lui.
+                'otherHosts' => Host::query()->whereKeyNot($host->id)->orderBy('id')->get()->map(fn (Host $h) => [
+                    'name' => $h->label(),
+                    'ratings' => $b->ownerRatings->filter(fn (OwnerRating $r) => $h->owns($r))->sortByDesc('rated_on')->map($rating)->values(),
+                    'favorite' => (bool) $h->noteFor($b)?->favorite,
+                    'repurchaseIntent' => $h->noteFor($b)?->repurchase_intent,
+                ])->filter(fn (array $o) => $o['ratings']->isNotEmpty() || $o['favorite'] || $o['repurchaseIntent'] !== null)->values(),
                 // Estimation du marché suisse (import ETIF 1.1), distincte du prix payé. Administration seulement.
                 'marketPriceChf' => $b->ownerNote?->market_price_chf !== null ? (float) $b->ownerNote->market_price_chf : null,
             ],

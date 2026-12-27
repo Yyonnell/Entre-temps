@@ -126,9 +126,15 @@ class Bottle extends Model
         return $this->hasMany(ExternalRating::class);
     }
 
-    /** Privé : favori, intention de racheter, notes de Lionel. */
+    /** Privé : favori, intention de racheter et notes du propriétaire historique ; prix de marché (commun). */
     public function ownerNote(): HasOne
     {
         return $this->hasOne(OwnerBottleNote::class);
+    }
+
+    /** Lot 8b : favori, intention de racheter et notes des autres hôtes (un par hôte). */
+    public function hostNotes(): HasMany
+    {
+        return $this->hasMany(HostBottleNote::class);
     }
 }

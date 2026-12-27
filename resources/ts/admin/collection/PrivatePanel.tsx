@@ -135,6 +135,34 @@ export function PrivatePanel({ bottle: b, onRate, signalLabels, onUpdate, onEdit
         </button>
       </section>
 
+      {/* Lot 8b : l'avis de l'autre hôte, consultable mais jamais modifiable d'ici. */}
+      {(b.private.otherHosts ?? []).map((h) => (
+        <section className="fiche-section other-host" aria-label={`Avis de ${h.name}`} data-testid="avis-autre-hote" key={h.name}>
+          <h3>Avis de {h.name}</h3>
+          <p className="muted small">
+            {[h.favorite ? 'Favori' : null, h.repurchaseIntent ? `Racheter : ${INTENT[h.repurchaseIntent]}` : null].filter(Boolean).join(' · ') ||
+              'Lecture seule.'}
+          </p>
+          <ul className="plain-list">
+            {h.ratings.map((r) => (
+              <li key={r.id}>
+                <strong>{r.score100 ?? '—'}/100</strong> · {date(r.ratedOn)}
+                {r.valueForMoney10 !== null && ` · qualité-prix ${r.valueForMoney10}/10`}
+                {(r.likedSignals.length > 0 || r.dislikedSignals.length > 0) && (
+                  <span className="small">
+                    {' · '}
+                    {r.likedSignals.length > 0 && <span>+ {r.likedSignals.map(signalLabel).join(', ')}</span>}
+                    {r.likedSignals.length > 0 && r.dislikedSignals.length > 0 && ' · '}
+                    {r.dislikedSignals.length > 0 && <span>− {r.dislikedSignals.map(signalLabel).join(', ')}</span>}
+                  </span>
+                )}
+                {r.comment && <p>{r.comment}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+
       <section className="fiche-section" aria-labelledby="p-avis">
         <h3 id="p-avis">Favori, rachat et notes</h3>
         <label className="check">

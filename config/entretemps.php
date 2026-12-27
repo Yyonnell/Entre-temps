@@ -42,6 +42,16 @@ return [
 
     // Saisie assistée (lot 2a) : tâche planifiée Claude Code déclenchée par /fire. Secrets dans .env
     // uniquement (jamais dans le dépôt ni en base). Vides = moteur « tâche Claude » indisponible.
+    /*
+     * Lot 8b : second hôte (compte de gestion individuel, même collection). Fermé par défaut : son
+     * activation réelle est une décision distincte de Lionel. Ouvert, la commande admin:add-host
+     * crée ou relie AU PLUS un second compte (mot de passe + TOTP, puis sa propre passkey).
+     */
+    'hosts' => [
+        'second_enabled' => (bool) env('HOSTS_SECOND_ENABLED', false),
+        'max' => 2,
+    ],
+
     'ai' => [
         // Verrou du moteur réel : FIGÉ à false (pas de variable d'environnement). Le lever exige
         // une PR revue et la validation explicite de Lionel (décision 0017).

@@ -28,7 +28,7 @@ class CardCatalogController extends Controller
             'fieldProvenance', 'sources', 'externalRatings.source',
         ];
         if ($visibility['scores'] || $visibility['comments']) {
-            $with[] = 'ownerRatings';
+            $with['ownerRatings'] = fn ($q) => $q->whereNull('host_id');
         }
 
         $bottles = Bottle::query()->onCard()->with($with)->orderBy('name')->get();

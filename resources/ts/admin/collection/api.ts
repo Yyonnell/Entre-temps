@@ -135,6 +135,8 @@ export interface AdminBottle {
     repurchaseIntent: 'yes' | 'maybe' | 'no' | null;
     notes: string | null;
     marketPriceChf: number | null;
+    /** Lot 8b : avis de l'autre hôte, en lecture seule (ses notes libres restent à lui). */
+    otherHosts?: { name: string; ratings: Rating[]; favorite: boolean; repurchaseIntent: 'yes' | 'maybe' | 'no' | null }[];
   };
   fromRevertedImport: boolean;
   importQuality: { warnings?: string[]; notes_for_lionel?: string } | null;
