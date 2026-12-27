@@ -193,3 +193,53 @@ test('lecture du sommelier liée au profil affiché, même si la réponse arrive
   await panel.getByText('Données qui seraient transmises au moteur').click();
   await expect(panel.locator('pre')).toContainText('"scope": "whisky"');
 });
+
+test('prix suisses relevés, datés et sourcés, recherche simulée sans prix inventé (lot 9E)', async ({ page }) => {
+  const name = `Envie prix ${test.info().project.name} ${Date.now()}`;
+  await page.goto('/gestion/sommelier/conseils');
+  await page.getByLabel('Nom (expression exacte si possible)').fill(name);
+  await page.getByLabel('Catégorie').selectOption({ label: 'Whisky' });
+  await page.getByRole('combobox', { name: 'Fruité' }).selectOption('3');
+  await page.getByLabel('Prix vu (CHF, facultatif, non vérifié)').fill('80');
+  await page.getByLabel('Format de ce prix (cl, facultatif)').fill('70');
+  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await expect(page.locator('.advice-result')).toContainText('Diversification');
+  await page.getByRole('button', { name: 'Garder dans ma liste d’envies' }).click();
+  await page.getByRole('link', { name: 'Voir ma liste d’envies' }).click();
+
+  const wish = page.getByTestId('wish').filter({ hasText: name });
+  await wish.getByText('Prix en Suisse').click();
+  const prices = wish.getByTestId('prix-envie');
+  await expect(prices).toContainText('Aucun prix relevé : pas de verdict financier.');
+  for (const [merchant, amount] of [
+    ['Cave fictive A', '75'],
+    ['Cave fictive B', '92.50'],
+  ]) {
+    await prices.getByRole('button', { name: 'Ajouter un prix relevé' }).click();
+    await expect(prices.getByLabel('Format (cl, facultatif)')).toHaveValue(''); // aucun format supposé
+    await prices.getByLabel('Format (cl, facultatif)').fill('70');
+    await prices.getByLabel('Prix (CHF)').fill(amount);
+    await prices.getByLabel('Vendeur').fill(merchant);
+    await prices.getByRole('button', { name: 'Ajouter le prix' }).click();
+    await expect(wish.getByText('Prix en Suisse')).toBeVisible();
+    if (!(await prices.isVisible())) await wish.getByText('Prix en Suisse').click();
+  }
+  await expect(prices.getByTestId('prix-fourchette')).toContainText('75.00 – 92.50 CHF pour 70 cl (2 sources');
+  await expect(prices.getByTestId('prix-fourchette')).toContainText('prix vu 80.00 CHF pour 70 cl : dans la fourchette relevée');
+  await expect(prices).toContainText('ne décide ni ne passe aucun achat');
+
+  await prices.getByRole('button', { name: 'Chercher des prix' }).click();
+  const research = prices.getByTestId('prix-recherche');
+  await expect(research).toContainText('Moteur simulé (aucune recherche web, aucun prix proposé)');
+  await research.getByText('Données qui seraient transmises au moteur').click();
+  await expect(research.locator('pre')).toContainText('"currency": "CHF"');
+  await expect(research.getByRole('button', { name: 'Accepter' })).toHaveCount(0);
+
+  await prices.getByRole('button', { name: 'Supprimer le relevé Cave fictive B' }).click();
+  if (!(await prices.isVisible())) await wish.getByText('Prix en Suisse').click();
+  await expect(prices).toContainText('Une seule source récente : fourchette non établie.');
+  await page.screenshot({ path: `storage/e2e-results/prix-envie-${test.info().project.name}.png`, fullPage: true });
+  page.once('dialog', (d) => void d.accept());
+  await wish.getByRole('button', { name: 'Retirer', exact: true }).click();
+  await expect(wish).toHaveCount(0);
+});

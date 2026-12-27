@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Gestion;
 
+use App\Advice\PriceEvidence;
+use App\Advice\PriceResearch;
 use App\Advice\PurchaseAnalysis;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
@@ -123,6 +125,79 @@ class PurchaseIdeaController extends Controller
         });
     }
 
+    /** Nombre maximal de relevés de prix par envie. */
+    private const MAX_PRICES = 20;
+
+    /**
+     * Ajoute un relevé de prix suisse (lot 9E, décision 0052) : montant CHF, vendeur, date d'observation
+     * (jamais future), format facultatif, lien facultatif pour une saisie manuelle mais obligatoire pour une
+     * proposition de moteur acceptée. Le lien n'est jamais consulté par le serveur.
+     */
+    public function addPrice(Request $request, string $idea): JsonResponse
+    {
+        $data = $request->validate([
+            'amount_chf' => ['required', 'numeric', 'gt:0', 'max:100000'],
+            'volume_cl' => ['nullable', 'integer', 'between:3,500'],
+            'merchant' => ['required', 'string', 'max:120'],
+            'source_url' => [Rule::requiredIf($request->input('origin') === 'engine'), ...self::URL_RULE],
+            'observed_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:today', 'after:2000-01-01'],
+            'origin' => ['sometimes', Rule::in(['manual', 'engine'])],
+        ]);
+
+        return DB::transaction(function () use ($idea, $data) {
+            $model = PurchaseIdea::query()->where('uuid', $idea)->lockForUpdate()->firstOrFail();
+            $list = $model->price_observations ?? [];
+            if (count($list) >= self::MAX_PRICES) {
+                throw ValidationException::withMessages(['amount_chf' => 'Vingt relevés au plus par envie : retirez-en un d’abord.']);
+            }
+            $list[] = [
+                'id' => (string) Str::uuid7(),
+                'amount_chf' => round((float) $data['amount_chf'], 2),
+                'volume_cl' => isset($data['volume_cl']) ? (int) $data['volume_cl'] : null,
+                'merchant' => trim(strip_tags($data['merchant'])),
+                'source_url' => $data['source_url'] ?? null,
+                'observed_on' => $data['observed_on'],
+                'origin' => $data['origin'] ?? 'manual',
+                'recorded_at' => now()->toIso8601String(),
+            ];
+            $model->update(['price_observations' => $list]);
+            AuditLog::record('purchase_idea.price_added', $model, ['origin' => $data['origin'] ?? 'manual']);
+
+            return response()->json(['idea' => $this->present($model)], 201);
+        });
+    }
+
+    public function removePrice(string $idea, string $price): JsonResponse
+    {
+        return DB::transaction(function () use ($idea, $price) {
+            $model = PurchaseIdea::query()->where('uuid', $idea)->lockForUpdate()->firstOrFail();
+            $list = $model->price_observations ?? [];
+            $kept = array_values(array_filter($list, fn ($o) => $o['id'] !== $price));
+            abort_if(count($kept) === count($list), 404);
+            $model->update(['price_observations' => $kept]);
+            AuditLog::record('purchase_idea.price_removed', $model);
+
+            return response()->json(['idea' => $this->present($model)]);
+        });
+    }
+
+    /**
+     * Recherche de prix préparée (moteur simulé) : montre la charge utile minimale qu'un moteur réel recevrait
+     * et les propositions validées, à accepter une par une ; rien n'est enregistré ici.
+     */
+    public function researchPrices(string $idea): JsonResponse
+    {
+        $model = $this->find($idea);
+        $payload = PriceResearch::payload($model);
+
+        return response()->json([
+            'source' => PriceResearch::SOURCE,
+            'payload' => $payload,
+            'proposals' => PriceResearch::validate(PriceResearch::simulate($payload)),
+            'note' => 'Recherche de prix non activée : aucun prix n’est proposé. Saisissez un relevé vu chez un vendeur suisse, avec sa date.',
+        ]);
+    }
+
     public function destroy(string $idea): JsonResponse
     {
         $model = $this->find($idea);
@@ -148,6 +223,8 @@ class PurchaseIdeaController extends Controller
             'families' => ['nullable', 'array', 'max:12'],
             'families.*' => ['string', Rule::exists('aroma_families', 'key')],
             'price_chf' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            // Lot 9E : format du prix vu, pour le comparer aux relevés dans la même unité ; inconnu = aucune position.
+            'price_volume_cl' => ['nullable', 'integer', 'between:3,500'],
         ]);
         if ($unknown = array_diff(array_keys($data['axes'] ?? []), Axis::query()->pluck('key')->all())) {
             throw ValidationException::withMessages(['axes' => 'Axe inconnu : '.implode(', ', $unknown)]);
@@ -159,6 +236,7 @@ class PurchaseIdeaController extends Controller
             'axes' => array_filter($data['axes'] ?? [], fn ($v) => $v !== null),
             'families' => array_values($data['families'] ?? []),
             'price_chf' => $data['price_chf'] ?? null,
+            'price_volume_cl' => isset($data['price_chf'], $data['price_volume_cl']) ? (int) $data['price_volume_cl'] : null,
         ];
     }
 
@@ -179,6 +257,7 @@ class PurchaseIdeaController extends Controller
             // Fiche créée depuis l'envie ; null si elle a été supprimée depuis.
             'bottle' => $bottle ? ['id' => $bottle->uuid, 'name' => $bottle->name] : null,
             'updatedAt' => $i->updated_at?->toIso8601String(),
+            'prices' => PriceEvidence::summarize($i->price_observations ?? [], isset($i->criteria['price_chf']) ? (float) $i->criteria['price_chf'] : null, $i->criteria['price_volume_cl'] ?? null),
         ];
     }
 }

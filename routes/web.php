@@ -246,6 +246,10 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
                 Route::put('{idea}', [PurchaseIdeaController::class, 'update'])->whereUuid('idea');
                 Route::post('{idea}/analyse', [PurchaseIdeaController::class, 'reanalyse'])->whereUuid('idea')->middleware('throttle:30,1,envies');
                 Route::post('{idea}/fiche', [PurchaseIdeaController::class, 'convert'])->whereUuid('idea');
+                // Lot 9E : prix indicatifs suisses sourcés et datés, recherche préparée (moteur simulé).
+                Route::post('{idea}/prix', [PurchaseIdeaController::class, 'addPrice'])->whereUuid('idea')->middleware('throttle:30,1,envies-prix');
+                Route::delete('{idea}/prix/{price}', [PurchaseIdeaController::class, 'removePrice'])->whereUuid('idea')->whereUuid('price');
+                Route::post('{idea}/prix/recherche', [PurchaseIdeaController::class, 'researchPrices'])->whereUuid('idea')->middleware('throttle:10,1,envies-prix-recherche');
                 Route::delete('{idea}', [PurchaseIdeaController::class, 'destroy'])->whereUuid('idea');
             });
         });

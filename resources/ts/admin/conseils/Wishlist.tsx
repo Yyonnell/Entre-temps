@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
 import { type Analysis, AnalysisDetails } from './AnalysisView';
+import { PricePanel, type Prices } from './PricePanel';
 
 interface Idea {
   id: string;
@@ -12,6 +13,7 @@ interface Idea {
   referenceUrl: string | null;
   status: 'envie' | 'achetee' | 'abandonnee';
   bottle: { id: string; name: string } | null;
+  prices: Prices;
 }
 
 const base = '/gestion/api/conseils/envies';
@@ -88,6 +90,12 @@ export function Wishlist({ version, categories }: { version: number; categories:
               <details>
                 <summary>Voir l’analyse du {when(i.analysedAt)}</summary>
                 <AnalysisDetails analysis={i.analysis} />
+              </details>
+              <details>
+                <summary>
+                  Prix en Suisse{i.prices.observations.length > 0 ? ` (${i.prices.observations.length} relevé${i.prices.observations.length > 1 ? 's' : ''})` : ''}
+                </summary>
+                <PricePanel ideaId={i.id} name={i.name} prices={i.prices} onChange={load} />
               </details>
               {i.note && <p className="muted">Note : {i.note}</p>}
               {i.referenceUrl && (

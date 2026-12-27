@@ -817,3 +817,8 @@ button.stats-tile:hover { border-color: var(--gold); }
 .advisor-ask form { display: grid; gap: 8px; }
 .advisor-ask textarea { width: 100%; }
 .advisor-ask form .btn { justify-self: start; }
+
+/* Lot 9E : prix indicatifs d'une envie */
+.price-panel { display: grid; gap: 8px; margin-top: 8px; }
+.price-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.price-panel pre { white-space: pre-wrap; font-size: 13px; }

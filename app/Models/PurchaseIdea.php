@@ -16,7 +16,7 @@ class PurchaseIdea extends Model
 
     protected function casts(): array
     {
-        return ['criteria' => 'array', 'analysis' => 'array', 'analysed_at' => 'datetime'];
+        return ['criteria' => 'array', 'analysis' => 'array', 'price_observations' => 'array', 'analysed_at' => 'datetime'];
     }
 
     /** Fiche de collection créée à partir de cette envie (lot 4c). */
