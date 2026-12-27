@@ -585,7 +585,7 @@ class ExportRestoreTest extends TestCase
         $this->assertSame('https://exemple.ch/envie', $row->reference_url);
         $this->assertSame($bottle->uuid, $db->table('bottles')->where('id', $row->bottle_id)->value('uuid'));
         // Lot 9E : relevés de prix conservés tels quels.
-        $this->assertSame('Cave fictive', json_decode($row->price_observations, true)[0]['merchant']);
+        $this->assertSame([['id' => '0194', 'amount_chf' => 75, 'volume_cl' => 70, 'merchant' => 'Cave fictive', 'source_url' => null, 'observed_on' => '2026-12-20', 'origin' => 'manual']], json_decode($row->price_observations, true));
 
         // Archive du lot 4b (sans reference_url ni bottle_id) : restaurable, valeurs nulles.
         $this->forge($path, 'purchase_ideas', fn (array $rows) => array_map(fn (array $r) => array_diff_key($r, array_flip(['reference_url', 'bottle_id', 'price_observations'])), $rows));

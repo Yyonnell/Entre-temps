@@ -19,7 +19,7 @@ Périmètre : PR 68, 70 à 77 (ergonomie, 9A à 9F, PWA de gestion). Données fi
 
 ## Sécurité
 
-- **Inventaire des gardes de toutes les routes** (nouveau `RouteGuardsTest`) : chaque route `/gestion` exige l'administrateur avec TOTP confirmé ; chaque route `api/card` la session de carte ; `api/ia` le jeton de tâche. Les seules exceptions (connexion, second facteur, ouverture de session de carte, connexion Mon carnet, médias contrôlés dans le contrôleur, WebCron à jeton, santé) sont listées et justifiées dans le test : toute nouvelle route publique le fera échouer.
+- **Inventaire exact des gardes** (nouveau `RouteGuardsTest`), pour chaque couple méthode/route : `/gestion` = administrateur + TOTP confirmé (avec ou sans confirmation récente) ; `api/card/moi/…` = session de carte + Mon carnet + identité invitée (carnet, export, dégustations organisées, mot de passe, effacement) ; autres `api/card` = session de carte ; `api/ia` = jeton de tâche. Les couples hors règle (connexion, second facteur, confirmation, ouverture du carnet) ont leurs gardes exacts listés ; les six couples publics sont justifiés, et la liste ne peut contenir d'entrée périmée. Toute route nouvelle ou tout garde retiré fait échouer le test.
 - Limites de débit toutes nommées sous `/gestion` (`ThrottleKeysTest`).
 - Carte : liste blanche `PublicBottleResource` inchangée ; « Demander au sommelier » ne reçoit que des champs publics (`GuestAiAdvisorTest`), quotas atomiques.
 - Moteurs : tous simulés ; réponses de moteur traitées comme données non fiables (prix, corrections, suggestions) ; aucune donnée personnelle dans les charges utiles affichées.
@@ -27,7 +27,7 @@ Périmètre : PR 68, 70 à 77 (ergonomie, 9A à 9F, PWA de gestion). Données fi
 
 ## Sauvegarde et restauration
 
-- Nouvelle colonne `purchase_ideas.price_observations` : aller-retour export/restauration vérifié, et archive antérieure sans la colonne restaurable (valeur nulle) — `ExportRestoreTest`.
+- Nouvelle colonne `purchase_ideas.price_observations` : aller-retour export/restauration vérifié sur le relevé complet (tous ses champs), et archive antérieure sans la colonne restaurable (valeur nulle) — `ExportRestoreTest`.
 - Migrations des PR 68 à 77 : additives uniquement.
 - L'essai réel de restauration sur TEST reste un prérequis à la production.
 
