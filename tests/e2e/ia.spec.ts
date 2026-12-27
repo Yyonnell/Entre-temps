@@ -33,7 +33,7 @@ test('activer le moteur simulé, demander une proposition et la consulter', asyn
   const first = page.locator('.ia-jobs > li').first();
   await first.getByRole('button', { name: 'Revoir' }).click();
   await expect(first.locator('.ia-table')).toContainText('Moteur simulé');
-  await expect(first.locator('.ia-table')).toContainText('estimation');
+  await expect(first.locator('.ia-table')).toContainText('Estimé');
   // Rien n'est coché par défaut : l'acceptation reste un geste explicite.
   await expect(first.getByRole('button', { name: /Appliquer la sélection \(0\)/ })).toBeDisabled();
   await page.screenshot({ path: `storage/e2e-results/ia-${test.info().project.name}.png`, fullPage: true });
@@ -60,6 +60,11 @@ test('ajouter une bouteille par photo, revoir les propositions et valider le vis
   await expect(review.getByRole('status')).toContainText('n’est pas publiée');
   await review.getByRole('button', { name: 'Valider le visuel' }).click();
   await expect(review.getByRole('status')).toContainText('Visuel validé');
+  // Lot 9B : classement proposé pendant la revue de l'ajout (moteur simulé), rien sans geste.
+  const classement = review.getByTestId('classement');
+  await expect(classement.getByRole('heading', { name: 'Type, sous-catégorie et mots-clés proposés' })).toBeVisible();
+  await classement.getByRole('button', { name: 'Proposer un classement' }).click();
+  await expect(classement).toContainText('Moteur simulé');
   await page.screenshot({ path: `storage/e2e-results/ia-revue-${test.info().project.name}.png`, fullPage: true });
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

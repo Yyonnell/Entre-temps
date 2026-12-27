@@ -12,6 +12,7 @@ use App\Http\Controllers\Gestion\AiController;
 use App\Http\Controllers\Gestion\CardLinkController;
 use App\Http\Controllers\Gestion\Collection\BottleController;
 use App\Http\Controllers\Gestion\Collection\BulkController;
+use App\Http\Controllers\Gestion\Collection\ClassificationController;
 use App\Http\Controllers\Gestion\Collection\CutoutController;
 use App\Http\Controllers\Gestion\Collection\OwnerDataController;
 use App\Http\Controllers\Gestion\Collection\ReferenceController;
@@ -129,7 +130,12 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::delete('bottles/{bottle}', [BottleController::class, 'destroy'])->middleware('password.confirm');
             Route::post('bottles/{bottle}/photo', [BottleController::class, 'photo']);
             Route::delete('bottles/{bottle}/photo', [BottleController::class, 'destroyPhoto']);
-            Route::post('bottles/{bottle}/photo/cadrage', [BottleController::class, 'reframePhoto'])->middleware('throttle:30,1');
+            // Classement contrôlé (lot 9B, décision 0049) : propositions simulées, réutilisation exacte, création justifiée.
+            Route::get('bottles/{bottle}/classement', [ClassificationController::class, 'suggest']);
+            Route::post('bottles/{bottle}/classement', [ClassificationController::class, 'apply'])->middleware('throttle:60,1,classement');
+            Route::post('referentiel/correspondance', [ClassificationController::class, 'match'])->middleware('throttle:60,1,referentiel');
+            Route::get('referentiel/incoherences', [ClassificationController::class, 'inconsistencies']);
+            Route::post('bottles/{bottle}/photo/cadrage', [BottleController::class, 'reframePhoto'])->middleware('throttle:30,1,cadrage');
             Route::post('bottles/{bottle}/visuals/{media}/approve', [BottleController::class, 'approveVisual'])->whereUuid('media');
             // Détourage automatique local (décision 0029) : masque calculé sur l'appareil, sans IA externe.
             Route::post('bottles/{bottle}/detourage', [CutoutController::class, 'store'])->middleware('throttle:20,1,detourage');
@@ -225,10 +231,10 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         // Conseils d'achat (lot 4, socle local, décision 0019) : lecture et analyse, sans écriture.
         Route::prefix('conseils')->group(function () {
             Route::get('profil', [AdviceController::class, 'profile']);
-            Route::post('analyse', [AdviceController::class, 'analyse'])->middleware('throttle:30,1');
+            Route::post('analyse', [AdviceController::class, 'analyse'])->middleware('throttle:30,1,conseils-analyse');
             // Mon sommelier en trois entrées (mandat du 27.12) : suggestion locale et retours sur le profil.
-            Route::post('suggestion', [AdviceController::class, 'suggest'])->middleware('throttle:30,1');
-            Route::put('retours', [AdviceController::class, 'saveFeedback'])->middleware(['serialize.writes', 'throttle:60,1']);
+            Route::post('suggestion', [AdviceController::class, 'suggest'])->middleware('throttle:30,1,conseils-suggestion');
+            Route::put('retours', [AdviceController::class, 'saveFeedback'])->middleware(['serialize.writes', 'throttle:60,1,conseils-retours']);
             // Liste d'envies et analyses conservées (lot 4b, décision 0024).
             Route::prefix('envies')->middleware('serialize.writes')->group(function () {
                 Route::get('/', [PurchaseIdeaController::class, 'index']);
@@ -249,7 +255,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('photos', [AiController::class, 'photos'])->middleware('throttle:10,1,ia-photos');
             Route::get('demandes/{job}', [AiController::class, 'show'])->whereUuid('job');
             Route::post('demandes/{job}/decisions', [AiController::class, 'decide'])->whereUuid('job');
-            Route::post('audit', [AiController::class, 'audit'])->middleware('throttle:10,1');
+            Route::post('audit', [AiController::class, 'audit'])->middleware('throttle:10,1,ia-audit');
             // Actions qualité (lot 6g) : estimation sans appel, puis préparation des demandes validées.
             Route::post('qualite/estimation', [QualityActionController::class, 'estimate'])->middleware('throttle:30,1,ia-qualite');
             Route::post('qualite/demandes', [QualityActionController::class, 'prepare'])->middleware('throttle:10,1,ia-qualite-demandes');

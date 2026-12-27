@@ -14,6 +14,7 @@ use App\Models\Category;
 use App\Models\Setting;
 use App\Models\Tag;
 use App\Models\TagSynonym;
+use App\Reference\ReferenceMatcher;
 use App\Support\CategoryFields;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -91,6 +92,13 @@ class ReferenceController extends Controller
             'parent' => ['nullable', 'string', Rule::exists('categories', 'slug')->whereNull('parent_id')],
         ]);
         $parent = isset($data['parent']) ? Category::query()->where('slug', $data['parent'])->first() : null;
+        // Lot 9B : pas de doublon d'une notion existante (même nom normalisé au même niveau).
+        $norm = ReferenceMatcher::normalize($data['label']);
+        $twin = Category::query()->where('parent_id', $parent?->id)->get(['name'])->first(fn (Category $c) => ReferenceMatcher::normalize($c->name) === $norm);
+        abort_if($twin !== null, 409, "« {$twin?->name} » existe déjà à ce niveau.");
+        // Un type de spiritueux n'est jamais la sous-catégorie d'un autre type (revue ChatGPT 1/2, PR 72).
+        $isType = $parent && Category::query()->whereNull('parent_id')->get(['name'])->contains(fn (Category $c) => ReferenceMatcher::normalize($c->name) === $norm);
+        abort_if($isType, 422, 'C’est un type de spiritueux, pas une classification de ce type.');
         $base = Str::slug(($parent ? $parent->slug.'-' : '').$data['label']);
         abort_if($base === '', 422, 'Nom de catégorie invalide.');
         $slug = $base;
