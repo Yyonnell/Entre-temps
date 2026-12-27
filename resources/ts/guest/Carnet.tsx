@@ -340,6 +340,10 @@ export function Carnet({
       )}
 
       <h2>Confidentialité</h2>
+      <p className="muted" data-testid="carnet-visible-hotes">
+        Les hôtes voient ton adresse e-mail, les dégustations, avis et favoris que tu enregistres ici, et ton profil gustatif seulement si tu l’actives. Les
+        autres invités ne voient rien de ton carnet, et ce que tu consultes sur la carte n’est pas suivi.
+      </p>
       <div className="carnet-actions">
         <button
           className="btn"

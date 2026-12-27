@@ -573,6 +573,7 @@ class ExportRestoreTest extends TestCase
         DB::table('purchase_ideas')->insert([
             'uuid' => (string) Str::uuid7(), 'name' => 'Envie convertie', 'criteria' => '{"name":"Envie convertie"}', 'analysis' => '{"verdict":"À voir"}',
             'analysed_at' => now(), 'status' => 'achetee', 'reference_url' => 'https://exemple.ch/envie', 'bottle_id' => $bottle->id,
+            'price_observations' => '[{"id":"0194","amount_chf":75,"volume_cl":70,"merchant":"Cave fictive","source_url":null,"observed_on":"2026-12-20","origin":"manual"}]',
             'created_at' => now(), 'updated_at' => now(),
         ]);
 
@@ -583,14 +584,16 @@ class ExportRestoreTest extends TestCase
         $row = $db->table('purchase_ideas')->sole();
         $this->assertSame('https://exemple.ch/envie', $row->reference_url);
         $this->assertSame($bottle->uuid, $db->table('bottles')->where('id', $row->bottle_id)->value('uuid'));
+        // Lot 9E : relevés de prix conservés tels quels.
+        $this->assertSame('Cave fictive', json_decode($row->price_observations, true)[0]['merchant']);
 
         // Archive du lot 4b (sans reference_url ni bottle_id) : restaurable, valeurs nulles.
-        $this->forge($path, 'purchase_ideas', fn (array $rows) => array_map(fn (array $r) => array_diff_key($r, array_flip(['reference_url', 'bottle_id'])), $rows));
+        $this->forge($path, 'purchase_ideas', fn (array $rows) => array_map(fn (array $r) => array_diff_key($r, array_flip(['reference_url', 'bottle_id', 'price_observations'])), $rows));
         $zip = new ZipArchive;
         $zip->open($path);
         $zip->setPassword(self::PASSWORD);
         $manifest = json_decode((string) $zip->getFromName('manifeste.json'), true);
-        $manifest['tables']['purchase_ideas']['columns'] = array_values(array_diff($manifest['tables']['purchase_ideas']['columns'], ['reference_url', 'bottle_id']));
+        $manifest['tables']['purchase_ideas']['columns'] = array_values(array_diff($manifest['tables']['purchase_ideas']['columns'], ['reference_url', 'bottle_id', 'price_observations']));
         $zip->addFromString('manifeste.json', json_encode($manifest));
         $zip->setEncryptionName('manifeste.json', ZipArchive::EM_AES_256, self::PASSWORD);
         $zip->close();
@@ -602,6 +605,7 @@ class ExportRestoreTest extends TestCase
         $this->assertSame('Envie convertie', $row->name);
         $this->assertNull($row->reference_url);
         $this->assertNull($row->bottle_id);
+        $this->assertNull($row->price_observations);
     }
 
     public function test_wishlist_round_trips_and_an_export_from_before_it_empties_the_current_list(): void
