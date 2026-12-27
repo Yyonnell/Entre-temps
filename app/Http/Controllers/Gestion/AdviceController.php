@@ -49,7 +49,7 @@ class AdviceController extends Controller
     {
         $data = $request->validate([
             'scope' => ['required', 'string', 'max:120', 'regex:/^[a-z0-9-]+(\/[a-z0-9-]+)?$/'],
-            'conclusion' => ['required', 'string', 'max:120', 'regex:/^(axe|famille|signal):[a-z0-9_-]+$/'],
+            'conclusion' => ['required', 'string', 'max:120', 'regex:/^(axe|famille|signal):[a-z0-9_-]+(:(liked|disliked))?$/'],
             'statement' => ['required', 'string', 'max:300'],
             'verdict' => ['nullable', Rule::in(['right', 'wrong'])],
             'comment' => ['nullable', 'string', 'max:500'],
