@@ -1,0 +1,159 @@
+import { useEffect, useState } from 'react';
+import { HttpError, requestJson } from '../../shared/http';
+import { type CategoryProfile, type Profile, ProfileView, keyOf } from './ProfileView';
+
+interface Feedback {
+  scope: string;
+  conclusion: string;
+  statement: string;
+  verdict: 'right' | 'wrong';
+  comment: string | null;
+}
+interface State {
+  profile: Profile;
+  by_category: CategoryProfile[];
+  subcategory_min: number;
+  thresholds: { liked_min: number; disliked_max: number };
+  feedback: Feedback[];
+}
+interface Conclusion {
+  key: string;
+  side: 'liked' | 'disliked';
+  statement: string;
+}
+
+/** Conclusions lisibles du profil : seules les tendances établies, jamais une bouteille isolée. */
+export function conclusionsOf(p: Profile): Conclusion[] {
+  const out: Conclusion[] = [];
+  for (const a of p.axes) {
+    if (a.trend === 'plutôt marqué') out.push({ key: `axe:${a.key}`, side: 'liked', statement: `${a.label} présent` });
+    if (a.trend === 'plutôt discret') out.push({ key: `axe:${a.key}`, side: 'disliked', statement: `${a.label} marqué` });
+  }
+  for (const f of p.families) {
+    if (f.tendency === 'appréciée') out.push({ key: `famille:${f.key}`, side: 'liked', statement: `Famille ${f.label.toLowerCase()}` });
+    if (f.tendency === 'moins appréciée') out.push({ key: `famille:${f.key}`, side: 'disliked', statement: `Famille ${f.label.toLowerCase()}` });
+  }
+  for (const s of p.signals ?? []) if (s.trend) out.push({ key: `signal:${s.key}`, side: s.side, statement: s.label });
+  return out;
+}
+
+const scopeOf = (p: Profile) => keyOf(p).replace(/\/$/, '');
+
+/**
+ * Mon sommelier › Mes goûts (mandat ergonomie du 27.12) : synthèse lisible (apprécié / moins apprécié) du profil
+ * global ou d'une catégorie, retour « juste » ou « à corriger » enregistré pour l'hôte connecté, détail en second plan.
+ * Les retours ne modifient aucune évaluation ; le futur moteur les lira avec prudence.
+ */
+export function TastesPage() {
+  const [state, setState] = useState<State | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<Feedback[]>([]);
+  const [editing, setEditing] = useState<{ scope: string; key: string; comment: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    requestJson<State>('GET', '/gestion/api/conseils/profil')
+      .then((s) => {
+        setState(s);
+        setFeedback(s.feedback ?? []);
+      })
+      .catch(() => setError('Profil indisponible.'));
+  }, []);
+
+  if (!state) return <section className="plus">{error ? <p role="alert">{error}</p> : <p>Chargement…</p>}</section>;
+
+  const send = async (scope: string, c: Conclusion, verdict: Feedback['verdict'] | null, comment: string | null = null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await requestJson<{ feedback: Feedback[] }>('PUT', '/gestion/api/conseils/retours', { scope, conclusion: c.key, statement: c.statement, verdict, comment });
+      setFeedback(r.feedback);
+      setEditing(null);
+    } catch (e) {
+      setError(e instanceof HttpError ? e.message : 'Retour non enregistré. Réessayez.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const summary = (p: Profile) => {
+    const scope = scopeOf(p);
+    const list = conclusionsOf(p);
+    const item = (c: Conclusion) => {
+      const f = feedback.find((x) => x.scope === scope && x.conclusion === c.key);
+      const open = editing?.scope === scope && editing.key === c.key;
+      return (
+        <li key={c.key} className="taste-item" data-testid="conclusion">
+          <span className="taste-statement">{c.statement}</span>
+          <span className="taste-actions">
+            <button className="btn btn-pill" type="button" aria-pressed={f?.verdict === 'right'} disabled={busy} onClick={() => void send(scope, c, f?.verdict === 'right' ? null : 'right')}>
+              Juste
+            </button>
+            <button
+              className="btn btn-pill"
+              type="button"
+              aria-pressed={f?.verdict === 'wrong'}
+              disabled={busy}
+              onClick={() => (f?.verdict === 'wrong' ? void send(scope, c, null) : setEditing({ scope, key: c.key, comment: '' }))}
+            >
+              À corriger
+            </button>
+          </span>
+          {f?.verdict === 'wrong' && f.comment && <span className="muted small taste-comment">Votre correction : {f.comment}</span>}
+          {open && (
+            <form
+              className="taste-correct"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send(scope, c, 'wrong', editing.comment.trim() || null);
+              }}
+            >
+              <label className="field">
+                <span>Ce qui serait plus juste (facultatif)</span>
+                <input value={editing.comment} maxLength={500} onChange={(e) => setEditing({ ...editing, comment: e.target.value })} autoFocus />
+              </label>
+              <button className="btn btn-primary" type="submit" disabled={busy}>
+                Enregistrer
+              </button>
+              <button className="btn" type="button" onClick={() => setEditing(null)}>
+                Annuler
+              </button>
+            </form>
+          )}
+        </li>
+      );
+    };
+    const liked = list.filter((c) => c.side === 'liked');
+    const disliked = list.filter((c) => c.side === 'disliked');
+    return (
+      <div className="taste-summary" data-testid="gouts-synthese">
+        {list.length === 0 ? (
+          <p className="muted">Pas encore de tendance nette : évaluez quelques bouteilles de plus pour que la synthèse apparaisse.</p>
+        ) : (
+          <>
+            <div>
+              <h4>Vous appréciez</h4>
+              {liked.length ? <ul className="plain-list">{liked.map(item)}</ul> : <p className="muted small">Aucune tendance nette.</p>}
+            </div>
+            <div>
+              <h4>Vous appréciez moins</h4>
+              {disliked.length ? <ul className="plain-list">{disliked.map(item)}</ul> : <p className="muted small">Aucune tendance nette.</p>}
+            </div>
+            <p className="muted small">
+              « Juste » ou « À corriger » est enregistré pour vous seul. Vos évaluations ne changent pas ; ces retours guideront les conseils avec prudence.
+            </p>
+          </>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </div>
+    );
+  };
+
+  return (
+    <section className="plus advice" aria-labelledby="gouts-titre">
+      <h1 id="gouts-titre">Mes goûts</h1>
+      <p className="muted">Les chiffres détaillés (notes, catégories, achats) sont dans Statistiques.</p>
+      <ProfileView global={state.profile} byCategory={state.by_category} thresholds={state.thresholds} subcategoryMin={state.subcategory_min} summary={summary} />
+    </section>
+  );
+}

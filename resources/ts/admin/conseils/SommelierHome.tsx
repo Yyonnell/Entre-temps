@@ -1,0 +1,36 @@
+import type { MouseEvent } from 'react';
+import { Icon, type IconName } from '../accueil/HomePage';
+import { navigate } from '../router';
+
+const ENTRIES: { label: string; hint: string; to: string; icon: IconName }[] = [
+  { label: 'Mes goûts', hint: 'Ce que vous appréciez, et ce qui est juste ou à corriger', to: '/gestion/sommelier/gouts', icon: 'glass' },
+  { label: 'Conseils d’achat', hint: 'Analyser une offre ou demander une suggestion', to: '/gestion/sommelier/conseils', icon: 'idea' },
+  { label: 'Ma liste d’envies', hint: 'Les bouteilles envisagées, avec leur analyse', to: '/gestion/sommelier/envies', icon: 'heart' },
+];
+
+/** Mon sommelier en trois entrées visuelles (mandat ergonomie du 27.12), à la place de la longue page. */
+export function SommelierHome() {
+  const go = (to: string) => (e: MouseEvent) => {
+    e.preventDefault();
+    navigate(to);
+  };
+  return (
+    <section className="plus advice" aria-labelledby="sommelier-titre">
+      <h1 id="sommelier-titre">Mon sommelier</h1>
+      <p className="muted">Tout est calculé ici, à partir de vos évaluations : aucune recherche externe, aucune offre ni aucun prix inventé.</p>
+      <nav aria-label="Entrées de Mon sommelier">
+        <ul className="tiles tiles-main">
+          {ENTRIES.map((t) => (
+            <li key={t.to}>
+              <a className="tile" href={t.to} onClick={go(t.to)}>
+                <Icon name={t.icon} />
+                <span className="tile-label">{t.label}</span>
+                <span className="tile-hint">{t.hint}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </section>
+  );
+}

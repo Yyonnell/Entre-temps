@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
 import { type Analysis, AnalysisDetails } from './AnalysisView';
-import { type CategoryProfile, type Profile, ProfileView } from './ProfileView';
-import { Wishlist } from './Wishlist';
+import { navigate } from '../router';
+import { type CategoryProfile, type Profile } from './ProfileView';
+import { SuggestionPanel } from './SuggestionPanel';
 
 interface Ref {
   key: string;
@@ -27,8 +28,12 @@ interface Criteria {
 
 const base = '/gestion/api/conseils';
 
-/** Conseils d'achat (lot 4, socle local) : profil explicable et analyse critique, sans recherche externe. */
+/**
+ * Mon sommelier › Conseils d'achat (lot 4, socle local ; mandat du 27.12) : deux parcours, analyser une offre
+ * ou demander une suggestion, sans recherche externe ni IA. La liste d'envies a sa propre entrée.
+ */
 export function AdvicePage() {
+  const [path, setPath] = useState<'analyse' | 'suggestion'>('analyse');
   const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -43,7 +48,6 @@ export function AdvicePage() {
   const [note, setNote] = useState('');
   const [link, setLink] = useState('');
   const [saved, setSaved] = useState<string | null>(null);
-  const [wishVersion, setWishVersion] = useState(0);
 
   useEffect(() => {
     requestJson<State>('GET', `${base}/profil`)
@@ -91,7 +95,6 @@ export function AdvicePage() {
     setError(null);
     try {
       const r = await requestJson<{ idea: { name: string; analysis: Analysis } }>('POST', `${base}/envies`, { ...analysis.criteria, note: note.trim() || null, reference_url: link.trim() || null });
-      setWishVersion((v) => v + 1);
       if (mine === seq.current) {
         setAnalysis({ criteria: analysis.criteria, result: r.idea.analysis });
         setSaved(r.idea.name);
@@ -107,16 +110,26 @@ export function AdvicePage() {
 
   return (
     <section className="plus advice" aria-labelledby="conseils-titre">
-      <h1 id="conseils-titre">Mon sommelier</h1>
+      <h1 id="conseils-titre">Conseils d’achat</h1>
       <p className="muted">
         Pour éclairer une décision, pas pour pousser à l’achat. Tout est calculé ici, à partir de vos évaluations : aucune recherche externe, aucune offre ni
         aucun prix inventé.
       </p>
+      <div className="editor-mode" role="group" aria-label="Parcours">
+        <button className="btn btn-pill" type="button" aria-pressed={path === 'analyse'} onClick={() => setPath('analyse')}>
+          Analyser une offre
+        </button>
+        <button className="btn btn-pill" type="button" aria-pressed={path === 'suggestion'} onClick={() => setPath('suggestion')}>
+          Demander une suggestion
+        </button>
+      </div>
 
-      <ProfileView global={state.profile} byCategory={state.by_category} thresholds={state.thresholds} subcategoryMin={state.subcategory_min} />
-
+      {path === 'suggestion' ? (
+        <SuggestionPanel categories={state.categories} />
+      ) : (
       <div className="plus-block">
-        <h2>Analyser une bouteille envisagée</h2>
+        <h2>Analyser une offre</h2>
+        <p className="muted small">Nom et, si vous les connaissez, profil et prix vus. La lecture d’une photo ou d’une page web demandera le moteur IA, non activé.</p>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -208,8 +221,15 @@ export function AdvicePage() {
             </div>
           </div>
         )}
-        <Wishlist version={wishVersion} categories={state.categories} />
+        {saved !== null && (
+          <p className="muted small">
+            <a href="/gestion/sommelier/envies" onClick={(e) => (e.preventDefault(), navigate('/gestion/sommelier/envies'))}>
+              Voir ma liste d’envies
+            </a>
+          </p>
+        )}
       </div>
+      )}
     </section>
   );
 }

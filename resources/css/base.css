@@ -793,3 +793,13 @@ button.stats-tile:hover { border-color: var(--gold); }
 .q-fields { margin-top: 10px; }
 .q-fields summary { cursor: pointer; min-height: 32px; }
 .q-field-unknown strong { color: var(--muted); }
+/* Mon sommelier › Mes goûts (mandat du 27.12). */
+.taste-summary { display: grid; gap: 12px; margin: 8px 0 16px; }
+@media (min-width: 700px) { .taste-summary { grid-template-columns: 1fr 1fr; } .taste-summary > p, .taste-summary > [role='alert'] { grid-column: 1 / -1; } }
+.taste-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.taste-actions { display: flex; gap: 6px; }
+.taste-actions .btn-pill { min-height: 40px; padding: 6px 12px; font-size: 14px; }
+.taste-comment, .taste-correct { flex-basis: 100%; }
+.taste-correct { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.profile-details { margin-top: 8px; }
+.profile-details > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--gold); }
