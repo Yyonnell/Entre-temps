@@ -5,6 +5,7 @@ namespace App\Advice;
 use App\Hosts\CurrentHost;
 use App\Models\Axis;
 use App\Models\Bottle;
+use App\Models\Category;
 use App\Models\OwnerRating;
 use App\Support\DuplicateFinder;
 use Illuminate\Support\Collection;
@@ -176,6 +177,7 @@ final class PurchaseAnalysis
                     $goal === 'diversification' => 'diversifie la collection',
                     default => 'pas de doublon parmi les références comparables',
                 },
+                'diversification' => self::diversification($bottles, $candidate['category']),
                 'qualite' => 'Non documentée : aucune source externe consultée dans cette version.',
                 'prix' => $price === null
                     ? 'Aucun prix : pas de verdict financier.'
@@ -271,6 +273,29 @@ final class PurchaseAnalysis
         $level = $n === 0 ? 'inconnue' : ($score > 0 ? 'favorable' : ($score < 0 ? 'défavorable' : 'mitigée'));
 
         return ['level' => $level, 'reasons' => $reasons, 'against' => $against, 'support' => count($reasons)];
+    }
+
+    /** Place de la catégorie dans la collection disponible (lot 9E) : un constat chiffré, jamais une consigne d'achat. */
+    private static function diversification(Collection $bottles, ?string $category): string
+    {
+        $available = $bottles->where('status', Bottle::STATUS_AVAILABLE);
+        if (! $category) {
+            return 'Indéterminée : catégorie non précisée.';
+        }
+        $same = $available->filter(fn ($b) => $b->category?->slug === $category);
+        $name = $same->first()?->category?->name ?? Category::query()->where('slug', $category)->value('name') ?? $category;
+        $total = $available->count();
+        if ($total === 0) {
+            return 'Aucune référence disponible pour comparer.';
+        }
+        $n = $same->count();
+        $share = (int) round($n * 100 / $total);
+
+        return match (true) {
+            $n === 0 => "Aucune référence {$name} disponible sur {$total} : élargirait la collection.",
+            $n < 3 => "{$n} référence".($n > 1 ? 's' : '')." {$name} disponible".($n > 1 ? 's' : '')." sur {$total} ({$share} %) : catégorie peu représentée.",
+            default => "{$n} références {$name} disponibles sur {$total} ({$share} %) : catégorie déjà bien représentée.",
+        };
     }
 
     private static function categoryWellRepresented(Collection $bottles, ?string $category): bool
