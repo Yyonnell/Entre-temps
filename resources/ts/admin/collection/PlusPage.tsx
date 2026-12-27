@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CardView } from '../../guest/CardView';
 import { Fiche } from '../../guest/Fiche';
 import type { Catalog } from '../../guest/types';
+import { HostsBlock } from '../hotes/HostsBlock';
 import { navigate } from '../router';
 import { api, explain, type Meta, type SynonymKind } from './api';
 
@@ -103,6 +104,8 @@ export function PlusPage() {
           Voir la carte comme un invité
         </button>
       </section>
+
+      <HostsBlock />
 
       <LinkList label="Autres réglages" links={LINKS} />
 

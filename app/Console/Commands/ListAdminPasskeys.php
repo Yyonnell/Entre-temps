@@ -2,22 +2,21 @@
 
 namespace App\Console\Commands;
 
-use App\Models\User;
 use Illuminate\Console\Command;
 use Laravel\Passkeys\Passkey;
 
 class ListAdminPasskeys extends Command
 {
-    protected $signature = 'admin:passkeys:list';
+    use SelectsAdmin;
+
+    protected $signature = 'admin:passkeys:list {--email= : Compte visé, obligatoire s\'il y en a plusieurs (lot 8b)}';
 
     protected $description = 'Liste les clés d\'accès (passkeys) de l\'administrateur';
 
     public function handle(): int
     {
-        $user = User::query()->first();
+        $user = $this->admin();
         if ($user === null) {
-            $this->error('Aucun administrateur.');
-
             return self::FAILURE;
         }
 

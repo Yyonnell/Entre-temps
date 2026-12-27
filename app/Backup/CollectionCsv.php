@@ -27,7 +27,10 @@ final class CollectionCsv
             ->get()->keyBy('bottle_id');
         $lastRating = $this->db->table('owner_ratings as r')
             ->select('r.bottle_id', 'r.score_100', 'r.rated_on', 'r.comment')
-            ->whereRaw('r.id = (select r2.id from owner_ratings r2 where r2.bottle_id = r.bottle_id order by r2.rated_on desc, r2.id desc limit 1)')
+            // Lot 8b : colonnes de note du propriétaire historique (comme avant) ; l'export chiffré complet garde
+            // les évaluations de chaque hôte.
+            ->whereNull('r.host_id')
+            ->whereRaw('r.id = (select r2.id from owner_ratings r2 where r2.bottle_id = r.bottle_id and r2.host_id is null order by r2.rated_on desc, r2.id desc limit 1)')
             ->get()->keyBy('bottle_id');
         $notes = $this->db->table('owner_bottle_notes')->get()->keyBy('bottle_id');
 

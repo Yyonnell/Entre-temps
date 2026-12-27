@@ -3,7 +3,6 @@
 namespace App\Console\Commands;
 
 use App\Models\AuditLog;
-use App\Models\User;
 use App\Support\AdminPassword;
 use App\Support\AdminSessions;
 use Illuminate\Console\Command;
@@ -20,16 +19,16 @@ use Illuminate\Support\Facades\Validator;
  */
 class ResetAdminPassword extends Command
 {
-    protected $signature = 'admin:password';
+    use SelectsAdmin;
+
+    protected $signature = 'admin:password {--email= : Compte visé, obligatoire s\'il y en a plusieurs (lot 8b)}';
 
     protected $description = 'Remplace le mot de passe de l\'administrateur (mot de passe oublié) et ferme toutes ses sessions';
 
     public function handle(): int
     {
-        $user = User::query()->first();
+        $user = $this->admin();
         if ($user === null) {
-            $this->error('Aucun administrateur.');
-
             return self::FAILURE;
         }
 

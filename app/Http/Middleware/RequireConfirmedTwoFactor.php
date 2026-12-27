@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Hosts\CurrentHost;
+use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -24,6 +26,11 @@ class RequireConfirmedTwoFactor
             $request->session()->regenerateToken();
 
             abort(403, 'Double authentification non configurée.');
+        }
+        // Lot 8b (revue ChatGPT de la PR 65) : avant tout accès ou effet de gestion, le compte doit être celui
+        // d'un hôte actif. Pas de déconnexion : le compte peut encore se déconnecter normalement.
+        if (! $user instanceof User || ! CurrentHost::allows($user)) {
+            abort(403, 'Ce compte n’est rattaché à aucun hôte actif.');
         }
 
         return $next($request);

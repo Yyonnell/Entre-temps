@@ -390,6 +390,67 @@ class ExportRestoreTest extends TestCase
         $this->assertSame([], File::allFiles($this->tmp.'/restaure'));
     }
 
+    public function test_two_hosts_round_trip_with_neutral_links_and_an_older_archive_keeps_the_history_principal(): void
+    {
+        $bottle = DB::table('bottles')->first();
+        $owner = DB::table('hosts')->where('is_owner', true)->value('id') ?? DB::table('hosts')->insertGetId(['is_owner' => true, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('hosts')->where('id', $owner)->update(['user_id' => $this->admin->id]);
+        $secondUser = User::query()->create(['name' => 'Hôte', 'email' => 'second@test.invalid', 'password' => self::ADMIN_PASSWORD]);
+        $second = DB::table('hosts')->insertGetId(['user_id' => $secondUser->id, 'display_name' => 'Hôte fictif B', 'is_owner' => false, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('owner_ratings')->insert(['bottle_id' => $bottle->id, 'host_id' => $second, 'rated_on' => '2026-12-20', 'score_100' => 66, 'liked_signals' => '["fruite"]', 'comment' => 'Avis B', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('host_bottle_notes')->insert(['host_id' => $second, 'bottle_id' => $bottle->id, 'favorite' => true, 'repurchase_intent' => 'maybe', 'notes' => 'Note B', 'created_at' => now(), 'updated_at' => now()]);
+        $principal = DB::table('owner_ratings')->whereNull('host_id')->count();
+
+        $path = $this->export();
+        // Une archive modifiée qui porterait un lien de compte n'est jamais reprise : restauration refusée, rien d'écrit.
+        $forged = $this->tmp.'/forgee.zip';
+        copy($path, $forged);
+        $this->forge($forged, 'hosts', fn ($rows) => array_map(fn ($r) => ['user_id' => 999] + $r, $rows));
+        $db = $this->trial();
+        try {
+            $this->restorer($db)->restore($forged, self::PASSWORD);
+            $this->fail('lien de compte dans l\'archive accepté');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('hosts', $e->getMessage());
+        }
+        $this->assertSame(0, $db->table('hosts')->whereNotNull('user_id')->count());
+
+        $db = $this->trial();
+        $this->restorer($db)->restore($path, self::PASSWORD);
+
+        $this->assertSame([null, null], $db->table('hosts')->orderBy('id')->pluck('user_id')->all());
+        $this->assertSame('Hôte fictif B', $db->table('hosts')->where('id', $second)->value('display_name'));
+        $b = $db->table('owner_ratings')->where('host_id', $second)->first();
+        $this->assertSame([66, '["fruite"]', 'Avis B'], [(int) $b->score_100, $b->liked_signals, $b->comment]);
+        $this->assertSame($principal, $db->table('owner_ratings')->whereNull('host_id')->count());
+        $note = $db->table('host_bottle_notes')->where('host_id', $second)->first();
+        $this->assertSame([1, 'maybe', 'Note B'], [(int) $note->favorite, $note->repurchase_intent, $note->notes]);
+
+        // Archive antérieure au lot 8b : ni hôtes ni colonne host_id ; tout l'historique reste principal.
+        $this->forge($path, 'owner_ratings', fn ($rows) => array_values(array_map(fn ($r) => array_diff_key($r, ['host_id' => 1]), array_filter($rows, fn ($r) => $r['host_id'] === null))));
+        $zip = new ZipArchive;
+        $zip->open($path);
+        $zip->setPassword(self::PASSWORD);
+        $manifest = json_decode((string) $zip->getFromName('manifeste.json'), true);
+        foreach (['hosts', 'host_bottle_notes'] as $table) {
+            unset($manifest['tables'][$table]);
+            $zip->deleteName("base/{$table}.json");
+        }
+        if (isset($manifest['tables']['owner_ratings']['columns'])) {
+            $manifest['tables']['owner_ratings']['columns'] = array_values(array_diff($manifest['tables']['owner_ratings']['columns'], ['host_id']));
+        }
+        $zip->addFromString('manifeste.json', json_encode($manifest));
+        $zip->setEncryptionName('manifeste.json', ZipArchive::EM_AES_256, self::PASSWORD);
+        $zip->close();
+
+        $db = $this->trial();
+        $this->restorer($db)->restore($path, self::PASSWORD);
+        $this->assertSame(0, $db->table('hosts')->count());
+        $this->assertSame(0, $db->table('host_bottle_notes')->count());
+        $this->assertSame($principal, $db->table('owner_ratings')->whereNull('host_id')->count());
+        $this->assertSame(0, $db->table('owner_ratings')->whereNotNull('host_id')->count());
+    }
+
     public function test_notebook_tastings_and_favorites_round_trip_through_a_backup(): void
     {
         $bottle = DB::table('bottles')->first();

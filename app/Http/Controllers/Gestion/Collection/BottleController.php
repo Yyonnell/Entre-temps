@@ -26,7 +26,7 @@ class BottleController extends Controller
     {
         $status = $request->query('status') === Bottle::STATUS_FINISHED ? Bottle::STATUS_FINISHED : Bottle::STATUS_AVAILABLE;
         $bottles = Bottle::query()->where('status', $status)
-            ->with(['category', 'media', 'ownerRatings', 'ownerNote'])
+            ->with(['category', 'media', 'ownerRatings', 'ownerNote', 'hostNotes'])
             ->orderBy($status === Bottle::STATUS_FINISHED ? 'archived_at' : 'name', $status === Bottle::STATUS_FINISHED ? 'desc' : 'asc')
             ->get();
 
@@ -77,7 +77,7 @@ class BottleController extends Controller
             AuditLog::record('bottle.archived', $bottle);
         }
 
-        return response()->json(['bottle' => AdminBottleResource::row($bottle->load(['category', 'media', 'ownerRatings', 'ownerNote']))]);
+        return response()->json(['bottle' => AdminBottleResource::row($bottle->load(['category', 'media', 'ownerRatings', 'ownerNote', 'hostNotes']))]);
     }
 
     /**
@@ -93,7 +93,7 @@ class BottleController extends Controller
             AuditLog::record($undo ? 'bottle.archive_undone' : 'bottle.restored', $bottle);
         }
 
-        return response()->json(['bottle' => AdminBottleResource::row($bottle->load(['category', 'media', 'ownerRatings', 'ownerNote']))]);
+        return response()->json(['bottle' => AdminBottleResource::row($bottle->load(['category', 'media', 'ownerRatings', 'ownerNote', 'hostNotes']))]);
     }
 
     /** Conséquences d'une suppression définitive, affichées avant confirmation. */
@@ -210,7 +210,7 @@ class BottleController extends Controller
             return null;
         }
         $found = DuplicateFinder::find(['category_id' => $category->id] + $data, $exceptId);
-        $present = fn (Bottle $b) => AdminBottleResource::row($b->load(['category', 'media', 'ownerRatings', 'ownerNote']));
+        $present = fn (Bottle $b) => AdminBottleResource::row($b->load(['category', 'media', 'ownerRatings', 'ownerNote', 'hostNotes']));
 
         return ['same' => array_map($present, $found['same']), 'similar' => array_map($present, $found['similar'])];
     }

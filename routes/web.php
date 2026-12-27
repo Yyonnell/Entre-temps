@@ -19,6 +19,7 @@ use App\Http\Controllers\Gestion\CutoutModelController;
 use App\Http\Controllers\Gestion\ExportController;
 use App\Http\Controllers\Gestion\GuestController;
 use App\Http\Controllers\Gestion\GuestReviewController;
+use App\Http\Controllers\Gestion\HostController;
 use App\Http\Controllers\Gestion\ImportController;
 use App\Http\Controllers\Gestion\PasskeyController;
 use App\Http\Controllers\Gestion\PurchaseIdeaController;
@@ -108,6 +109,9 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
 
     // Écritures sérialisées avec la restauration (décision 0016) : rien ne s'intercale pendant un remplacement.
     Route::prefix('api')->middleware(['no-store', 'serialize.writes'])->group(function () {
+        // Lot 8b : hôtes de la collection (nom affiché de l'hôte connecté seulement).
+        Route::get('hotes', [HostController::class, 'index']);
+        Route::put('hotes/moi', [HostController::class, 'updateMe']);
         // Collection (sous-lot 1b-B). Toutes les routes : administrateur avec TOTP confirmé.
         Route::prefix('collection')->group(function () {
             Route::get('meta', [ReferenceController::class, 'meta']);

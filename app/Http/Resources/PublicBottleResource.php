@@ -81,8 +81,10 @@ class PublicBottleResource extends JsonResource
         ];
 
         if ($this->ownerVisibility['scores'] || $this->ownerVisibility['comments']) {
+            // Lot 8b : seules les évaluations du propriétaire historique (host_id NULL) peuvent apparaître, selon
+            // les deux réglages existants ; celles d'un autre hôte ne sont jamais publiées par ce chemin.
             /** @var OwnerRating|null $rating */
-            $rating = $b->ownerRatings->sortByDesc('rated_on')->first();
+            $rating = $b->ownerRatings->whereNull('host_id')->sortByDesc('rated_on')->first();
             $data['owner'] = [
                 'score' => $this->ownerVisibility['scores'] ? $rating?->score_100 : null,
                 'comment' => $this->ownerVisibility['comments'] ? $rating?->comment : null,

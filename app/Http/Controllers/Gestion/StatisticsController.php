@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Gestion;
 
 use App\Advice\TasteProfile;
+use App\Hosts\CurrentHost;
 use App\Http\Controllers\Controller;
 use App\Models\Bottle;
 use Illuminate\Database\Query\Builder;
@@ -104,10 +105,15 @@ class StatisticsController extends Controller
     /** @return array<string, mixed> dernière évaluation de chaque référence, favoris et intentions de rachat. */
     private function ratings(): array
     {
+        // Lot 8b : statistiques de l'hôte connecté seulement (aucune moyenne commune par défaut).
+        $host = CurrentHost::get();
+        $mine = fn (string $alias) => $host->is_owner ? "$alias.host_id IS NULL" : "$alias.host_id = ".(int) $host->id;
         $latest = self::real(DB::table('owner_ratings as r')->join('bottles', 'bottles.id', '=', 'r.bottle_id'))
-            ->whereRaw('r.id = (SELECT r2.id FROM owner_ratings r2 WHERE r2.bottle_id = r.bottle_id ORDER BY r2.rated_on DESC, r2.id DESC LIMIT 1)')
+            ->whereRaw($mine('r'))
+            ->whereRaw('r.id = (SELECT r2.id FROM owner_ratings r2 WHERE r2.bottle_id = r.bottle_id AND '.$mine('r2').' ORDER BY r2.rated_on DESC, r2.id DESC LIMIT 1)')
             ->whereNotNull('r.score_100')->pluck('r.score_100');
-        $notes = self::real(DB::table('owner_bottle_notes as n')->join('bottles', 'bottles.id', '=', 'n.bottle_id'))
+        $notesTable = $host->is_owner ? DB::table('owner_bottle_notes as n') : DB::table('host_bottle_notes as n')->where('n.host_id', $host->id);
+        $notes = self::real($notesTable->join('bottles', 'bottles.id', '=', 'n.bottle_id'))
             ->selectRaw("SUM(n.favorite) AS favorites, SUM(n.repurchase_intent = 'yes') AS yes, SUM(n.repurchase_intent = 'maybe') AS maybe")->first();
         $buckets = ['90 et plus' => 0, '80 à 89' => 0, '70 à 79' => 0, 'moins de 70' => 0];
         foreach ($latest as $s) {
@@ -115,7 +121,7 @@ class StatisticsController extends Controller
         }
 
         return [
-            'rated' => self::real(DB::table('owner_ratings')->join('bottles', 'bottles.id', '=', 'owner_ratings.bottle_id'))->distinct()->count('owner_ratings.bottle_id'),
+            'rated' => self::real(DB::table('owner_ratings as r')->join('bottles', 'bottles.id', '=', 'r.bottle_id'))->whereRaw($mine('r'))->distinct()->count('r.bottle_id'),
             'scored' => $latest->count(),
             'mean' => $latest->isEmpty() ? null : round($latest->avg(), 1),
             'buckets' => collect($buckets)->map(fn ($n, $label) => ['label' => $label, 'count' => $n])->values()->all(),
