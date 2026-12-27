@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { InstallBlock } from './InstallBlock';
 import { CardView } from '../../guest/CardView';
 import { Fiche } from '../../guest/Fiche';
 import type { Catalog } from '../../guest/types';
@@ -87,6 +88,8 @@ export function PlusPage({ logoutUrl, csrf }: { logoutUrl?: string; csrf?: strin
       <HostsBlock />
 
       <LinkList label="Autres réglages" links={LINKS} />
+
+      <InstallBlock />
 
       <details className="plus-block plus-fold plus-advanced" data-testid="parametres-avances">
         <summary>
