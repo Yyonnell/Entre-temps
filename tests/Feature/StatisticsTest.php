@@ -123,6 +123,35 @@ class StatisticsTest extends TestCase
         $this->assertArrayNotHasKey('references', $s);
     }
 
+    public function test_purchase_totals_are_unknown_without_prices_and_partial_when_some_are_missing(): void
+    {
+        $kumo = $this->bottle('Kumo Harmony');
+        $admin = $this->makeAdmin();
+        $get = fn () => $this->actingAs($admin)->getJson(self::URL)->assertOk()->json('purchases');
+
+        // Aucun achat chiffré : la somme est inconnue, jamais CHF 0.
+        Acquisition::query()->create(['bottle_id' => $kumo->id, 'price_chf' => null, 'acquired_on' => '2026-01-05']);
+        $p = $get();
+        $this->assertNull($p['activeTotalChf']);
+        $this->assertNull($p['allTotalChf']);
+        $this->assertNull($p['meanPriceChf']);
+        $this->assertSame(1, $p['activeUnpricedPurchases']);
+        $this->assertSame(1, $p['unpricedCount']);
+        $this->assertNull($p['byYear'][0]['totalChf']);
+
+        // Un prix réellement nul est un prix connu ; l'achat sans prix de la même référence rend la somme partielle.
+        Acquisition::query()->create(['bottle_id' => $kumo->id, 'price_chf' => 0, 'acquired_on' => '2026-02-05']);
+        $p = $get();
+        $this->assertSame(0, (int) round($p['activeTotalChf'] * 100));
+        $this->assertNotNull($p['activeTotalChf']);
+        $this->assertSame(1, $p['activePricedBottles']);
+        $this->assertSame(1, $p['activeUnpricedPurchases']);
+        $this->assertSame(1, $p['unpricedCount']);
+        $this->assertNotNull($p['byYear'][0]['totalChf']);
+        $this->assertSame(1, $p['byYear'][0]['unpriced']);
+        $this->assertEquals(0, $p['meanPriceChf']);
+    }
+
     public function test_signals_value_for_money_and_guest_tab(): void
     {
         $kumo = $this->bottle('Kumo Harmony');

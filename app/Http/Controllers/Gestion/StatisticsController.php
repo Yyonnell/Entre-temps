@@ -227,15 +227,21 @@ class StatisticsController extends Controller
 
         $pricedCount = $priced(false)->count();
         $allTotal = (float) $priced(false)->sum('acquisitions.price_chf');
+        $activePriced = $priced(true)->count();
+        $count = $acq()->count();
 
         return [
-            // Somme des prix d'achat saisis : ni une estimation, ni une valeur de marché.
-            'activeTotalChf' => round((float) $priced(true)->sum('acquisitions.price_chf'), 2),
+            // Somme des prix d'achat saisis : ni une estimation, ni une valeur de marché. Null (inconnu, jamais
+            // 0) sans aucun prix saisi ; un prix réellement nul reste compté. Les achats sans prix rendent la
+            // somme partielle, y compris pour une référence qui a aussi un achat chiffré.
+            'activeTotalChf' => $activePriced === 0 ? null : round((float) $priced(true)->sum('acquisitions.price_chf'), 2),
             'activePricedBottles' => (int) $priced(true)->distinct()->count('acquisitions.bottle_id'),
             'activeUnpricedBottles' => self::real(Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->toBase())
                 ->whereNotExists(fn ($q) => $q->from('acquisitions')->whereColumn('acquisitions.bottle_id', 'bottles.id')->whereNotNull('acquisitions.price_chf'))->count(),
-            'allTotalChf' => round($allTotal, 2),
-            'count' => $acq()->count(),
+            'activeUnpricedPurchases' => $acq()->whereNull('acquisitions.price_chf')->where('bottles.status', Bottle::STATUS_AVAILABLE)->count(),
+            'allTotalChf' => $pricedCount === 0 ? null : round($allTotal, 2),
+            'unpricedCount' => $count - $pricedCount,
+            'count' => $count,
             'pricedCount' => $pricedCount,
             'undated' => $acq()->whereNull('acquisitions.acquired_on')->count(),
             // Prix moyen des seuls achats dont le prix est saisi ; null sans aucun prix.

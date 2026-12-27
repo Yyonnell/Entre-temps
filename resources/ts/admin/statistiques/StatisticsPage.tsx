@@ -10,6 +10,8 @@ interface Bar {
   count: number;
   ids: string[];
   unknown?: boolean;
+  /** Mesure (moyenne…) : 0 est une vraie valeur, affichée ; sinon `count` est un effectif et 0 = rien à montrer. */
+  measured?: boolean;
 }
 interface Ranked {
   id: string;
@@ -50,10 +52,12 @@ interface Stats {
     bestValue: Ranked[];
   };
   purchases: {
-    activeTotalChf: number;
+    activeTotalChf: number | null;
     activePricedBottles: number;
     activeUnpricedBottles: number;
-    allTotalChf: number;
+    activeUnpricedPurchases: number;
+    allTotalChf: number | null;
+    unpricedCount: number;
     count: number;
     pricedCount: number;
     undated: number;
@@ -106,15 +110,26 @@ export function StatisticsPage() {
   });
   const [couple, setCouple] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
+  // Seule la dernière requête lancée peut mettre à jour la page : une réponse plus ancienne (autre vue,
+  // rechargement au retour au premier plan) qui arrive après est ignorée.
+  const sequence = useRef(0);
 
   const load = useCallback(() => {
+    const mine = ++sequence.current;
     requestJson<Stats>('GET', `/gestion/api/statistiques${couple ? '?vue=couple' : ''}`)
       .then((s) => {
+        if (mine !== sequence.current) return;
         setStats(s);
         setError(null);
       })
-      .catch(() => setError('Statistiques indisponibles.'));
+      .catch(() => mine === sequence.current && setError('Statistiques indisponibles.'));
   }, [couple]);
+
+  const chooseScope = (next: boolean) => {
+    if (next === couple) return;
+    setSelection(null);
+    setCouple(next);
+  };
 
   useEffect(() => {
     load();
@@ -147,7 +162,7 @@ export function StatisticsPage() {
 
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="stats-panel">
         {tab === 'collection' && <CollectionTab s={stats} open={open} />}
-        {tab === 'gouts' && <TastesTab s={stats} open={open} couple={couple} setCouple={setCouple} />}
+        {tab === 'gouts' && <TastesTab s={stats} open={open} couple={couple} setCouple={chooseScope} />}
         {tab === 'achats' && <PurchasesTab s={stats} open={open} />}
         {tab === 'invites' && <GuestsTab s={stats} open={open} />}
       </div>
@@ -179,18 +194,18 @@ function Tile({ label, kpi, open, hint }: { label: string; kpi: Kpi; open: Open;
 
 /** Barres horizontales (une seule série) : libellé, barre proportionnelle, valeur ; « Non renseigné » à part. */
 function Bars({ title, rows, open, empty, format }: { title: string; rows: Bar[]; open: Open; empty: string; format?: (r: Bar) => string }) {
-  const max = Math.max(1, ...rows.map((r) => r.count));
-  const known = rows.filter((r) => !r.unknown && r.count > 0);
+  // Une ligne « Non renseigné » reste visible (avec ses références) même si rien d'autre n'est connu ;
+  // une mesure égale à 0 est une valeur, distincte d'une absence de mesure (ligne absente).
+  const visible = rows.filter((r) => (r.unknown ? r.count > 0 || r.ids.length > 0 : r.measured || r.count > 0));
+  const known = visible.filter((r) => !r.unknown);
+  const max = Math.max(1, ...visible.map((r) => r.count));
   return (
     <figure className="stats-chart" aria-label={title}>
       <figcaption>{title}</figcaption>
-      {known.length === 0 ? (
-        <p className="muted small">{empty}</p>
-      ) : (
+      {known.length === 0 && <p className="muted small">{empty}</p>}
+      {visible.length > 0 && (
         <ul className="stats-bars">
-          {rows
-            .filter((r) => r.count > 0)
-            .map((r) => (
+          {visible.map((r) => (
               <li key={r.label} className={r.unknown ? 'unknown' : undefined}>
                 <button type="button" onClick={() => open(`${title} · ${r.label}`, r.ids)} title={`${r.label} : ${format ? format(r) : r.count}`}>
                   <span className="stats-bar-label">{r.label}</span>
@@ -200,7 +215,7 @@ function Bars({ title, rows, open, empty, format }: { title: string; rows: Bar[]
                   <span className="stats-bar-value">{format ? format(r) : r.count}</span>
                 </button>
               </li>
-            ))}
+          ))}
         </ul>
       )}
     </figure>
@@ -255,6 +270,8 @@ function CollectionTab({ s, open }: { s: Stats; open: Open }) {
 
 function TastesTab({ s, open, couple, setCouple }: { s: Stats; open: Open; couple: boolean; setCouple: (v: boolean) => void }) {
   const t = s.tastes;
+  // Tant que la vue demandée n'est pas celle des chiffres reçus, rien de l'ancien périmètre n'est affiché.
+  const pending = t.scope !== (couple && t.coupleAvailable ? 'couple' : 'moi');
   return (
     <>
       {t.coupleAvailable && (
@@ -267,7 +284,16 @@ function TastesTab({ s, open, couple, setCouple }: { s: Stats; open: Open; coupl
           </button>
         </div>
       )}
-      {t.scope === 'couple' && <p className="muted small">Vue couple : dernières évaluations de {t.hosts.join(' et ')}, réunies ; chaque note reste celle de son auteur.</p>}
+      {pending && <p aria-live="polite">Chargement…</p>}
+      {!pending && t.scope === 'couple' && <p className="muted small">Vue couple : dernières évaluations de {t.hosts.join(' et ')}, réunies ; chaque note reste celle de son auteur.</p>}
+      {!pending && <TastesFigures t={t} open={open} />}
+    </>
+  );
+}
+
+function TastesFigures({ t, open }: { t: Stats['tastes']; open: Open }) {
+  return (
+    <>
       <div className="stats-tiles">
         <Tile label="Références évaluées" kpi={t.kpis.rated} open={open} />
         <div className="stats-tile">
@@ -282,7 +308,7 @@ function TastesTab({ s, open, couple, setCouple }: { s: Stats; open: Open; coupl
         <Bars title="Répartition de la dernière note" rows={t.buckets} open={open} empty="Aucune note pour l’instant." />
         <Bars
           title="Catégories préférées (note moyenne)"
-          rows={t.byCategory.map((c) => ({ label: c.label, count: c.mean, ids: c.ids }))}
+          rows={t.byCategory.map((c) => ({ label: c.label, count: c.mean, ids: c.ids, measured: true }))}
           open={open}
           empty="Aucune note pour l’instant."
           format={(r) => `${String(r.count).replace('.', ',')}/100 · ${t.byCategory.find((c) => c.label === r.label)?.rated ?? 0} réf.`}
@@ -298,16 +324,20 @@ function TastesTab({ s, open, couple, setCouple }: { s: Stats; open: Open; coupl
 
 function PurchasesTab({ s, open }: { s: Stats; open: Open }) {
   const p = s.purchases;
-  const total = (x: Period) => (x.totalChf === null ? 'prix inconnu' : chf(x.totalChf)) + (x.unpriced > 0 && x.totalChf !== null ? ` + ${x.unpriced} sans prix` : '');
+  const total = (x: Period) => (x.totalChf === null ? 'prix inconnu' : chf(x.totalChf) + (x.unpriced > 0 ? ` (partiel : ${x.unpriced} sans prix)` : ''));
   const months = [...p.byMonth].reverse().map((m) => ({ label: month(m.month), count: m.count, ids: m.ids, period: m }));
   return (
     <>
       <div className="stats-tiles">
         <div className="stats-tile">
-          <strong>{chf(p.activeTotalChf)}</strong>
+          <strong>{p.activeTotalChf === null ? '—' : chf(p.activeTotalChf)}</strong>
           <span>Coût d’achat saisi (disponibles)</span>
-          <span className="muted small">
-            {p.activePricedBottles} référence(s) avec prix{p.activeUnpricedBottles > 0 && ` · ${p.activeUnpricedBottles} sans prix, non comptée(s)`}
+          <span className="muted small" data-testid="stats-active-total-hint">
+            {p.activeTotalChf === null
+              ? 'Aucun prix saisi'
+              : `${p.activePricedBottles} référence(s) avec prix` +
+                (p.activeUnpricedPurchases > 0 ? ` · somme partielle : ${p.activeUnpricedPurchases} achat(s) sans prix non compté(s)` : '') +
+                (p.activeUnpricedBottles > 0 ? ` · ${p.activeUnpricedBottles} référence(s) sans aucun prix` : '')}
           </span>
         </div>
         <div className="stats-tile">
@@ -322,7 +352,8 @@ function PurchasesTab({ s, open }: { s: Stats; open: Open }) {
         </div>
       </div>
       <p className="muted small">
-        Somme des prix d’achat que vous avez saisis, et non une valeur de marché actuelle. Tous achats confondus, terminées comprises : {chf(p.allTotalChf)}.
+        Somme des prix d’achat que vous avez saisis, et non une valeur de marché actuelle. Tous achats confondus, terminées comprises :{' '}
+        {p.allTotalChf === null ? 'aucun prix saisi' : chf(p.allTotalChf) + (p.unpricedCount > 0 ? ` (partiel : ${p.unpricedCount} achat(s) sans prix)` : '')}.
       </p>
       <div className="stats-grid">
         <Bars
