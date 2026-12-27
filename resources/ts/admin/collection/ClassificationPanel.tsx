@@ -48,17 +48,21 @@ export function ClassificationPanel({ bottleId, onApplied, title = 'Classement e
   const [done, setDone] = useState<string[]>([]);
   const [replace, setReplace] = useState<Pending | null>(null);
 
-  const load = async () => {
+  /** Recalcul : l'ancien jeu de propositions est retiré d'abord ; en cas d'échec, plus rien n'est actionnable. */
+  const load = async (): Promise<boolean> => {
     setBusy(true);
     setMessage(null);
     // Confirmations en cours devenues obsolètes : effacées avec les anciennes propositions.
     setCreating(null);
     setReplace(null);
+    setData(null);
+    setDone([]);
     try {
       setData((await requestJson<{ classement: Suggestions }>('GET', `/gestion/api/collection/bottles/${bottleId}/classement`)).classement);
-      setDone([]);
+      return true;
     } catch {
-      setMessage('Propositions indisponibles.');
+      setMessage('Propositions indisponibles : réessayez avec « Proposer un classement ».');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -78,13 +82,16 @@ export function ClassificationPanel({ bottleId, onApplied, title = 'Classement e
       });
       setCreating(null);
       onApplied();
+      const appliedText = `${action === 'create' ? 'Créé et appliqué' : 'Appliqué'} : ${nameOf(r.applied)}.`;
       if (kind === 'category') {
         // Le type a changé : les sous-catégories proposées pour l'ancien type sont obsolètes, tout est recalculé.
-        await load();
+        // Si le recalcul échoue, l'échec reste affiché et aucune ancienne proposition ne redevient actionnable.
+        const ok = await load();
+        setMessage(ok ? appliedText : `${appliedText} Les propositions n’ont pas pu être recalculées pour le nouveau type : réessayez avec « Proposer un classement ».`);
       } else {
         setDone((d) => [...d, `${kind}:${label}`]);
+        setMessage(appliedText);
       }
-      setMessage(`${action === 'create' ? 'Créé et appliqué' : 'Appliqué'} : ${nameOf(r.applied)}.`);
     } catch (e) {
       // Une valeur déjà présente n'est remplacée que sur choix explicite.
       if (e instanceof HttpError && e.status === 409 && e.body.code === 'replace_required') {
