@@ -18,8 +18,10 @@ test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans
   await expect(advisor).toContainText('Confie-moi tes envies et laisse la magie opérer.');
   await expect(advisor).not.toContainText('Indiquez une envie');
   const aromas = advisor.getByRole('group', { name: 'Préférences aromatiques' });
-  await expect(aromas.getByLabel(/^Fruité/)).toBeVisible();
-  await expect(aromas.getByRole('button', { name: /Plus d’arômes/ })).toHaveAttribute('aria-expanded', 'false');
+  // Mandat du 27.12 : tous les axes visibles d'office, sans « Plus d’arômes » ni pied de page.
+  for (const axis of [/^Fruité/, /^Fumé/]) await expect(aromas.getByRole('radiogroup', { name: axis })).toBeVisible();
+  await expect(aromas.getByRole('button', { name: /Plus d’arômes/ })).toHaveCount(0);
+  await expect(advisor).not.toContainText('sans obligation');
 
   // Exclusion explicite, actualisée sans bouton de validation.
   await advisor.getByLabel('Type de spiritueux').selectOption({ label: 'Whisky' });
@@ -28,11 +30,12 @@ test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans
   await expect(advisor.locator('.advisor-list')).toContainText('Glen d’Or');
   await expect(advisor.locator('.advisor-list')).not.toContainText('Kumo Harmony');
 
-  // Curseur : préférence d'intensité, « Sans préférence » par défaut.
-  const fruity = advisor.getByLabel(/^Fruité/);
-  await expect(fruity).toHaveAttribute('aria-valuetext', 'Sans préférence');
-  await fruity.fill('5');
-  await expect(fruity).toHaveAttribute('aria-valuetext', 'Très marqué');
+  // Pastilles : préférence d'intensité, « Peu importe » (sans préférence) par défaut.
+  const fruity = advisor.getByRole('radiogroup', { name: /^Fruité/ });
+  await expect(fruity.getByRole('radio', { name: 'Peu importe' })).toBeChecked();
+  await fruity.getByRole('radio', { name: 'Très marqué' }).check();
+  await expect(fruity.getByRole('radio', { name: 'Très marqué' })).toBeChecked();
+  await expect(fruity).toContainText('Très marqué');
   await expect(advisor.locator('.advisor-item').first()).toContainText('Pourquoi');
 
   // La fiche s'ouvre depuis une suggestion ; au retour, les préférences sont conservées.
@@ -41,19 +44,18 @@ test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans
   await expect(fiche).toBeVisible();
   await fiche.getByRole('button', { name: 'Fermer la fiche' }).click();
   await expect(advisor.getByLabel('Ton envie')).toHaveValue('sans tourbe');
-  await expect(fruity).toHaveAttribute('aria-valuetext', 'Très marqué');
+  await expect(fruity.getByRole('radio', { name: 'Très marqué' })).toBeChecked();
 
   // Résultat vide honnête.
   await advisor.getByLabel('Ton envie').fill('');
   await advisor.getByLabel('Type de spiritueux').selectOption({ label: 'Mezcal' });
-  await advisor.getByRole('button', { name: /Plus d’arômes/ }).click();
   // Chaque axe n'apparaît qu'une fois.
-  for (const label of [/^Fruité/, /^Fumé/]) await expect(advisor.getByLabel(label)).toHaveCount(1);
-  await advisor.getByLabel(/^Fumé/).fill('1');
+  for (const axis of [/^Fruité/, /^Fumé/]) await expect(advisor.getByRole('radiogroup', { name: axis })).toHaveCount(1);
+  await advisor.getByRole('radiogroup', { name: /^Fumé/ }).getByRole('radio', { name: 'Très faible ou absent' }).check();
   await expect(advisor.getByRole('status')).toContainText('Aucune bouteille de la carte ne correspond');
 
   await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
-  await expect(fruity).toHaveAttribute('aria-valuetext', 'Sans préférence');
+  await expect(fruity.getByRole('radio', { name: 'Peu importe' })).toBeChecked();
   await page.screenshot({ path: `storage/e2e-results/conseiller-${test.info().project.name}.png`, fullPage: true });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);

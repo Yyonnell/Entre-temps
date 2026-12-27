@@ -113,9 +113,8 @@ test('fiche : ordre des sections, navigation sans boucle, retour sans perte (R5,
   await page.keyboard.press('ArrowRight');
   await expect(fiche.getByRole('heading', { name: 'Kumo Harmony' })).toBeVisible();
 
-  // « Détails techniques » repliés par défaut, caractéristiques du type ; sources dans un volet distinct, replié aussi.
-  await expect(fiche.getByText('Légèrement tourbé')).toBeHidden();
-  await fiche.getByText('Détails techniques', { exact: true }).click();
+  // « Détails techniques » visibles d'emblée (mandat du 27.12), caractéristiques du type ; sources repliées à part.
+  await expect(fiche.getByRole('heading', { name: 'Détails techniques' })).toBeVisible();
   await expect(fiche.getByText('Légèrement tourbé')).toBeVisible();
   const sources = fiche.locator('details[data-section="sources"]');
   if (await sources.count()) await expect(sources).not.toHaveAttribute('open', '');
