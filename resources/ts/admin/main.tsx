@@ -7,6 +7,9 @@ import { CollectionPage } from './collection/CollectionPage';
 import { PlusPage } from './collection/PlusPage';
 import { QualityPage } from './qualite/QualityPage';
 import { StatisticsPage } from './statistiques/StatisticsPage';
+import { SommelierHome } from './conseils/SommelierHome';
+import { TastesPage } from './conseils/TastesPage';
+import { WishesPage } from './conseils/WishesPage';
 import { AdvicePage } from './conseils/AdvicePage';
 import { GuestReviewsPage } from './invites/GuestReviewsPage';
 import { GuestsPage } from './invites/GuestsPage';
@@ -61,8 +64,14 @@ function App({ logoutUrl }: { logoutUrl: string }) {
     <SauvegardePage />
   ) : at('/gestion/ia') ? (
     <IaPage />
-  ) : at('/gestion/sommelier') || at('/gestion/conseils') ? (
+  ) : at('/gestion/sommelier/gouts') ? (
+    <TastesPage />
+  ) : at('/gestion/sommelier/conseils') ? (
     <AdvicePage />
+  ) : at('/gestion/sommelier/envies') ? (
+    <WishesPage />
+  ) : at('/gestion/sommelier') || at('/gestion/conseils') ? (
+    <SommelierHome />
   ) : at('/gestion/invites') ? (
     <GuestsPage />
   ) : at('/gestion/avis') ? (

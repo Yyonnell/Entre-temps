@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 export interface Evidence {
   id: string;
@@ -41,8 +41,8 @@ export type CategoryProfile = Profile & { subcategories: Profile[] };
 const date = (d: string | null) => (d ? new Date(d).toLocaleDateString('fr-CH') : 's. d.');
 const who = (e: Evidence) =>
   `${e.name}${e.score !== null ? ` (${e.score}/100${e.rated_on ? `, ${date(e.rated_on)}` : ''})` : ''}${e.favorite ? ' ★' : ''}${e.archived ? ' · terminée' : ''}`;
-const keyOf = (p: Profile) => [p.scope.category ?? 'global', p.scope.subcategory ?? ''].join('/');
-const titleOf = (p: Profile) =>
+export const keyOf = (p: Profile) => [p.scope.category ?? 'global', p.scope.subcategory ?? ''].join('/');
+export const titleOf = (p: Profile) =>
   p.scope.category_name ? `${p.scope.category_name}${p.scope.subcategory_name ? ` › ${p.scope.subcategory_name}` : ''}` : 'Profil global';
 
 /**
@@ -54,19 +54,23 @@ export function ProfileView({
   byCategory,
   thresholds,
   subcategoryMin,
+  summary,
 }: {
   global: Profile;
   byCategory: CategoryProfile[];
   thresholds: { liked_min: number; disliked_max: number };
   subcategoryMin: number;
+  /** Mes goûts (mandat du 27.12) : synthèse lisible en tête ; le détail passe alors en second plan, replié. */
+  summary?: (p: Profile) => ReactNode;
 }) {
   const all: Profile[] = [global, ...byCategory.flatMap((c) => [c, ...c.subcategories])];
   const [selected, setSelected] = useState(keyOf(global));
   const p = all.find((x) => keyOf(x) === selected) ?? global;
+  const Detail = summary ? DetailFold : Plain;
 
   return (
     <div className="plus-block" data-testid="profil-aromatique">
-      <h2>Profils aromatiques</h2>
+      <h2>{summary ? 'Mes goûts' : 'Profils aromatiques'}</h2>
       <label className="field">
         <span>Profil</span>
         <select value={selected} onChange={(e) => setSelected(e.target.value)}>
@@ -88,6 +92,8 @@ export function ProfileView({
         Fiabilité : <strong>{p.confidence}</strong> ({p.basis} référence(s) appréciée(s) ou moins appréciée(s)).
         {p.scope.category && p.confidence === 'faible' && ' Les conseils dans cette catégorie s’appuient sur le profil global tant que les avis manquent.'}
       </p>
+      {summary?.(p)}
+      <Detail>
       <p className="muted" data-testid="possede-apprecie">
         Possédées : {p.owned.available} disponible(s), {p.owned.finished} terminée(s) · évaluées : {p.owned.rated} · appréciées : {p.owned.liked} (dont{' '}
         {p.owned.liked_available} disponible(s)) · moins appréciées : {p.owned.disliked}. Posséder une bouteille ne veut pas dire l’apprécier.
@@ -178,6 +184,20 @@ export function ProfileView({
           </ul>
         </>
       )}
+      </Detail>
     </div>
+  );
+}
+
+function Plain({ children }: { children: ReactNode }) {
+  return <>{children}</>;
+}
+
+function DetailFold({ children }: { children: ReactNode }) {
+  return (
+    <details className="profile-details" data-testid="gouts-details">
+      <summary>Détails : références, axes, catégorie, évolution</summary>
+      {children}
+    </details>
   );
 }

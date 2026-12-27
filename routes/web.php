@@ -104,6 +104,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         ->middleware('no-store')
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
+    Route::get('/sommelier/{entree}', AdminPageController::class)->where('entree', 'gouts|conseils|envies')->middleware('no-store');
     // Modèle de détourage local (décision 0029, lot 5c) : servi à l'administrateur seulement.
     Route::get('/modeles/detourage/{model}', CutoutModelController::class)->where('model', '[a-z0-9-]+\.onnx');
 
@@ -225,6 +226,9 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         Route::prefix('conseils')->group(function () {
             Route::get('profil', [AdviceController::class, 'profile']);
             Route::post('analyse', [AdviceController::class, 'analyse'])->middleware('throttle:30,1');
+            // Mon sommelier en trois entrées (mandat du 27.12) : suggestion locale et retours sur le profil.
+            Route::post('suggestion', [AdviceController::class, 'suggest'])->middleware('throttle:30,1');
+            Route::put('retours', [AdviceController::class, 'saveFeedback'])->middleware(['serialize.writes', 'throttle:60,1']);
             // Liste d'envies et analyses conservées (lot 4b, décision 0024).
             Route::prefix('envies')->middleware('serialize.writes')->group(function () {
                 Route::get('/', [PurchaseIdeaController::class, 'index']);

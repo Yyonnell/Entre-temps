@@ -10,7 +10,7 @@ import { navigate } from '../router';
 export type IconName =
   | 'home' | 'more'
   | 'bottle' | 'plus' | 'check' | 'chart' | 'glass' | 'event' | 'guests' | 'reviews' | 'qr' | 'idea'
-  | 'import' | 'backup' | 'ai' | 'settings' | 'lock';
+  | 'import' | 'backup' | 'ai' | 'settings' | 'lock' | 'heart';
 
 const PATHS: Record<IconName, ReactNode> = {
   home: <path d="M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10" />,
@@ -30,6 +30,7 @@ const PATHS: Record<IconName, ReactNode> = {
   ai: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z" />,
   settings: <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4" />,
   lock: <path d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2" />,
+  heart: <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />,
 };
 
 export function Icon({ name, className = 'tile-icon' }: { name: IconName; className?: string }) {
