@@ -120,6 +120,8 @@ class AdviceController extends Controller
             'families' => ['nullable', 'array', 'max:12'],
             'families.*' => ['string', Rule::exists('aroma_families', 'key')],
             'price_chf' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            // Lot 9E : format du prix vu, pour le comparer aux relevés dans la même unité ; inconnu = aucune position.
+            'price_volume_cl' => ['nullable', 'integer', 'between:3,500'],
         ]);
         if ($unknown = array_diff(array_keys($data['axes'] ?? []), $axes)) {
             return response()->json(['message' => 'Axe inconnu : '.implode(', ', $unknown), 'errors' => ['axes' => ['Axe inconnu.']]], 422);

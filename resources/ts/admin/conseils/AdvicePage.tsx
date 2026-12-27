@@ -24,6 +24,7 @@ interface Criteria {
   axes: Record<string, number>;
   families: string[];
   price_chf: number | null;
+  price_volume_cl?: number | null;
 }
 
 const base = '/gestion/api/conseils';
@@ -41,6 +42,7 @@ export function AdvicePage() {
   const [axes, setAxes] = useState<Record<string, number>>({});
   const [families, setFamilies] = useState<string[]>([]);
   const [price, setPrice] = useState('');
+  const [priceVolume, setPriceVolume] = useState('');
   // Résultat et critères réellement analysés, figés ensemble : toute modification du formulaire les invalide.
   const [analysis, setAnalysis] = useState<{ criteria: Criteria; result: Analysis } | null>(null);
   const seq = useRef(0);
@@ -71,6 +73,7 @@ export function AdvicePage() {
       axes,
       families,
       price_chf: price === '' ? null : Number(price.replace(',', '.')),
+      price_volume_cl: price === '' || priceVolume === '' ? null : Number(priceVolume),
     };
     const mine = ++seq.current;
     setBusy(true);
@@ -193,6 +196,10 @@ export function AdvicePage() {
           <label className="field">
             <span>Prix vu (CHF, facultatif, non vérifié)</span>
             <input inputMode="decimal" value={price} onChange={(e) => edit(() => setPrice(e.target.value))} />
+          </label>
+          <label className="field">
+            <span>Format de ce prix (cl, facultatif)</span>
+            <input inputMode="numeric" value={priceVolume} onChange={(e) => edit(() => setPriceVolume(e.target.value))} />
           </label>
           <button className="btn btn-primary" type="submit" disabled={busy || name.trim() === ''}>
             Analyser

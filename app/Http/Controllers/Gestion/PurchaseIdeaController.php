@@ -223,6 +223,8 @@ class PurchaseIdeaController extends Controller
             'families' => ['nullable', 'array', 'max:12'],
             'families.*' => ['string', Rule::exists('aroma_families', 'key')],
             'price_chf' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            // Lot 9E : format du prix vu, pour le comparer aux relevés dans la même unité ; inconnu = aucune position.
+            'price_volume_cl' => ['nullable', 'integer', 'between:3,500'],
         ]);
         if ($unknown = array_diff(array_keys($data['axes'] ?? []), Axis::query()->pluck('key')->all())) {
             throw ValidationException::withMessages(['axes' => 'Axe inconnu : '.implode(', ', $unknown)]);
@@ -234,6 +236,7 @@ class PurchaseIdeaController extends Controller
             'axes' => array_filter($data['axes'] ?? [], fn ($v) => $v !== null),
             'families' => array_values($data['families'] ?? []),
             'price_chf' => $data['price_chf'] ?? null,
+            'price_volume_cl' => isset($data['price_chf'], $data['price_volume_cl']) ? (int) $data['price_volume_cl'] : null,
         ];
     }
 
@@ -254,7 +257,7 @@ class PurchaseIdeaController extends Controller
             // Fiche créée depuis l'envie ; null si elle a été supprimée depuis.
             'bottle' => $bottle ? ['id' => $bottle->uuid, 'name' => $bottle->name] : null,
             'updatedAt' => $i->updated_at?->toIso8601String(),
-            'prices' => PriceEvidence::summarize($i->price_observations ?? [], isset($i->criteria['price_chf']) ? (float) $i->criteria['price_chf'] : null),
+            'prices' => PriceEvidence::summarize($i->price_observations ?? [], isset($i->criteria['price_chf']) ? (float) $i->criteria['price_chf'] : null, $i->criteria['price_volume_cl'] ?? null),
         ];
     }
 }
