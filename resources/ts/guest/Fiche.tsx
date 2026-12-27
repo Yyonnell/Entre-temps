@@ -53,15 +53,17 @@ interface Props {
   onClose: () => void;
   /** Sections ajoutées en bas de la fiche : données privées de Lionel (gestion) ou zone Mon carnet de l'invité (carte). */
   extra?: ReactNode;
-  /** Action à côté du titre (gestion : « Évaluer », lot 7b). Jamais fournie côté invité. */
+  /** À côté du nom (gestion : favori). Jamais fourni côté invité. */
   titleAction?: ReactNode;
+  /** Sous l'identification et le descriptif (gestion : Évaluer, Modifier, statut ; mandat du 27.12). Jamais côté invité. */
+  identityActions?: ReactNode;
   /** Un panneau est ouvert par-dessus (gestion, évaluation rapide) : clavier et balayage de la fiche suspendus. */
   suspended?: boolean;
   /** Comparateur (1b-C) : « Comparer » ou « Retour à la comparaison ». */
   compare?: { label: string; onClick: () => void };
 }
 
-export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, extra, compare, titleAction, suspended = false }: Props) {
+export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, extra, compare, titleAction, identityActions, suspended = false }: Props) {
   const [zoom, setZoom] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -187,8 +189,10 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
             )}
             <div className="fiche-identity">
               {meta && <p className="kicker">{meta}</p>}
-              <h2 id="fiche-titre">{b.name}</h2>
-              {titleAction}
+              <div className="fiche-title-row">
+                <h2 id="fiche-titre">{b.name}</h2>
+                {titleAction}
+              </div>
               {facts.length > 0 && (
                 <dl className="facts">
                   {facts.map((f) => (
@@ -206,6 +210,7 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
                   {b.description} <Estimated certainty={b.certainty.description} />
                 </p>
               )}
+              {identityActions}
               {compare && (
                 <button type="button" className="btn btn-pill fiche-compare" onClick={compare.onClick}>
                   {compare.label}

@@ -60,24 +60,22 @@ test('barre fixe du smartphone : cinq onglets, états actifs, rien de masqué, e
   await page.screenshot({ path: `storage/e2e-results/barre-mobile-${testInfo.project.name}.png` });
 });
 
-test('accueil : recherche rapide, dernières fiches et dernières dégustations ; Collection sans raccourcis', async ({ page }) => {
+test('accueil : recherche rapide, sans historique de fiches ni de dégustations ; Collection sans raccourcis', async ({ page }) => {
+  // Mandat ergonomie du 27.12 : la liste gardée dans le navigateur par le lot 8a est effacée au chargement.
   await page.goto('/gestion');
-  await page.evaluate(() => localStorage.removeItem('et.gestion.recent'));
+  await page.evaluate(() => localStorage.setItem('et.gestion.recent', '["00000000-0000-0000-0000-000000000000"]'));
   await page.reload();
+  await expect(page.locator('.home')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('et.gestion.recent'))).toBeNull();
   await expect(page.getByTestId('fiches-recentes')).toHaveCount(0);
+  await expect(page.getByTestId('degustations-recentes')).toHaveCount(0);
+
   await page.getByLabel('Rechercher une bouteille').fill('glen d');
   const found = page.getByTestId('recherche-accueil');
   await found.getByRole('link', { name: /Glen d’Or 18 ans/ }).click();
   await expect(page.getByRole('heading', { name: 'Glen d’Or 18 ans', level: 2 })).toBeVisible();
-
-  // Seuls des identifiants sont gardés dans le navigateur.
-  const stored = await page.evaluate(() => localStorage.getItem('et.gestion.recent') ?? '');
-  expect(stored).not.toContain('Glen');
-  expect(JSON.parse(stored)).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/)]);
-
-  await page.goto('/gestion');
-  await expect(page.getByTestId('fiches-recentes').getByRole('link', { name: 'Glen d’Or 18 ans' })).toBeVisible();
-  await expect(page.getByTestId('degustations-recentes').getByRole('link').first()).toContainText('/100');
+  // Consulter une fiche ne laisse plus de trace dans le navigateur.
+  expect(await page.evaluate(() => localStorage.getItem('et.gestion.recent'))).toBeNull();
 
   // Collection : Contrôle qualité, Statistiques et Ajouter sont passés dans les tuiles de l'accueil.
   await page.goto('/gestion/collection');

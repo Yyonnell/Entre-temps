@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { normalize } from '../../guest/search';
-import { api, type HistoryRating, type Row } from '../collection/api';
-import { recentIds } from '../recent';
+import { api, type Row } from '../collection/api';
 import { navigate } from '../router';
 
 /**
@@ -48,64 +47,36 @@ interface Tile {
   icon: IconName;
 }
 
-const GROUPS: { title: string; tiles: Tile[] }[] = [
-  {
-    title: 'Ma collection',
-    tiles: [
-      { label: 'Collection', hint: 'Bouteilles, fiches, recherche', to: '/gestion/collection', icon: 'bottle' },
-      { label: 'Ajouter', hint: 'Nouvelle bouteille', to: '/gestion/collection?ajouter=1', icon: 'plus' },
-      { label: 'Contrôle qualité', hint: 'Fiches à compléter', to: '/gestion/qualite', icon: 'check' },
-      { label: 'Statistiques', hint: 'Vue d’ensemble', to: '/gestion/statistiques', icon: 'chart' },
-    ],
-  },
-  {
-    title: 'Dégustations',
-    tiles: [
-      { label: 'Mes dégustations', hint: 'Évaluer, historique', to: '/gestion/mes-degustations', icon: 'glass' },
-      { label: 'Dégustations organisées', hint: 'Soirées, aveugle, résultats', to: '/gestion/degustations', icon: 'event' },
-      { label: 'Avis des invités', hint: 'Par invité, favoris, profils', to: '/gestion/avis', icon: 'reviews' },
-    ],
-  },
-  {
-    title: 'Partager et conseiller',
-    tiles: [
-      { label: 'Carte invités', hint: 'Lien et QR d’accès', to: '/gestion/acces', icon: 'qr' },
-      { label: 'Conseils et idées d’achat', hint: 'Mon sommelier', to: '/gestion/sommelier', icon: 'idea' },
-    ],
-  },
+/** Mandat ergonomie du 27.12 (option B) : quatre grandes tuiles pour l'usage courant… */
+const MAIN: Tile[] = [
+  { label: 'Collection', hint: 'Bouteilles, fiches, recherche', to: '/gestion/collection', icon: 'bottle' },
+  { label: 'Ajouter une bouteille', hint: 'Une seule ou en série', to: '/gestion/collection?ajouter=1', icon: 'plus' },
+  { label: 'Mes dégustations', hint: 'Évaluer, historique', to: '/gestion/mes-degustations', icon: 'glass' },
+  { label: 'Mon sommelier', hint: 'Mes goûts, conseils d’achat', to: '/gestion/sommelier', icon: 'idea' },
 ];
 
-const TECHNICAL: Tile[] = [
-  { label: 'Imports', hint: '', to: '/gestion/imports', icon: 'import' },
-  { label: 'Sauvegardes', hint: '', to: '/gestion/sauvegarde', icon: 'backup' },
-  { label: 'IA', hint: '', to: '/gestion/ia', icon: 'ai' },
-  { label: 'Comptes invités', hint: '', to: '/gestion/invites', icon: 'guests' },
+/** … puis des liens compacts, dans l'ordre validé. Les fonctions techniques restent dans Paramètres. */
+const LINKS: Tile[] = [
+  { label: 'Statistiques', hint: '', to: '/gestion/statistiques', icon: 'chart' },
+  { label: 'Dégustations organisées', hint: '', to: '/gestion/degustations', icon: 'event' },
+  { label: 'Avis des invités', hint: '', to: '/gestion/avis', icon: 'reviews' },
+  { label: 'Carte invités', hint: '', to: '/gestion/acces', icon: 'qr' },
+  { label: 'Contrôle qualité', hint: '', to: '/gestion/qualite', icon: 'check' },
   { label: 'Paramètres', hint: '', to: '/gestion/parametres', icon: 'settings' },
-  { label: 'Sécurité', hint: '', to: '/gestion/securite', icon: 'lock' },
 ];
 
 const fiche = (id: string) => `/gestion/collection?fiche=${id}`;
-const day = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('fr-CH') : '');
 
-/**
- * Lot 8a : recherche rapide, dernières fiches consultées et dernières dégustations personnelles, au-dessus des
- * tuiles. Tout est relu par l'API authentifiée ; seuls des identifiants de fiches sont gardés dans le navigateur.
- */
-function QuickAccess({ go }: { go: (to: string) => (e: MouseEvent) => void }) {
+/** Recherche rapide d'une bouteille, relue par l'API authentifiée ; rien n'est gardé dans le navigateur. */
+function QuickSearch({ go }: { go: (to: string) => (e: MouseEvent) => void }) {
   const [bottles, setBottles] = useState<Row[] | null>(null);
-  const [tastings, setTastings] = useState<HistoryRating[]>([]);
   const [query, setQuery] = useState('');
-  const [recent] = useState(recentIds);
 
   useEffect(() => {
     let alive = true;
     Promise.all([api.list('available'), api.list('finished')])
       .then(([a, f]) => alive && setBottles([...a.bottles, ...f.bottles]))
       .catch(() => alive && setBottles([]));
-    api
-      .history()
-      .then((r) => alive && setTastings(r.ratings.slice(0, 3)))
-      .catch(() => undefined);
     return () => {
       alive = false;
     };
@@ -116,10 +87,6 @@ function QuickAccess({ go }: { go: (to: string) => (e: MouseEvent) => void }) {
     if (!bottles || q.length < 2) return [];
     return bottles.filter((b) => normalize([b.name, b.brand, b.expression, b.category].filter(Boolean).join(' ')).includes(q)).slice(0, 8);
   }, [bottles, query]);
-  const recentRows = useMemo(() => {
-    const byId = new Map((bottles ?? []).map((b) => [b.id, b]));
-    return recent.map((id) => byId.get(id)).filter((b): b is Row => !!b);
-  }, [bottles, recent]);
 
   return (
     <section className="home-quick" aria-label="Accès rapide">
@@ -139,39 +106,6 @@ function QuickAccess({ go }: { go: (to: string) => (e: MouseEvent) => void }) {
         </ul>
       )}
       {query.trim().length >= 2 && bottles && found.length === 0 && <p className="muted small">Aucune bouteille ne correspond.</p>}
-      {(recentRows.length > 0 || tastings.length > 0) && (
-        <div className="home-shortcuts">
-          {recentRows.length > 0 && (
-            <nav aria-label="Dernières fiches consultées" data-testid="fiches-recentes">
-              <h2 className="home-group-title">Dernières fiches</h2>
-              <ul className="chips-row">
-                {recentRows.map((b) => (
-                  <li key={b.id}>
-                    <a className="chip-link" href={fiche(b.id)} onClick={go(fiche(b.id))}>
-                      {b.name}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          )}
-          {tastings.length > 0 && (
-            <nav aria-label="Mes dernières dégustations" data-testid="degustations-recentes">
-              <h2 className="home-group-title">Mes dernières dégustations</h2>
-              <ul className="chips-row">
-                {tastings.map((t) => (
-                  <li key={t.id}>
-                    <a className="chip-link" href={fiche(t.bottle.id)} onClick={go(fiche(t.bottle.id))}>
-                      {t.bottle.name}
-                      <span className="muted small">{[t.score100 !== null ? `${t.score100}/100` : null, day(t.ratedOn)].filter(Boolean).join(' · ')}</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          )}
-        </div>
-      )}
     </section>
   );
 }
@@ -186,38 +120,32 @@ export function HomePage() {
       <h1 id="accueil-titre" className="sr-only">
         Accueil de la gestion
       </h1>
-      <QuickAccess go={go} />
-      {GROUPS.map((g) => {
-        return (
-          <section key={g.title} className="home-group" aria-label={g.title}>
-            <h2 className="home-group-title">{g.title}</h2>
-            <ul className="tiles">
-              {g.tiles.map((t) => (
-                <li key={t.to}>
-                  <a className="tile" href={t.to} onClick={go(t.to)}>
-                    <Icon name={t.icon} />
-                    <span className="tile-label">{t.label}</span>
-                    {t.hint && <span className="tile-hint">{t.hint}</span>}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
-      <section className="home-group home-technical" aria-label="Technique">
-        <h2 className="home-group-title">Technique</h2>
-        <ul className="tiles tiles-small">
-          {TECHNICAL.map((t) => (
+      <QuickSearch go={go} />
+      <nav className="home-group" aria-label="Accès principaux">
+        <ul className="tiles tiles-main">
+          {MAIN.map((t) => (
             <li key={t.to}>
-              <a className={`tile tile-small${t.icon === 'ai' ? ' tile-ai' : ''}`} href={t.to} onClick={go(t.to)}>
+              <a className="tile" href={t.to} onClick={go(t.to)}>
                 <Icon name={t.icon} />
                 <span className="tile-label">{t.label}</span>
+                <span className="tile-hint">{t.hint}</span>
               </a>
             </li>
           ))}
         </ul>
-      </section>
+      </nav>
+      <nav className="home-group home-links" aria-label="Autres rubriques">
+        <ul className="home-link-list">
+          {LINKS.map((t) => (
+            <li key={t.to}>
+              <a className="home-link" href={t.to} onClick={go(t.to)}>
+                <Icon name={t.icon} className="home-link-icon" />
+                <span>{t.label}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
     </section>
   );
 }

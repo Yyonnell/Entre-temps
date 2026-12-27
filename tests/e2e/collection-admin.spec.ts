@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { ADMIN_STATE, artisan, openAddBottle } from './support';
+import { ADMIN_STATE, artisan, leaveEditor, openAddBottle } from './support';
 
 const NAME = 'E2E Rhum fictif 10 ans';
 
@@ -64,7 +64,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await again.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await expect(again.getByTestId('duplicates')).toContainText('Référence identique déjà présente');
     await expect(again.getByRole('button', { name: 'Enregistrer quand même' })).toBeVisible();
-    await again.getByRole('button', { name: 'Annuler' }).click();
+    await leaveEditor(again, 'Annuler');
     await expect(rows).toHaveCount(before + 1);
 
     // Fiche invité enrichie : évaluation privée.
@@ -184,7 +184,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
     };
     const editor = await add();
     await expect(editor).toContainText('reste dans la collection, non publiée');
-    await editor.getByRole('button', { name: 'Fermer' }).click();
+    await leaveEditor(editor, 'Fermer');
 
     // Après actualisation : la fiche est là, hors carte ; la ressaisir signale un doublon.
     await page.reload();
@@ -194,7 +194,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
     expect((await guestCatalog(browser, baseURL!)).map((b) => b.name)).not.toContain(name);
     const again = await add();
     await expect(again.getByTestId('duplicates')).toContainText(name);
-    await again.getByRole('button', { name: 'Annuler' }).click();
+    await leaveEditor(again, 'Annuler');
     await expect(rows.filter({ hasText: name })).toHaveCount(1);
 
     await row.getByLabel(`Actions pour ${name}`).click();
@@ -229,7 +229,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
     await expect(edit).toContainText('toujours sur la carte, avec son ancienne photo');
     const after = (await guestCatalog(browser, baseURL!)).find((b) => b.name === name);
     expect(after?.photo.thumb).toBe(before?.photo.thumb);
-    await edit.getByRole('button', { name: 'Fermer' }).click();
+    await leaveEditor(edit, 'Fermer');
     await page.reload();
 
     await row.getByLabel(`Actions pour ${name}`).click();

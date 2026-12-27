@@ -21,13 +21,11 @@ interface Props {
   /** Libellés des signaux de l'évaluation rapide (référentiel du serveur). */
   signalLabels: Record<string, string>;
   onUpdate: (b: AdminBottle) => void;
-  onEdit: () => void;
-  onArchive: () => void;
   onDeleted: () => void;
 }
 
 /** Données privées de Lionel, sous la fiche invité. Jamais visibles des invités. */
-export function PrivatePanel({ bottle: b, onRate, signalLabels, onUpdate, onEdit, onArchive, onDeleted }: Props) {
+export function PrivatePanel({ bottle: b, onRate, signalLabels, onUpdate, onDeleted }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const signalLabel = (k: string) => signalLabels[k] ?? k;
@@ -50,7 +48,6 @@ export function PrivatePanel({ bottle: b, onRate, signalLabels, onUpdate, onEdit
   return (
     <div className="private" data-testid="private-panel">
       <p className="private-note">Partie privée : visible seulement dans la gestion.</p>
-      <FicheQuality id={b.id} version={b} />
       {b.importQuality && (
         <section className="fiche-section" aria-labelledby="p-import" data-testid="import-quality">
           <h3 id="p-import">À vérifier (préparation de la fiche)</h3>
@@ -75,26 +72,21 @@ export function PrivatePanel({ bottle: b, onRate, signalLabels, onUpdate, onEdit
         </p>
       )}
 
+      {/* Synthèse (mandat ergonomie du 27.12) : les actions sont sous l'identification ; le favori près du nom ;
+          l'intention de rachat se saisit dans « Évaluer » (une seule valeur, celle de l'hôte). */}
       <section className="fiche-section" aria-labelledby="p-etat">
-        <h3 id="p-etat">État</h3>
-        <p>
-          {b.status === 'available' ? 'Disponible' : 'Terminée'} · {b.onCard ? 'visible sur la carte' : 'absente de la carte'}
-          {b.form.story_text && !b.storyValidated && ' · histoire à valider'}
+        <h3 id="p-etat">En bref</h3>
+        <p data-testid="fiche-synthese">
+          {[
+            b.status === 'available' ? 'Disponible' : 'Terminée',
+            b.onCard ? 'visible sur la carte' : 'absente de la carte',
+            b.private.favorite ? 'favori' : null,
+            b.private.repurchaseIntent ? `racheter : ${INTENT[b.private.repurchaseIntent]?.toLowerCase() ?? b.private.repurchaseIntent}` : null,
+            b.form.story_text && !b.storyValidated ? 'histoire à valider' : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </p>
-        <div className="link-actions">
-          <button className="btn" type="button" onClick={onEdit}>
-            Modifier
-          </button>
-          {b.status === 'available' ? (
-            <button className="btn" type="button" onClick={onArchive}>
-              Marquer terminée
-            </button>
-          ) : (
-            <button className="btn" type="button" disabled={busy} onClick={() => void run(async () => (await api.restore(b.id), api.get(b.id)))}>
-              Restaurer
-            </button>
-          )}
-        </div>
       </section>
 
       <PhotoSection bottle={b} busy={busy} run={run} />
@@ -134,9 +126,6 @@ export function PrivatePanel({ bottle: b, onRate, signalLabels, onUpdate, onEdit
             </li>
           ))}
         </ul>
-        <button className="btn btn-primary" type="button" onClick={() => onRate()}>
-          ★ Évaluer
-        </button>
       </section>
 
       {/* Lot 8b : l'avis de l'autre hôte, consultable mais jamais modifiable d'ici. */}
@@ -167,38 +156,18 @@ export function PrivatePanel({ bottle: b, onRate, signalLabels, onUpdate, onEdit
         </section>
       ))}
 
-      <section className="fiche-section" aria-labelledby="p-avis">
-        <h3 id="p-avis">Favori, rachat et notes</h3>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={b.private.favorite}
-            onChange={(e) => void run(() => api.ownerNote(b.id, { favorite: e.target.checked }))}
-          />
-          Favori
-        </label>
-        <div className="field">
-          <label htmlFor="p-intent">Racheter ?</label>
-          <select
-            id="p-intent"
-            value={b.private.repurchaseIntent ?? ''}
-            onChange={(e) => void run(() => api.ownerNote(b.id, { repurchase_intent: e.target.value || null }))}
-          >
-            <option value="">Non précisé</option>
-            {Object.entries(INTENT).map(([k, l]) => (
-              <option key={k} value={k}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </div>
+      <details className="fiche-section fiche-more" data-testid="notes-generales">
+        <summary>
+          <h3>Notes générales (facultatives)</h3>
+        </summary>
+        <p className="muted small">Distinctes des impressions datées de chaque évaluation.</p>
         <NotesField key={b.id} value={b.private.notes ?? ''} onSave={(notes) => void run(() => api.ownerNote(b.id, { notes: notes || null }))} />
         <MarketPriceField
           key={`m-${b.id}`}
           value={b.private.marketPriceChf}
           onSave={(v) => void run(() => api.ownerNote(b.id, { market_price_chf: v }))}
         />
-      </section>
+      </details>
 
       <section className="fiche-section" aria-labelledby="p-achats">
         <h3 id="p-achats">Achats</h3>
@@ -217,6 +186,9 @@ export function PrivatePanel({ bottle: b, onRate, signalLabels, onUpdate, onEdit
         </ul>
         <AcquisitionForm busy={busy} onSubmit={(body) => run(() => api.acquisition(b.id, body))} />
       </section>
+
+      {/* Contrôle qualité tout en bas (mandat du 27.12). */}
+      <FicheQuality id={b.id} version={b} />
 
       <DeleteSection bottle={b} onDeleted={onDeleted} />
     </div>

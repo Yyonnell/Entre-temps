@@ -1,26 +1,14 @@
 /**
- * Dernières fiches consultées dans la gestion (mandat du 27.12, lot 8a) : seuls les identifiants sont
- * gardés dans ce navigateur, jamais un nom, une note ou une donnée privée. Les noms sont relus par l'API
- * authentifiée à l'affichage ; une fiche supprimée disparaît d'elle-même.
+ * La liste des « dernières fiches consultées » (lot 8a) est retirée par le mandat ergonomie du 27.12 :
+ * l'accueil n'en affiche plus. Ce nettoyage efface la liste qu'un navigateur a pu garder. Elle ne contenait
+ * que des identifiants de fiches, et un navigateur partagé par deux hôtes n'a donc plus de liste commune.
  */
-const KEY = 'et.gestion.recent';
-export const RECENT_MAX = 6;
-const UUID = /^[0-9a-f-]{36}$/i;
+export const LEGACY_RECENT_KEY = 'et.gestion.recent';
 
-export function recentIds(): string[] {
+export function forgetLegacyRecent(): void {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string' && UUID.test(x)).slice(0, RECENT_MAX) : [];
+    localStorage.removeItem(LEGACY_RECENT_KEY);
   } catch {
-    return [];
-  }
-}
-
-export function rememberRecent(id: string): void {
-  if (!UUID.test(id)) return;
-  try {
-    localStorage.setItem(KEY, JSON.stringify([id, ...recentIds().filter((x) => x !== id)].slice(0, RECENT_MAX)));
-  } catch {
-    // Stockage indisponible (navigation privée) : la liste reste simplement vide.
+    // Stockage indisponible (navigation privée) : rien à effacer.
   }
 }
