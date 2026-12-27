@@ -63,7 +63,7 @@ const fmt = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00`).toLocaleD
  * dans Mon carnet, et des seuls profils gustatifs qu'ils ont activés. Rien n'est modifiable ici.
  */
 export function GuestReviewsPage() {
-  const [filters, setFilters] = useState<Filters>({ invite: '', bouteille: '', du: '', au: '' });
+  const [filters, setFilters] = useState<Filters>(() => ({ invite: '', bouteille: new URLSearchParams(window.location.search).get('bouteille') ?? '', du: '', au: '' }));
   const [data, setData] = useState<{ key: string; reviews: Reviews } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const query = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== '')).toString();

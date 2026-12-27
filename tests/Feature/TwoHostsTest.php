@@ -138,9 +138,9 @@ class TwoHostsTest extends TestCase
         $this->assertGreaterThan(0, $ownerProfile);
         $this->assertSame(0, $secondProfile);
 
-        $ownerStats = $this->actingAs($this->owner)->getJson('/gestion/api/statistiques')->assertOk()->json('ratings.rated');
+        $ownerStats = $this->actingAs($this->owner)->getJson('/gestion/api/statistiques')->assertOk()->json('tastes.kpis.rated.count');
         $this->assertGreaterThan(0, $ownerStats);
-        $this->assertSame(0, $this->actingAs($this->second)->getJson('/gestion/api/statistiques')->assertOk()->json('ratings.rated'));
+        $this->assertSame(0, $this->actingAs($this->second)->getJson('/gestion/api/statistiques')->assertOk()->json('tastes.kpis.rated.count'));
     }
 
     public function test_the_card_never_shows_the_second_hosts_opinion(): void
