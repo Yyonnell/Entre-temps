@@ -395,7 +395,7 @@ class ExportRestoreTest extends TestCase
         $bottle = DB::table('bottles')->first();
         $owner = DB::table('hosts')->where('is_owner', true)->value('id') ?? DB::table('hosts')->insertGetId(['is_owner' => true, 'created_at' => now(), 'updated_at' => now()]);
         DB::table('hosts')->where('id', $owner)->update(['user_id' => $this->admin->id]);
-        $secondUser = User::query()->create(['name' => 'Hôte', 'email' => 'second@test.invalid', 'password' => 'mot-de-passe-fictif-123']);
+        $secondUser = User::query()->create(['name' => 'Hôte', 'email' => 'second@test.invalid', 'password' => self::ADMIN_PASSWORD]);
         $second = DB::table('hosts')->insertGetId(['user_id' => $secondUser->id, 'display_name' => 'Hôte fictif B', 'is_owner' => false, 'created_at' => now(), 'updated_at' => now()]);
         DB::table('owner_ratings')->insert(['bottle_id' => $bottle->id, 'host_id' => $second, 'rated_on' => '2026-12-20', 'score_100' => 66, 'liked_signals' => '["fruite"]', 'comment' => 'Avis B', 'created_at' => now(), 'updated_at' => now()]);
         DB::table('host_bottle_notes')->insert(['host_id' => $second, 'bottle_id' => $bottle->id, 'favorite' => true, 'repurchase_intent' => 'maybe', 'notes' => 'Note B', 'created_at' => now(), 'updated_at' => now()]);
