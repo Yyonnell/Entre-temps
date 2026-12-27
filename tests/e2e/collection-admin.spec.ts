@@ -13,7 +13,16 @@ async function adminPage(browser: Browser, baseURL: string): Promise<Page> {
 }
 
 async function shot(page: Page, name: string, fullPage = true) {
-  await page.waitForFunction(() => Array.from(document.images).every((i) => i.complete));
+  // Une vignette « loading=lazy » hors écran peut ne jamais se charger (WebKit) : seules les images
+  // visibles dans la fenêtre doivent être complètes avant la capture.
+  await page.waitForFunction(() =>
+    Array.from(document.images).every((i) => {
+      if (i.complete) return true;
+      if (i.loading !== 'lazy') return false;
+      const r = i.getBoundingClientRect();
+      return r.bottom < 0 || r.top > window.innerHeight;
+    }),
+  );
   await page.screenshot({ path: `storage/e2e-results/${name}.png`, fullPage });
 }
 
