@@ -98,7 +98,7 @@ require __DIR__.'/gestion-auth.php';
 
 Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(function () {
     Route::get('/{page?}', AdminPageController::class)
-        ->where('page', 'acces|collection|plus|parametres|degustations|sommelier|securite|imports|sauvegarde|ia|conseils|invites|avis|statistiques|qualite')
+        ->where('page', 'accueil|mes-degustations|acces|collection|plus|parametres|degustations|sommelier|securite|imports|sauvegarde|ia|conseils|invites|avis|statistiques|qualite')
         ->middleware('no-store')
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
@@ -128,6 +128,8 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('bottles/{bottle}/detourage', [CutoutController::class, 'store'])->middleware('throttle:20,1,detourage');
             Route::post('bottles/{bottle}/detourage/validation', [CutoutController::class, 'approve']);
             Route::post('bottles/{bottle}/detourage/refus', [CutoutController::class, 'refuse']);
+            // « Mes dégustations » (lot 7b) : historique de mes évaluations, toutes bouteilles confondues.
+            Route::get('evaluations', [OwnerDataController::class, 'history']);
             Route::post('bottles/{bottle}/ratings', [OwnerDataController::class, 'storeRating']);
             Route::put('bottles/{bottle}/ratings/{rating}', [OwnerDataController::class, 'updateRating']);
             Route::delete('bottles/{bottle}/ratings/{rating}', [OwnerDataController::class, 'destroyRating']);

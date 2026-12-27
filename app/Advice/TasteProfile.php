@@ -123,6 +123,7 @@ final class TasteProfile
             'evolution' => self::evolution($bottles, $history),
             'liked' => self::strip($liked), 'disliked' => self::strip($disliked),
             'axes' => $axisRows, 'families' => $families, 'categories' => $categories,
+            'signals' => self::signals($bottles, $history),
             'missing' => [
                 'rated' => $rated,
                 'active_unrated' => $active->filter(fn ($b) => ! $latest->has($b->id))->count(),
@@ -222,6 +223,38 @@ final class TasteProfile
      *
      * @return list<array{id: string, name: string, points: list<array{rated_on: ?string, score: int}>, delta: int}>
      */
+    /**
+     * Signaux de l'évaluation rapide (mandat du 27.12, lot 7b) : impressions explicites de Lionel, comptées par
+     * bouteille (plusieurs évaluations d'une même bouteille ne pèsent qu'une fois). Une tendance demande au moins
+     * TastingSignals::TREND_MIN bouteilles ; l'absence d'un signal n'est jamais lue comme un rejet.
+     *
+     * @return list<array{key: string, label: string, side: string, count: int, bottles: list<string>, trend: bool}>
+     */
+    private static function signals($bottles, $history): array
+    {
+        $seen = [];
+        foreach ($history as $bottleId => $ratings) {
+            foreach ($ratings as $r) {
+                foreach (['liked' => $r->liked_signals, 'disliked' => $r->disliked_signals] as $side => $keys) {
+                    foreach ($keys ?? [] as $k) {
+                        $seen["$side:$k"][$bottleId] = $bottles[$bottleId]->name;
+                    }
+                }
+            }
+        }
+        $out = [];
+        foreach ($seen as $id => $names) {
+            [$side, $key] = explode(':', $id, 2);
+            $out[] = [
+                'key' => $key, 'label' => TastingSignals::label($key), 'side' => $side, 'count' => count($names),
+                'bottles' => array_values($names), 'trend' => count($names) >= TastingSignals::TREND_MIN,
+            ];
+        }
+        usort($out, fn ($a, $b) => [$a['side'], -$a['count'], $a['label']] <=> [$b['side'], -$b['count'], $b['label']]);
+
+        return $out;
+    }
+
     private static function evolution($bottles, $history): array
     {
         $out = [];

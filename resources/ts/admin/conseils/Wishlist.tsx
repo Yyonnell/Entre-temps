@@ -25,7 +25,7 @@ const fail = (e: unknown) => {
   if (e instanceof HttpError && e.status === 409) return 'Une fiche existe déjà pour cette envie.';
   return 'L’action a échoué. Réessayez.';
 };
-const ficheUrl = (id: string) => `/gestion?fiche=${id}`;
+const ficheUrl = (id: string) => `/gestion/collection?fiche=${id}`;
 
 /**
  * Liste d'envies (lot 4b) : bouteilles envisagées avec l'analyse conservée et datée, refaisable avec le

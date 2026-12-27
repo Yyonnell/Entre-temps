@@ -77,11 +77,23 @@ test('gestion : quatre rubriques, anciennes adresses conservées (lot 6b)', asyn
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test('gestion : le logo ramène à la collection (mandat du 26.12)', async ({ page }) => {
+test('gestion : accueil en tuiles, le logo y ramène, aucun accès perdu (mandat du 27.12)', async ({ page }) => {
   await page.goto('/gestion/plus');
-  await page.getByRole('link', { name: 'L’Entre-Temps — Collection' }).click();
+  await page.getByRole('link', { name: 'L’Entre-Temps — Accueil' }).click();
+  await expect(page).toHaveURL(/\/gestion$/);
+  const home = page.locator('.home');
+  for (const name of ['Collection', 'Ajouter', 'Contrôle qualité', 'Statistiques', 'Dégustations organisées', 'Invités', 'Avis', 'Carte invités', 'Conseils et idées d’achat'])
+    await expect(home.getByRole('link', { name: new RegExp(`^${name}`) })).toBeVisible();
+  const technical = home.getByRole('region', { name: 'Technique' });
+  for (const name of ['Imports', 'Sauvegardes', 'IA', 'Paramètres', 'Sécurité']) await expect(technical.getByRole('link', { name })).toBeVisible();
+  // Deux colonnes sur smartphone, sans débordement.
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: `storage/e2e-results/accueil-${test.info().project.name}.png`, fullPage: true });
+  // « Ajouter » ouvre directement la saisie d'une nouvelle bouteille.
+  await home.getByRole('link', { name: /^Ajouter/ }).click();
   await expect(page).toHaveURL(/\/gestion\/collection$/);
-  await expect(page.getByRole('heading', { name: 'Collection', level: 1 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Ajouter une bouteille' })).toBeVisible();
 });
 
 test('actions qualité (lot 6g) : estimation du coût avant validation, sans envoi', async ({ page }) => {

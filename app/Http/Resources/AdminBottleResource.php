@@ -100,6 +100,8 @@ class AdminBottleResource extends JsonResource
                     'score100' => $r->score_100,
                     'detail20' => $r->detail_20,
                     'valueForMoney10' => $r->value_for_money,
+                    'likedSignals' => $r->liked_signals ?? [],
+                    'dislikedSignals' => $r->disliked_signals ?? [],
                     'comment' => $r->comment,
                 ])->values(),
                 'favorite' => (bool) $b->ownerNote?->favorite,

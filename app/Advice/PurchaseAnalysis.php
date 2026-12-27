@@ -26,6 +26,36 @@ final class PurchaseAnalysis
     private const MIN_SHARED = 3;
 
     /**
+     * Impressions récurrentes de Lionel rapprochées des intensités de la référence (fiche renseignée seulement).
+     *
+     * @param  list<array<string, mixed>>  $signals
+     * @param  array<string, int>  $axes
+     * @return array{0: list<string>, 1: list<string>}
+     */
+    private static function signalNotes(array $signals, array $axes): array
+    {
+        $reasons = [];
+        $counter = [];
+        foreach ($signals as $s) {
+            [$axis, $direction] = TastingSignals::AXES[$s['key']] ?? [null, null];
+            if (! $s['trend'] || $axis === null || ! isset($axes[$axis])) {
+                continue;
+            }
+            $v = $axes[$axis];
+            $label = mb_strtolower($s['label']);
+            if ($s['side'] === 'liked' && $v >= 3) {
+                $reasons[] = "Tu as souvent apprécié : {$label} ({$s['count']} bouteilles) ; cette référence l'est aussi ({$v}/5).";
+            } elseif ($s['side'] === 'disliked' && $direction === 'plus' && $v >= 4) {
+                $counter[] = "Tu as plusieurs fois noté « {$label} » ({$s['count']} bouteilles) ; cette référence est marquée sur ce point ({$v}/5).";
+            } elseif ($s['side'] === 'disliked' && $direction === 'moins' && $v <= 1) {
+                $counter[] = "Tu as plusieurs fois noté « {$label} » ({$s['count']} bouteilles) ; cette référence est discrète sur ce point ({$v}/5).";
+            }
+        }
+
+        return [$reasons, $counter];
+    }
+
+    /**
      * @param  array{name: string, category?: ?string, axes?: array<string, int>, families?: list<string>, abv?: ?float, price_chf?: ?float}  $in
      * @return array<string, mixed>
      */
@@ -98,6 +128,10 @@ final class PurchaseAnalysis
         }
         array_push($reasons, ...$affinity['reasons']);
         array_push($counter, ...$affinity['against']);
+        // Signaux de l'évaluation rapide (lot 7b) : tendances seulement, en complément, sans changer le verdict.
+        [$liked, $wary] = self::signalNotes($profile['signals'] ?? [], $candidate['axes']);
+        array_push($reasons, ...$liked);
+        array_push($counter, ...$wary);
 
         $goal = null;
         if ($comparable) {

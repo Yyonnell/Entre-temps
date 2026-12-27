@@ -13,7 +13,16 @@ async function adminPage(browser: Browser, baseURL: string): Promise<Page> {
 }
 
 async function shot(page: Page, name: string, fullPage = true) {
-  await page.waitForFunction(() => Array.from(document.images).every((i) => i.complete));
+  // Une vignette « loading=lazy » hors écran peut ne jamais se charger (WebKit) : seules les images
+  // visibles dans la fenêtre doivent être complètes avant la capture.
+  await page.waitForFunction(() =>
+    Array.from(document.images).every((i) => {
+      if (i.complete) return true;
+      if (i.loading !== 'lazy') return false;
+      const r = i.getBoundingClientRect();
+      return r.bottom < 0 || r.top > window.innerHeight;
+    }),
+  );
   await page.screenshot({ path: `storage/e2e-results/${name}.png`, fullPage });
 }
 
@@ -59,13 +68,20 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await expect(rows).toHaveCount(before + 1);
 
     // Fiche invité enrichie : évaluation privée.
-    await rows.filter({ hasText: NAME }).getByRole('button', { name: new RegExp(NAME) }).click();
+    await rows.filter({ hasText: NAME }).getByRole('button', { name: new RegExp(`^(?!Évaluer ).*${NAME}`) }).click();
     const panel = page.getByTestId('private-panel');
     await expect(panel).toBeVisible();
-    await panel.getByLabel('Note sur 100').fill('88');
-    await panel.getByLabel('Commentaire').fill('Avis fictif E2E');
-    await panel.getByRole('button', { name: 'Enregistrer l’évaluation' }).click();
+    // Évaluation rapide (lot 7b) : bouton « Évaluer » près du titre, panneau dédié.
+    await page.getByRole('button', { name: '★ Évaluer' }).first().click();
+    const quick = page.getByTestId('evaluation-rapide');
+    await quick.getByLabel('Plaisir global sur 100').fill('88');
+    await quick.getByRole('group', { name: 'J’ai apprécié (facultatif)' }).getByRole('button', { name: 'Fruité' }).click();
+    await quick.getByRole('group', { name: 'Racheter ?' }).getByRole('button', { name: 'Oui' }).click();
+    await quick.getByLabel('Impressions (facultatif)').fill('Avis fictif E2E');
+    await quick.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await expect(quick).toHaveCount(0);
     await expect(panel).toContainText('88/100');
+    await expect(panel.getByTestId('rating-signals')).toContainText('+ Fruité');
     await shot(page, 'admin-fiche-privee');
     await page.keyboard.press('Escape');
 
@@ -94,7 +110,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
 
     // Suppression définitive : depuis « Terminée », conséquences affichées, nom exact exigé.
     await page.getByRole('tab', { name: /Terminée/ }).click();
-    await rows.filter({ hasText: NAME }).getByRole('button', { name: new RegExp(NAME) }).click();
+    await rows.filter({ hasText: NAME }).getByRole('button', { name: new RegExp(`^(?!Évaluer ).*${NAME}`) }).click();
     await panel.getByRole('button', { name: 'Supprimer définitivement…' }).click();
     await expect(panel).toContainText('1 évaluation(s)');
     const confirm = panel.getByRole('button', { name: 'Supprimer définitivement', exact: true });
@@ -260,12 +276,14 @@ test.describe('Collection de Lionel sur téléphone (1b-B)', () => {
     await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
 
     // Évaluation depuis la fiche.
-    await row.getByRole('button', { name: new RegExp(name) }).click();
+    await row.getByRole('button', { name: new RegExp(`^(?!Évaluer ).*${name}`) }).click();
     const panel = page.getByTestId('private-panel');
     await expect(panel).toBeVisible();
     await expect(page.getByText('43 %').first()).toBeVisible();
-    await panel.getByLabel('Note sur 100').fill('84');
-    await panel.getByRole('button', { name: 'Enregistrer l’évaluation' }).click();
+    await page.getByRole('button', { name: '★ Évaluer' }).first().click();
+    const quick = page.getByTestId('evaluation-rapide');
+    await quick.getByLabel('Plaisir global sur 100').fill('84');
+    await quick.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await expect(panel).toContainText('84/100');
     await noOverflow();
     await shot(page, `mobile-${testInfo.project.name}-fiche`, false);
