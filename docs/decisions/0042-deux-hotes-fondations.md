@@ -12,7 +12,7 @@ Date : 27.12.2026. Statut : proposé (revue ChatGPT), principe accepté par Lion
 - Second compte : commande `admin:add-host`, refusée tant que `HOSTS_SECOND_ENABLED` est faux (défaut). Aucun compte réel créé. Les commandes d'administration exigent `--email` dès qu'il existe plusieurs comptes.
 - Sauvegarde : `hosts` et `host_bottle_notes` exportés ; les liens vers les comptes sont neutralisés. Après restauration, l'hôte principal se rattache au compte le plus ancien ; le second se rattache par `admin:add-host`.
 
-## Points à arbitrer
+## Arbitrages de Lionel (27.12)
 
-- Droits du second hôte au-delà de ses données (paramètres, sauvegardes, restauration, IA, comptes invités) : identiques pour l'instant, à confirmer par Lionel avant activation.
-- Export CSV : évaluations de l'hôte principal seulement.
+- Le second hôte a les mêmes droits de gestion que l'hôte principal (paramètres, sauvegardes, restauration, IA, comptes invités).
+- L'export CSV porte aussi la dernière évaluation, le favori et l'intention de racheter du second hôte (colonnes ajoutées en fin de ligne, lot 8b-2) ; ses notes libres restent dans l'export chiffré complet.

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Backup\CollectionCsv;
 use App\Backup\TableDump;
 use App\Models\Bottle;
 use App\Models\Host;
@@ -156,5 +157,23 @@ class HostsCardOpinionTest extends TestCase
         $this->assertSame(1, (int) $host['card_comments']);
         $this->assertNull($dump->neutral('hosts', $host)['user_id']);
         $this->assertContains(1, array_map('intval', array_column($dump->rows('owner_ratings'), 'hidden_from_card')));
+    }
+
+    public function test_the_spreadsheet_export_carries_both_hosts_ratings_but_not_the_second_hosts_free_notes(): void
+    {
+        HostBottleNote::query()->where('host_id', $this->secondHost->id)->update(['repurchase_intent' => 'maybe']);
+        $csv = (new CollectionCsv(DB::connection()))->build();
+        $lines = array_map(fn ($l) => str_getcsv($l, ';', '"', ''), array_filter(explode("\n", ltrim($csv, "\xEF\xBB\xBF"))));
+        $header = $lines[0];
+        $row = collect($lines)->first(fn ($l) => in_array($this->bottle->uuid, $l, true));
+        $cell = fn (string $name) => $row[array_search($name, $header, true)];
+        $this->assertSame('81', $cell('Dernière note /100'));
+        $this->assertSame('67', $cell('Second hôte : dernière note /100'));
+        $this->assertSame('CANARI-HOTE-B', $cell('Second hôte : commentaire'));
+        $this->assertSame('oui', $cell('Second hôte : favori'));
+        $this->assertSame('peut-être', $cell('Second hôte : intention de racheter'));
+        $this->assertSame('Identifiant', $header[20], 'colonnes existantes à leur place');
+        $this->assertStringNotContainsString('CANARI-NOTE-B', $csv);
+        $this->assertStringNotContainsString('@test.invalid', $csv);
     }
 }
