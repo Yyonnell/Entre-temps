@@ -42,6 +42,7 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
 
     Route::middleware('card')->group(function () {
         Route::get('bottles', [CardCatalogController::class, 'index']);
+        Route::get('conseil', [CardCatalogController::class, 'advisorState']);
     });
 
     // Mon carnet : identité invitée (lot 3b, décision 0020), distincte de l'accès à la carte.

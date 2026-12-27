@@ -7,7 +7,9 @@ test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans
   await expect(page.locator('article.bottle')).toHaveCount(8);
   const calls: string[] = [];
   page.on('request', (r) => {
-    if (r.url().includes('/api/')) calls.push(r.url());
+    // Seule exception : l'état de pause (GET sans paramètre, revue de la PR 59). Les préférences ne quittent jamais l'appareil.
+    if (r.url().includes('/api/') && !(r.method() === 'GET' && new URL(r.url()).pathname === '/api/card/conseil' && !new URL(r.url()).search))
+      calls.push(r.url());
   });
 
   await page.getByRole('button', { name: 'Me conseiller' }).click();

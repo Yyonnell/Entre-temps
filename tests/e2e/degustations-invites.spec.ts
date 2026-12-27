@@ -124,3 +124,28 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   // Fin de la dégustation : les autres tests retrouvent « Me conseiller ».
   artisan('tinker', `--execute=App\\Models\\TastingEvent::where('title', '${title}')->update(['status' => 'terminee']);`);
 });
+
+test('« Me conseiller » se met en pause dès qu’une dégustation à l’aveugle démarre, carte déjà ouverte', async ({ page }, testInfo) => {
+  const title = `Démarrage ${testInfo.project.name} ${Date.now() % 100000}`;
+  await page.goto(path(artisan('card:link', `E2E démarrage ${testInfo.project.name}`)));
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(page.getByTestId('conseil-en-pause')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /conseiller/i })).toBeVisible();
+
+  // Lionel démarre la dégustation après l'ouverture de la carte, sans rechargement côté invité.
+  artisan(
+    'tinker',
+    `--execute=$e = App\\Models\\TastingEvent::create(['uuid' => (string) Illuminate\\Support\\Str::uuid(), 'title' => '${title}', 'mode' => 'aveugle', 'status' => 'en_cours']);` +
+      ` $b = App\\Models\\Bottle::where('name', 'Kumo Harmony')->first(); $e->items()->create(['bottle_id' => $b->id, 'bottle_name' => $b->name, 'position' => 1]);`,
+  );
+  await page.getByRole('button', { name: 'La carte' }).click();
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(page.getByTestId('conseil-en-pause')).toBeVisible();
+
+  // Fin de la dégustation : retour des suggestions à l'ouverture suivante.
+  artisan('tinker', `--execute=App\\Models\\TastingEvent::where('title', '${title}')->update(['status' => 'terminee']);`);
+  await page.getByRole('button', { name: 'La carte' }).click();
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(page.getByTestId('conseil-en-pause')).toHaveCount(0);
+  await expect(page.locator('.advisor-results')).toBeVisible();
+});

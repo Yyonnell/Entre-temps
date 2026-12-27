@@ -10,6 +10,8 @@ interface Props {
   prefs: AdvisorPrefs;
   onChange: (prefs: AdvisorPrefs) => void;
   onOpen: (id: string, ids: string[]) => void;
+  /** Revalidation de la pause en cours à l'ouverture de l'onglet : aucune suggestion affichée d'ici là. */
+  checking?: boolean;
   /** Mon carnet activé sur cette carte : propose, à la demande, de tenir compte du profil gustatif. */
   notebook?: {
     identityRef: string | null;
@@ -60,7 +62,7 @@ function AxisSlider({ id, label, value, onChange }: { id: string; label: string;
 }
 
 /** « Me conseiller » : classement local instantané, actualisé à chaque changement (CDC §3.3). */
-export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
+export function Advisor({ catalog, prefs, onChange, onOpen, notebook, checking = false }: Props) {
   const [refine, setRefine] = useState(false);
   const [use, setUse] = useState<ProfileUse>({ status: 'off' });
   // Profil appliqué seulement s'il appartient à l'invité connecté maintenant et que rien n'a changé depuis
@@ -298,7 +300,13 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
           </p>
         </form>
 
-        <section className="advisor-results" aria-live="polite" aria-label="Suggestions">
+        <section className="advisor-results" aria-live="polite" aria-label="Suggestions" aria-busy={checking}>
+          {checking ? (
+            <p className="muted" data-testid="conseil-verification">
+              Un instant…
+            </p>
+          ) : (
+            <>
           {result.ignoredWords.length > 0 && (
             <p className="muted" role="note">
               Non pris en compte : {result.ignoredWords.map((w) => `« ${w} »`).join(', ')} (aucune bouteille de la carte n’y correspond).
@@ -351,6 +359,8 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
             </ol>
           )}
           <p className="muted advisor-hint">Des idées, sans obligation : déguste à ton rythme.</p>
+            </>
+          )}
         </section>
       </div>
     </div>

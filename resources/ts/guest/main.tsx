@@ -26,6 +26,8 @@ type State =
 
 /** Revalidation périodique tant que la carte est au premier plan. */
 const REFRESH_MS = 10 * 60 * 1000;
+/** « Me conseiller » affiché : la pause d'une dégustation à l'aveugle est revérifiée plus souvent (revue de la PR 59). */
+const ADVISOR_CHECK_MS = 60 * 1000;
 
 /** Mon carnet (lot 3b) : visible seulement si l'administration l'a activé (GUEST_NOTEBOOK). */
 const NOTEBOOK_ENABLED = document.getElementById('carte')?.dataset.carnet === '1';
@@ -288,6 +290,37 @@ function App() {
     };
   }, [owner, refreshIdentity]);
 
+  // « Me conseiller » : pause et exclusions revérifiées à l'ouverture de l'onglet, puis chaque minute tant qu'il est
+  // affiché. Une dégustation démarrée après l'ouverture de la carte suspend ainsi les suggestions sans attendre.
+  const advisorShown = ready && tab === 'conseil';
+  const [advisorChecking, setAdvisorChecking] = useState(false);
+  useEffect(() => {
+    if (!NOTEBOOK_ENABLED || !advisorShown) return;
+    let alive = true;
+    const check = (first: boolean) => {
+      if (!first && document.visibilityState !== 'visible') return;
+      requestJson<Pick<Catalog, 'advisor_paused' | 'suggestion_exclusions'>>('GET', '/api/card/conseil')
+        .then((gate) => {
+          if (!alive) return;
+          setState((s) => (s.kind === 'ready' ? { kind: 'ready', catalog: { ...s.catalog, ...gate } } : s));
+        })
+        .catch((e: unknown) => {
+          // Session de carte expirée : la revalidation complète prend le relais.
+          if (alive && e instanceof HttpError && e.status === 401) void fetchCatalog(false).then((r) => apply(r, false));
+        })
+        .finally(() => alive && setAdvisorChecking(false));
+    };
+    check(true);
+    const onVisible = () => check(false);
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(() => check(false), ADVISOR_CHECK_MS);
+    return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.clearInterval(timer);
+    };
+  }, [advisorShown, apply]);
+
   // Revalidation au retour au premier plan et à intervalle régulier (collection, révocation, réglages).
   useEffect(() => {
     if (!ready) return;
@@ -477,6 +510,8 @@ function App() {
                 onClick={() => {
                   setSelecting(false);
                   setAdvisorMounted(true);
+                  // Aucune suggestion tant que la pause n'est pas revérifiée (voir l'effet ci-dessus).
+                  if (NOTEBOOK_ENABLED && tab !== 'conseil') setAdvisorChecking(true);
                   setTab('conseil');
                 }}
               >
@@ -514,6 +549,7 @@ function App() {
               <div hidden={tab !== 'conseil'}>
                 <Advisor
                   catalog={state.catalog}
+                  checking={advisorChecking}
                   prefs={advice}
                   onChange={setAdvice}
                   onOpen={openFiche}
