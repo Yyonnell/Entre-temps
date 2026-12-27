@@ -521,15 +521,10 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .advisor-prefs { display: grid; gap: 4px; }
 .advisor-prefs .field { margin-bottom: 8px; }
 .advisor-prefs select { min-height: 44px; padding: 8px 10px; border-radius: var(--radius); border: 1px solid #554f55; background: var(--surface); color: inherit; }
-.advisor-axis { display: grid; gap: 2px; margin-bottom: 6px; }
-.advisor-axis label { display: flex; justify-content: space-between; gap: 8px; }
-.advisor-axis input[type='range'] { width: 100%; min-height: 32px; }
-.advisor-refine { justify-self: start; margin: 4px 0 8px; }
 .advisor-hint { font-size: 0.85em; }
 @media (max-width: 899px) {
   .advisor-prefs { grid-template-columns: 1fr 1fr; column-gap: 14px; }
-  .advisor-prefs > .field, .advisor-prefs > .btn, .advisor-prefs > .advisor-hint { grid-column: 1 / -1; }
-  .advisor-axis label { flex-direction: column; gap: 0; font-size: 0.92em; }
+  .advisor-prefs > .field, .advisor-prefs > .btn, .advisor-prefs > .advisor-hint, .advisor-prefs > .advisor-aromas { grid-column: 1 / -1; }
   .advisor-prefs > .advisor-hint { display: none; }
 }
 .advisor-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
@@ -687,3 +682,23 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .my-tastings-history li { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .my-tastings-history p { margin: 0 0 2px; }
 .events-title { margin-top: 18px; }
+
+/* Mandat du 27.12 : préférences aromatiques visuelles et compactes, tous les axes visibles. */
+.axis-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 18px; }
+.axis-pick { padding: 4px 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.axis-pick-label { display: flex; flex-direction: column; line-height: 1.2; font-size: 0.95em; min-width: 0; }
+.axis-pick-level { font-size: 0.8em; }
+.axis-pick-options { display: flex; align-items: center; gap: 4px; }
+.axis-pick-options label { position: relative; display: inline-grid; place-items: center; width: 30px; height: 30px; cursor: pointer; }
+.axis-pick-options input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.axis-pip::before { content: ''; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--champagne); background: transparent; transition: background 0.15s, transform 0.15s; }
+.axis-pip.on::before { background: var(--champagne); }
+.axis-pick-none span[aria-hidden] { color: var(--muted); font-size: 1.1em; }
+.axis-pick-options label:has(input:checked)::before { transform: scale(1.15); }
+.axis-pick-none:has(input:checked) span[aria-hidden] { color: var(--champagne); font-weight: 700; }
+.axis-pick-options label:has(input:focus-visible) { outline: 2px solid var(--champagne); outline-offset: 1px; border-radius: 50%; }
+.advisor-nearby { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line); }
+.advisor-nearby-title { font-family: var(--serif); font-size: 1.05em; color: var(--champagne); margin: 0 0 2px; }
+.technical-compact { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px 14px; }
+.technical-compact dt { font-size: 12px; }
+.technical-compact dd { font-size: 0.95em; }

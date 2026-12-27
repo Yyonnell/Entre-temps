@@ -282,11 +282,10 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
             </Section>
           )}
 
-          {/* 6. Détails techniques repliés par défaut ; sources dans un second volet, dépliable à part (mandat du 26.12) */}
+          {/* 6. Détails techniques visibles d'emblée, en grille compacte (mandat du 27.12) ; les sources restent repliées. */}
           {technical.length > 0 && (
-            <details className="fiche-section fiche-more" data-section="details">
-              <summary>Détails techniques</summary>
-              <dl className="technical">
+            <Section title="Détails techniques" id="details">
+              <dl className="technical technical-compact">
                 {technical.map((t) => (
                   <div key={t.label}>
                     <dt>{t.label}</dt>
@@ -294,7 +293,7 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
                   </div>
                 ))}
               </dl>
-            </details>
+            </Section>
           )}
           {b.sources.length > 0 && (
             <details className="fiche-section fiche-more" data-section="sources">
