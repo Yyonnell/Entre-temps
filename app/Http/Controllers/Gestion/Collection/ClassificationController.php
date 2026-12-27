@@ -9,6 +9,7 @@ use App\Models\Category;
 use App\Models\Tag;
 use App\Reference\ClassificationSuggester;
 use App\Reference\ReferenceMatcher;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -57,17 +58,31 @@ class ClassificationController extends Controller
     public function apply(Request $request, Bottle $bottle): JsonResponse
     {
         $data = $request->validate([
-            'kind' => ['required', Rule::in(['subcategory', 'tag'])],
+            'kind' => ['required', Rule::in(['category', 'subcategory', 'tag'])],
             'label' => ['required', 'string', 'max:80'],
             'action' => ['required', Rule::in(['reuse', 'create'])],
             'justification' => ['nullable', 'string', 'max:300'],
             'confirm_distinct' => ['sometimes', 'boolean'],
+            'replace' => ['sometimes', 'boolean'],
         ]);
         $bottle->load('category');
         abort_if($data['kind'] === 'tag' && mb_strlen($data['label']) > 60, 422, 'Mot-clé trop long (60 caractères au plus).');
 
         return DB::transaction(function () use ($bottle, $data) {
-            $m = $data['kind'] === 'subcategory' ? ReferenceMatcher::subcategory($data['label'], $bottle->category) : ReferenceMatcher::tag($data['label']);
+            $m = match ($data['kind']) {
+                'category' => ReferenceMatcher::type($data['label']),
+                'subcategory' => ReferenceMatcher::subcategory($data['label'], $bottle->category),
+                default => ReferenceMatcher::tag($data['label']),
+            };
+            if ($data['kind'] === 'category') {
+                // Le type d'une fiche enregistrée se change dans « Modifier » ; ici, seulement pendant la revue d'un ajout.
+                if ($bottle->draft_source === null) {
+                    return response()->json(['message' => 'Le type d’une fiche enregistrée se change dans « Modifier ».'], 422);
+                }
+                if ($data['action'] !== 'reuse') {
+                    return response()->json(['message' => 'Les types de spiritueux sont fixes : aucun n’est créé ici.', 'correspondance' => $m], 422);
+                }
+            }
             if ($data['action'] === 'reuse') {
                 if (! in_array($m['status'], ['exact', 'synonym'], true) || ! $m['match']) {
                     return response()->json(['message' => 'Aucune notion existante ne correspond exactement : rien n’est réutilisé.', 'correspondance' => $m], 409);
@@ -93,9 +108,26 @@ class ClassificationController extends Controller
                 $target = $data['kind'] === 'tag' ? $this->createTag($data['label'], $why) : $this->createSubcategory($data['label'], $bottle->category, $why);
             }
 
-            if ($data['kind'] === 'subcategory') {
+            // Une valeur déjà présente n'est remplacée que sur choix explicite (`replace`).
+            // Exception (et non réponse) : la transaction est annulée, une notion tout juste créée comprise.
+            $replaceNeeded = fn (?string $current) => throw new HttpResponseException(response()->json([
+                'message' => "La fiche a déjà « {$current} » : confirmez le remplacement.", 'code' => 'replace_required', 'current' => $current,
+            ], 409));
+            if ($data['kind'] === 'category') {
+                $cat = Category::query()->where('slug', $target['slug'])->whereNull('parent_id')->firstOrFail();
+                if ($cat->id !== $bottle->category_id && ! ($data['replace'] ?? false)) {
+                    $replaceNeeded($bottle->category?->name);
+                }
+                $bottle->load('subcategory');
+                $clear = $bottle->subcategory && $bottle->subcategory->parent_id !== $cat->id;
+                $bottle->forceFill(['category_id' => $cat->id] + ($clear ? ['subcategory_id' => null] : []))->save();
+            } elseif ($data['kind'] === 'subcategory') {
                 $sub = Category::query()->where('slug', $target['slug'])->firstOrFail();
                 abort_if($sub->parent_id !== $bottle->category_id, 422, 'Sous-catégorie d’un autre type de spiritueux.');
+                $bottle->load('subcategory');
+                if ($bottle->subcategory_id !== null && $bottle->subcategory_id !== $sub->id && ! ($data['replace'] ?? false)) {
+                    $replaceNeeded($bottle->subcategory?->name);
+                }
                 $bottle->forceFill(['subcategory_id' => $sub->id])->save();
             } else {
                 $bottle->tags()->syncWithoutDetaching([$target['id']]);

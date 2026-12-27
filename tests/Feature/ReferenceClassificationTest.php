@@ -109,7 +109,11 @@ class ReferenceClassificationTest extends TestCase
         $this->apply(['kind' => 'subcategory', 'label' => 'Rhum', 'action' => 'create', 'justification' => $why])->assertUnprocessable();
         $this->apply(['kind' => 'tag', 'label' => '--', 'action' => 'create', 'justification' => $why])->assertUnprocessable();
         // Homonyme d'un autre type : création possible, distincte, sous le bon type.
-        $this->apply(['kind' => 'subcategory', 'label' => 'Agricole', 'action' => 'create', 'justification' => 'Usage local, distinct du rhum agricole.'])->assertOk();
+        // La fiche a déjà « Blended malt » : sans choix explicite, rien n'est remplacé ni créé (transaction annulée).
+        $this->apply(['kind' => 'subcategory', 'label' => 'Agricole', 'action' => 'create', 'justification' => 'Usage local, distinct du rhum agricole.'])
+            ->assertStatus(409)->assertJsonPath('code', 'replace_required')->assertJsonPath('current', 'Blended malt');
+        $this->assertSame(1, Category::query()->where('name', 'Agricole')->count());
+        $this->apply(['kind' => 'subcategory', 'label' => 'Agricole', 'action' => 'create', 'justification' => 'Usage local, distinct du rhum agricole.', 'replace' => true])->assertOk();
         $this->assertSame(2, Category::query()->where('name', 'Agricole')->count());
         $this->assertSame($this->whisky->id, $this->bottle->fresh()->subcategory->parent_id);
 
@@ -120,6 +124,65 @@ class ReferenceClassificationTest extends TestCase
         $this->apply(['kind' => 'tag', 'label' => 'fume', 'action' => 'create', 'justification' => $why, 'confirm_distinct' => true])->assertStatus(409);
         $this->apply(['kind' => 'tag', 'label' => 'peaty', 'action' => 'create', 'justification' => $why])->assertStatus(409);
         $this->assertSame(3, Tag::query()->count());
+    }
+
+    public function test_ambiguous_or_incompatible_matches_are_refused_without_any_change(): void
+    {
+        // Doublon normalisé dans le même type, type racine aussi présent comme sous-catégorie, mot-clé qui est
+        // aussi le synonyme d'un autre : la correspondance est incertaine ou incompatible, rien n'est réutilisé.
+        Category::query()->create(['name' => 'Single-malt', 'slug' => 'whisky-single-malt-bis', 'parent_id' => $this->whisky->id]);
+        Category::query()->create(['name' => 'Gin', 'slug' => 'whisky-gin', 'parent_id' => $this->whisky->id]);
+        $vanille = Tag::query()->where('label', 'Vanille')->first();
+        TagSynonym::query()->create(['tag_id' => $vanille->id, 'term' => 'Tourbé']);
+        $this->assertSame('uncertain', ReferenceMatcher::subcategory('single malt', $this->whisky)['status']);
+        $this->assertSame('incompatible', ReferenceMatcher::subcategory('Gin', $this->whisky)['status']);
+        $this->assertSame('uncertain', ReferenceMatcher::tag('tourbé')['status']);
+        $before = [DB::table('categories')->orderBy('id')->get()->toArray(), DB::table('tags')->orderBy('id')->get()->toArray(), DB::table('bottle_tag')->get()->toArray(), $this->bottle->fresh()->toArray()];
+        foreach ([
+            ['kind' => 'subcategory', 'label' => 'Single malt', 'action' => 'reuse'],
+            ['kind' => 'subcategory', 'label' => 'Gin', 'action' => 'reuse'],
+            ['kind' => 'tag', 'label' => 'Tourbé', 'action' => 'reuse'],
+            ['kind' => 'subcategory', 'label' => 'Single malt', 'action' => 'create', 'justification' => 'Une justification longue.'],
+            ['kind' => 'tag', 'label' => 'Tourbé', 'action' => 'create', 'justification' => 'Une justification longue.'],
+        ] as $body) {
+            $this->assertContains($this->apply($body)->status(), [409, 422], json_encode($body));
+        }
+        $this->assertEquals($before, [DB::table('categories')->orderBy('id')->get()->toArray(), DB::table('tags')->orderBy('id')->get()->toArray(), DB::table('bottle_tag')->get()->toArray(), $this->bottle->fresh()->toArray()]);
+        // Création manuelle : une sous-catégorie ne porte pas le nom d'un type.
+        $this->actingAs($this->admin)->postJson('/gestion/api/collection/categories', ['label' => 'Cognac', 'parent' => 'whisky'])->assertUnprocessable();
+    }
+
+    public function test_two_creations_of_the_same_notion_give_a_single_notion(): void
+    {
+        // Les écritures de gestion sont sérialisées (verrou commun) : la seconde demande voit la première et est refusée.
+        $other = Bottle::query()->create(['uuid' => (string) Str::uuid7(), 'category_id' => $this->whisky->id, 'name' => 'Autre fictive']);
+        $body = ['kind' => 'tag', 'label' => 'Agrumes', 'action' => 'create', 'justification' => 'Descripteur fréquent des gins.'];
+        $this->apply($body)->assertOk();
+        $this->actingAs($this->admin)->postJson("/gestion/api/collection/bottles/{$other->uuid}/classement", $body)->assertStatus(409);
+        $this->actingAs($this->admin)->postJson("/gestion/api/collection/bottles/{$other->uuid}/classement", ['action' => 'reuse'] + $body)->assertOk();
+        $this->assertSame(1, Tag::query()->where('label', 'Agrumes')->count());
+        $this->assertContains('serialize.writes', app('router')->getRoutes()->match(request()->create("/gestion/api/collection/bottles/{$other->uuid}/classement", 'POST'))->gatherMiddleware());
+    }
+
+    public function test_type_is_proposed_during_an_addition_only_and_existing_values_are_kept_without_choice(): void
+    {
+        $draft = Bottle::query()->create([
+            'uuid' => (string) Str::uuid7(), 'category_id' => $this->whisky->id, 'subcategory_id' => Category::query()->where('slug', 'whisky-single-malt')->value('id'),
+            'name' => 'Rhum fictif agricole', 'draft_source' => 'photo_ia',
+        ]);
+        $s = $this->actingAs($this->admin)->getJson("/gestion/api/collection/bottles/{$draft->uuid}/classement")->assertOk()->json('classement');
+        $this->assertSame(['Rhum', 'exact'], [$s['types'][0]['label'], $s['types'][0]['status']]);
+        $url = "/gestion/api/collection/bottles/{$draft->uuid}/classement";
+        $this->actingAs($this->admin)->postJson($url, ['kind' => 'category', 'label' => 'Rhum', 'action' => 'reuse'])->assertStatus(409)->assertJsonPath('current', 'Whisky');
+        $this->assertSame($this->whisky->id, $draft->fresh()->category_id);
+        $this->actingAs($this->admin)->postJson($url, ['kind' => 'category', 'label' => 'Spiritueux lunaire', 'action' => 'create', 'justification' => 'Une justification longue.'])->assertUnprocessable();
+        $this->actingAs($this->admin)->postJson($url, ['kind' => 'category', 'label' => 'Rhum', 'action' => 'reuse', 'replace' => true])->assertOk();
+        $fresh = $draft->fresh();
+        $this->assertSame('rhum', $fresh->category->slug);
+        $this->assertNull($fresh->subcategory_id, 'la sous-catégorie du whisky ne suit pas vers le rhum');
+        // Fiche enregistrée (hors ajout) : le type se change dans « Modifier ».
+        $this->apply(['kind' => 'category', 'label' => 'Rhum', 'action' => 'reuse', 'replace' => true])->assertUnprocessable();
+        $this->assertSame($this->whisky->id, $this->bottle->fresh()->category_id);
     }
 
     public function test_existing_inconsistencies_are_reported_but_never_fixed(): void

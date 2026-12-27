@@ -18,3 +18,10 @@ Routes de gestion seulement (administrateur avec TOTP confirmé) ; rien n'est aj
 ## Ajout intelligent (rappel et complément)
 
 L'ajout par photo existe depuis le lot 2b (brouillon `photo_ia`, revue champ par champ, rien n'est coché par défaut, fiche non publiée ; décision 0030 pour la lecture d'étiquette). 9B y ajoute la nature de chaque proposition, affichée en clair : *Lu sur l'étiquette*, *Déduit* (confiance plafonnée à 50 %), *Sourcé* (adresse de source) ou *Estimé* ; et la liste des champs d'identité *inconnus* (ni lus ni proposés), qui restent vides plutôt qu'inventés. Les données existantes de la fiche ne sont jamais écrasées sans acceptation explicite.
+
+## Compléments après la revue ChatGPT 1/2
+
+- **Ambiguïtés refusées côté serveur** : un libellé qui désigne un type racine est *incompatible* même s'il existe à tort comme sous-catégorie ; plusieurs sous-catégories presque identiques dans un type, ou un mot-clé qui est aussi le synonyme d'un autre, rendent la correspondance *incertaine* ; rien n'est alors réutilisé ni créé. La création manuelle d'une sous-catégorie portant le nom d'un type est refusée.
+- **Pendant l'ajout** : la revue d'un ajout par photo propose aussi le classement (type, sous-catégorie, mots-clés, synonymes déclarés, associations). Le type n'est proposé que s'il diffère et qu'un seul est reconnu ; il se choisit parmi les types existants (jamais créé), seulement sur une fiche en cours d'ajout.
+- **Valeurs existantes conservées** : un type ou une sous-catégorie déjà présents ne sont remplacés que sur choix explicite (« Remplacer par… ») ; sinon le serveur répond 409 et annule toute création associée. Changer de type retire une sous-catégorie qui n'appartient pas au nouveau type.
+- **Créations concurrentes** : les écritures de gestion sont sérialisées ; la seconde création d'une même notion voit la première et est refusée (409), puis la notion se réutilise.

@@ -96,6 +96,9 @@ class ReferenceController extends Controller
         $norm = ReferenceMatcher::normalize($data['label']);
         $twin = Category::query()->where('parent_id', $parent?->id)->get(['name'])->first(fn (Category $c) => ReferenceMatcher::normalize($c->name) === $norm);
         abort_if($twin !== null, 409, "« {$twin?->name} » existe déjà à ce niveau.");
+        // Un type de spiritueux n'est jamais la sous-catégorie d'un autre type (revue ChatGPT 1/2, PR 72).
+        $isType = $parent && Category::query()->whereNull('parent_id')->get(['name'])->contains(fn (Category $c) => ReferenceMatcher::normalize($c->name) === $norm);
+        abort_if($isType, 422, 'C’est un type de spiritueux, pas une classification de ce type.');
         $base = Str::slug(($parent ? $parent->slug.'-' : '').$data['label']);
         abort_if($base === '', 422, 'Nom de catégorie invalide.');
         $slug = $base;

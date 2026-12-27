@@ -10,10 +10,19 @@ interface Match {
 }
 interface Suggestions {
   source: string;
+  types?: Match[];
   subcategories: Match[];
   tags: Match[];
 }
-type Kind = 'subcategory' | 'tag';
+type Kind = 'category' | 'subcategory' | 'tag';
+interface Pending {
+  kind: Kind;
+  label: string;
+  action: 'reuse' | 'create';
+  justification?: string;
+  distinct: boolean;
+  current: string;
+}
 
 const nameOf = (x: { name?: string; label?: string } | null | undefined) => x?.label ?? x?.name ?? '';
 const STATUS: Record<Match['status'], string> = {
@@ -31,12 +40,13 @@ const STATUS: Record<Match['status'], string> = {
  * notion existante seulement si elle correspond exactement, création explicite et justifiée sinon. Le serveur
  * refait la correspondance ; rien n'est appliqué sans geste de l'hôte.
  */
-export function ClassificationPanel({ bottleId, onApplied }: { bottleId: string; onApplied: () => void }) {
+export function ClassificationPanel({ bottleId, onApplied, title = 'Classement et mots-clés' }: { bottleId: string; onApplied: () => void; title?: string }) {
   const [data, setData] = useState<Suggestions | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [creating, setCreating] = useState<{ kind: Kind; label: string; why: string; distinct: boolean } | null>(null);
   const [done, setDone] = useState<string[]>([]);
+  const [replace, setReplace] = useState<Pending | null>(null);
 
   const load = async () => {
     setBusy(true);
@@ -50,9 +60,10 @@ export function ClassificationPanel({ bottleId, onApplied }: { bottleId: string;
       setBusy(false);
     }
   };
-  const apply = async (kind: Kind, label: string, action: 'reuse' | 'create', justification?: string, distinct = false) => {
+  const apply = async (kind: Kind, label: string, action: 'reuse' | 'create', justification?: string, distinct = false, replaceIt = false) => {
     setBusy(true);
     setMessage(null);
+    setReplace(null);
     try {
       const r = await requestJson<{ applied: { name?: string; label?: string } }>('POST', `/gestion/api/collection/bottles/${bottleId}/classement`, {
         kind,
@@ -60,13 +71,19 @@ export function ClassificationPanel({ bottleId, onApplied }: { bottleId: string;
         action,
         justification,
         confirm_distinct: distinct,
+        replace: replaceIt,
       });
       setDone((d) => [...d, `${kind}:${label}`]);
       setCreating(null);
       setMessage(`${action === 'create' ? 'Créé et appliqué' : 'Appliqué'} : ${nameOf(r.applied)}.`);
       onApplied();
     } catch (e) {
-      setMessage(e instanceof HttpError ? e.message : 'Action impossible.');
+      // Une valeur déjà présente n'est remplacée que sur choix explicite.
+      if (e instanceof HttpError && e.status === 409 && e.body.code === 'replace_required') {
+        setReplace({ kind, label, action, justification, distinct, current: String(e.body.current ?? '') });
+        return;
+      }
+      setMessage(e instanceof HttpError && typeof e.body.message === 'string' ? e.body.message : 'Action impossible.');
     } finally {
       setBusy(false);
     }
@@ -76,11 +93,12 @@ export function ClassificationPanel({ bottleId, onApplied }: { bottleId: string;
     const key = `${kind}:${m.label}`;
     if (done.includes(key)) return null;
     const reusable = (m.status === 'exact' || m.status === 'synonym') && m.match;
-    const creatable = m.status === 'new' || m.status === 'homonym' || m.status === 'associated';
+    const creatable = kind !== 'category' && (m.status === 'new' || m.status === 'homonym' || m.status === 'associated');
     const open = creating?.kind === kind && creating.label === m.label;
     return (
       <li key={key} className="classif-item" data-testid="classement-proposition">
         <span>
+          {kind === 'category' && <span className="muted small">Type : </span>}
           <strong>{m.label}</strong>{' '}
           <span className={`classif-status classif-${m.status}`}>
             {STATUS[m.status]}
@@ -136,7 +154,7 @@ export function ClassificationPanel({ bottleId, onApplied }: { bottleId: string;
 
   return (
     <section className="fiche-section" aria-labelledby="p-classement" data-testid="classement">
-      <h3 id="p-classement">Classement et mots-clés</h3>
+      <h3 id="p-classement">{title}</h3>
       <p className="muted small">
         Catégorie = type de spiritueux ; sous-catégorie = classification dans ce type. Une notion existante n’est réutilisée que si elle correspond exactement ;
         une notion voisine reste distincte ; une création demande une justification.
@@ -151,11 +169,28 @@ export function ClassificationPanel({ bottleId, onApplied }: { bottleId: string;
             <p className="muted">Aucune proposition pour cette fiche.</p>
           ) : (
             <ul className="plain-list">
+              {(data.types ?? []).map((m) => row('category', m))}
               {data.subcategories.map((m) => row('subcategory', m))}
               {data.tags.map((m) => row('tag', m))}
             </ul>
           )}
         </>
+      )}
+      {replace && (
+        <p className="classif-replace" data-testid="classement-remplacer">
+          La fiche a déjà « {replace.current} ».{' '}
+          <button
+            className="btn"
+            type="button"
+            disabled={busy}
+            onClick={() => void apply(replace.kind, replace.label, replace.action, replace.justification, replace.distinct, true)}
+          >
+            Remplacer par « {replace.label} »
+          </button>{' '}
+          <button className="btn-link" type="button" onClick={() => setReplace(null)}>
+            Garder « {replace.current} »
+          </button>
+        </p>
       )}
       {message && <p role="status">{message}</p>}
     </section>
