@@ -9,6 +9,7 @@ use Database\Seeders\ReferenceDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
@@ -127,7 +128,7 @@ class PhotoFramingTest extends TestCase
         foreach (['master', 'detail', 'thumb'] as $variant) {
             Storage::disk('local')->put("media/{$this->bottle->uuid}/cutout-{$variant}.webp", 'x');
             Media::query()->create([
-                'uuid' => (string) \Illuminate\Support\Str::uuid7(), 'bottle_id' => $this->bottle->id, 'kind' => 'harmonized', 'variant' => $variant,
+                'uuid' => (string) Str::uuid7(), 'bottle_id' => $this->bottle->id, 'kind' => 'harmonized', 'variant' => $variant,
                 'path' => "media/{$this->bottle->uuid}/cutout-{$variant}.webp", 'mime' => 'image/webp', 'width' => 10, 'height' => 10, 'has_alpha' => true,
                 'sha256' => str_repeat('a', 64), 'guest_visible' => true, 'is_primary' => true, 'origin' => 'derived',
                 'processing_method' => 'segmentation_composite', 'derived_from_id' => $original->id, 'rights_holder' => 'Lionel',
