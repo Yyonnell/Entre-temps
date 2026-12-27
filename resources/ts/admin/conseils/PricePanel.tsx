@@ -133,7 +133,7 @@ export function PricePanel({ ideaId, name, prices, onChange }: { ideaId: string;
         </form>
       ) : (
         <div className="wishlist-actions">
-          <button type="button" className="btn" onClick={() => setForm({ amount: '', volume: '70', merchant: '', url: '', date: today() })}>
+          <button type="button" className="btn" onClick={() => setForm({ amount: '', volume: '', merchant: '', url: '', date: today() })}>
             Ajouter un prix relevé
           </button>
           <button

@@ -48,21 +48,35 @@ final class RouteSuggester
             return $r;
         });
 
-        $known = $pool->filter(fn ($r) => $r['intensity'] !== null);
-        $picked = self::spread($pool->where('theme', true)->filter(fn ($r) => $r['intensity'] !== null)->values(), $count);
-        if (count($picked) < $count) {
-            $rest = $known->reject(fn ($r) => in_array($r['bottle']->id, array_map(fn ($p) => $p['bottle']->id, $picked), true))->values();
-            $picked = [...$picked, ...self::spread($rest, $count - count($picked))];
+        $known = $pool->filter(fn ($r) => $r['intensity'] !== null)->values();
+        // Revue 1/2 : progression ET fumé en fin. Les fumés (3/5 ou plus) ferment le parcours ; avant eux, seules
+        // les références pas plus intenses que le premier fumé, pour que l'intensité ne redescende jamais.
+        $smoky = $known->filter(fn ($r) => ($r['smoke'] ?? 0) >= 3)->values();
+        $plain = $known->filter(fn ($r) => ($r['smoke'] ?? 0) < 3)->values();
+        $smokyPicks = $smoky->isEmpty() ? [] : self::spread($smoky, max(1, intdiv($count, 3)));
+        $cap = $smokyPicks === [] ? null : min(array_column($smokyPicks, 'intensity'));
+        $eligible = $cap === null ? $plain : $plain->filter(fn ($r) => $r['intensity'] <= $cap)->values();
+        $held = $plain->count() - $eligible->count();
+        $want = $count - count($smokyPicks);
+        $plainPicks = self::spread($eligible->where('theme', true)->values(), $want);
+        if (count($plainPicks) < $want) {
+            $taken = array_map(fn ($p) => $p['bottle']->id, $plainPicks);
+            $plainPicks = [...$plainPicks, ...self::spread($eligible->reject(fn ($r) => in_array($r['bottle']->id, $taken, true))->values(), $want - count($plainPicks))];
         }
-        usort($picked, fn ($a, $b) => [($a['smoke'] ?? 0) >= 3 ? 1 : 0, $a['intensity'], $a['abv'] ?? 0] <=> [($b['smoke'] ?? 0) >= 3 ? 1 : 0, $b['intensity'], $b['abv'] ?? 0]);
+        $order = fn ($a, $b) => [$a['intensity'], $a['abv'] ?? 0, $a['bottle']->name] <=> [$b['intensity'], $b['abv'] ?? 0, $b['bottle']->name];
+        usort($plainPicks, $order);
+        usort($smokyPicks, $order);
+        $picked = [...$plainPicks, ...$smokyPicks];
 
         $steps = [];
         foreach ($picked as $i => $r) {
             $why = [];
+            $previous = $i > 0 ? $picked[$i - 1]['intensity'] : null;
             $why[] = match (true) {
                 $i === 0 => "Ouverture : intensité {$r['intensity']}/5",
                 $i === count($picked) - 1 => "Final : intensité {$r['intensity']}/5",
-                default => "Montée progressive : intensité {$r['intensity']}/5",
+                $r['intensity'] > $previous => "Montée progressive : intensité {$r['intensity']}/5",
+                default => "Même palier : intensité {$r['intensity']}/5",
             };
             if (($r['smoke'] ?? 0) >= 3) {
                 $why[] = "fumé {$r['smoke']}/5, placé en fin de parcours pour ne pas masquer les suivants";
@@ -80,6 +94,9 @@ final class RouteSuggester
         $unknown = $pool->count() - $known->count();
         if ($unknown > 0) {
             $notes[] = "{$unknown} référence".($unknown > 1 ? 's' : '').' sans intensité renseignée : non placée'.($unknown > 1 ? 's' : '').' (rien n’est supposé).';
+        }
+        if ($held > 0 && $steps !== []) {
+            $notes[] = "{$held} référence".($held > 1 ? 's' : '').' plus intense'.($held > 1 ? 's' : '').' que la finale fumée laissée'.($held > 1 ? 's' : '').' de côté, pour que l’intensité ne redescende pas.';
         }
         if (count($steps) < self::MIN) {
             $notes[] = 'Trop peu de références autorisées au profil connu pour un parcours ('.self::MIN.' au moins).';

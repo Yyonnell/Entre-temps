@@ -99,6 +99,52 @@ class QualityTastingRouteTest extends TestCase
         // Jamais par-dessus une sélection existante.
         $this->postJson("/gestion/api/degustations/{$event}/parcours", ['bottles' => array_reverse($ids)])->assertStatus(409)->assertJsonPath('code', 'parcours_existant');
         $this->assertFalse($this->getJson("/gestion/api/degustations/{$event}/parcours")->json('applicable'));
+        // Ajout manuel après le parcours : sous le même verrou, sans doublon et à la position suivante.
+        $this->postJson("/gestion/api/degustations/{$event}/bouteilles", ['bottle' => $ids[0]])->assertUnprocessable();
+    }
+
+    public function test_intensity_never_drops_and_smoky_references_close_the_route(): void
+    {
+        $event = $this->actingAs($this->admin)->postJson('/gestion/api/degustations', ['title' => 'Progression', 'mode' => 'classique'])->assertCreated()->json('event.id');
+        // Port Royal (intensité 5, non fumé) est plus intense que la finale fumée (Sierra, 4/5) : laissé de côté.
+        $r = $this->getJson("/gestion/api/degustations/{$event}/parcours?nombre=8")->assertOk()->json();
+        $intensities = [];
+        foreach ($r['steps'] as $step) {
+            $intensities[] = (int) preg_replace('/^\D*intensité (\d)\/5.*$/u', '$1', $step['reason']);
+        }
+        $sorted = $intensities;
+        sort($sorted);
+        $this->assertSame($sorted, $intensities, 'l’intensité ne redescend jamais');
+        $this->assertSame('Sierra de Niebla', end($r['steps'])['name']);
+        $this->assertNotContains('Port Royal Réserve', array_column($r['steps'], 'name'));
+        $this->assertContains('1 référence plus intense que la finale fumée laissée de côté, pour que l’intensité ne redescende pas.', $r['notes']);
+        foreach ($r['steps'] as $i => $step) {
+            if ($i > 0 && $i < count($r['steps']) - 1 && $intensities[$i] === $intensities[$i - 1]) {
+                $this->assertStringStartsWith('Même palier', $step['reason'], 'pas de « montée » annoncée sans montée');
+            }
+        }
+
+        // Au plus 8 étapes appliquées par un parcours, comme proposé.
+        $nine = array_map(fn () => (string) Str::uuid(), range(1, 9));
+        $this->postJson("/gestion/api/degustations/{$event}/parcours", ['bottles' => $nine])->assertUnprocessable()->assertJsonValidationErrors('bottles');
+        $this->assertSame(0, TastingEvent::query()->where('uuid', $event)->firstOrFail()->items()->count());
+    }
+
+    public function test_route_and_manual_changes_share_one_lock_and_reread_their_conditions(): void
+    {
+        $event = $this->actingAs($this->admin)->postJson('/gestion/api/degustations', ['title' => 'Verrou', 'mode' => 'classique'])->assertCreated()->json('event');
+        $ids = array_column($this->getJson("/gestion/api/degustations/{$event['id']}/parcours?nombre=3")->json('steps'), 'bottle');
+        // Ajout manuel arrivé avant : le parcours relit la sélection après le verrou et ne l'écrase pas.
+        $this->postJson("/gestion/api/degustations/{$event['id']}/bouteilles", ['bottle' => $ids[0]])->assertCreated();
+        $this->postJson("/gestion/api/degustations/{$event['id']}/parcours", ['bottles' => $ids])->assertStatus(409);
+        $this->assertSame(1, TastingEvent::query()->where('uuid', $event['id'])->firstOrFail()->items()->count());
+
+        // Clôture arrivée avant : ni parcours ni ajout ne passent.
+        $other = $this->postJson('/gestion/api/degustations', ['title' => 'Clôturée', 'mode' => 'classique'])->assertCreated()->json('event');
+        $this->putJson("/gestion/api/degustations/{$other['id']}", ['title' => 'Clôturée', 'mode' => 'classique', 'status' => 'terminee'])->assertOk();
+        $this->postJson("/gestion/api/degustations/{$other['id']}/parcours", ['bottles' => $ids])->assertUnprocessable();
+        $this->postJson("/gestion/api/degustations/{$other['id']}/bouteilles", ['bottle' => $ids[1]])->assertUnprocessable();
+        $this->assertSame(0, TastingEvent::query()->where('uuid', $other['id'])->firstOrFail()->items()->count());
     }
 
     public function test_route_refuses_unauthorised_references_and_guests(): void
