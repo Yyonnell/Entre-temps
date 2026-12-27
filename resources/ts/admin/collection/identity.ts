@@ -51,3 +51,50 @@ export function ageConflicts(age: number | null, statement: string | null): bool
   const fromText = ageFromStatement(statement);
   return age !== null && fromText !== null && fromText !== age;
 }
+
+/**
+ * Saisie de l'identification avec provenance (revue ChatGPT de la PR 64). Une valeur « automatique » a été
+ * déduite d'un autre champ : elle suit ce champ et disparaît s'il ne permet plus de la déduire. Une valeur
+ * saisie ou chargée est explicite : elle n'est jamais remplacée ; une contradiction est seulement signalée.
+ */
+export interface Identity {
+  country: string | null;
+  country_code: string | null;
+  age_years: number | null;
+  age_statement: string | null;
+}
+export interface Provenance {
+  codeAuto: boolean;
+  ageAuto: boolean;
+  statementAuto: boolean;
+}
+export const EXPLICIT: Provenance = { codeAuto: false, ageAuto: false, statementAuto: false };
+
+type Step = { identity: Identity; provenance: Provenance };
+
+/** Une valeur peut être (re)déduite si elle est vide ou déjà automatique. */
+const derivable = (value: unknown, auto: boolean) => value === null || auto;
+
+export function withCountry(i: Identity, p: Provenance, country: string | null): Step {
+  if (!derivable(i.country_code, p.codeAuto)) return { identity: { ...i, country }, provenance: p };
+  const code = countryCode(country);
+  return { identity: { ...i, country, country_code: code }, provenance: { ...p, codeAuto: code !== null } };
+}
+
+export function withCode(i: Identity, p: Provenance, code: string | null): Step {
+  return { identity: { ...i, country_code: code ? code.toUpperCase() : null }, provenance: { ...p, codeAuto: false } };
+}
+
+export function withStatement(i: Identity, p: Provenance, statement: string | null): Step {
+  const provenance = { ...p, statementAuto: false };
+  if (!derivable(i.age_years, p.ageAuto)) return { identity: { ...i, age_statement: statement }, provenance };
+  const age = ageFromStatement(statement);
+  return { identity: { ...i, age_statement: statement, age_years: age }, provenance: { ...provenance, ageAuto: age !== null } };
+}
+
+export function withAge(i: Identity, p: Provenance, age: number | null): Step {
+  const provenance = { ...p, ageAuto: false };
+  if (!derivable(i.age_statement, p.statementAuto)) return { identity: { ...i, age_years: age }, provenance };
+  const statement = age === null ? null : `${age} ans`;
+  return { identity: { ...i, age_years: age, age_statement: statement }, provenance: { ...provenance, statementAuto: statement !== null } };
+}

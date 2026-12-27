@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { HttpError } from '../../shared/http';
 import { FicheQuality } from '../qualite/FicheQuality';
-import { ageConflicts, ageFromStatement, countryCode, statementFor } from './identity';
+import { ageConflicts, EXPLICIT, type Identity, type Provenance, withAge, withCode, withCountry, withStatement } from './identity';
 import { api, explain, uploadPhoto, type AdminBottle, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
 
 const CERTAINTY: Record<CertaintyLevel, string> = {
@@ -112,8 +112,8 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
       // Stockage indisponible : le choix vaut pour cette saisie seulement.
     }
   };
-  // Code pays déduit du nom tant qu'il n'a pas été saisi à la main.
-  const [codeManual, setCodeManual] = useState(false);
+  // Provenance des champs d'identification : déduits (suivent leur source) ou explicites (jamais remplacés).
+  const [provenance, setProvenance] = useState<Provenance>(EXPLICIT);
   const [duplicates, setDuplicates] = useState<Duplicates | null>(null);
   const [mustConfirm, setMustConfirm] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
@@ -150,20 +150,15 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   if (!form) return null;
 
   const set = <K extends keyof BottleForm>(key: K, value: BottleForm[K]) => setForm((f) => (f ? { ...f, [key]: value } : f));
-  const setCountry = (country: string | null) =>
-    setForm((f) => {
-      if (!f) return f;
-      const derived = countryCode(country);
-      // Saisi à la main ou nom inconnu : le code existant est conservé (jamais effacé ni inventé).
-      return { ...f, country, country_code: !codeManual && derived ? derived : f.country_code };
-    });
-  const setCode = (code: string | null) => {
-    setCodeManual(code !== null);
-    set('country_code', code ? code.toUpperCase() : null);
+  const identity = (step: (i: Identity, p: Provenance) => { identity: Identity; provenance: Provenance }) => {
+    const r = step(form, provenance);
+    setForm((f) => (f ? { ...f, ...r.identity } : f));
+    setProvenance(r.provenance);
   };
-  const setAge = (age: number | null) => setForm((f) => (f ? { ...f, age_years: age, age_statement: statementFor(age, f.age_statement) } : f));
-  const setStatement = (statement: string | null) =>
-    setForm((f) => (f ? { ...f, age_statement: statement, age_years: f.age_years ?? ageFromStatement(statement) } : f));
+  const setCountry = (country: string | null) => identity((i, p) => withCountry(i, p, country));
+  const setCode = (code: string | null) => identity((i, p) => withCode(i, p, code));
+  const setAge = (age: number | null) => identity((i, p) => withAge(i, p, age));
+  const setStatement = (statement: string | null) => identity((i, p) => withStatement(i, p, statement));
   const ageConflict = ageConflicts(form.age_years, form.age_statement);
   const text = (key: TextKey, label: string, opts: { max?: number; area?: boolean; required?: boolean } = {}) => (
     <div className="field">
@@ -238,6 +233,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
       if (next) {
         setPrevious({ id: bottle.id, name: bottle.card.name, at: Date.now() });
         setForm(emptyForm(form.category));
+        setProvenance(EXPLICIT);
         setPhoto(null);
         setTagText('');
         setDuplicates(null);

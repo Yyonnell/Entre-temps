@@ -46,7 +46,9 @@ test('code pays déduit sans écraser une saisie manuelle ; âge et mention coh�
   await editor.getByLabel('Pays', { exact: true }).fill('Écosse');
   await expect(code).toHaveValue('GB');
   await editor.getByLabel('Pays', { exact: true }).fill('Caraïbes');
-  await expect(code).toHaveValue('GB'); // nom inconnu : rien d'inventé, rien d'effacé
+  await expect(code).toHaveValue(''); // code déduit devenu obsolète : effacé, rien d'inventé
+  await editor.getByLabel('Pays', { exact: true }).fill('Écosse');
+  await expect(code).toHaveValue('GB');
   await code.fill('jp');
   await expect(code).toHaveValue('JP');
   await editor.getByLabel('Pays', { exact: true }).fill('France');
@@ -54,6 +56,13 @@ test('code pays déduit sans écraser une saisie manuelle ; âge et mention coh�
 
   const age = editor.getByLabel('Âge en années');
   const mention = editor.getByLabel(/^Mention d’âge/);
+  // Frappe progressive : l'âge déduit suit la mention, puis disparaît avec NAS.
+  await mention.pressSequentially('12 ans');
+  await expect(age).toHaveValue('12');
+  await mention.fill('');
+  await mention.pressSequentially('NAS');
+  await expect(age).toHaveValue('');
+  await mention.fill('');
   await age.fill('12');
   await expect(mention).toHaveValue('12 ans');
   await mention.fill('XO');
@@ -63,6 +72,20 @@ test('code pays déduit sans écraser une saisie manuelle ; âge et mention coh�
   await mention.fill('12 ans');
   await expect(editor.getByTestId('age-incoherent')).toContainText('ne concordent pas');
   await expect(age).toHaveValue('15'); // signalé, jamais corrigé d'office
+});
+
+test('saisie en série : la provenance des valeurs déduites repart à zéro', async ({ page }, testInfo) => {
+  const editor = await openAdd(page);
+  await editor.getByLabel('Catégorie *').selectOption('gin');
+  await editor.getByLabel('Nom *').fill(`E2E Série ${testInfo.project.name} ${Date.now()}`);
+  await editor.getByLabel(/Visible sur la carte/).uncheck();
+  await editor.getByText('Détails techniques').click();
+  await editor.getByLabel('Code pays (ISO, ex. FR)').fill('JP');
+  await editor.getByRole('button', { name: 'Enregistrer et ajouter la suivante' }).click();
+  await expect(editor.getByLabel('Nom *')).toHaveValue('');
+  if (!(await editor.getByLabel('Code pays (ISO, ex. FR)').isVisible())) await editor.getByText('Détails techniques').click();
+  await editor.getByLabel('Pays', { exact: true }).fill('France');
+  await expect(editor.getByLabel('Code pays (ISO, ex. FR)')).toHaveValue('FR');
 });
 
 test('nouvelle bouteille visible après enregistrement réussi ; fiche existante jamais republiée', async ({ page }, testInfo) => {
