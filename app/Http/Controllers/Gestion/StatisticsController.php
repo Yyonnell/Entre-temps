@@ -2,66 +2,202 @@
 
 namespace App\Http\Controllers\Gestion;
 
-use App\Advice\TasteProfile;
+use App\Advice\TastingSignals;
 use App\Hosts\CurrentHost;
 use App\Http\Controllers\Controller;
 use App\Models\Bottle;
+use App\Models\GuestFavorite;
+use App\Models\GuestTasting;
+use App\Models\Host;
+use App\Models\HostBottleNote;
+use App\Models\OwnerBottleNote;
+use App\Models\OwnerRating;
+use App\Models\TastingEvent;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Plus › Statistiques (lot 4d, décision 0027, CDC v0.16 §8) : tableau de bord privé de Lionel, en lecture
- * seule. Valeur d'achat = somme des prix d'achat saisis (jamais une valeur de marché) ; les références sans
- * prix sont comptées à part, jamais estimées. Aucun de ces chiffres n'est exposé à la carte.
+ * Statistiques visuelles (lot 8c, CDC v0.19 §7) : quatre onglets privés, en lecture seule (Collection,
+ * Mes goûts, Achats, Invités). Chaque chiffre clé et chaque barre renvoie la liste des références
+ * concernées (identifiants) pour ouvrir les fiches. Une donnée absente est comptée à part, jamais comme
+ * un zéro ; aucun volume consommé n'est déduit. Les fiches à compléter (Contrôle qualité) et les
+ * simulations IA ne figurent plus ici ; les simulations restent exclues de tous les chiffres.
  */
 class StatisticsController extends Controller
 {
     /** Achats listés au plus dans l'historique. */
     private const HISTORY_LIMIT = 300;
 
-    /**
-     * Les brouillons de simulation IA (données fictives) sont exclus de tous les chiffres réels,
-     * comme dans le profil gustatif ; ils sont seulement comptés à part. Les vrais brouillons restent comptés.
-     */
+    /** Mois affichés dans l'histogramme mensuel des achats. */
+    private const MONTHS = 24;
+
+    /** Lignes des palmarès (mieux notées, meilleur rapport qualité-prix, invités). */
+    private const TOP = 5;
+
     private static function real(Builder $q, string $table = 'bottles'): Builder
     {
         return $q->where(fn ($w) => $w->whereNull($table.'.draft_source')->orWhere($table.'.draft_source', '<>', Bottle::DRAFT_SIMULATION));
     }
 
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $available = Bottle::STATUS_AVAILABLE;
+        $scope = $request->validate(['vue' => ['nullable', 'in:moi,couple']])['vue'] ?? 'moi';
 
-        $counts = self::real(DB::table('bottles'))->selectRaw(
-            'SUM(status = ?) AS active, SUM(status <> ?) AS finished, SUM(status = ? AND published_at IS NOT NULL) AS published, SUM(status = ? AND published_at IS NULL) AS drafts',
-            [$available, $available, $available, $available],
-        )->first();
-
-        $byCategory = self::real(DB::table('bottles'))->join('categories', 'categories.id', '=', 'bottles.category_id')
-            ->selectRaw('categories.name AS name, SUM(bottles.status = ?) AS active, SUM(bottles.status <> ?) AS finished', [$available, $available])
-            ->groupBy('categories.id', 'categories.name', 'categories.sort_order')->orderBy('categories.sort_order')->orderBy('categories.name')->get()
-            ->map(fn ($r) => ['name' => $r->name, 'active' => (int) $r->active, 'finished' => (int) $r->finished])->all();
-
-        // Groupement sur l'expression normalisée : null, vide et espaces forment une seule ligne « Non renseignée ».
-        $byCountry = self::real(DB::table('bottles'))->where('status', $available)
-            ->selectRaw("COALESCE(NULLIF(TRIM(country), ''), '') AS origin, COUNT(*) AS n")->groupBy('origin')
-            ->orderByDesc('n')->orderBy('origin')->get()
-            ->map(fn ($r) => ['country' => $r->origin === '' ? null : $r->origin, 'count' => (int) $r->n])->all();
+        /** @var Collection<int, Bottle> $bottles */
+        $bottles = Bottle::query()->where(fn ($w) => $w->whereNull('draft_source')->orWhere('draft_source', '<>', Bottle::DRAFT_SIMULATION))
+            ->with(['category:id,name,sort_order', 'aromaFamilies:id,key,label,sort_order'])
+            ->orderBy('name')->get(['id', 'uuid', 'name', 'status', 'published_at', 'category_id', 'country', 'age_years', 'age_statement']);
 
         return response()->json([
-            'references' => [
-                'active' => (int) $counts->active, 'finished' => (int) $counts->finished,
-                'published' => (int) $counts->published, 'drafts' => (int) $counts->drafts,
-                'simulations' => Bottle::query()->where('draft_source', Bottle::DRAFT_SIMULATION)->count(),
-            ],
-            'byCategory' => $byCategory,
-            'byCountry' => $byCountry,
+            'bottles' => $bottles->mapWithKeys(fn (Bottle $b) => [$b->uuid => [
+                'name' => $b->name, 'active' => $b->status === Bottle::STATUS_AVAILABLE, 'onCard' => $b->isOnCard(),
+            ]]),
+            'collection' => $this->collection($bottles),
+            'tastes' => $this->tastes($bottles, $scope),
             'purchases' => $this->purchases(),
-            'ratings' => $this->ratings(),
-            'toComplete' => $this->toComplete(),
-            'tastes' => TasteProfile::build()['categories'],
+            'guests' => $this->guests($bottles),
         ]);
+    }
+
+    /**
+     * @param  iterable<Bottle>  $bottles
+     * @return list<array{label: string, count: int, ids: list<string>, unknown?: bool}>
+     */
+    private static function groups(iterable $bottles, callable $key, ?callable $order = null): array
+    {
+        $out = [];
+        foreach ($bottles as $b) {
+            $keys = $key($b);
+            foreach (is_array($keys) ? $keys : [$keys] as $k) {
+                $label = $k ?? '';
+                $out[$label] ??= ['label' => $k ?? 'Non renseigné', 'count' => 0, 'ids' => []] + ($k === null ? ['unknown' => true] : []);
+                $out[$label]['count']++;
+                $out[$label]['ids'][] = $b->uuid;
+            }
+        }
+        $rows = array_values($out);
+        usort($rows, $order ?? fn ($a, $b) => [isset($a['unknown']), -$a['count'], $a['label']] <=> [isset($b['unknown']), -$b['count'], $b['label']]);
+
+        return $rows;
+    }
+
+    /** @param  Collection<int, Bottle>  $bottles */
+    private function collection(Collection $bottles): array
+    {
+        $active = $bottles->where('status', Bottle::STATUS_AVAILABLE);
+        $ids = fn ($list) => $list->pluck('uuid')->values()->all();
+
+        // Date d'entrée = premier achat daté ; sans achat daté, la référence est comptée à part.
+        $firstYear = DB::table('acquisitions')->whereNotNull('acquired_on')->groupBy('bottle_id')
+            ->selectRaw('bottle_id, MIN(YEAR(acquired_on)) AS y')->pluck('y', 'bottle_id');
+
+        $age = function (Bottle $b) {
+            if ($b->age_years === null) {
+                return null;
+            }
+
+            return $b->age_years < 10 ? 'Moins de 10 ans' : ($b->age_years < 15 ? '10 à 14 ans' : ($b->age_years <= 20 ? '15 à 20 ans' : 'Plus de 20 ans'));
+        };
+        $ageOrder = ['Moins de 10 ans', '10 à 14 ans', '15 à 20 ans', 'Plus de 20 ans'];
+
+        return [
+            'kpis' => [
+                'active' => ['count' => $active->count(), 'ids' => $ids($active)],
+                'finished' => ['count' => $bottles->count() - $active->count(), 'ids' => $ids($bottles->where('status', '<>', Bottle::STATUS_AVAILABLE))],
+                'onCard' => ['count' => $active->filter->isOnCard()->count(), 'ids' => $ids($active->filter->isOnCard())],
+                'unpublished' => ['count' => $active->whereNull('published_at')->count(), 'ids' => $ids($active->whereNull('published_at'))],
+            ],
+            'byCategory' => self::groups($active, fn (Bottle $b) => $b->category?->name),
+            'byCountry' => self::groups($active, fn (Bottle $b) => trim((string) $b->country) ?: null),
+            'byAge' => self::groups($active, $age, fn ($a, $b) => [isset($a['unknown']), array_search($a['label'], $ageOrder)] <=> [isset($b['unknown']), array_search($b['label'], $ageOrder)]),
+            'byFamily' => self::groups($active, fn (Bottle $b) => $b->aromaFamilies->isEmpty() ? [null] : $b->aromaFamilies->pluck('label')->all()),
+            'byYear' => self::groups($bottles, fn (Bottle $b) => isset($firstYear[$b->id]) ? (string) $firstYear[$b->id] : null,
+                fn ($a, $b) => [isset($a['unknown']), $a['label']] <=> [isset($b['unknown']), $b['label']]),
+        ];
+    }
+
+    /**
+     * « Mes goûts » : dernière évaluation de chaque référence pour l'hôte connecté, ou, sur demande explicite,
+     * pour les deux hôtes (vue couple). Moyenne = moyenne des dernières notes sur 100 (une par référence et
+     * par hôte) ; les références sans note n'y entrent pas.
+     *
+     * @param  Collection<int, Bottle>  $bottles
+     */
+    private function tastes(Collection $bottles, string $scope): array
+    {
+        $me = CurrentHost::get();
+        $linked = Host::query()->where(fn ($q) => $q->where('is_owner', true)->orWhereNotNull('user_id'))->orderByDesc('is_owner')->orderBy('id')->get();
+        $coupleAvailable = $linked->count() > 1 && (bool) config('entretemps.hosts.second_enabled');
+        $hosts = $scope === 'couple' && $coupleAvailable ? $linked : collect([$me]);
+        $byId = $bottles->keyBy('id');
+
+        $ratings = OwnerRating::query()->whereIn('bottle_id', $byId->keys())
+            ->where(function ($q) use ($hosts) {
+                foreach ($hosts as $h) {
+                    $h->is_owner ? $q->orWhereNull('host_id') : $q->orWhere('host_id', $h->id);
+                }
+            })->orderByDesc('rated_on')->orderByDesc('id')->get();
+        // Une seule évaluation (la plus récente) par hôte et par référence.
+        $latest = $ratings->unique(fn (OwnerRating $r) => ($r->host_id ?? 0).'-'.$r->bottle_id)->values();
+        $scored = $latest->whereNotNull('score_100');
+
+        $notes = collect();
+        foreach ($hosts as $h) {
+            $rows = $h->is_owner ? OwnerBottleNote::query()->whereIn('bottle_id', $byId->keys())->get()
+                : HostBottleNote::query()->where('host_id', $h->id)->whereIn('bottle_id', $byId->keys())->get();
+            $notes = $notes->merge($rows);
+        }
+        $uuids = fn ($list) => $list->map(fn ($x) => $byId[$x->bottle_id]->uuid)->unique()->values()->all();
+
+        $buckets = ['90 et plus' => [90, 101], '80 à 89' => [80, 90], '70 à 79' => [70, 80], 'Moins de 70' => [0, 70]];
+        $signals = function (string $field, array $catalogue) use ($latest, $uuids) {
+            $rows = [];
+            foreach ($catalogue as $key => $label) {
+                $with = $latest->filter(fn (OwnerRating $r) => in_array($key, $r->{$field} ?? [], true));
+                if ($with->isNotEmpty()) {
+                    $rows[] = ['key' => $key, 'label' => $label, 'count' => $with->count(), 'ids' => $uuids($with)];
+                }
+            }
+            usort($rows, fn ($a, $b) => $b['count'] <=> $a['count']);
+
+            return $rows;
+        };
+        $top = fn ($list, string $field) => $list->sortByDesc($field)->take(self::TOP)->map(fn (OwnerRating $r) => [
+            'id' => $byId[$r->bottle_id]->uuid, 'name' => $byId[$r->bottle_id]->name, 'value' => (int) $r->{$field},
+            'host' => $hosts->count() > 1 ? $hosts->first(fn (Host $h) => $h->owns($r))?->label() : null,
+        ])->values()->all();
+
+        $byCategory = $scored->groupBy(fn (OwnerRating $r) => $byId[$r->bottle_id]->category?->name ?? 'Sans catégorie')
+            ->map(fn ($g, $name) => ['label' => $name, 'rated' => $g->count(), 'mean' => round($g->avg('score_100'), 1), 'ids' => $uuids($g)])
+            ->sortByDesc('mean')->values()->all();
+
+        return [
+            'scope' => $hosts->count() > 1 ? 'couple' : 'moi',
+            'coupleAvailable' => $coupleAvailable,
+            'hosts' => $hosts->map(fn (Host $h) => $h->label())->values()->all(),
+            'kpis' => [
+                'rated' => ['count' => count($uuids($latest)), 'ids' => $uuids($latest)],
+                'favorites' => ['count' => count($uuids($notes->where('favorite', true))), 'ids' => $uuids($notes->where('favorite', true))],
+                'repurchaseYes' => ['count' => count($uuids($notes->where('repurchase_intent', 'yes'))), 'ids' => $uuids($notes->where('repurchase_intent', 'yes'))],
+                'repurchaseMaybe' => ['count' => count($uuids($notes->where('repurchase_intent', 'maybe'))), 'ids' => $uuids($notes->where('repurchase_intent', 'maybe'))],
+                'repurchaseNo' => ['count' => count($uuids($notes->where('repurchase_intent', 'no'))), 'ids' => $uuids($notes->where('repurchase_intent', 'no'))],
+            ],
+            'mean' => $scored->isEmpty() ? null : round($scored->avg('score_100'), 1),
+            'scored' => $scored->count(),
+            'buckets' => collect($buckets)->map(function ($range, $label) use ($scored, $uuids) {
+                $in = $scored->filter(fn (OwnerRating $r) => $r->score_100 >= $range[0] && $r->score_100 < $range[1]);
+
+                return ['label' => $label, 'count' => $in->count(), 'ids' => $uuids($in)];
+            })->values()->all(),
+            'liked' => $signals('liked_signals', TastingSignals::POSITIVE),
+            'disliked' => $signals('disliked_signals', TastingSignals::NEGATIVE),
+            'byCategory' => $byCategory,
+            'topRated' => $top($scored, 'score_100'),
+            'bestValue' => $top($latest->whereNotNull('value_for_money'), 'value_for_money'),
+        ];
     }
 
     /** @return array<string, mixed> */
@@ -71,10 +207,14 @@ class StatisticsController extends Controller
         $priced = fn (bool $activeOnly) => $acq()
             ->whereNotNull('acquisitions.price_chf')->when($activeOnly, fn ($q) => $q->where('bottles.status', Bottle::STATUS_AVAILABLE));
 
-        $byYear = $acq()->whereNotNull('acquisitions.acquired_on')
-            ->selectRaw('YEAR(acquisitions.acquired_on) AS year, COUNT(*) AS n, SUM(acquisitions.price_chf) AS total, SUM(acquisitions.price_chf IS NULL) AS unpriced')
-            ->groupByRaw('YEAR(acquisitions.acquired_on)')->orderByDesc('year')->get()
-            ->map(fn ($r) => ['year' => (int) $r->year, 'count' => (int) $r->n, 'totalChf' => $r->total === null ? null : round((float) $r->total, 2), 'unpriced' => (int) $r->unpriced])->all();
+        $period = fn (string $expr, string $alias) => $acq()->whereNotNull('acquisitions.acquired_on')
+            ->selectRaw("$expr AS $alias, COUNT(*) AS n, SUM(acquisitions.price_chf) AS total, SUM(acquisitions.price_chf IS NULL) AS unpriced, GROUP_CONCAT(DISTINCT bottles.uuid) AS ids")
+            ->groupByRaw($expr)->orderByDesc($alias)->get();
+        $shape = fn ($r, string $alias) => [
+            $alias => is_numeric($r->{$alias}) ? (int) $r->{$alias} : $r->{$alias}, 'count' => (int) $r->n,
+            'totalChf' => $r->total === null ? null : round((float) $r->total, 2), 'unpriced' => (int) $r->unpriced,
+            'ids' => $r->ids ? explode(',', $r->ids) : [],
+        ];
 
         $history = $acq()
             ->select('bottles.uuid', 'bottles.name', 'bottles.status', 'acquisitions.acquired_on', 'acquisitions.price_chf', 'acquisitions.supplier')
@@ -85,90 +225,76 @@ class StatisticsController extends Controller
                 'acquiredOn' => $r->acquired_on, 'priceChf' => $r->price_chf === null ? null : (float) $r->price_chf, 'supplier' => $r->supplier,
             ])->all();
 
-        $activeTotal = $priced(true)->sum('acquisitions.price_chf');
-        $allTotal = $priced(false)->sum('acquisitions.price_chf');
+        $pricedCount = $priced(false)->count();
+        $allTotal = (float) $priced(false)->sum('acquisitions.price_chf');
+        $activePriced = $priced(true)->count();
+        $count = $acq()->count();
 
         return [
-            // Somme des prix d'achat saisis : ni une estimation, ni une valeur de marché.
-            'activeTotalChf' => round((float) $activeTotal, 2),
+            // Somme des prix d'achat saisis : ni une estimation, ni une valeur de marché. Null (inconnu, jamais
+            // 0) sans aucun prix saisi ; un prix réellement nul reste compté. Les achats sans prix rendent la
+            // somme partielle, y compris pour une référence qui a aussi un achat chiffré.
+            'activeTotalChf' => $activePriced === 0 ? null : round((float) $priced(true)->sum('acquisitions.price_chf'), 2),
             'activePricedBottles' => (int) $priced(true)->distinct()->count('acquisitions.bottle_id'),
             'activeUnpricedBottles' => self::real(Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->toBase())
                 ->whereNotExists(fn ($q) => $q->from('acquisitions')->whereColumn('acquisitions.bottle_id', 'bottles.id')->whereNotNull('acquisitions.price_chf'))->count(),
-            'allTotalChf' => round((float) $allTotal, 2),
-            'count' => $acq()->count(),
-            'byYear' => $byYear,
+            'activeUnpricedPurchases' => $acq()->whereNull('acquisitions.price_chf')->where('bottles.status', Bottle::STATUS_AVAILABLE)->count(),
+            'allTotalChf' => $pricedCount === 0 ? null : round($allTotal, 2),
+            'unpricedCount' => $count - $pricedCount,
+            'count' => $count,
+            'pricedCount' => $pricedCount,
+            'undated' => $acq()->whereNull('acquisitions.acquired_on')->count(),
+            // Prix moyen des seuls achats dont le prix est saisi ; null sans aucun prix.
+            'meanPriceChf' => $pricedCount === 0 ? null : round($allTotal / $pricedCount, 2),
+            'byYear' => $period('YEAR(acquisitions.acquired_on)', 'year')->map(fn ($r) => $shape($r, 'year'))->all(),
+            'byMonth' => $period("DATE_FORMAT(acquisitions.acquired_on, '%Y-%m')", 'month')->take(self::MONTHS)->map(fn ($r) => $shape($r, 'month'))->all(),
             'history' => $history,
             'historyLimit' => self::HISTORY_LIMIT,
         ];
     }
 
-    /** @return array<string, mixed> dernière évaluation de chaque référence, favoris et intentions de rachat. */
-    private function ratings(): array
-    {
-        // Lot 8b : statistiques de l'hôte connecté seulement (aucune moyenne commune par défaut).
-        $host = CurrentHost::get();
-        $mine = fn (string $alias) => $host->is_owner ? "$alias.host_id IS NULL" : "$alias.host_id = ".(int) $host->id;
-        $latest = self::real(DB::table('owner_ratings as r')->join('bottles', 'bottles.id', '=', 'r.bottle_id'))
-            ->whereRaw($mine('r'))
-            ->whereRaw('r.id = (SELECT r2.id FROM owner_ratings r2 WHERE r2.bottle_id = r.bottle_id AND '.$mine('r2').' ORDER BY r2.rated_on DESC, r2.id DESC LIMIT 1)')
-            ->whereNotNull('r.score_100')->pluck('r.score_100');
-        $notesTable = $host->is_owner ? DB::table('owner_bottle_notes as n') : DB::table('host_bottle_notes as n')->where('n.host_id', $host->id);
-        $notes = self::real($notesTable->join('bottles', 'bottles.id', '=', 'n.bottle_id'))
-            ->selectRaw("SUM(n.favorite) AS favorites, SUM(n.repurchase_intent = 'yes') AS yes, SUM(n.repurchase_intent = 'maybe') AS maybe")->first();
-        $buckets = ['90 et plus' => 0, '80 à 89' => 0, '70 à 79' => 0, 'moins de 70' => 0];
-        foreach ($latest as $s) {
-            $buckets[$s >= 90 ? '90 et plus' : ($s >= 80 ? '80 à 89' : ($s >= 70 ? '70 à 79' : 'moins de 70'))]++;
-        }
-
-        return [
-            'rated' => self::real(DB::table('owner_ratings as r')->join('bottles', 'bottles.id', '=', 'r.bottle_id'))->whereRaw($mine('r'))->distinct()->count('r.bottle_id'),
-            'scored' => $latest->count(),
-            'mean' => $latest->isEmpty() ? null : round($latest->avg(), 1),
-            'buckets' => collect($buckets)->map(fn ($n, $label) => ['label' => $label, 'count' => $n])->values()->all(),
-            'favorites' => (int) ($notes->favorites ?? 0),
-            'repurchaseYes' => (int) ($notes->yes ?? 0),
-            'repurchaseMaybe' => (int) ($notes->maybe ?? 0),
-        ];
-    }
-
     /**
-     * Fiches à compléter parmi les références disponibles : brouillon, sans photo, sans profil gustatif,
-     * sans description, jamais évaluée. Liste limitée, les comptes restent exacts.
+     * Onglet Invités : ce que les invités ont explicitement enregistré (Mon carnet, dégustations
+     * organisées). Jamais d'identité d'invité ici ; le détail reste dans Avis des invités.
      *
-     * @return array<string, mixed>
+     * @param  Collection<int, Bottle>  $bottles
      */
-    private function toComplete(): array
+    private function guests(Collection $bottles): array
     {
-        // Les simulations restent à traiter dans Plus › IA, pas ici.
-        $rows = Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->where(fn ($w) => $w->whereNull('draft_source')->orWhere('draft_source', '<>', Bottle::DRAFT_SIMULATION))
-            ->withCount(['media', 'axisValues', 'ownerRatings'])->orderBy('name')->get(['id', 'uuid', 'name', 'published_at', 'description']);
-        $checks = [
-            'draft' => ['Non publiée', fn (Bottle $b) => $b->published_at === null],
-            'photo' => ['Sans photo', fn (Bottle $b) => $b->media_count === 0],
-            'profile' => ['Sans profil gustatif', fn (Bottle $b) => $b->axis_values_count === 0],
-            'description' => ['Sans description', fn (Bottle $b) => trim((string) $b->description) === ''],
-            'rating' => ['Jamais évaluée', fn (Bottle $b) => $b->owner_ratings_count === 0],
-        ];
-        $counts = array_fill_keys(array_keys($checks), 0);
-        $items = [];
-        foreach ($rows as $b) {
-            $missing = [];
-            foreach ($checks as $key => [, $test]) {
-                if ($test($b)) {
-                    $missing[] = $key;
-                    $counts[$key]++;
-                }
-            }
-            if ($missing && count($items) < 100) {
-                $items[] = ['id' => $b->uuid, 'name' => $b->name, 'missing' => $missing];
-            }
-        }
+        $byId = $bottles->keyBy('id');
+        $tastings = GuestTasting::query()->whereIn('bottle_id', $byId->keys())->get(['id', 'guest_id', 'bottle_id', 'rating', 'tasted_on']);
+        $rated = $tastings->whereNotNull('rating');
+        $per = $tastings->groupBy('bottle_id');
+
+        $mostTasted = $per->map(fn ($g, $id) => ['id' => $byId[$id]->uuid, 'name' => $byId[$id]->name, 'value' => $g->count()])
+            ->sortByDesc('value')->take(self::TOP)->values()->all();
+        // Appréciation moyenne (1 à 5) seulement à partir de deux appréciations d'invités : une seule ne fait pas une tendance.
+        $mostLiked = $rated->groupBy('bottle_id')->filter(fn ($g) => $g->count() >= 2)
+            ->map(fn ($g, $id) => ['id' => $byId[$id]->uuid, 'name' => $byId[$id]->name, 'value' => round($g->avg('rating'), 1), 'count' => $g->count()])
+            ->sortByDesc('value')->take(self::TOP)->values()->all();
+
+        // Comparaison prudente : au moins trois appréciations d'invités et une note de l'hôte connecté. Échelles
+        // différentes (1 à 5 / 100), présentées côte à côte sans conversion.
+        $me = CurrentHost::get();
+        $myLatest = $me->restrict(OwnerRating::query())->whereNotNull('score_100')->orderByDesc('rated_on')->orderByDesc('id')->get()->unique('bottle_id')->keyBy('bottle_id');
+        $comparison = $rated->groupBy('bottle_id')->filter(fn ($g, $id) => $g->count() >= 3 && $myLatest->has($id))
+            ->map(fn ($g, $id) => ['id' => $byId[$id]->uuid, 'name' => $byId[$id]->name, 'guestMean' => round($g->avg('rating'), 1), 'guestCount' => $g->count(), 'hostScore' => (int) $myLatest[$id]->score_100])
+            ->sortByDesc('guestCount')->take(self::TOP)->values()->all();
 
         return [
-            'labels' => array_map(fn ($c) => $c[0], $checks),
-            'counts' => $counts,
-            'total' => count(array_filter($rows->all(), fn (Bottle $b) => collect($checks)->contains(fn ($c) => $c[1]($b)))),
-            'items' => $items,
+            'notebookEnabled' => (bool) config('entretemps.guest.notebook'),
+            'kpis' => [
+                'tastings' => ['count' => $tastings->count(), 'ids' => $per->keys()->map(fn ($id) => $byId[$id]->uuid)->values()->all()],
+                'guests' => ['count' => $tastings->pluck('guest_id')->unique()->count()],
+                'favorites' => ['count' => GuestFavorite::query()->whereIn('bottle_id', $byId->keys())->count()],
+                'events' => ['count' => TastingEvent::query()->where('status', 'terminee')->count()],
+            ],
+            'ratings' => collect(GuestTasting::RATINGS)->map(fn ($label, $value) => ['label' => $label, 'count' => $rated->where('rating', $value)->count(),
+                'ids' => $rated->where('rating', $value)->pluck('bottle_id')->unique()->map(fn ($id) => $byId[$id]->uuid)->values()->all()])->reverse()->values()->all(),
+            'unrated' => $tastings->whereNull('rating')->count(),
+            'mostTasted' => $mostTasted,
+            'mostLiked' => $mostLiked,
+            'comparison' => $comparison,
         ];
     }
 }
