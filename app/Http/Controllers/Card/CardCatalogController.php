@@ -12,6 +12,7 @@ use App\Models\Bottle;
 use App\Models\Category;
 use App\Models\TagSynonym;
 use App\Models\TastingEvent;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -106,22 +107,36 @@ class CardCatalogController extends Controller
             'guest-ai:s:'.($session?->id ?? 'x').':'.$day => (int) config('entretemps.guest_ai.per_session_per_day'),
             'guest-ai:all:'.$day => (int) config('entretemps.guest_ai.per_day'),
         ];
-        foreach ($keys as $key => $max) {
-            if ((int) Cache::get($key, 0) >= $max) {
-                return response()->json(['message' => 'J’ai beaucoup conseillé aujourd’hui : utilise « Me conseiller » ci-dessus, ou reviens demain.'], 429);
-            }
+        // Vérification et réservation des deux quotas d'un seul tenant, sous verrou : la dernière place ne se
+        // donne qu'une fois, y compris entre deux sessions pour le quota de la carte.
+        try {
+            $granted = Cache::lock('guest-ai-quota', 5)->block(3, function () use ($keys) {
+                foreach ($keys as $key => $max) {
+                    if ((int) Cache::get($key, 0) >= $max) {
+                        return false;
+                    }
+                }
+                foreach (array_keys($keys) as $key) {
+                    Cache::put($key, (int) Cache::get($key, 0) + 1, now()->endOfDay());
+                }
+
+                return true;
+            });
+        } catch (LockTimeoutException) {
+            return response()->json(['message' => 'Beaucoup de demandes en même temps : réessaie dans un instant.'], 503);
         }
-        foreach (array_keys($keys) as $key) {
-            Cache::add($key, 0, now()->endOfDay());
-            Cache::increment($key);
+        if (! $granted) {
+            return response()->json(['message' => 'J’ai beaucoup conseillé aujourd’hui : utilise « Me conseiller » ci-dessus, ou reviens demain.'], 429);
         }
         $candidates = GuestAiAdvisor::candidates($request);
         $recommendations = GuestAiAdvisor::validate(GuestAiAdvisor::simulate($text, $candidates), $candidates);
+        [, $excluded] = GuestAiAdvisor::parse($text);
 
         return response()->json([
             'source' => GuestAiAdvisor::SOURCE,
             'understood' => $text,
             'recommendations' => $recommendations,
+            'excluded' => $excluded,
             'note' => $recommendations === [] ? 'Rien sur la carte ne correspond vraiment : essaie d’autres mots, ou « Me conseiller » ci-dessus.' : 'Suggestions tirées de la carte de ce soir uniquement.',
         ]);
     }

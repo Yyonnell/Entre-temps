@@ -80,6 +80,39 @@ class GuestAiAdvisorTest extends TestCase
         $this->assertSame([], GuestAiAdvisor::validate(['n’importe quoi'], $candidates));
     }
 
+    public function test_explicit_exclusions_are_respected_or_the_advisor_abstains(): void
+    {
+        // Kumo Harmony est légèrement tourbé, Glen d'Or connu « non tourbé ».
+        $r = $this->ask('Un whisky sans tourbe')->assertOk()->json();
+        $names = array_column($r['recommendations'], 'name');
+        $this->assertSame(['tourbe'], $r['excluded']);
+        $this->assertNotContains('Kumo Harmony', $names);
+        $this->assertContains('Glen d’Or 18 ans', $names);
+        $this->assertStringNotContainsString('tourbé', mb_strtolower(json_encode($r['recommendations'], JSON_UNESCAPED_UNICODE)), 'la notion exclue n’est jamais une raison');
+        // Sans tourbe, la référence tourbée remonte et la raison est dite.
+        $this->assertContains('Kumo Harmony', array_column($this->ask('Un whisky tourbé')->json('recommendations'), 'name'));
+        // Exclusion du seul caractère demandé : abstention honnête plutôt qu'un conseil contraire.
+        $r = $this->ask('Un mezcal sans fumée')->assertOk()->json();
+        $this->assertSame([], $r['recommendations']);
+        $this->assertStringContainsString('Rien sur la carte', $r['note']);
+        $this->assertNotContains('Sierra de Niebla', array_column($this->ask('pas trop fumé, plutôt fruité')->json('recommendations'), 'name'));
+    }
+
+    public function test_the_card_quota_is_shared_between_sessions_and_never_exceeded(): void
+    {
+        config(['entretemps.guest_ai.per_day' => 2]);
+        $this->ask('un rhum')->assertOk();
+        [, $token] = $this->newLink();
+        $other = $this->openCardSession($token);
+        $askAs = fn (string $cookie) => $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $cookie)
+            ->postJson('/api/card/conseil/sommelier', ['text' => 'un gin']);
+        $askAs($other)->assertOk();
+        // Dernière place prise : refusée à l'une comme à l'autre session, et le compteur ne dépasse pas le plafond.
+        $askAs($other)->assertStatus(429);
+        $this->ask('un whisky')->assertStatus(429);
+        $this->assertSame(2, (int) Cache::get('guest-ai:all:'.now()->toDateString()));
+    }
+
     public function test_quotas_per_session_and_per_card(): void
     {
         config(['entretemps.guest_ai.per_session_per_day' => 2]);

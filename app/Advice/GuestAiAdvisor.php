@@ -28,8 +28,8 @@ final class GuestAiAdvisor
     /** Correspondances simples entre mots d'une envie et axes de la fiche (valeur 0–5). */
     private const AXIS_WORDS = [
         'fruite' => 'fruite', 'fruit' => 'fruite', 'doux' => 'douceur', 'douceur' => 'douceur', 'sucre' => 'douceur',
-        'puissant' => 'intensite', 'intense' => 'intensite', 'fort' => 'intensite', 'fume' => 'fume', 'tourbe' => 'tourbe',
-        'boise' => 'boise', 'epice' => 'epice', 'floral' => 'floral',
+        'puissant' => 'intensite', 'intense' => 'intensite', 'fort' => 'intensite', 'fume' => 'fume',
+        'boise' => 'boise', 'epice' => 'epices', 'epices' => 'epices', 'complexe' => 'complexite', 'frais' => 'fraicheur',
     ];
 
     public static function sanitize(string $text): string
@@ -50,13 +50,19 @@ final class GuestAiAdvisor
     public static function candidates(Request $request): array
     {
         $excluded = CardCatalogController::suggestionExclusions();
-        $keep = ['id', 'name', 'category', 'subcategory', 'country', 'region', 'character', 'tags', 'aromaFamilies', 'axes'];
+        $keep = ['id', 'name', 'category', 'subcategory', 'country', 'region', 'character', 'tags', 'aromaFamilies', 'axes', 'peat'];
 
         return Bottle::query()->onCard()->with(['category', 'subcategory', 'tags', 'aromaFamilies', 'axisValues.axis', 'media', 'fieldProvenance', 'sources', 'externalRatings.source'])
             ->orderBy('name')->get()
             ->map(fn (Bottle $b) => (new PublicBottleResource($b))->toArray($request))
             ->reject(fn (array $p) => in_array($p['id'], $excluded, true))
-            ->map(fn (array $p) => array_intersect_key(json_decode(json_encode($p), true), array_flip($keep)))
+            ->map(function (array $p) use ($keep) {
+                $p = json_decode(json_encode($p), true);
+                // Tourbe (whisky) : code seul, null si inconnue ; jamais confondue avec le fumé.
+                $p['peat'] = collect($p['typeDetails'] ?? [])->firstWhere('key', 'peat_level')['code'] ?? null;
+
+                return array_intersect_key($p, array_flip($keep));
+            })
             ->values()->all();
     }
 
@@ -68,9 +74,12 @@ final class GuestAiAdvisor
      */
     public static function simulate(string $text, array $candidates): array
     {
-        $words = array_values(array_filter(explode(' ', ReferenceMatcher::normalize($text)), fn ($w) => mb_strlen($w) > 2));
+        [$words, $excluded] = self::parse($text);
         $scored = [];
         foreach ($candidates as $c) {
+            if (self::isExcluded($c, $excluded)) {
+                continue;
+            }
             $terms = [];
             foreach ([$c['name'] ?? '', $c['category'] ?? '', $c['subcategory'] ?? '', $c['country'] ?? '', $c['region'] ?? '', ...($c['tags'] ?? [])] as $field) {
                 foreach (explode(' ', ReferenceMatcher::normalize((string) $field)) as $w) {
@@ -86,6 +95,10 @@ final class GuestAiAdvisor
                     $score += 2;
                     $reasons[] = 'Correspond à « '.$terms[$w].' »';
                 }
+                if ($w === 'tourbe' && in_array($c['peat'] ?? null, ['light', 'medium', 'heavy'], true)) {
+                    $score += 2;
+                    $reasons[] = 'Whisky tourbé';
+                }
                 $axis = self::AXIS_WORDS[$w] ?? null;
                 $v = $axis ? ($c['axes'][$axis]['value'] ?? null) : null;
                 if ($v !== null && $v >= 3) {
@@ -100,6 +113,87 @@ final class GuestAiAdvisor
         usort($scored, fn ($a, $b) => [$b['score'], $a['name']] <=> [$a['score'], $b['name']]);
 
         return ['recommendations' => array_map(fn ($s) => ['id' => $s['id'], 'reasons' => $s['reasons']], array_slice($scored, 0, 5))];
+    }
+
+    /** Mots qui introduisent une exclusion (formes normalisées comprises) : le mot suivant est écarté, jamais compté comme envie. */
+    private const NEGATIONS = ['sans', 'san', 'pas', 'aucun', 'aucune', 'evite', 'eviter', 'ni', 'non', 'hors'];
+
+    /** Mots de liaison ignorés après une négation (« pas de tourbe », « sans trop de fumé »). */
+    private const FILLERS = ['de', 'du', 'des', 'la', 'le', 'les', 'trop', 'd', 'l', 'un', 'une', 'aime', 'veux'];
+
+    /**
+     * Sépare envies et exclusions : « un whisky sans tourbe » = envie « whisky », exclusion « tourbe ».
+     *
+     * @return array{0: list<string>, 1: list<string>}
+     */
+    public static function parse(string $text): array
+    {
+        // Féminin simple ramené au masculin (« fumée » → « fume », « tourbée » → « tourbe »).
+        $tokens = array_values(array_filter(array_map(fn ($w) => (string) preg_replace('/ee$/', 'e', $w), explode(' ', ReferenceMatcher::normalize($text))), fn ($w) => $w !== ''));
+        $wanted = [];
+        $excluded = [];
+        $negate = 0;
+        foreach ($tokens as $w) {
+            if (in_array($w, self::NEGATIONS, true)) {
+                $negate = 1;
+
+                continue;
+            }
+            if ($negate > 0 && in_array($w, self::FILLERS, true)) {
+                continue;
+            }
+            if (mb_strlen($w) <= 2) {
+                $negate = max(0, $negate - 1);
+
+                continue;
+            }
+            if ($negate > 0) {
+                $excluded[] = $w;
+                $negate--;
+            } else {
+                $wanted[] = $w;
+            }
+        }
+
+        return [array_values(array_diff($wanted, $excluded)), array_values(array_unique($excluded))];
+    }
+
+    /**
+     * Une référence est écartée si une notion exclue figure dans ses termes, ou si l'axe correspondant est présent
+     * (valeur 2 ou plus) ou inconnu : dans le doute, on s'abstient plutôt que de conseiller ce qui est refusé.
+     *
+     * @param  array<string, mixed>  $c
+     * @param  list<string>  $excluded
+     */
+    private static function isExcluded(array $c, array $excluded): bool
+    {
+        if ($excluded === []) {
+            return false;
+        }
+        $terms = [];
+        foreach ([$c['name'] ?? '', $c['category'] ?? '', $c['subcategory'] ?? '', $c['character'] ?? '', ...($c['tags'] ?? []), ...($c['aromaFamilies'] ?? [])] as $field) {
+            foreach (explode(' ', ReferenceMatcher::normalize((string) $field)) as $w) {
+                $terms[$w] = true;
+            }
+        }
+        foreach ($excluded as $w) {
+            if (isset($terms[$w])) {
+                return true;
+            }
+            // « Sans tourbe » : un whisky n'est gardé que s'il est connu « non tourbé ».
+            if ($w === 'tourbe' && ($c['category'] ?? null) === 'Whisky' && ($c['peat'] ?? null) !== 'none') {
+                return true;
+            }
+            $axis = self::AXIS_WORDS[$w] ?? null;
+            if ($axis !== null) {
+                $v = $c['axes'][$axis]['value'] ?? null;
+                if ($v === null || $v >= 2) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
