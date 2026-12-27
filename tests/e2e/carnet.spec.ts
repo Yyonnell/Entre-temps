@@ -85,6 +85,7 @@ test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et e
   await expect(carnet.getByRole('heading', { name: 'Mon mot de passe' })).toBeVisible();
   await expect(phone.getByText(/empreinte|Face ID|appareils reconnus/)).toHaveCount(0);
 
+  await expect(carnet.getByTestId('carnet-visible-hotes')).toContainText('ce que tu consultes sur la carte n’est pas suivi');
   await carnet.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
   await carnet.getByLabel('Ton adresse e-mail').fill(email);
   await carnet.getByLabel('Mot de passe', { exact: true }).fill('mauvais-secret');
