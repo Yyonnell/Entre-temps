@@ -201,6 +201,7 @@ test('prix suisses relevés, datés et sourcés, recherche simulée sans prix in
   await page.getByLabel('Catégorie').selectOption({ label: 'Whisky' });
   await page.getByRole('combobox', { name: 'Fruité' }).selectOption('3');
   await page.getByLabel('Prix vu (CHF, facultatif, non vérifié)').fill('80');
+  await page.getByLabel('Format de ce prix (cl, facultatif)').fill('70');
   await page.getByRole('button', { name: 'Analyser', exact: true }).click();
   await expect(page.locator('.advice-result')).toContainText('Diversification');
   await page.getByRole('button', { name: 'Garder dans ma liste d’envies' }).click();
@@ -215,6 +216,8 @@ test('prix suisses relevés, datés et sourcés, recherche simulée sans prix in
     ['Cave fictive B', '92.50'],
   ]) {
     await prices.getByRole('button', { name: 'Ajouter un prix relevé' }).click();
+    await expect(prices.getByLabel('Format (cl, facultatif)')).toHaveValue(''); // aucun format supposé
+    await prices.getByLabel('Format (cl, facultatif)').fill('70');
     await prices.getByLabel('Prix (CHF)').fill(amount);
     await prices.getByLabel('Vendeur').fill(merchant);
     await prices.getByRole('button', { name: 'Ajouter le prix' }).click();
@@ -222,7 +225,7 @@ test('prix suisses relevés, datés et sourcés, recherche simulée sans prix in
     if (!(await prices.isVisible())) await wish.getByText('Prix en Suisse').click();
   }
   await expect(prices.getByTestId('prix-fourchette')).toContainText('75.00 – 92.50 CHF pour 70 cl (2 sources');
-  await expect(prices.getByTestId('prix-fourchette')).toContainText('prix vu 80.00 CHF : dans la fourchette relevée');
+  await expect(prices.getByTestId('prix-fourchette')).toContainText('prix vu 80.00 CHF pour 70 cl : dans la fourchette relevée');
   await expect(prices).toContainText('ne décide ni ne passe aucun achat');
 
   await prices.getByRole('button', { name: 'Chercher des prix' }).click();

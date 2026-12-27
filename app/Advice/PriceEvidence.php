@@ -23,7 +23,7 @@ final class PriceEvidence
      * @param  list<array<string, mixed>>  $observations
      * @return array<string, mixed>
      */
-    public static function summarize(array $observations, ?float $seenPrice, ?CarbonImmutable $today = null): array
+    public static function summarize(array $observations, ?float $seenPrice, ?int $seenVolumeCl = null, ?CarbonImmutable $today = null): array
     {
         $today ??= CarbonImmutable::today();
         $rows = [];
@@ -57,13 +57,17 @@ final class PriceEvidence
             $notes[] = 'Format inconnu pour au moins un relevé : non comparé.';
         }
 
+        // Position du prix vu seulement dans la même unité : format inconnu = aucune position (revue 1/2).
         $position = null;
-        if ($range !== null && $seenPrice !== null) {
+        $seenPer70 = $seenPrice !== null && $seenVolumeCl ? round($seenPrice * self::REFERENCE_CL / $seenVolumeCl, 2) : null;
+        if ($range !== null && $seenPer70 !== null) {
             $position = match (true) {
-                $seenPrice < $range['min'] => 'sous la fourchette relevée',
-                $seenPrice > $range['max'] => 'au-dessus de la fourchette relevée',
+                $seenPer70 < $range['min'] => 'sous la fourchette relevée',
+                $seenPer70 > $range['max'] => 'au-dessus de la fourchette relevée',
                 default => 'dans la fourchette relevée',
             };
+        } elseif ($range !== null && $seenPrice !== null) {
+            $notes[] = 'Format du prix vu inconnu : pas de comparaison avec la fourchette.';
         }
 
         return [
@@ -73,7 +77,7 @@ final class PriceEvidence
             'summary' => $range === null ? null : sprintf(
                 'Fourchette indicative %s – %s CHF pour 70 cl (%d sources, relevé le plus récent le %s)%s.',
                 self::chf($range['min']), self::chf($range['max']), $range['sources'], CarbonImmutable::parse($range['latest'])->format('d.m.Y'),
-                $position ? ' ; prix vu '.self::chf((float) $seenPrice).' CHF : '.$position : ''
+                $position ? ' ; prix vu '.self::chf((float) $seenPrice).' CHF pour '.$seenVolumeCl.' cl'.($seenVolumeCl !== self::REFERENCE_CL ? ' (soit '.self::chf((float) $seenPer70).' CHF pour 70 cl)' : '').' : '.$position : ''
             ),
             'notes' => $notes,
             'caveat' => 'Prix indicatifs : livraison, frais, millésime ou édition peuvent différer. L’application ne décide ni ne passe aucun achat.',

@@ -17,3 +17,8 @@ L'analyse critique locale (lot 4) disait déjà affinité, redondance et incerti
 ## Avant activation réelle
 
 Choix du fournisseur de recherche, coût et plafond, conditions d'utilisation des sites consultés, accord distinct de Lionel.
+
+## Complément (revue 1/2)
+
+- Le prix vu peut porter son format (`price_volume_cl`, facultatif). Il n'est situé par rapport à la fourchette que ramené à 70 cl, dans la même unité ; format inconnu, y compris pour les envies déjà conservées : fourchette affichée, aucune position, et c'est dit.
+- Le formulaire de relevé ne suppose plus 70 cl : format vide par défaut (relevé alors hors fourchette).

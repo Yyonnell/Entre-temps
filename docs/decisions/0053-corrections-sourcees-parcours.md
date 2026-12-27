@@ -18,3 +18,9 @@ Statut : proposée (mandat lot 9, point 9F). Moteurs simulés ; aucune IA réell
 ## Avant activation réelle
 
 Les mêmes règles s'appliqueront au moteur choisi : accord distinct de Lionel pour l'activation et la dépense.
+
+## Complément (revue 1/2)
+
+- **Un seul verrou** : parcours, ajout manuel, retrait, ordre et changement de statut verrouillent la ligne de la dégustation et relisent leurs conditions (modifiable, vide pour un parcours, doublon, limite) après acquisition.
+- Un parcours appliqué compte au plus 8 étapes, comme proposé.
+- **Progression réelle** : les fumés (3/5 ou plus) ferment le parcours, et seules les références pas plus intenses que le premier fumé les précèdent ; l'intensité ne redescend jamais. Les références écartées pour cette raison sont comptées dans une note. Une étape de même intensité est annoncée « même palier », jamais « montée ».

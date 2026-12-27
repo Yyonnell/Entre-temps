@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Advice\PriceEvidence;
 use App\Advice\PriceResearch;
 use App\Models\Category;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -14,12 +15,14 @@ class PurchasePricesTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function idea(?float $price = 80): string
+    private function idea(?float $price = 80, ?int $volume = 70): string
     {
-        $this->actingAs($this->makeAdmin());
+        if (! auth()->check()) {
+            $this->actingAs(User::query()->first() ?? $this->makeAdmin());
+        }
         $cat = Category::query()->firstOrCreate(['slug' => 'whisky'], ['name' => 'Whisky', 'sort_order' => 1]);
 
-        return $this->postJson('/gestion/api/conseils/envies', ['name' => 'Glen Fictif 12', 'category' => $cat->slug, 'price_chf' => $price, 'note' => 'cadeau pour un ami'])
+        return $this->postJson('/gestion/api/conseils/envies', ['name' => 'Glen Fictif 12', 'category' => $cat->slug, 'price_chf' => $price, 'price_volume_cl' => $volume, 'note' => 'cadeau pour un ami'])
             ->assertCreated()->json('idea.id');
     }
 
@@ -44,6 +47,28 @@ class PurchasePricesTest extends TestCase
         $this->assertStringContainsString('2 sources', $p['summary']);
         $this->assertStringNotContainsStringIgnoringCase('bonne affaire', json_encode($p));
         $this->assertStringContainsString('ne décide ni ne passe aucun achat', $p['caveat']);
+    }
+
+    public function test_seen_price_is_compared_in_the_same_unit_or_not_at_all(): void
+    {
+        // 60 CHF pour 35 cl = 120 CHF pour 70 cl : au-dessus d'une fourchette 75–100, pas en dessous.
+        $id = $this->idea(60, 35);
+        $this->add($id, ['amount_chf' => 75, 'merchant' => 'Cave A']);
+        $p = $this->add($id, ['amount_chf' => 100, 'merchant' => 'Cave B'])->json('idea.prices');
+        $this->assertSame('au-dessus de la fourchette relevée', $p['position']);
+        $this->assertStringContainsString('60.00 CHF pour 35 cl (soit 120.00 CHF pour 70 cl)', $p['summary']);
+
+        // Format du prix vu inconnu (y compris les envies existantes) : fourchette affichée, aucune position.
+        $id = $this->idea(60, null);
+        $this->add($id, ['amount_chf' => 75, 'merchant' => 'Cave A']);
+        $p = $this->add($id, ['amount_chf' => 100, 'merchant' => 'Cave B'])->json('idea.prices');
+        $this->assertNotNull($p['range']);
+        $this->assertNull($p['position']);
+        $this->assertContains('Format du prix vu inconnu : pas de comparaison avec la fourchette.', $p['notes']);
+        $this->assertNull(PriceEvidence::summarize([
+            ['amount_chf' => 75, 'volume_cl' => 70, 'merchant' => 'A', 'observed_on' => now()->toDateString()],
+            ['amount_chf' => 90, 'volume_cl' => 70, 'merchant' => 'B', 'observed_on' => now()->toDateString()],
+        ], 80.0)['position']);
     }
 
     public function test_stale_unknown_format_and_invalid_entries(): void
