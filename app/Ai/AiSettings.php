@@ -11,14 +11,15 @@ use App\Models\Setting;
 final class AiSettings
 {
     /** Moteurs acceptés : ceux du registre (AiProviders). */
-    public const PROVIDERS = [SimulatedProvider::NAME, ClaudeTaskProvider::NAME, AnthropicApiProvider::NAME];
+    public const PROVIDERS = [SimulatedProvider::NAME, ClaudeTaskProvider::NAME, GeminiApiProvider::NAME, AnthropicApiProvider::NAME];
 
     public const DEFAULTS = [
         'enabled' => false,
         'provider' => 'simule',
-        // Plafond mensuel des coûts facturables, arrêt dur avant dépense (CHF).
-        'monthly_cap_chf' => 0.0,
-        // Plafond d'une demande facturable (CHF).
+        // Plafond mensuel des coûts facturables, arrêt dur avant dépense (CHF). Cible validée par Lionel le
+        // 27.12 (lot 9A) : 5 CHF, modifiable. Tant que le plafond par demande vaut 0, rien n'est facturable.
+        'monthly_cap_chf' => 5.0,
+        // Plafond d'une demande facturable (CHF). 0 = aucun envoi facturable : fixé à l'activation seulement.
         'job_cap_chf' => 0.0,
         // Alerte à ce pourcentage du plafond mensuel.
         'alert_percent' => 80,
@@ -31,7 +32,8 @@ final class AiSettings
         // Plafonds mensuels facultatifs par usage (lot 6f) ; null : seul le plafond global s'applique.
         'cap_enrichissement_chf' => null,
         'cap_sommelier_chf' => null,
-        'cap_invites_chf' => null,
+        // Priorité aux hôtes (lot 9A) : les usages invités ne prennent au plus que cette part du budget.
+        'cap_invites_chf' => 1.0,
     ];
 
     /** @return array{enabled: bool, provider: string, monthly_cap_chf: float, job_cap_chf: float, alert_percent: int, daily_jobs: int, batch_size: int, max_attempts: int, cap_enrichissement_chf: ?float, cap_sommelier_chf: ?float, cap_invites_chf: ?float} */

@@ -62,8 +62,14 @@ return [
         // dans .env sous un nom propre (jamais ANTHROPIC_API_KEY, que d'autres outils liraient).
         'api_unlocked' => false,
         'api_key' => env('AI_ANTHROPIC_API_KEY', ''),
+        // API Gemini (lot 9A, décision 0046) : verrou FIGÉ à false. Clé facturée à l'usage dans .env
+        // sous un nom propre ; jamais de clé du niveau gratuit (contenus réutilisés par le fournisseur).
+        'gemini_unlocked' => false,
+        'gemini_api_key' => env('AI_GEMINI_API_KEY', ''),
         // Change USD → CHF des bornes de coût, figé et prudent (jamais en dessous de 1).
         'api_usd_chf' => 1.0,
+        // Marge appliquée aux coûts Gemini : change, TVA suisse, arrondis du fournisseur (au moins 1,2).
+        'cost_margin' => 1.25,
     ],
 
     // Prototype WebCron (HTTP Basic). Vide = point d'entrée désactivé (404).
