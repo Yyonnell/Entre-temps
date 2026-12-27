@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\Bottle;
 use App\Models\ExternalRating;
+use App\Models\Host;
 use App\Models\Media;
 use App\Models\OwnerRating;
 use App\Models\Source;
@@ -22,8 +23,11 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class PublicBottleResource extends JsonResource
 {
-    /** @param  array{scores: bool, comments: bool}  $ownerVisibility */
-    public function __construct(Bottle $bottle, private readonly array $ownerVisibility)
+    /**
+     * @param  list<array{host: Host, scores: bool, comments: bool, favorites: bool}>  $cardHosts  hôtes qui
+     *                                                                                             publient (CardHosts::visible())
+     */
+    public function __construct(Bottle $bottle, private readonly array $cardHosts = [])
     {
         parent::__construct($bottle);
     }
@@ -80,18 +84,39 @@ class PublicBottleResource extends JsonResource
             'photo' => $this->photo($b),
         ];
 
-        if ($this->ownerVisibility['scores'] || $this->ownerVisibility['comments']) {
-            // Lot 8b : seules les évaluations du propriétaire historique (host_id NULL) peuvent apparaître, selon
-            // les deux réglages existants ; celles d'un autre hôte ne sont jamais publiées par ce chemin.
-            /** @var OwnerRating|null $rating */
-            $rating = $b->ownerRatings->whereNull('host_id')->sortByDesc('rated_on')->first();
-            $data['owner'] = [
-                'score' => $this->ownerVisibility['scores'] ? $rating?->score_100 : null,
-                'comment' => $this->ownerVisibility['comments'] ? $rating?->comment : null,
-            ];
+        // Lot 8b-2 : « L'avis des hôtes ». Chaque hôte publie indépendamment ses notes, commentaires et
+        // favoris (privé par défaut). Présentés séparément sous le nom affiché, sans moyenne ni adresse.
+        $hosts = $this->hostOpinions($b);
+        if ($hosts !== []) {
+            $data['hosts'] = $hosts;
         }
 
         return $data;
+    }
+
+    /** @return list<array{name: string, score: ?int, comment: ?string, favorite: ?bool}> */
+    private function hostOpinions(Bottle $b): array
+    {
+        $out = [];
+        foreach ($this->cardHosts as $h) {
+            /** @var Host $host */
+            $host = $h['host'];
+            $rating = null;
+            if ($h['scores'] || $h['comments']) {
+                /** @var OwnerRating|null $rating */
+                $rating = $host->restrictCollection($b->ownerRatings)->where('hidden_from_card', false)
+                    ->sortBy([['rated_on', 'desc'], ['id', 'desc']])->first();
+            }
+            $score = $h['scores'] ? $rating?->score_100 : null;
+            $comment = $h['comments'] ? ($rating?->comment ?: null) : null;
+            $favorite = $h['favorites'] && (bool) $host->noteFor($b)?->favorite ? true : null;
+            if ($score === null && $comment === null && $favorite === null) {
+                continue;
+            }
+            $out[] = ['name' => $host->cardName(), 'score' => $score, 'comment' => $comment, 'favorite' => $favorite];
+        }
+
+        return $out;
     }
 
     /**

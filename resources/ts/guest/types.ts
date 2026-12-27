@@ -73,7 +73,8 @@ export interface PublicBottle {
   addedAt: string | null;
   /** `transparent` : visuel détouré (décision 0015), affiché sans fondu des bords. */
   photo: { thumb: string | null; detail: string | null; transparent: boolean };
-  owner?: { score: number | null; comment: string | null };
+  /** Lot 8b-2 : « L'avis des hôtes », un par hôte qui publie, sans moyenne. */
+  hosts?: { name: string; score: number | null; comment: string | null; favorite: boolean | null }[];
 }
 
 export interface RefItem {

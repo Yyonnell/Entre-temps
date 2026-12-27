@@ -342,11 +342,24 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
             </Section>
           )}
 
-          {/* 8. Notes et commentaires de Lionel, selon les réglages globaux */}
-          {b.owner && (b.owner.score !== null || b.owner.comment) && (
-            <Section title="L’avis de ton hôte" id="hote">
-              {b.owner.score !== null && <p className="owner-score">{b.owner.score} / 100</p>}
-              {b.owner.comment && <p>{b.owner.comment}</p>}
+          {/* 8. L'avis des hôtes (lot 8b-2) : chacun sous son nom affiché, selon ses propres réglages, sans moyenne */}
+          {b.hosts && b.hosts.length > 0 && (
+            <Section title="L’avis des hôtes" id="hote">
+              {b.hosts.map((h) => (
+                <div className="host-opinion" key={h.name} data-testid="avis-hote">
+                  <p className="host-opinion-name">
+                    <strong>{capitalize(h.name)}</strong>
+                    {h.favorite && (
+                      <span className="host-favorite" aria-label="Favori">
+                        {' '}
+                        ♥ Favori
+                      </span>
+                    )}
+                  </p>
+                  {h.score !== null && <p className="owner-score">{h.score} / 100</p>}
+                  {h.comment && <p>{h.comment}</p>}
+                </div>
+              ))}
             </Section>
           )}
 
@@ -364,4 +377,8 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
       )}
     </div>
   );
+}
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }

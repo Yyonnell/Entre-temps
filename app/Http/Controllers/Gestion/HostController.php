@@ -28,15 +28,27 @@ class HostController extends Controller
                 'linked' => $h->user_id !== null,
             ])->values(),
             'secondEnabled' => (bool) config('entretemps.hosts.second_enabled'),
+            // Lot 8b-2 : ce que l'hôte connecté publie sur la carte (privé par défaut).
+            'myCard' => $me->cardVisibility(),
         ]);
     }
 
     public function updateMe(Request $request): JsonResponse
     {
-        $data = $request->validate(['display_name' => ['nullable', 'string', 'max:60']]);
+        $data = $request->validate([
+            'display_name' => ['sometimes', 'nullable', 'string', 'max:60'],
+            'card' => ['sometimes', 'array:scores,comments,favorites'],
+            'card.*' => ['boolean'],
+        ]);
         $me = CurrentHost::get();
-        $me->update(['display_name' => ($data['display_name'] ?? null) ?: null]);
-        AuditLog::record('host.renamed', $me);
+        if (array_key_exists('display_name', $data)) {
+            $me->update(['display_name' => ($data['display_name'] ?? null) ?: null]);
+            AuditLog::record('host.renamed', $me);
+        }
+        if (isset($data['card'])) {
+            $me->setCardVisibility(array_map(fn ($v) => (bool) $v, $data['card']));
+            AuditLog::record('host.card_visibility', $me);
+        }
 
         return $this->index();
     }

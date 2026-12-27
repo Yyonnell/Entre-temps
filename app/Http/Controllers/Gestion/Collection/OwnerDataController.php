@@ -69,6 +69,17 @@ class OwnerDataController extends Controller
         return $this->fresh($bottle);
     }
 
+    /** Lot 8b-2 : exclure (ou réintégrer) une de ses évaluations de « L'avis des hôtes ». */
+    public function ratingCard(Request $request, Bottle $bottle, OwnerRating $rating): JsonResponse
+    {
+        abort_unless($rating->bottle_id === $bottle->id && CurrentHost::get()->owns($rating), 404);
+        $data = $request->validate(['hidden' => ['required', 'boolean']]);
+        $rating->update(['hidden_from_card' => (bool) $data['hidden']]);
+        AuditLog::record($data['hidden'] ? 'owner_rating.hidden_from_card' : 'owner_rating.shown_on_card', $bottle);
+
+        return $this->fresh($bottle);
+    }
+
     public function destroyRating(Bottle $bottle, OwnerRating $rating): JsonResponse
     {
         abort_unless($rating->bottle_id === $bottle->id && CurrentHost::get()->owns($rating), 404);

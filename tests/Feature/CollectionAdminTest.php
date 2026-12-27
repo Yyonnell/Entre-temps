@@ -497,7 +497,7 @@ class CollectionAdminTest extends TestCase
         [, $token] = $this->newLink();
         $cookie = $this->openCardSession($token);
         $body = $this->asGuest($cookie)->getJson('/api/card/bottles')->assertOk()->getContent();
-        foreach (['CANARI-NOTE-1B', 'CANARI-FOURNISSEUR-1B', 'CANARI-ACHAT-1B', 'CANARI-COMMENTAIRE-1B', '123.45', '987.65', 'marketPrice', 'favorite', 'repurchase', 'valueForMoney', '"owner"'] as $needle) {
+        foreach (['CANARI-NOTE-1B', 'CANARI-FOURNISSEUR-1B', 'CANARI-ACHAT-1B', 'CANARI-COMMENTAIRE-1B', '123.45', '987.65', 'marketPrice', 'favorite', 'repurchase', 'valueForMoney', '"owner"', '"hosts"'] as $needle) {
             $this->assertStringNotContainsString($needle, $body);
         }
     }
@@ -514,10 +514,10 @@ class CollectionAdminTest extends TestCase
             ->assertExactJson(['settings' => ['show_owner_scores' => false, 'show_owner_comments' => false]]);
 
         $this->actingAs($this->admin)->putJson('/gestion/api/collection/settings', ['show_owner_scores' => true])->assertOk();
-        $card()->assertJsonPath('bottles.0.owner', ['score' => 91, 'comment' => null]);
+        $card()->assertJsonPath('bottles.0.hosts', [['name' => 'ton hôte', 'score' => 91, 'comment' => null, 'favorite' => null]]);
 
         $this->actingAs($this->admin)->putJson('/gestion/api/collection/settings', ['show_owner_scores' => false, 'show_owner_comments' => true]);
-        $card()->assertJsonPath('bottles.0.owner', ['score' => null, 'comment' => 'Mon avis fictif.']);
+        $card()->assertJsonPath('bottles.0.hosts', [['name' => 'ton hôte', 'score' => null, 'comment' => 'Mon avis fictif.', 'favorite' => null]]);
         $this->assertFalse(Setting::bool('show_owner_scores'));
         $this->assertSame(3, AuditLog::query()->where('action', 'setting.updated')->count());
     }

@@ -121,6 +121,10 @@ export function PrivatePanel({ bottle: b, onRate, signalLabels, onUpdate, onEdit
                 </p>
               )}
               {r.comment && <p>{r.comment}</p>}
+              <label className="check small">
+                <input type="checkbox" checked={r.hiddenFromCard ?? false} onChange={(e) => void run(() => api.ratingCard(b.id, r.id, e.target.checked))} />
+                <span>Exclure de la carte</span>
+              </label>
               <button className="link-button" type="button" onClick={() => onRate(r)}>
                 Modifier
               </button>{' '}

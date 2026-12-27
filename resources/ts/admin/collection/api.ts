@@ -84,6 +84,8 @@ export interface Rating {
   likedSignals: string[];
   dislikedSignals: string[];
   comment: string | null;
+  /** Lot 8b-2 : évaluation exclue de « L'avis des hôtes ». */
+  hiddenFromCard?: boolean;
 }
 
 /** Signaux de l'évaluation rapide (lot 7b), en liste fermée côté serveur. */
@@ -190,6 +192,8 @@ export const api = {
   rating: (id: string, body: unknown, ratingId?: number) =>
     requestJson<{ bottle: AdminBottle }>(ratingId ? 'PUT' : 'POST', `${base}/bottles/${id}/ratings${ratingId ? `/${ratingId}` : ''}`, body),
   history: () => requestJson<{ ratings: HistoryRating[] }>('GET', `${base}/evaluations`),
+  ratingCard: (id: string, ratingId: number, hidden: boolean) =>
+    requestJson<{ bottle: AdminBottle }>('PUT', `${base}/bottles/${id}/ratings/${ratingId}/carte`, { hidden }),
   deleteRating: (id: string, ratingId: number) => requestJson<{ bottle: AdminBottle }>('DELETE', `${base}/bottles/${id}/ratings/${ratingId}`),
   ownerNote: (id: string, body: unknown) => requestJson<{ bottle: AdminBottle }>('PUT', `${base}/bottles/${id}/owner-note`, body),
   acquisition: (id: string, body: unknown) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/acquisitions`, body),

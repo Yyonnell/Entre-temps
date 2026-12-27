@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { axisRows, MAX_COMPARE, sameTags, sameValues, suggestions, summary } from './compare';
 import { normalize } from './search';
 import type { PublicBottle, RefItem } from './types';
@@ -103,8 +103,9 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
     { label: 'Âge', values: bottles.map((b) => b.age) },
     { label: 'Catégorie', values: bottles.map((b) => [b.category, b.subcategory].filter(Boolean).join(' · ') || null) },
   ];
-  const owner = bottles.some((b) => b.owner?.score != null);
-  const ownerComment = bottles.some((b) => b.owner?.comment);
+  // Lot 8b-2 : une ligne par hôte qui publie, sans moyenne.
+  const hostNames = [...new Set(bottles.flatMap((b) => (b.hosts ?? []).map((h) => h.name)))];
+  const opinion = (b: PublicBottle, name: string) => b.hosts?.find((h) => h.name === name);
 
   return (
     <div className="fiche-backdrop">
@@ -240,10 +241,16 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
               <section aria-labelledby="cmp-details">
                 <h3 id="cmp-details">Détails</h3>
                 {details.filter((d) => keep(d.values)).map((d) => line(d.label, d.values.map(text)))}
-                {owner &&
-                  keep(bottles.map((b) => (b.owner?.score != null ? String(b.owner.score) : null))) &&
-                  line('Note de Lionel', bottles.map((b) => (b.owner?.score != null ? `${b.owner.score}/100` : text(null))))}
-                {ownerComment && keep(bottles.map((b) => b.owner?.comment)) && line('Commentaire de Lionel', bottles.map((b) => text(b.owner?.comment)))}
+                {hostNames.map((name) => {
+                  const scores = bottles.map((b) => opinion(b, name)?.score ?? null);
+                  const comments = bottles.map((b) => opinion(b, name)?.comment ?? null);
+                  return (
+                    <Fragment key={name}>
+                      {keep(scores.map((v) => (v === null ? null : String(v)))) && line(`Note de ${name}`, scores.map((v) => (v === null ? text(null) : `${v}/100`)))}
+                      {keep(comments) && line(`Commentaire de ${name}`, comments.map(text))}
+                    </Fragment>
+                  );
+                })}
               </section>
 
               {near.length > 0 && (

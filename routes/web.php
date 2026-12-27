@@ -138,6 +138,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('bottles/{bottle}/ratings', [OwnerDataController::class, 'storeRating']);
             Route::put('bottles/{bottle}/ratings/{rating}', [OwnerDataController::class, 'updateRating']);
             Route::delete('bottles/{bottle}/ratings/{rating}', [OwnerDataController::class, 'destroyRating']);
+            Route::put('bottles/{bottle}/ratings/{rating}/carte', [OwnerDataController::class, 'ratingCard']);
             Route::put('bottles/{bottle}/owner-note', [OwnerDataController::class, 'updateNote']);
             Route::post('bottles/{bottle}/acquisitions', [OwnerDataController::class, 'storeAcquisition']);
             Route::put('bottles/{bottle}/acquisitions/{acquisition}', [OwnerDataController::class, 'updateAcquisition']);

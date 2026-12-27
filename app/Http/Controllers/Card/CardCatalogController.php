@@ -2,13 +2,13 @@
 
 namespace App\Http\Controllers\Card;
 
+use App\Hosts\CardHosts;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PublicBottleResource;
 use App\Models\AromaFamily;
 use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\Category;
-use App\Models\Setting;
 use App\Models\TagSynonym;
 use App\Models\TastingEvent;
 use Illuminate\Http\JsonResponse;
@@ -18,17 +18,25 @@ class CardCatalogController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $visibility = [
-            'scores' => Setting::bool('show_owner_scores'),
-            'comments' => Setting::bool('show_owner_comments'),
-        ];
+        $cardHosts = CardHosts::visible();
 
         $with = [
             'category', 'subcategory', 'tags', 'aromaFamilies', 'axisValues.axis', 'media',
             'fieldProvenance', 'sources', 'externalRatings.source',
         ];
-        if ($visibility['scores'] || $visibility['comments']) {
-            $with['ownerRatings'] = fn ($q) => $q->whereNull('host_id');
+        // Lot 8b-2 : seules les données des hôtes qui publient sont chargées.
+        if (CardHosts::needsRatings($cardHosts)) {
+            $with['ownerRatings'] = fn ($q) => $q->where('hidden_from_card', false)->where(function ($q) use ($cardHosts) {
+                foreach ($cardHosts as $h) {
+                    if ($h['scores'] || $h['comments']) {
+                        $h['host']->is_owner ? $q->orWhereNull('host_id') : $q->orWhere('host_id', $h['host']->id);
+                    }
+                }
+            });
+        }
+        if (CardHosts::needsFavorites($cardHosts)) {
+            $with[] = 'ownerNote';
+            $with[] = 'hostNotes';
         }
 
         $bottles = Bottle::query()->onCard()->with($with)->orderBy('name')->get();
@@ -41,7 +49,7 @@ class CardCatalogController extends Controller
             ->get()->map(fn (TagSynonym $s) => ['term' => $s->term, 'tag' => $s->tag->label])->values();
 
         return response()->json([
-            'bottles' => $bottles->map(fn (Bottle $b) => (new PublicBottleResource($b, $visibility))->toArray($request))->values(),
+            'bottles' => $bottles->map(fn (Bottle $b) => (new PublicBottleResource($b, $cardHosts))->toArray($request))->values(),
             'categories' => Category::query()->whereIn('id', $present)->orderBy('sort_order')->get(['slug', 'name'])
                 ->map(fn (Category $c) => ['key' => $c->slug, 'label' => $c->name])->values(),
             'axes' => Axis::query()->orderBy('sort_order')->get(['key', 'label']),
