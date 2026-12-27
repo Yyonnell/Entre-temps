@@ -508,5 +508,19 @@ class PasskeyAdminTest extends TestCase
         }
         $this->assertFileDoesNotExist(public_path('sw.js'));
         $this->assertFileDoesNotExist(public_path('service-worker.js'));
+        $this->assertSame('standalone', $manifest['display']);
+        $this->assertContains('maskable', array_column($manifest['icons'], 'purpose'));
+        $this->assertStringContainsString('AddType application/manifest+json .webmanifest', (string) file_get_contents(public_path('.htaccess')));
+    }
+
+    /** Point 11 (décision 0054) : seule la gestion est installable ; la carte invités ne propose aucune installation. */
+    public function test_only_admin_pages_announce_installation(): void
+    {
+        $this->get('/gestion/login')->assertOk()->assertSee('apple-mobile-web-app-capable', false)->assertSee('/icons/gestion-180.png', false);
+        $card = $this->get('/')->assertOk();
+        foreach (['manifest', 'apple-mobile-web-app-capable', 'mobile-web-app-capable', 'apple-touch-icon'] as $marker) {
+            $this->assertStringNotContainsString($marker, (string) $card->getContent());
+        }
+        $this->assertStringNotContainsString('beforeinstallprompt', (string) file_get_contents(resource_path('views/card.blade.php')));
     }
 }

@@ -306,6 +306,8 @@ Identité validée : L’Entre-Temps, slogan « L’harmonie des sens », logo F
 
 **(v0.20) Corrections sourcées et parcours de dégustation** (décision 0053) : une correction proposée par un moteur ne remplace une valeur existante que si elle est sourcée et que l'hôte confirme la valeur remplacée telle qu'affichée ; sinon la valeur actuelle est conservée. Pour une dégustation organisée, un parcours peut être proposé depuis les références disponibles et validées, de la plus douce à la plus intense, le fumé en fin, chaque étape expliquée ; il ne s'applique que sur geste explicite et jamais par-dessus une sélection existante.
 
+**(v0.20) Gestion sur l'écran d'accueil** (décision 0054) : seule la gestion est installable (icône, ouverture autonome), par un geste explicite dans Paramètres ou, sur iPhone, depuis Safari. Aucun service worker ni cache hors ligne : aucune donnée privée n'est conservée sur l'appareil. Connexion inchangée. La carte des invités reste une page web, sans installation proposée ni compte.
+
 **(v0.18) Accueil de la gestion en tuiles**, écran d'arrivée après connexion et destination du logo : pictogrammes et groupes cohérents, charte Pierre & Ambre, deux colonnes sur smartphone et davantage sur grand écran. Priorité à Collection, Ajouter, Contrôle qualité, Statistiques, Mes dégustations, Dégustations organisées, Invités, Avis, Carte invités, Conseils et idées d'achat ; les fonctions techniques (imports, sauvegardes, IA, paramètres, sécurité) sont regroupées plus discrètement. « Mes dégustations » (évaluations personnelles) est explicitement distinct des dégustations organisées.
 - Collection :
   - onglets Disponible / Terminée, recherche, action Ajouter toujours accessible ;
