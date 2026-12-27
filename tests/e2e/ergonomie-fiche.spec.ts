@@ -59,8 +59,13 @@ test('modification non enregistrée : confirmation avant de quitter, vue de la C
   await expect(page.getByRole('heading', { name: 'Glen d’Or 18 ans', level: 2 })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // Retour depuis l'accueil : la recherche est conservée.
-  await page.goto('/gestion');
-  await page.goto('/gestion/collection');
+  // Retour depuis l'accueil sans recharger : la recherche est conservée, en mémoire seulement.
+  await page.getByRole('link', { name: 'L’Entre-Temps — Accueil' }).click();
+  await expect(page.getByRole('navigation', { name: 'Accès principaux' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Accès principaux' }).getByRole('link', { name: /Collection/ }).click();
   await expect(page.getByPlaceholder('Nom, marque, pays…')).toHaveValue('glen d');
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain('glen');
+  // Après un rechargement (ou une déconnexion), la recherche libre a disparu.
+  await page.reload();
+  await expect(page.getByPlaceholder('Nom, marque, pays…')).toHaveValue('');
 });

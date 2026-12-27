@@ -24,9 +24,12 @@ async function adminCards(ids: string[]): Promise<PublicBottle[]> {
 
 /**
  * Mandat ergonomie du 27.12 : onglet, recherche et position de la liste sont retrouvés au retour dans la
- * Collection (même onglet du navigateur seulement : sessionStorage, ni nom ni donnée privée).
+ * Collection. L'onglet et la position vont dans sessionStorage (même onglet du navigateur). La recherche
+ * libre, qui peut contenir une saisie privée, reste en mémoire seulement : elle disparaît au rechargement
+ * et à la déconnexion (revue ChatGPT 1/2 de la PR 68, navigateur partagé).
  */
 const VIEW_KEY = 'et.gestion.collection.vue';
+let rememberedQuery = '';
 interface View {
   status: Status;
   query: string;
@@ -36,14 +39,15 @@ function readView(): View | null {
   try {
     const v = JSON.parse(sessionStorage.getItem(VIEW_KEY) ?? 'null') as Partial<View> | null;
     if (!v || (v.status !== 'available' && v.status !== 'finished')) return null;
-    return { status: v.status, query: typeof v.query === 'string' ? v.query.slice(0, 200) : '', scrollY: Number(v.scrollY) || 0 };
+    return { status: v.status, query: rememberedQuery, scrollY: Number(v.scrollY) || 0 };
   } catch {
     return null;
   }
 }
 function saveView(v: View) {
   try {
-    sessionStorage.setItem(VIEW_KEY, JSON.stringify(v));
+    rememberedQuery = v.query.slice(0, 200);
+    sessionStorage.setItem(VIEW_KEY, JSON.stringify({ status: v.status, scrollY: v.scrollY }));
   } catch {
     // Stockage indisponible : la vue repart simplement de zéro.
   }
