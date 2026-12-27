@@ -36,6 +36,8 @@ test('ajout réel : contrôle qualité affiché après « ajouter la suivante »
   await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
   await editor.getByLabel('Catégorie *').selectOption('rhum');
   await editor.getByLabel('Nom *').fill(name);
+  // Hors carte : les autres tests comptent les références publiées (lot 8a : visible par défaut à la création).
+  await editor.getByLabel(/Visible sur la carte/).uncheck();
   await editor.getByRole('button', { name: 'Enregistrer et ajouter la suivante' }).click();
 
   // L'éditeur reste ouvert pour la suivante et montre le contrôle de la bouteille enregistrée.

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { HttpError } from '../../shared/http';
 import { FicheQuality } from '../qualite/FicheQuality';
-import { api, explain, uploadPhoto, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
+import { ageConflicts, ageFromStatement, countryCode, statementFor } from './identity';
+import { api, explain, uploadPhoto, type AdminBottle, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
 
 const CERTAINTY: Record<CertaintyLevel, string> = {
   unknown: 'Inconnue',
@@ -51,7 +52,9 @@ export function emptyForm(category = 'whisky'): BottleForm {
     story_text: null,
     story_validated: false,
     story_revalidated: false,
-    published: false, // saisie rapide : jamais publiée automatiquement
+    // Lot 8a (accord de Lionel du 27.12) : à la création seulement, visible sur la carte par défaut, après un
+    // enregistrement réussi (photo comprise). Une fiche existante garde toujours sa valeur.
+    published: true,
     type_details: {},
     families: [],
     tags: [],
@@ -65,7 +68,11 @@ interface Props {
   meta: Meta;
   onClose: (changed: boolean) => void;
   onSaved: (name: string, id: string) => void;
+  /** Lot 8a : détourage local demandé à l'ajout, lancé par la Collection une fois la photo enregistrée. */
+  onCutout?: (bottle: AdminBottle) => void;
 }
+
+const AUTO_CUTOUT = 'et.gestion.detourage-auto';
 
 type TextKey = { [K in keyof BottleForm]: BottleForm[K] extends string | null ? K : never }[keyof BottleForm];
 type NumKey = { [K in keyof BottleForm]: BottleForm[K] extends number | null ? K : never }[keyof BottleForm];
@@ -81,11 +88,32 @@ class PhotoFailed extends Error {
 }
 
 /** Saisie manuelle complète, sans IA : photo d'abord, essentiel visible, le reste replié. */
-export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
+export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   // Contrôle qualité de la bouteille tout juste enregistrée par « ajouter la suivante » (lot 5d).
   const [previous, setPrevious] = useState<{ id: string; name: string; at: number } | null>(null);
   const [form, setForm] = useState<BottleForm | null>(id ? null : emptyForm(meta.categories[0]?.key));
   const [photo, setPhoto] = useState<File | null>(null);
+  // Aperçu local de la photo choisie (rien n'est envoyé avant l'enregistrement).
+  const photoUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
+  useEffect(() => () => void (photoUrl && URL.revokeObjectURL(photoUrl)), [photoUrl]);
+  // Choix mémorisé sur cet appareil (le modèle de 44 Mo n'est téléchargé qu'à la première utilisation).
+  const [autoCutout, setAutoCutout] = useState(() => {
+    try {
+      return localStorage.getItem(AUTO_CUTOUT) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const chooseAutoCutout = (on: boolean) => {
+    setAutoCutout(on);
+    try {
+      localStorage.setItem(AUTO_CUTOUT, on ? '1' : '0');
+    } catch {
+      // Stockage indisponible : le choix vaut pour cette saisie seulement.
+    }
+  };
+  // Code pays déduit du nom tant qu'il n'a pas été saisi à la main.
+  const [codeManual, setCodeManual] = useState(false);
   const [duplicates, setDuplicates] = useState<Duplicates | null>(null);
   const [mustConfirm, setMustConfirm] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
@@ -122,6 +150,21 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
   if (!form) return null;
 
   const set = <K extends keyof BottleForm>(key: K, value: BottleForm[K]) => setForm((f) => (f ? { ...f, [key]: value } : f));
+  const setCountry = (country: string | null) =>
+    setForm((f) => {
+      if (!f) return f;
+      const derived = countryCode(country);
+      // Saisi à la main ou nom inconnu : le code existant est conservé (jamais effacé ni inventé).
+      return { ...f, country, country_code: !codeManual && derived ? derived : f.country_code };
+    });
+  const setCode = (code: string | null) => {
+    setCodeManual(code !== null);
+    set('country_code', code ? code.toUpperCase() : null);
+  };
+  const setAge = (age: number | null) => setForm((f) => (f ? { ...f, age_years: age, age_statement: statementFor(age, f.age_statement) } : f));
+  const setStatement = (statement: string | null) =>
+    setForm((f) => (f ? { ...f, age_statement: statement, age_years: f.age_years ?? ageFromStatement(statement) } : f));
+  const ageConflict = ageConflicts(form.age_years, form.age_statement);
   const text = (key: TextKey, label: string, opts: { max?: number; area?: boolean; required?: boolean } = {}) => (
     <div className="field">
       <label htmlFor={`f-${key}`}>
@@ -188,6 +231,7 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
           throw new PhotoFailed(explain(e), holdPublication, replacing);
         }
         if (holdPublication) ({ bottle } = await api.save(bottle.id, payload, true));
+        if (autoCutout && onCutout) onCutout(bottle);
       }
       setChanged(true);
       onSaved(bottle.card.name, bottle.id);
@@ -258,18 +302,27 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
           </ul>
         )}
 
+        {/* Lot 8a : photo et identification en tête, le reste en sections repliables, sans doublon visuel. */}
         <fieldset className="editor-block">
           <legend>Photo</legend>
+          {photoUrl && <img className="editor-photo-preview" src={photoUrl} alt="Aperçu de la photo choisie" />}
           <label className="btn">
             {photo ? `Photo choisie : ${photo.name}` : id ? 'Remplacer la photo…' : 'Choisir une photo…'}
             <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
           </label>
           <p className="muted small">L’original reste privé ; la carte affiche la bouteille entière, cadrée en 4:5 sans recadrage ni déformation.</p>
+          {photo && (
+            <label className="check">
+              <input type="checkbox" checked={autoCutout} onChange={(e) => chooseAutoCutout(e.target.checked)} />
+              Détourer automatiquement sur cet appareil après l’enregistrement (gratuit, sans envoi de la photo ; à valider ensuite dans la fiche)
+            </label>
+          )}
         </fieldset>
 
         <fieldset className="editor-block">
-          <legend>Essentiel</legend>
+          <legend>Identification</legend>
           <div className="form-grid">
+            {text('name', 'Nom', { max: 200, required: true })}
             <div className="field">
               <label htmlFor="f-category">Catégorie *</label>
               <select
@@ -299,21 +352,42 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
                 </select>
               </div>
             )}
-            {text('name', 'Nom', { max: 200, required: true })}
             {text('brand', 'Marque', { max: 120 })}
+            {text('distillery', 'Distillerie', { max: 160 })}
             {text('expression', 'Expression', { max: 160 })}
-            {text('age_statement', 'Mention d’âge (ex. 12 ans, XO)', { max: 60 })}
-            {num('age_years', 'Âge en années', { min: 0, max: 100 })}
-            {num('vintage', 'Millésime', { min: 1800, max: 2100 })}
-            {num('abv', 'Degré (% vol.)', { min: 0, max: 99.9, step: 0.1 })}
-            {num('volume_ml', 'Contenance (ml)', { min: 20, max: 6000 })}
-            {text('country', 'Pays', { max: 80 })}
+            <div className="field">
+              <label htmlFor="f-country">Pays</label>
+              <input id="f-country" maxLength={80} value={form.country ?? ''} onChange={(e) => setCountry(e.target.value || null)} />
+            </div>
             {text('region', 'Région', { max: 120 })}
+            {num('abv', 'Degré (% vol.)', { min: 0, max: 99.9, step: 0.1 })}
+            <div className="field">
+              <label htmlFor="f-age_years">Âge en années</label>
+              <input
+                id="f-age_years"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={100}
+                value={form.age_years ?? ''}
+                onChange={(e) => setAge(e.target.value === '' ? null : Number(e.target.value))}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="f-age_statement">Mention d’âge (ex. 12 ans, XO, NAS)</label>
+              <input id="f-age_statement" maxLength={60} value={form.age_statement ?? ''} onChange={(e) => setStatement(e.target.value || null)} />
+            </div>
           </div>
-          {text('description', 'Description courte', { max: 2000, area: true })}
+          {ageConflict && (
+            <p className="warning small" role="status" data-testid="age-incoherent">
+              L’âge ({form.age_years} ans) et la mention « {form.age_statement} » ne concordent pas : vérifie l’un des deux.
+            </p>
+          )}
           <label className="check">
             <input type="checkbox" checked={form.published} onChange={(e) => set('published', e.target.checked)} />
-            Publier sur la carte (si disponible) : à cocher une fois la fiche complète
+            {id
+              ? 'Visible sur la carte des invités'
+              : 'Visible sur la carte des invités dès l’enregistrement réussi (photo comprise) ; modifiable ensuite'}
           </label>
         </fieldset>
 
@@ -337,11 +411,112 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
           </div>
         )}
 
-        <details className="editor-block">
-          <summary>Informations avancées</summary>
+        <details className="editor-block editor-fold">
+          <summary>Description</summary>
+          {text('description', 'Description courte', { max: 2000, area: true })}
+          {text('character', 'Caractère en quelques mots', { max: 200 })}
+        </details>
+
+        <details className="editor-block editor-fold">
+          <summary>Nez, bouche, finale</summary>
+          {text('nose', 'Nez', { max: 1000, area: true })}
+          {text('palate', 'Bouche', { max: 1000, area: true })}
+          {text('finish', 'Finale', { max: 1000, area: true })}
+        </details>
+
+        <details className="editor-block editor-fold">
+          <summary>Signature et profil aromatique</summary>
+          <div className="editor-sub">
+            <h4>Familles aromatiques</h4>
+            <div className="chips">
+                {meta.families.map((f) => (
+                  <label key={f.key} className="chip">
+                    <input
+                      type="checkbox"
+                      checked={form.families.includes(f.key)}
+                      onChange={(e) => set('families', e.target.checked ? [...form.families, f.key] : form.families.filter((k) => k !== f.key))}
+                    />
+                    {f.label}
+                  </label>
+                ))}
+              </div>
+              <div className="field">
+                <label htmlFor="f-tags">Descripteurs (mots-clés, séparés par des virgules)</label>
+                <input id="f-tags" value={tagText} onChange={(e) => setTagText(e.target.value)} list="tag-suggestions" />
+                <datalist id="tag-suggestions">
+                  {meta.tags.map((t) => (
+                    <option key={t.id} value={t.label} />
+                  ))}
+                </datalist>
+              </div>
+          </div>
+          <div className="editor-sub">
+            <h4>Profil (0 = absent, vide = inconnu)</h4>
+            <div className="axes-grid">
+              {meta.axes.map((a) => {
+                const v = form.axes[a.key] ?? { value: null, certainty: null };
+                const setAxis = (patch: Partial<typeof v>) => set('axes', { ...form.axes, [a.key]: { ...v, ...patch } });
+                return (
+                  <div className="axis-row" key={a.key}>
+                    <label htmlFor={`ax-${a.key}`}>{a.label}</label>
+                    <select
+                      id={`ax-${a.key}`}
+                      value={v.value ?? ''}
+                      onChange={(e) =>
+                        setAxis({ value: e.target.value === '' ? null : Number(e.target.value), certainty: v.certainty ?? 'estimated' })
+                      }
+                    >
+                      <option value="">Inconnu</option>
+                      {[0, 1, 2, 3, 4, 5].map((n) => (
+                        <option key={n} value={n}>
+                          {n === 0 ? '0 (absent)' : n}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label={`Certitude : ${a.label}`}
+                      value={v.certainty ?? 'unknown'}
+                      disabled={v.value === null}
+                      onChange={(e) => setAxis({ certainty: e.target.value as CertaintyLevel })}
+                    >
+                      {Object.entries(CERTAINTY).map(([k, l]) => (
+                        <option key={k} value={k}>
+                          {l}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </details>
+
+        <details className="editor-block editor-fold">
+          <summary>Histoire</summary>
+            {text('story_title', 'Titre', { max: 160 })}
+            {text('story_text', 'Texte', { max: 2000, area: true })}
+            {loadedStory && ((form.story_title ?? null) !== loadedStory.title || (form.story_text ?? null) !== loadedStory.text) ? (
+              <label className="check" data-testid="story-revalidate">
+                <input
+                  type="checkbox"
+                  checked={form.story_revalidated}
+                  onChange={(e) => set('story_revalidated', e.target.checked)}
+                />
+                Histoire modifiée : je l’ai relue et elle peut être montrée aux invités (sinon, elle sera masquée)
+              </label>
+            ) : (
+              <label className="check">
+                <input type="checkbox" checked={form.story_validated} onChange={(e) => set('story_validated', e.target.checked)} />
+                J’ai vérifié cette histoire : elle peut être montrée aux invités
+              </label>
+            )}
+        </details>
+
+        <details className="editor-block editor-fold">
+          <summary>Détails techniques</summary>
           <div className="form-grid">
             {text('producer', 'Producteur', { max: 160 })}
-            {text('distillery', 'Distillerie', { max: 160 })}
             {text('bottler', 'Embouteilleur', { max: 160 })}
             <div className="field">
               <label htmlFor="f-bottler_type">Type d’embouteillage</label>
@@ -351,20 +526,20 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
                 <option value="independent">Indépendant</option>
               </select>
             </div>
-            {text('country_code', 'Code pays (ISO, ex. FR)', { max: 2 })}
+            <div className="field">
+              <label htmlFor="f-country_code">Code pays (ISO, ex. FR)</label>
+              <input id="f-country_code" maxLength={2} value={form.country_code ?? ''} onChange={(e) => setCode(e.target.value || null)} />
+            </div>
+            {num('vintage', 'Millésime', { min: 1800, max: 2100 })}
+            {num('volume_ml', 'Contenance (ml)', { min: 20, max: 6000 })}
             {text('edition', 'Édition', { max: 160 })}
             {text('batch', 'Lot (batch)', { max: 80 })}
             {num('bottled_year', 'Année de mise en bouteille', { min: 1800, max: 2100 })}
             {text('cask', 'Fût', { max: 200 })}
-            {text('character', 'Caractère en quelques mots', { max: 200 })}
           </div>
-          {text('nose', 'Nez', { max: 1000, area: true })}
-          {text('palate', 'Bouche', { max: 1000, area: true })}
-          {text('finish', 'Finale', { max: 1000, area: true })}
-
           {Object.keys(typeFields).length > 0 && (
-            <fieldset className="editor-block">
-              <legend>Caractéristiques propres au type</legend>
+            <div className="editor-sub">
+              <h4>Propres au type</h4>
               <div className="form-grid">
                 {Object.entries(typeFields).map(([key, def]) => {
                   const value = form.type_details[key];
@@ -410,98 +585,13 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
                   );
                 })}
               </div>
-            </fieldset>
+            </div>
           )}
+        </details>
 
-          <fieldset className="editor-block">
-            <legend>Familles aromatiques</legend>
-            <div className="chips">
-              {meta.families.map((f) => (
-                <label key={f.key} className="chip">
-                  <input
-                    type="checkbox"
-                    checked={form.families.includes(f.key)}
-                    onChange={(e) => set('families', e.target.checked ? [...form.families, f.key] : form.families.filter((k) => k !== f.key))}
-                  />
-                  {f.label}
-                </label>
-              ))}
-            </div>
-            <div className="field">
-              <label htmlFor="f-tags">Descripteurs (mots-clés, séparés par des virgules)</label>
-              <input id="f-tags" value={tagText} onChange={(e) => setTagText(e.target.value)} list="tag-suggestions" />
-              <datalist id="tag-suggestions">
-                {meta.tags.map((t) => (
-                  <option key={t.id} value={t.label} />
-                ))}
-              </datalist>
-            </div>
-          </fieldset>
-
-          <fieldset className="editor-block">
-            <legend>Profil (0 = absent, vide = inconnu)</legend>
-            <div className="axes-grid">
-              {meta.axes.map((a) => {
-                const v = form.axes[a.key] ?? { value: null, certainty: null };
-                const setAxis = (patch: Partial<typeof v>) => set('axes', { ...form.axes, [a.key]: { ...v, ...patch } });
-                return (
-                  <div className="axis-row" key={a.key}>
-                    <label htmlFor={`ax-${a.key}`}>{a.label}</label>
-                    <select
-                      id={`ax-${a.key}`}
-                      value={v.value ?? ''}
-                      onChange={(e) =>
-                        setAxis({ value: e.target.value === '' ? null : Number(e.target.value), certainty: v.certainty ?? 'estimated' })
-                      }
-                    >
-                      <option value="">Inconnu</option>
-                      {[0, 1, 2, 3, 4, 5].map((n) => (
-                        <option key={n} value={n}>
-                          {n === 0 ? '0 (absent)' : n}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label={`Certitude : ${a.label}`}
-                      value={v.certainty ?? 'unknown'}
-                      disabled={v.value === null}
-                      onChange={(e) => setAxis({ certainty: e.target.value as CertaintyLevel })}
-                    >
-                      {Object.entries(CERTAINTY).map(([k, l]) => (
-                        <option key={k} value={k}>
-                          {l}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              })}
-            </div>
-          </fieldset>
-
-          <fieldset className="editor-block">
-            <legend>Histoire</legend>
-            {text('story_title', 'Titre', { max: 160 })}
-            {text('story_text', 'Texte', { max: 2000, area: true })}
-            {loadedStory && ((form.story_title ?? null) !== loadedStory.title || (form.story_text ?? null) !== loadedStory.text) ? (
-              <label className="check" data-testid="story-revalidate">
-                <input
-                  type="checkbox"
-                  checked={form.story_revalidated}
-                  onChange={(e) => set('story_revalidated', e.target.checked)}
-                />
-                Histoire modifiée : je l’ai relue et elle peut être montrée aux invités (sinon, elle sera masquée)
-              </label>
-            ) : (
-              <label className="check">
-                <input type="checkbox" checked={form.story_validated} onChange={(e) => set('story_validated', e.target.checked)} />
-                J’ai vérifié cette histoire : elle peut être montrée aux invités
-              </label>
-            )}
-          </fieldset>
-
-          <fieldset className="editor-block">
-            <legend>Sources</legend>
+        <details className="editor-block editor-fold">
+          <summary>Sources et fiabilité</summary>
+          <p className="muted small">La fiabilité de chaque axe du profil se règle à côté de sa valeur ; une valeur inconnue reste inconnue.</p>
             {form.sources.map((s, i) => (
               <div className="source-row" key={s.id ?? `nouvelle-${i}`}>
                 <select aria-label="Type de source" value={s.type} onChange={(e) => setSource(i, { type: e.target.value })}>
@@ -525,7 +615,6 @@ export function BottleEditor({ id, meta, onClose, onSaved }: Props) {
             >
               Ajouter une source
             </button>
-          </fieldset>
         </details>
 
         <div className="editor-actions">

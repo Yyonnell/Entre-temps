@@ -702,3 +702,9 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .technical-compact { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px 14px; }
 .technical-compact dt { font-size: 12px; }
 .technical-compact dd { font-size: 0.95em; }
+
+/* Lot 8a : formulaire Ajouter, photo et identification en tête, sections repliables */
+.editor-photo-preview { display: block; max-height: 220px; max-width: 100%; margin: 0 auto 10px; object-fit: contain; border-radius: var(--radius); }
+.editor-fold > summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.editor-sub { display: grid; gap: 8px; margin-top: 8px; }
+.editor-sub h4 { margin: 8px 0 0; font-size: 0.95em; color: var(--muted); }
