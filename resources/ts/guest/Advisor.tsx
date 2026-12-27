@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { EMPTY_PREFS, LEVEL_LABELS, MAIN_AXES, MAX_RESULTS, recommend, type AdviceKind, type AdvisorPrefs, type AdvisorProfile, type Level } from './advisor';
+import { EMPTY_PREFS, LEVEL_LABELS, MAIN_AXES, MAX_RESULTS, recommend, type Advice, type AdviceKind, type AdvisorPrefs, type AdvisorProfile, type Level } from './advisor';
 import { isGuestChanged, notebookApi, notebookData, notebookError, type Identity } from './notebook';
 import { photoLoaded } from './photo';
 import { buildAssociations, buildSynonyms } from './search';
@@ -35,33 +35,68 @@ type ProfileUse =
 
 const KIND_LABELS: Record<AdviceKind, string> = { tasted: 'Déjà dans ton carnet', close: 'Proche de tes goûts', discovery: 'Découverte' };
 
-function AxisSlider({ id, label, value, onChange }: { id: string; label: string; value: Level | undefined; onChange: (v: Level | undefined) => void }) {
+/**
+ * Envie d'intensité pour un axe (mandat du 27.12) : cinq pastilles et « Peu importe », compactes et tactiles.
+ * Un groupe de boutons radio natifs : clavier (flèches), lecteurs d'écran et état « sans préférence » conservés.
+ */
+function AxisPicker({ id, label, value, onChange }: { id: string; label: string; value: Level | undefined; onChange: (v: Level | undefined) => void }) {
   const text = value ? LEVEL_LABELS[value] : 'Sans préférence';
   return (
-    <div className="advisor-axis">
-      <label htmlFor={id}>
-        {label} <span className="muted">{text}</span>
-      </label>
-      <input
-        id={id}
-        type="range"
-        min={0}
-        max={5}
-        step={1}
-        value={value ?? 0}
-        aria-valuetext={text}
-        onChange={(e) => {
-          const n = Number(e.target.value);
-          onChange(n === 0 ? undefined : (n as Level));
-        }}
-      />
+    <div className="axis-pick" role="radiogroup" aria-labelledby={`${id}-nom`} data-axis={id}>
+      <span className="axis-pick-label" id={`${id}-nom`}>
+        <span className="axis-pick-name">{label}</span> <span className="muted axis-pick-level">{text}</span>
+      </span>
+      <div className="axis-pick-options">
+        <label className="axis-pick-none" title="Peu importe">
+          <input type="radio" name={id} checked={value === undefined} onChange={() => onChange(undefined)} />
+          <span aria-hidden="true">–</span>
+          <span className="sr-only">Peu importe</span>
+        </label>
+        {LEVELS.map((n) => (
+          <label key={n} className={`axis-pip${value !== undefined && n <= value ? ' on' : ''}`} title={LEVEL_LABELS[n]}>
+            <input type="radio" name={id} checked={value === n} onChange={() => onChange(n)} />
+            <span className="sr-only">{LEVEL_LABELS[n]}</span>
+          </label>
+        ))}
+      </div>
     </div>
+  );
+}
+
+const LEVELS: Level[] = [1, 2, 3, 4, 5];
+
+function AdviceList({ list, ids, onOpen }: { list: Advice[]; ids: string[]; onOpen: (id: string, ids: string[]) => void }) {
+  return (
+    <ol className="advisor-list">
+      {list.map((r) => (
+        <li key={r.bottle.id} className="advisor-item">
+          <button type="button" className="advisor-open" onClick={() => onOpen(r.bottle.id, ids)}>
+            <span className={`bottle-photo${r.bottle.photo.thumb ? ' loading-photo' : ''}${r.bottle.photo.transparent ? ' cutout' : ''}`}>
+              {r.bottle.photo.thumb ? <img src={r.bottle.photo.thumb} alt="" loading="lazy" decoding="async" onLoad={photoLoaded} onError={photoLoaded} /> : <span aria-hidden="true">◈</span>}
+            </span>
+            <span className="advisor-name">
+              <strong>{r.bottle.name}</strong>
+              <span className="muted">{[r.bottle.category, r.bottle.country].filter(Boolean).join(' · ')}</span>
+            </span>
+          </button>
+          {r.kind && (
+            <p className={`advisor-kind advisor-kind-${r.kind}`} data-testid="advisor-kind">
+              {KIND_LABELS[r.kind]}
+            </p>
+          )}
+          {r.bottle.character && <p className="advisor-character">{r.bottle.character}</p>}
+          {r.matches.length > 0 && <p className="advisor-why">Pourquoi : {r.matches.join(', ')}.</p>}
+          {r.compromises.length > 0 && <p className="advisor-tradeoff">Compromis : {r.compromises.join(' ; ')}.</p>}
+          {r.unknown.length > 0 && <p className="advisor-unknown muted">À savoir : {r.unknown.join(' ; ')}.</p>}
+          {r.versus && <p className="advisor-versus muted">{r.versus}</p>}
+        </li>
+      ))}
+    </ol>
   );
 }
 
 /** « Me conseiller » : classement local instantané, actualisé à chaque changement (CDC §3.3). */
 export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
-  const [refine, setRefine] = useState(false);
   const [use, setUse] = useState<ProfileUse>({ status: 'off' });
   // Profil appliqué seulement s'il appartient à l'invité connecté maintenant et que rien n'a changé depuis
   // sa lecture (sortie puis retour, autre onglet, désactivation ou correction) : sinon conseils sans profil.
@@ -167,9 +202,8 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
     else axes[key] = v;
     onChange({ ...prefs, axes });
   };
-  const main = catalog.axes.filter((a) => MAIN_AXES.includes(a.key));
-  const others = catalog.axes.filter((a) => !MAIN_AXES.includes(a.key));
-  const othersSet = others.filter((a) => prefs.axes[a.key] !== undefined).length;
+  // Tous les axes visibles d'office (mandat du 27.12), les principaux en tête.
+  const ordered = [...catalog.axes.filter((a) => MAIN_AXES.includes(a.key)), ...catalog.axes.filter((a) => !MAIN_AXES.includes(a.key))];
   const ids = result.results.map((r) => r.bottle.id);
   const touched = prefs.text !== '' || prefs.category !== null || Object.keys(prefs.axes).length > 0;
 
@@ -221,19 +255,14 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
               ))}
             </select>
           </label>
-          {/* Un seul ensemble aromatique (mandat du 26.12) : les principaux, puis les autres sur demande, chaque axe une seule fois. */}
+          {/* Un seul ensemble aromatique, tous les axes visibles d'office (mandat du 27.12). */}
           <fieldset className="advisor-aromas">
             <legend>Préférences aromatiques</legend>
-            {main.map((a) => (
-              <AxisSlider key={a.key} id={`axe-${a.key}`} label={a.label} value={prefs.axes[a.key]} onChange={(v) => setAxis(a.key, v)} />
-            ))}
-            {others.length > 0 && (
-              <button type="button" className="btn advisor-refine" aria-expanded={refine} onClick={() => setRefine((v) => !v)}>
-                {refine ? 'Moins d’arômes' : 'Plus d’arômes'}
-                {othersSet ? ` (${othersSet})` : ''}
-              </button>
-            )}
-            {refine && others.map((a) => <AxisSlider key={a.key} id={`axe-${a.key}`} label={a.label} value={prefs.axes[a.key]} onChange={(v) => setAxis(a.key, v)} />)}
+            <div className="axis-grid">
+              {ordered.map((a) => (
+                <AxisPicker key={a.key} id={`axe-${a.key}`} label={a.label} value={prefs.axes[a.key]} onChange={(v) => setAxis(a.key, v)} />
+              ))}
+            </div>
           </fieldset>
           {touched && (
             <button type="button" className="btn" onClick={() => onChange(EMPTY_PREFS)}>
@@ -321,36 +350,24 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook }: Props) {
           {result.results.length === 0 ? (
             <div className="notice advisor-empty" role="status">
               <p>Aucune bouteille de la carte ne correspond vraiment à ces préférences.</p>
-              <p className="muted">Essaie d’assouplir un curseur, de retirer une exclusion ou de choisir « Tous » les types.</p>
+              <p className="muted">
+                {result.nearby.length > 0
+                  ? 'Voici les plus proches, juste en dessous.'
+                  : 'Essaie d’assouplir une préférence, de retirer une exclusion ou de choisir « Tous » les types.'}
+              </p>
             </div>
           ) : (
-            <ol className="advisor-list">
-              {result.results.map((r) => (
-                <li key={r.bottle.id} className="advisor-item">
-                  <button type="button" className="advisor-open" onClick={() => onOpen(r.bottle.id, ids)}>
-                    <span className={`bottle-photo${r.bottle.photo.thumb ? ' loading-photo' : ''}${r.bottle.photo.transparent ? ' cutout' : ''}`}>
-                      {r.bottle.photo.thumb ? <img src={r.bottle.photo.thumb} alt="" loading="lazy" decoding="async" onLoad={photoLoaded} onError={photoLoaded} /> : <span aria-hidden="true">◈</span>}
-                    </span>
-                    <span className="advisor-name">
-                      <strong>{r.bottle.name}</strong>
-                      <span className="muted">{[r.bottle.category, r.bottle.country].filter(Boolean).join(' · ')}</span>
-                    </span>
-                  </button>
-                  {r.kind && (
-                    <p className={`advisor-kind advisor-kind-${r.kind}`} data-testid="advisor-kind">
-                      {KIND_LABELS[r.kind]}
-                    </p>
-                  )}
-                  {r.bottle.character && <p className="advisor-character">{r.bottle.character}</p>}
-                  {r.matches.length > 0 && <p className="advisor-why">Pourquoi : {r.matches.join(', ')}.</p>}
-                  {r.compromises.length > 0 && <p className="advisor-tradeoff">Compromis : {r.compromises.join(' ; ')}.</p>}
-                  {r.unknown.length > 0 && <p className="advisor-unknown muted">À savoir : {r.unknown.join(' ; ')}.</p>}
-                  {r.versus && <p className="advisor-versus muted">{r.versus}</p>}
-                </li>
-              ))}
-            </ol>
+            <AdviceList list={result.results} ids={ids} onOpen={onOpen} />
           )}
-          <p className="muted advisor-hint">Des idées, sans obligation : déguste à ton rythme.</p>
+          {result.nearby.length > 0 && (
+            <section className="advisor-nearby" aria-labelledby="conseil-proches" data-testid="conseil-proches">
+              <h2 id="conseil-proches" className="advisor-nearby-title">
+                Proches aussi de ton envie
+              </h2>
+              <p className="muted">À un niveau près sur tes préférences d’arômes.</p>
+              <AdviceList list={result.nearby} ids={result.nearby.map((r) => r.bottle.id)} onOpen={onOpen} />
+            </section>
+          )}
         </section>
       </div>
     </div>

@@ -27,7 +27,7 @@ export interface AdvisorPrefs {
 
 export const EMPTY_PREFS: AdvisorPrefs = { text: '', category: null, axes: {} };
 
-/** Axes montrés d'emblée (CDC) ; les autres sont dans « Plus d’arômes », au sein du même ensemble. */
+/** Axes présentés en tête (CDC) ; depuis le mandat du 27.12, tous les axes sont visibles d'office. */
 export const MAIN_AXES = ['fruite', 'douceur', 'intensite'];
 
 export const LEVEL_LABELS: Record<Level, string> = { 1: 'Très faible ou absent', 2: 'Faible', 3: 'Moyen', 4: 'Marqué', 5: 'Très marqué' };
@@ -44,6 +44,15 @@ const ASSOCIATION_CREDIT = 0.6;
 export const MIN_SCORE = 0.55;
 
 export const MAX_RESULTS = 5;
+
+/**
+ * Tolérance élargie (mandat du 27.12) : une référence à un niveau près de chaque préférence d'axe
+ * (fruité 3 pour une envie à 2) est proposée en complément, derrière les meilleures correspondances.
+ * Une donnée inconnue n'en fait jamais partie, et le texte libre doit correspondre.
+ */
+export const NEARBY_MAX = 3;
+/** Écart maximal avec la cible pour un voisin : un niveau de l'échelle des envies. */
+const NEIGHBOUR_GAP = 1.75;
 
 /**
  * Profil gustatif de l'invité (lot 3d), utilisé seulement s'il le demande : niveaux retenus par axe et
@@ -85,6 +94,8 @@ export interface AdviceResult {
   unusableExclusions: string[];
   /** Aucune préférence exprimée : sélection d'ouverture. */
   neutral: boolean;
+  /** Références voisines (un niveau d'écart), en complément des meilleures correspondances. */
+  nearby: Advice[];
 }
 
 function axisLabel(axes: RefItem[], key: string): string {
@@ -109,6 +120,8 @@ interface Scored {
   unknown: string[];
   /** Proximité moyenne avec les axes du profil connus de la fiche (null : rien à comparer). */
   near?: number | null;
+  /** Toutes les envies explicites sont connues de la fiche et à un niveau près au plus. */
+  neighbour: boolean;
 }
 
 export function recommend(
@@ -149,7 +162,7 @@ export function recommend(
   const scored: Scored[] = [];
   for (const entry of index) {
     const b = entry.bottle;
-    const s: Scored = { entry, total: 0, weight: 0, matches: [], compromises: [], unknown: [] };
+    const s: Scored = { entry, total: 0, weight: 0, matches: [], compromises: [], unknown: [], neighbour: true };
 
     // Exclusions explicites : la notion présente (même faiblement) écarte la référence.
     let out = false;
@@ -187,13 +200,19 @@ export function recommend(
       if (v === undefined || v === null) {
         s.total += UNKNOWN_CREDIT;
         s.unknown.push(`${label} : profil inconnu`);
+        s.neighbour = false;
         continue;
       }
       const d = v - TARGET[level];
       s.total += Math.max(0, 1 - Math.abs(d) / 3);
       const estimated = b.axes[key]?.certainty === 'estimated' ? ' (estimé)' : '';
       if (Math.abs(d) <= 1) s.matches.push(`${label} ${describe(v)}${estimated}`);
-      else s.compromises.push(`${label} ${d > 0 ? 'plus marqué' : 'moins marqué'} que souhaité : ${describe(v)}${estimated}`);
+      else if (Math.abs(d) <= NEIGHBOUR_GAP)
+        s.compromises.push(`${label} un peu ${d > 0 ? 'plus' : 'moins'} marqué que souhaité : ${describe(v)}${estimated}`);
+      else {
+        s.compromises.push(`${label} ${d > 0 ? 'plus marqué' : 'moins marqué'} que souhaité : ${describe(v)}${estimated}`);
+        s.neighbour = false;
+      }
     }
 
     let near = 0;
@@ -230,7 +249,9 @@ export function recommend(
         } else if (p === 'unknown') {
           s.total += UNKNOWN_CREDIT;
           s.unknown.push(`« ${term} » : non documenté`);
+          s.neighbour = false;
         } else {
+          s.neighbour = false;
           s.compromises.push(`peu ou pas « ${term} »`);
         }
       } else if (termMatches(entry, term, synonyms, false)) {
@@ -240,6 +261,7 @@ export function recommend(
         s.total += ASSOCIATION_CREDIT;
         s.matches.push(`proche de « ${term} » (${associated(entry, term)})`);
       } else {
+        s.neighbour = false;
         s.compromises.push(`ne correspond pas à « ${term} »`);
       }
     }
@@ -247,29 +269,41 @@ export function recommend(
   }
 
   const score = (s: Scored) => (s.weight === 0 ? 1 : s.total / s.weight);
+  const order = (a: Scored, b: Scored) =>
+    score(b) - score(a) || b.matches.length - a.matches.length || a.entry.bottle.name.localeCompare(b.entry.bottle.name, 'fr');
   const ranked = neutral
     ? scored.slice(0, MAX_RESULTS)
     : scored
         .filter((s) => score(s) >= MIN_SCORE && (s.weight === 0 || s.matches.length > 0 || s.unknown.length > 0))
-        .sort((a, b) => score(b) - score(a) || b.matches.length - a.matches.length || a.entry.bottle.name.localeCompare(b.entry.bottle.name, 'fr'))
+        .sort(order)
         .slice(0, MAX_RESULTS);
+  // Voisins : seulement pour des envies d'axe explicites, jamais une inconnue prise pour une correspondance.
+  const shown = new Set(ranked);
+  const neighbours =
+    neutral || axisPrefs.length === 0
+      ? []
+      : scored
+          .filter((s) => !shown.has(s) && s.neighbour && s.unknown.length === 0)
+          .sort(order)
+          .slice(0, NEARBY_MAX);
 
   const kind = (s: Scored): AdviceKind | undefined => {
     if (!profile) return undefined;
     if (profile.tasted.has(s.entry.bottle.id)) return 'tasted';
     return s.near != null && s.near >= CLOSE_MIN ? 'close' : 'discovery';
   };
-  const results = ranked.map((s, i) => ({
-    kind: kind(s),
-    bottle: s.entry.bottle,
-    score: Math.round(score(s) * 100) / 100,
-    matches: s.matches,
-    compromises: s.compromises,
-    unknown: s.unknown,
-    versus: !neutral && ranked[i + 1] ? difference(s.entry.bottle, ranked[i + 1].entry.bottle, axes) : null,
-  }));
+  const advice = (list: Scored[]) =>
+    list.map((s, i) => ({
+      kind: kind(s),
+      bottle: s.entry.bottle,
+      score: Math.round(score(s) * 100) / 100,
+      matches: s.matches,
+      compromises: s.compromises,
+      unknown: s.unknown,
+      versus: !neutral && list[i + 1] ? difference(s.entry.bottle, list[i + 1].entry.bottle, axes) : null,
+    }));
 
-  return { results, considered: pool.length, excluded, ignoredWords, unusableExclusions, neutral };
+  return { results: advice(ranked), considered: pool.length, excluded, ignoredWords, unusableExclusions, neutral, nearby: advice(neighbours) };
 }
 
 /** « Par rapport à X : plus boisé, moins fruité » (axes connus des deux, écart net seulement). */

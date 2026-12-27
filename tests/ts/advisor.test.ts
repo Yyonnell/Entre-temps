@@ -84,7 +84,7 @@ describe('Me conseiller : classement local', () => {
   it('compromis et différence avec l’alternative', () => {
     const r = recommend(CARD, { ...EMPTY_PREFS, axes: { fruite: 5, douceur: 3 } }, AXES);
     const first = r.results.find((a) => a.bottle.name === 'Fruité doux');
-    expect(first?.compromises.join(' ')).toContain('Douceur perçue plus marqué');
+    expect(first?.compromises.join(' ')).toContain('Douceur perçue un peu plus marqué');
     expect(difference(CARD[0], CARD[1], AXES)).toBe('Par rapport à Tourbé fort : plus de fruité, moins de fumé.');
   });
 
@@ -219,5 +219,35 @@ describe('Mots-clés : synonymes et associations (lot 6d, revue ChatGPT de la PR
     const entries = card.map((b) => indexBottle(b));
     expect(search(entries, 'patissier', synonyms).map((b) => b.name)).toEqual([]);
     expect(search(entries, 'vanillé', synonyms).map((b) => b.name)).toEqual(['Ambre vanillé']);
+  });
+});
+
+describe('Me conseiller : tolérance élargie (mandat du 27.12)', () => {
+  const card = [
+    bottle({ name: 'Pile', axes: { fruite: sourced(1.5), douceur: sourced(3) } }),
+    bottle({ name: 'Voisin', axes: { fruite: sourced(3), douceur: sourced(3) } }),
+    bottle({ name: 'Loin', axes: { fruite: sourced(5) } }),
+    bottle({ name: 'Inconnu' }),
+  ];
+  const nearby = (r: ReturnType<typeof recommend>) => r.nearby.map((a) => a.bottle.name);
+
+  it('axe isolé : la correspondance d’abord, le voisin (fruité 3 pour 2) en complément, ni l’inconnu ni le lointain', () => {
+    const r = recommend(card, { ...EMPTY_PREFS, axes: { fruite: 2 } }, AXES);
+    expect(names(r)).toEqual(['Pile']);
+    expect(nearby(r)).toEqual(['Voisin']);
+    expect(r.nearby[0].compromises.join(' ')).toContain('un peu plus marqué');
+  });
+
+  it('plusieurs axes : un voisin doit rester à un niveau près sur chaque axe et connu de la fiche', () => {
+    const r = recommend(card, { ...EMPTY_PREFS, axes: { fruite: 2, douceur: 3 } }, AXES);
+    expect(names(r)).toContain('Pile');
+    expect([...names(r), ...nearby(r)]).not.toContain('Loin');
+    expect(nearby(r)).not.toContain('Inconnu');
+    expect(new Set([...names(r), ...nearby(r)]).size).toBe(names(r).length + nearby(r).length);
+  });
+
+  it('sans envie d’axe ou avec un mot qui ne correspond pas : aucun voisin', () => {
+    expect(recommend(card, EMPTY_PREFS, AXES).nearby).toEqual([]);
+    expect(recommend(card, { ...EMPTY_PREFS, text: 'tourbé', axes: { fruite: 2 } }, AXES).nearby).toEqual([]);
   });
 });
