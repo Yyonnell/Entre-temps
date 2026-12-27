@@ -18,7 +18,10 @@ final class ClassificationSuggester
     public const SOURCE = 'Moteur simulé (aucune IA, propositions déterministes)';
 
     /** Notions de démonstration, pour éprouver réutilisation, association et création. */
-    private const VOCABULARY = ['tourbé', 'fumé', 'gourmand', 'sucré', 'vanillé', 'épicé', 'agrumes', 'single malt', 'agricole'];
+    private const VOCABULARY = ['tourbé', 'fumé', 'gourmand', 'sucré', 'vanillé', 'épicé', 'agrumes'];
+
+    /** Classifications de démonstration (sous-catégories), jamais proposées comme mots-clés. */
+    private const CLASSIFICATIONS = ['single malt', 'agricole'];
 
     /** @return array{source: string, types: list<array<string, mixed>>, subcategories: list<array<string, mixed>>, tags: list<array<string, mixed>>} */
     public static function suggest(Bottle $bottle): array
@@ -30,15 +33,20 @@ final class ClassificationSuggester
         // Type de spiritueux : proposé seulement s'il diffère de celui de la fiche et qu'un seul est reconnu.
         $types = [];
         $roots = Category::query()->whereNull('parent_id')->orderBy('sort_order')->pluck('name');
-        $found = $roots->filter(fn ($name) => $has($name) && ReferenceMatcher::normalize($name) !== ReferenceMatcher::normalize((string) $type?->name))->values();
-        if ($found->count() === 1) {
-            $types[] = ReferenceMatcher::type($found[0]) + ['reason' => "« {$found[0]} » figure dans la fiche"];
+        // Tous les types reconnus comptent, celui de la fiche compris : deux types dans le texte = rien d'unique.
+        $recognized = $roots->filter(fn ($name) => $has($name))->values();
+        $other = $recognized->filter(fn ($name) => ReferenceMatcher::normalize($name) !== ReferenceMatcher::normalize((string) $type?->name))->values();
+        if ($recognized->count() === 1 && $other->count() === 1) {
+            $types[] = ReferenceMatcher::type($other[0]) + ['reason' => "« {$other[0]} » figure dans la fiche"];
+        } elseif ($recognized->count() > 1 && $other->isNotEmpty()) {
+            $types[] = ['status' => 'uncertain', 'label' => $other->implode(', '), 'match' => null,
+                'candidates' => $recognized->map(fn ($n) => ['name' => $n])->all(), 'reason' => 'Plusieurs types de spiritueux cités : aucun n’est proposé'];
         }
         $rootNorms = $roots->map(fn ($n) => ReferenceMatcher::normalize($n))->all();
 
         $subs = [];
         if ($type) {
-            foreach (Category::query()->whereNotNull('parent_id')->orderBy('sort_order')->pluck('name')->merge(['single malt', 'agricole']) as $name) {
+            foreach (Category::query()->whereNotNull('parent_id')->orderBy('sort_order')->pluck('name')->merge(self::CLASSIFICATIONS) as $name) {
                 if (in_array(ReferenceMatcher::normalize($name), $rootNorms, true)) {
                     continue;
                 }
