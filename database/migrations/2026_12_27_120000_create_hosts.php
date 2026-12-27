@@ -29,12 +29,13 @@ return new class extends Migration
         });
 
         Schema::table('owner_ratings', function (Blueprint $table) {
-            $table->foreignId('host_id')->nullable()->after('bottle_id')->constrained('hosts')->nullOnDelete();
+            // Jamais nullOnDelete : la disparition d'un hôte ne doit pas transformer ses évaluations en historique principal.
+            $table->foreignId('host_id')->nullable()->after('bottle_id')->constrained('hosts')->restrictOnDelete();
         });
 
         Schema::create('host_bottle_notes', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('host_id')->constrained('hosts')->cascadeOnDelete();
+            $table->foreignId('host_id')->constrained('hosts')->restrictOnDelete();
             $table->foreignId('bottle_id')->constrained()->cascadeOnDelete();
             $table->boolean('favorite')->default(false);
             $table->string('repurchase_intent', 8)->nullable();

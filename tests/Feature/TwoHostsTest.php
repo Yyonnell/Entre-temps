@@ -7,11 +7,13 @@ use App\Backup\TableDump;
 use App\Models\Bottle;
 use App\Models\Host;
 use App\Models\HostBottleNote;
+use App\Models\Media;
 use App\Models\OwnerBottleNote;
 use App\Models\OwnerRating;
 use App\Models\Setting;
 use App\Models\User;
 use Database\Seeders\DemoSeeder;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -37,6 +39,8 @@ class TwoHostsTest extends TestCase
     {
         parent::setUp();
         Http::preventStrayRequests();
+        // Activation simulée pour les essais ; désactivé par défaut (voir les tests de verrouillage).
+        config(['entretemps.hosts.second_enabled' => true]);
         $this->seed(DemoSeeder::class);
         $this->owner = $this->makeAdmin();
         $this->second = User::query()->create(['name' => 'Hôte', 'email' => 'second@test.invalid', 'password' => self::ADMIN_PASSWORD]);
@@ -167,7 +171,7 @@ class TwoHostsTest extends TestCase
         $this->assertStringNotContainsString('@test.invalid', $list->getContent());
         $this->assertSame([true, false], array_column($list->json('hosts'), 'isOwner'));
         $this->assertSame([false, true], array_column($list->json('hosts'), 'me'));
-        $this->assertFalse($list->json('secondEnabled'));
+        $this->assertTrue($list->json('secondEnabled'));
 
         // Chacun ne renomme que lui-même.
         $this->actingAs($this->second)->putJson('/gestion/api/hotes/moi', ['display_name' => 'Hôte B renommé', 'is_owner' => true])->assertOk();
@@ -178,6 +182,8 @@ class TwoHostsTest extends TestCase
 
     public function test_second_host_command_is_closed_by_default_and_bounded_when_opened(): void
     {
+        config(['entretemps.hosts.second_enabled' => false]);
+        $this->actingAs($this->owner)->getJson('/gestion/api/hotes')->assertOk(); // hôte principal rattaché
         $this->artisan('admin:add-host', ['email' => 'nouveau@test.invalid'])->assertFailed();
         $this->assertFalse(User::query()->where('email', 'nouveau@test.invalid')->exists());
 
@@ -207,5 +213,52 @@ class TwoHostsTest extends TestCase
         $rows = (new TableDump(DB::connection(), storage_path('app/private')))->rows('hosts');
         $this->assertCount(2, $rows);
         $this->assertSame([null, null], array_column($rows, 'user_id'));
+    }
+
+    public function test_an_unlinked_or_disabled_account_is_refused_before_any_read_write_or_private_media(): void
+    {
+        $third = User::query()->create(['name' => 'X', 'email' => 'third@test.invalid', 'password' => self::ADMIN_PASSWORD]);
+        $third->forceFill(['two_factor_secret' => encrypt('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'), 'two_factor_confirmed_at' => now()])->save();
+        $b = $this->bottle();
+        $before = DB::table('acquisitions')->count();
+        $media = Media::query()->firstOrFail();
+
+        foreach ([$third, $this->second] as $i => $user) {
+            if ($i === 1) {
+                config(['entretemps.hosts.second_enabled' => false]); // second hôte verrouillé tant qu'il n'est pas activé
+            }
+            $this->actingAs($user)->getJson('/gestion/api/collection/bottles')->assertForbidden();
+            $this->actingAs($user)->getJson('/gestion/api/statistiques')->assertForbidden();
+            $this->actingAs($user)->postJson("/gestion/api/collection/bottles/{$b->uuid}/acquisitions", ['price_chf' => 10, 'acquired_on' => '2026-12-01'])->assertForbidden();
+            $this->actingAs($user)->get('/gestion/collection')->assertForbidden();
+            $this->actingAs($user)->get("/media/{$media->uuid}")->assertNotFound();
+        }
+        $this->assertSame($before, DB::table('acquisitions')->count(), 'aucune écriture commune avant le refus');
+        // L'hôte principal garde son accès, y compris aux médias privés.
+        $this->actingAs($this->owner)->getJson('/gestion/api/collection/bottles')->assertOk();
+        $this->actingAs($this->owner)->get("/media/{$media->uuid}")->assertOk();
+    }
+
+    public function test_add_host_never_links_the_principal_account_and_a_host_is_never_deleted_into_the_history(): void
+    {
+        // Après une restauration : liens neutralisés, hôte principal pas encore rattaché.
+        Host::query()->update(['user_id' => null]);
+        $this->artisan('admin:add-host', ['email' => $this->owner->email])->assertFailed();
+        $this->artisan('admin:add-host', ['email' => $this->second->email])->assertFailed();
+        $this->assertNull($this->secondHost->fresh()->user_id);
+
+        // Première connexion du compte principal : il reprend l'hôte principal ; le second se relie ensuite.
+        $this->actingAs($this->owner)->getJson('/gestion/api/hotes')->assertOk();
+        $this->artisan('admin:add-host', ['email' => $this->owner->email])->assertFailed();
+        $this->artisan('admin:add-host', ['email' => $this->second->email])->expectsConfirmation("Relier le compte existant {$this->second->email} au second hôte ?", 'yes')->assertSuccessful();
+        $this->assertSame($this->second->id, $this->secondHost->fresh()->user_id);
+
+        OwnerRating::query()->create(['bottle_id' => $this->bottle()->id, 'host_id' => $this->secondHost->id, 'rated_on' => '2026-12-01', 'score_100' => 55]);
+        try {
+            $this->secondHost->delete();
+            $this->fail('un hôte ayant des évaluations ne peut pas être supprimé');
+        } catch (QueryException) {
+            $this->assertSame(0, OwnerRating::query()->whereNull('host_id')->where('score_100', 55)->count());
+        }
     }
 }

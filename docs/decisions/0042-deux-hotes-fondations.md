@@ -10,7 +10,9 @@ Date : 27.12.2026. Statut : proposé (revue ChatGPT), principe accepté par Lion
 - Profil, conseils d'achat et statistiques « Mes goûts » sont calculés pour l'hôte connecté. Pas de moyenne commune.
 - La carte n'affiche, en 8b-1, que les évaluations de l'hôte principal selon les réglages existants ; « L'avis des hôtes » et la visibilité par hôte viennent en 8b-2.
 - Second compte : commande `admin:add-host`, refusée tant que `HOSTS_SECOND_ENABLED` est faux (défaut). Aucun compte réel créé. Les commandes d'administration exigent `--email` dès qu'il existe plusieurs comptes.
-- Sauvegarde : `hosts` et `host_bottle_notes` exportés ; les liens vers les comptes sont neutralisés. Après restauration, l'hôte principal se rattache au compte le plus ancien ; le second se rattache par `admin:add-host`.
+- Contrôle transversal (revue ChatGPT) : `RequireConfirmedTwoFactor` refuse toute requête de gestion (pages, API, confirmations) d'un compte qui n'est pas celui d'un hôte actif, avant toute lecture ou écriture ; les médias privés appliquent la même règle (sinon, règles de la carte). Le second hôte reste refusé tant que `HOSTS_SECOND_ENABLED` est faux.
+- Sauvegarde : `hosts` et `host_bottle_notes` exportés ; les liens vers les comptes sont neutralisés à l'export et à l'import (une archive qui en porterait est refusée au contrôle final). Après restauration, l'hôte principal se rattache au compte le plus ancien à sa première connexion ; `admin:add-host` refuse toute liaison tant que l'hôte principal n'est pas rattaché, puis relie le second.
+- `owner_ratings.host_id` et `host_bottle_notes.host_id` : suppression d'un hôte refusée (`restrict`), jamais de bascule de ses évaluations vers l'historique principal.
 
 ## Points à arbitrer
 
