@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Gestion;
 
 use App\Advice\PurchaseAnalysis;
 use App\Advice\PurchaseSuggestion;
+use App\Advice\SommelierReading;
 use App\Advice\TasteProfile;
 use App\Hosts\CurrentHost;
 use App\Http\Controllers\Controller;
@@ -48,7 +49,7 @@ class AdviceController extends Controller
     {
         $data = $request->validate([
             'scope' => ['required', 'string', 'max:120', 'regex:/^[a-z0-9-]+(\/[a-z0-9-]+)?$/'],
-            'conclusion' => ['required', 'string', 'max:120', 'regex:/^(axe|famille|signal):[a-z0-9_-]+$/'],
+            'conclusion' => ['required', 'string', 'max:120', 'regex:/^(axe|famille|signal):[a-z0-9_-]+(:(liked|disliked))?$/'],
             'statement' => ['required', 'string', 'max:300'],
             'verdict' => ['nullable', Rule::in(['right', 'wrong'])],
             'comment' => ['nullable', 'string', 'max:500'],
@@ -71,6 +72,32 @@ class AdviceController extends Controller
     }
 
     /** « Demander une suggestion » : pistes locales tirées du profil, sans IA (PurchaseSuggestion). */
+    /**
+     * Lot 9C (décision 0050) : lecture prudente du profil de l'hôte connecté, avec le contexte minimisé que
+     * le moteur recevrait. Moteur simulé : rien n'est envoyé, rien n'est écrit.
+     */
+    public function reading(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'categorie' => ['nullable', 'string', 'max:80'],
+            'sous_categorie' => ['nullable', 'string', 'max:80'],
+        ]);
+        $category = null;
+        $sub = null;
+        if (! empty($data['categorie'])) {
+            $category = Category::query()->whereNull('parent_id')->where('slug', $data['categorie'])->first();
+            abort_if(! $category, 404);
+        }
+        if (! empty($data['sous_categorie'])) {
+            abort_if(! $category, 422, 'Sous-catégorie sans catégorie.');
+            $sub = Category::query()->where('parent_id', $category->id)->where('slug', $data['sous_categorie'])->first();
+            abort_if(! $sub, 404);
+        }
+        $context = SommelierReading::context($category, $sub);
+
+        return response()->json(['context' => $context, 'reading' => SommelierReading::read($context)]);
+    }
+
     public function suggest(Request $request): JsonResponse
     {
         $data = $request->validate([

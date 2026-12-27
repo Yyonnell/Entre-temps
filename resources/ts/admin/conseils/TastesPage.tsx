@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
 import { type CategoryProfile, type Profile, ProfileView, keyOf } from './ProfileView';
+import { SommelierReadingPanel } from './SommelierReadingPanel';
 
 interface Feedback {
   scope: string;
@@ -22,18 +23,21 @@ interface Conclusion {
   statement: string;
 }
 
-/** Conclusions lisibles du profil : seules les tendances établies, jamais une bouteille isolée. */
+/**
+ * Conclusions lisibles du profil : seules les tendances établies, jamais une bouteille isolée. La clé porte le sens
+ * (apprécié / moins apprécié) : un retour ne s'applique qu'à la conclusion réellement jugée, pas à son inverse.
+ */
 export function conclusionsOf(p: Profile): Conclusion[] {
   const out: Conclusion[] = [];
   for (const a of p.axes) {
-    if (a.trend === 'plutôt marqué') out.push({ key: `axe:${a.key}`, side: 'liked', statement: `${a.label} présent` });
-    if (a.trend === 'plutôt discret') out.push({ key: `axe:${a.key}`, side: 'disliked', statement: `${a.label} marqué` });
+    if (a.trend === 'plutôt marqué') out.push({ key: `axe:${a.key}:liked`, side: 'liked', statement: `${a.label} présent` });
+    if (a.trend === 'plutôt discret') out.push({ key: `axe:${a.key}:disliked`, side: 'disliked', statement: `${a.label} marqué` });
   }
   for (const f of p.families) {
-    if (f.tendency === 'appréciée') out.push({ key: `famille:${f.key}`, side: 'liked', statement: `Famille ${f.label.toLowerCase()}` });
-    if (f.tendency === 'moins appréciée') out.push({ key: `famille:${f.key}`, side: 'disliked', statement: `Famille ${f.label.toLowerCase()}` });
+    if (f.tendency === 'appréciée') out.push({ key: `famille:${f.key}:liked`, side: 'liked', statement: `Famille ${f.label.toLowerCase()}` });
+    if (f.tendency === 'moins appréciée') out.push({ key: `famille:${f.key}:disliked`, side: 'disliked', statement: `Famille ${f.label.toLowerCase()}` });
   }
-  for (const s of p.signals ?? []) if (s.trend) out.push({ key: `signal:${s.key}`, side: s.side, statement: s.label });
+  for (const s of p.signals ?? []) if (s.trend) out.push({ key: `signal:${s.key}:${s.side}`, side: s.side, statement: s.label });
   return out;
 }
 
@@ -144,6 +148,7 @@ export function TastesPage() {
             </p>
           </>
         )}
+        <SommelierReadingPanel key={keyOf(p)} category={p.scope.category ?? null} subcategory={p.scope.subcategory ?? null} />
         {error && <p role="alert">{error}</p>}
       </div>
     );
