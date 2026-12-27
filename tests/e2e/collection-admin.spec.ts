@@ -45,10 +45,10 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await editor.getByLabel('Nom *').fill(NAME);
     await editor.getByLabel('Marque').fill('Anse fictive');
     await editor.getByLabel('Degré (% vol.)').fill('41.5');
-    await editor.getByText('Informations avancées').click();
+    await editor.getByText('Signature et profil aromatique').click();
     await editor.locator('#ax-fruite').selectOption('3');
     await editor.locator('#ax-fume').selectOption('0');
-    await editor.getByLabel(/Publier sur la carte/).check();
+    await editor.getByLabel(/Visible sur la carte/).check();
     await shot(page, 'admin-saisie');
     await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await expect(page.getByRole('status')).toContainText(`« ${NAME} » est enregistrée`);
@@ -148,7 +148,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
     await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
     await editor.getByLabel('Catégorie *').selectOption('gin');
     await editor.getByLabel('Nom *').fill(name);
-    await editor.getByLabel(/Publier sur la carte/).check();
+    await editor.getByLabel(/Visible sur la carte/).check();
     await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await expect(editor).toContainText('sans publication');
     expect((await guestCatalog(browser, baseURL!)).map((b) => b.name)).not.toContain(name);
@@ -178,7 +178,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
       await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
       await editor.getByLabel('Catégorie *').selectOption('gin');
       await editor.getByLabel('Nom *').fill(name);
-      await editor.getByLabel(/Publier sur la carte/).check();
+      await editor.getByLabel(/Visible sur la carte/).check();
       await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
       return editor;
     };
@@ -213,7 +213,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
     await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
     await editor.getByLabel('Catégorie *').selectOption('gin');
     await editor.getByLabel('Nom *').fill(name);
-    await editor.getByLabel(/Publier sur la carte/).check();
+    await editor.getByLabel(/Visible sur la carte/).check();
     await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
     const before = (await guestCatalog(browser, baseURL!)).find((b) => b.name === name);
@@ -265,7 +265,8 @@ test.describe('Collection de Lionel sur téléphone (1b-B)', () => {
     await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
     const row = rows.filter({ hasText: name });
     await expect(row).toHaveCount(1);
-    await expect(row).not.toContainText('Sur la carte'); // fiche incomplète : jamais publiée automatiquement
+    // Lot 8a (accord de Lionel du 27.12) : une nouvelle bouteille est visible sur la carte dès l'enregistrement réussi.
+    await expect(row).toContainText('Sur la carte');
 
     // Modification : le degré est ajouté ensuite.
     await row.getByLabel(`Actions pour ${name}`).click();
