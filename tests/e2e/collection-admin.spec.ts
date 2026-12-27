@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { ADMIN_STATE, artisan } from './support';
+import { ADMIN_STATE, artisan, openAddBottle } from './support';
 
 const NAME = 'E2E Rhum fictif 10 ans';
 
@@ -38,7 +38,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await shot(page, 'admin-collection');
 
     // Saisie manuelle : photo d'abord, essentiel, informations avancées repliées.
-    await page.getByRole('button', { name: '+ Ajouter' }).click();
+    await openAddBottle(page);
     const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
     await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
     await editor.getByLabel('Catégorie *').selectOption('rhum');
@@ -55,7 +55,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await expect(rows).toHaveCount(before + 1);
 
     // Même référence : refusée sauf confirmation explicite.
-    await page.getByRole('button', { name: '+ Ajouter' }).click();
+    await openAddBottle(page);
     const again = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
     await again.getByLabel('Catégorie *').selectOption('rhum');
     await again.getByLabel('Nom *').fill(NAME.toUpperCase());
@@ -143,7 +143,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
     let failures = 1;
     await page.route('**/gestion/api/collection/bottles/*/photo', (route) => (failures-- > 0 ? route.fulfill({ status: 500, body: '{}' }) : route.continue()));
 
-    await page.getByRole('button', { name: '+ Ajouter' }).click();
+    await openAddBottle(page);
     const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
     await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
     await editor.getByLabel('Catégorie *').selectOption('gin');
@@ -173,7 +173,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
     await page.route('**/gestion/api/collection/bottles/*/photo', (route) => route.fulfill({ status: 500, body: '{}' }));
 
     const add = async () => {
-      await page.getByRole('button', { name: '+ Ajouter' }).click();
+      await openAddBottle(page);
       const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
       await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
       await editor.getByLabel('Catégorie *').selectOption('gin');
@@ -208,7 +208,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
     const page = await adminPage(browser, baseURL!);
     const rows = page.getByTestId('collection-row');
 
-    await page.getByRole('button', { name: '+ Ajouter' }).click();
+    await openAddBottle(page);
     const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
     await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
     await editor.getByLabel('Catégorie *').selectOption('gin');
@@ -254,7 +254,7 @@ test.describe('Collection de Lionel sur téléphone (1b-B)', () => {
     await noOverflow();
 
     // Ajout : photo, catégorie, nom suffisent.
-    await page.getByRole('button', { name: '+ Ajouter' }).click();
+    await openAddBottle(page);
     const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
     await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
     await editor.getByLabel('Catégorie *').selectOption('gin');

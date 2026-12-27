@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN_STATE } from './support';
+import { ADMIN_STATE, sectionLink } from './support';
 
 /** Lot 3e : Plus › Avis invités (administrateur, lecture seule, données fictives des essais). */
 test.use({ storageState: ADMIN_STATE });
@@ -7,7 +7,7 @@ test.use({ storageState: ADMIN_STATE });
 test('avis invités : accès depuis Plus, filtres, lecture seule, sans débordement', async ({ page }) => {
   // Lot 6b : rubrique « Dégustations ».
   await page.goto('/gestion/collection');
-  await page.getByRole('navigation', { name: 'Gestion' }).getByRole('link', { name: 'Dégustations' }).click();
+  await (await sectionLink(page, 'Dégustations')).click();
   await page.getByRole('link', { name: /^Avis invités/ }).click();
   await expect(page.getByRole('heading', { name: 'Avis invités', level: 1 })).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Dégustations/ })).toBeVisible();

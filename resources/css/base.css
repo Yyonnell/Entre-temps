@@ -702,3 +702,33 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .technical-compact { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px 14px; }
 .technical-compact dt { font-size: 12px; }
 .technical-compact dd { font-size: 0.95em; }
+
+/* Lot 8a : barre fixe du smartphone (Accueil, Collection, Dégustations, Sommelier, Plus) */
+.admin-tabbar { display: none; }
+.plus-logout { display: none; margin-top: 24px; }
+.home-quick { display: grid; gap: 10px; }
+.home-found a { display: block; padding: 10px 0; color: inherit; text-decoration: none; }
+.home-shortcuts { display: grid; gap: 12px; }
+.chips-row { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-link { display: inline-flex; flex-direction: column; gap: 2px; min-height: 44px; justify-content: center; padding: 6px 12px; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--surface); color: inherit; text-decoration: none; max-width: 100%; overflow-wrap: anywhere; }
+.chip-link:hover, .chip-link:focus-visible { border-color: var(--gold); }
+@media (max-width: 719px) {
+  .admin-top .admin-nav, .admin-top form { display: none; }
+  .plus-logout { display: block; }
+  .admin-tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); }
+  .admin-tabbar a { display: grid; justify-items: center; gap: 2px; min-height: 52px; padding: 6px 2px; color: var(--muted); text-decoration: none;
+    font-size: 11px; line-height: 1.2; border-radius: var(--radius); text-align: center; overflow-wrap: anywhere; }
+  .admin-tabbar a[aria-current='page'] { color: var(--champagne); background: var(--surface-2); }
+  .admin-tabbar a:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+  .tabbar-icon { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .admin-tabbar a[aria-current='page'] .tabbar-icon { stroke: var(--gold); }
+  /* Rien n'est masqué par la barre : la page réserve sa hauteur, zone sûre comprise. */
+  .admin-wrap { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  /* Saisie au clavier ou panneau ouvert : la barre s'efface aussitôt pour laisser la place. Elle revient avec
+     un court délai, pour ne pas recouvrir le bouton touché juste au moment où le champ perd le focus. */
+  .admin-tabbar { visibility: visible; transition: visibility 0s linear 0.3s; }
+  body:has(:is(input:not([type='checkbox'], [type='radio'], [type='file']), textarea, select):focus) .admin-tabbar,
+  body:has([role='dialog'], [aria-modal='true'], .preview) .admin-tabbar { visibility: hidden; transition-delay: 0s; }
+}

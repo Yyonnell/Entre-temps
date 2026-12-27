@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN_STATE } from './support';
+import { ADMIN_STATE, sectionLink } from './support';
 
 /** Lot 4 : conseils d'achat (socle local, administrateur). */
 test.use({ storageState: ADMIN_STATE });
@@ -7,7 +7,7 @@ test.use({ storageState: ADMIN_STATE });
 test('profil expliqué puis analyse critique sans prix inventé', async ({ page }) => {
   // Lot 6b : rubrique « Mon sommelier ».
   await page.goto('/gestion/collection');
-  await page.getByRole('navigation', { name: 'Gestion' }).getByRole('link', { name: 'Mon sommelier' }).click();
+  await (await sectionLink(page, 'Mon sommelier')).click();
   await expect(page).toHaveURL(/\/gestion\/sommelier$/);
   await expect(page.getByRole('heading', { name: 'Mon sommelier', level: 1 })).toBeVisible();
   await expect(page.getByText(/ne compte pas comme un avis négatif/)).toBeVisible();

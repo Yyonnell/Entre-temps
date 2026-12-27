@@ -13,6 +13,7 @@ const SETTINGS: [string, string, string][] = [
 /** Navigation progressive : une ligne par écran, le détail s’ouvre sur sa propre page. */
 const LINKS: [string, string, string][] = [
   ['/gestion/acces', 'Accès et QR', 'Liens privés de la carte, QR à imprimer, révocation.'],
+  ['/gestion/invites', 'Comptes invités', 'Mon carnet : adresses confirmées par lien e-mail, mot de passe choisi ou non, effacement à la demande.'],
   ['/gestion/securite', 'Sécurité', 'Clés d’accès (passkeys), codes de secours.'],
   ['/gestion/ia', 'IA et budget', 'Saisie assistée, moteur utilisé, plafonds de coût. Coupée par défaut.'],
 ];
@@ -44,7 +45,7 @@ function LinkList({ label, links }: { label: string; links: [string, string, str
 }
 
 /** « Paramètres » (ancien « Plus », lot 6b) : visibilité, aperçu invité, accès, sécurité, IA ; en « Avancé » : sauvegarde, imports, catégories, mots-clés. */
-export function PlusPage() {
+export function PlusPage({ logoutUrl, csrf }: { logoutUrl?: string; csrf?: string } = {}) {
   const [settings, setSettings] = useState<Record<string, boolean> | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [preview, setPreview] = useState<Catalog | null>(null);
@@ -114,6 +115,16 @@ export function PlusPage() {
       {meta && <CategoriesBlock meta={meta} onMeta={setMeta} run={run} />}
       {meta && <TagsBlock meta={meta} onMeta={setMeta} run={run} />}
       </details>
+
+      {/* Lot 8a : sur smartphone, « Plus » de la barre fixe mène ici ; la déconnexion y est accessible. */}
+      {logoutUrl && (
+        <form className="plus-logout" method="POST" action={logoutUrl}>
+          <input type="hidden" name="_token" value={csrf ?? ''} />
+          <button className="btn" type="submit">
+            Se déconnecter
+          </button>
+        </form>
+      )}
 
       {preview && <Preview catalog={preview} onClose={() => setPreview(null)} />}
     </section>

@@ -14,13 +14,25 @@ import { ImportsPage } from './imports/ImportsPage';
 import { SauvegardePage } from './sauvegarde/SauvegardePage';
 import { IaPage } from './ia/IaPage';
 import { DegustationsPage } from './DegustationsPage';
-import { HomePage } from './accueil/HomePage';
+import { HomePage, Icon, type IconName } from './accueil/HomePage';
 import { MyTastingsPage } from './mes-degustations/MyTastingsPage';
 import { navigate, usePath } from './router';
 import { isHome, SECTIONS, sectionOf } from './sections';
 
 const UUID = /^\/gestion\/imports\/([0-9a-f-]{36})$/i;
 const importLot = (path: string) => UUID.exec(path)?.[1] ?? null;
+
+/**
+ * Barre fixe du smartphone (mandat du 27.12, lot 8a), à la place du menu horizontal défilant. « Plus » mène
+ * aux Paramètres (fonctions secondaires et déconnexion). Le menu de l'ordinateur ne change pas.
+ */
+const TABS: { key: string; label: string; to: string; icon: IconName }[] = [
+  { key: 'accueil', label: 'Accueil', to: '/gestion', icon: 'home' },
+  { key: 'collection', label: 'Collection', to: '/gestion/collection', icon: 'bottle' },
+  { key: 'degustations', label: 'Dégustations', to: '/gestion/degustations', icon: 'glass' },
+  { key: 'sommelier', label: 'Sommelier', to: '/gestion/sommelier', icon: 'idea' },
+  { key: 'parametres', label: 'Plus', to: '/gestion/parametres', icon: 'more' },
+];
 
 /** Navigation en quatre rubriques (mandat du 26.12, lot 6b) : voir sections.ts. */
 function App({ logoutUrl }: { logoutUrl: string }) {
@@ -63,7 +75,7 @@ function App({ logoutUrl }: { logoutUrl: string }) {
   ) : at('/gestion/degustations') ? (
     <DegustationsPage />
   ) : at('/gestion/parametres') || at('/gestion/plus') ? (
-    <PlusPage />
+    <PlusPage logoutUrl={logoutUrl} csrf={csrf} />
   ) : (
     <CollectionPage />
   );
@@ -87,6 +99,17 @@ function App({ logoutUrl }: { logoutUrl: string }) {
           <button className="btn" type="submit">Se déconnecter</button>
         </form>
       </header>
+      <nav className="admin-tabbar" aria-label="Navigation principale">
+        {TABS.map((t) => {
+          const current = t.key === 'accueil' ? home : !home && section.key === t.key;
+          return (
+            <a key={t.key} href={t.to} aria-current={current ? 'page' : undefined} onClick={go(t.to)}>
+              <Icon name={t.icon} className="tabbar-icon" />
+              <span>{t.label}</span>
+            </a>
+          );
+        })}
+      </nav>
       <main className="admin-wrap">
         {!isHome(path) && !at('/gestion/collection') && !at('/gestion/imports') && (
           <p>

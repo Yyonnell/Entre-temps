@@ -7,9 +7,9 @@ import type { PublicBottle } from '../../guest/types';
 import { AdminFiche } from './AdminFiche';
 import { RatingPanel } from './RatingPanel';
 import { FicheQuality } from '../qualite/FicheQuality';
-import { navigate } from '../router';
 import { api, explain, type Meta, type Row, type Status } from './api';
 import { BottleEditor } from './BottleEditor';
+import { rememberRecent } from '../recent';
 
 interface Toast {
   message: string;
@@ -85,6 +85,10 @@ export function CollectionPage() {
   }, [reloadKey]);
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+  // Lot 8a : la fiche ouverte rejoint les « dernières fiches » de l'accueil (identifiant seulement).
+  useEffect(() => {
+    if (viewing) rememberRecent(viewing.id);
+  }, [viewing]);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).has('fiche')) window.history.replaceState(window.history.state, '', window.location.pathname);
@@ -193,18 +197,7 @@ export function CollectionPage() {
     <section aria-labelledby="collection-titre" className="collection">
       <div className="collection-head">
         <h1 id="collection-titre">Collection</h1>
-        <span className="collection-quality muted small">
-          <a href="/gestion/qualite" onClick={(e) => (e.preventDefault(), navigate('/gestion/qualite'))}>
-            Contrôle qualité
-          </a>
-          {' · '}
-          <a href="/gestion/statistiques" onClick={(e) => (e.preventDefault(), navigate('/gestion/statistiques'))}>
-            Statistiques
-          </a>
-        </span>
-        <button className="btn btn-primary" type="button" onClick={() => setEditing('new')}>
-          + Ajouter
-        </button>
+        {/* Lot 8a : Contrôle qualité, Statistiques et Ajouter sont accessibles par les tuiles de l'accueil. */}
       </div>
 
       {checked && !editing && (
