@@ -33,7 +33,7 @@ test('activer le moteur simulé, demander une proposition et la consulter', asyn
   const first = page.locator('.ia-jobs > li').first();
   await first.getByRole('button', { name: 'Revoir' }).click();
   await expect(first.locator('.ia-table')).toContainText('Moteur simulé');
-  await expect(first.locator('.ia-table')).toContainText('estimation');
+  await expect(first.locator('.ia-table')).toContainText('Estimé');
   // Rien n'est coché par défaut : l'acceptation reste un geste explicite.
   await expect(first.getByRole('button', { name: /Appliquer la sélection \(0\)/ })).toBeDisabled();
   await page.screenshot({ path: `storage/e2e-results/ia-${test.info().project.name}.png`, fullPage: true });

@@ -803,3 +803,9 @@ button.stats-tile:hover { border-color: var(--gold); }
 .taste-correct { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .profile-details { margin-top: 8px; }
 .profile-details > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--gold); }
+/* Classement contrôlé (lot 9B). */
+.classif-item { display: grid; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.classif-status { font-size: 14px; color: var(--muted); }
+.classif-exact, .classif-synonym { color: var(--champagne); }
+.classif-incompatible, .classif-uncertain { color: var(--danger); }
+.classif-create { display: grid; gap: 8px; }

@@ -1,0 +1,56 @@
+<?php
+
+namespace App\Reference;
+
+use App\Models\Bottle;
+use App\Models\Category;
+use App\Models\Tag;
+use App\Models\TagSynonym;
+
+/**
+ * Propositions de classement pour une fiche (lot 9B). Tant que l'IA réelle est fermée, elles viennent d'un
+ * moteur SIMULÉ déterministe : notions du référentiel ou du petit vocabulaire ci-dessous reconnues dans le
+ * nom, l'expression ou la description. Chaque proposition passe par ReferenceMatcher ; rien n'est appliqué
+ * sans geste explicite de l'hôte.
+ */
+final class ClassificationSuggester
+{
+    public const SOURCE = 'Moteur simulé (aucune IA, propositions déterministes)';
+
+    /** Notions de démonstration, pour éprouver réutilisation, association et création. */
+    private const VOCABULARY = ['tourbé', 'fumé', 'gourmand', 'sucré', 'vanillé', 'épicé', 'agrumes', 'single malt', 'agricole'];
+
+    /** @return array{source: string, subcategories: list<array<string, mixed>>, tags: list<array<string, mixed>>} */
+    public static function suggest(Bottle $bottle): array
+    {
+        $type = $bottle->category;
+        $text = ' '.ReferenceMatcher::normalize(implode(' ', array_filter([$bottle->name, $bottle->expression, $bottle->description, $bottle->character]))).' ';
+        $has = fn (string $label) => ($n = ReferenceMatcher::normalize($label)) !== '' && str_contains($text, " {$n} ");
+
+        $subs = [];
+        if ($type) {
+            foreach (Category::query()->orderBy('sort_order')->pluck('name')->merge(['single malt', 'agricole']) as $name) {
+                if ($has($name) && ReferenceMatcher::normalize($name) !== ReferenceMatcher::normalize($type->name)) {
+                    $m = ReferenceMatcher::subcategory($name, $type);
+                    $subs[ReferenceMatcher::normalize($name)] = $m + ['reason' => "« {$name} » figure dans la fiche"];
+                }
+            }
+        }
+        $already = $bottle->tags()->pluck('tags.id')->all();
+        $tags = [];
+        $labels = Tag::query()->pluck('label')->merge(TagSynonym::query()->pluck('term'))->merge(self::VOCABULARY);
+        foreach ($labels as $label) {
+            $key = ReferenceMatcher::normalize($label);
+            if (isset($tags[$key]) || ! $has($label)) {
+                continue;
+            }
+            $m = ReferenceMatcher::tag($label);
+            if ($m['match'] && in_array($m['match']['id'], $already, true)) {
+                continue;
+            }
+            $tags[$key] = $m + ['reason' => "« {$label} » figure dans la fiche"];
+        }
+
+        return ['source' => self::SOURCE, 'subcategories' => array_values($subs), 'tags' => array_values(array_slice($tags, 0, 8))];
+    }
+}

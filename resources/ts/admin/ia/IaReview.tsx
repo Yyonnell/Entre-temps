@@ -47,6 +47,17 @@ export const FIELDS: Record<string, string> = {
   volume_ml: 'Contenance (ml)',
 };
 
+/** Nature d'une proposition (9B) : lue sur l'étiquette, déduite, sourcée ou estimée ; jamais présentée comme vérifiée. */
+export function natureOf(p: Pick<Proposal, 'source_label' | 'source_url' | 'is_estimate'>): string {
+  if (/lue/i.test(p.source_label)) return 'Lu sur l’étiquette';
+  if (/déduit/i.test(p.source_label)) return 'Déduit';
+  if (p.source_url && !p.is_estimate) return 'Sourcé';
+  return 'Estimé';
+}
+
+/** Champs d'identité dont l'absence est dite (« inconnu ») plutôt que comblée. */
+const IDENTITY = ['name', 'brand', 'producer', 'country', 'abv', 'volume_ml'];
+
 const DECISION: Record<Proposal['status'], string> = { proposee: 'En attente', acceptee: 'Acceptée', refusee: 'Refusée' };
 
 /** Revue d'une demande (2b) : original et visuel côte à côte, propositions acceptées ou refusées champ par champ. */
@@ -91,6 +102,9 @@ export function IaReview({ id, onChanged, onNext }: { id: string; onChanged: () 
     }
   };
 
+  const unknown = detail
+    ? IDENTITY.filter((f) => !detail.proposals.some((p) => p.field === f) && (detail.values[f] === null || detail.values[f] === undefined || detail.values[f] === ''))
+    : [];
   if (!detail) return <div className="ia-review">{error ? <p className="error" role="alert">{error}</p> : <p>Chargement…</p>}</div>;
 
   const pending = detail.proposals.filter((p) => p.status === 'proposee');
@@ -225,7 +239,7 @@ export function IaReview({ id, onChanged, onNext }: { id: string; onChanged: () 
                   <small>
                     {' '}
                     — {p.source_url ? <a href={p.source_url} rel="noreferrer noopener" target="_blank">{p.source_label}</a> : p.source_label} · confiance{' '}
-                    {Math.round(p.confidence * 100)} %{p.is_estimate ? ' · estimation' : ' · sourcée'}
+                    {Math.round(p.confidence * 100)} % · <span data-testid="ia-nature">{natureOf(p)}</span>
                   </small>
                 </td>
               </tr>
@@ -233,6 +247,11 @@ export function IaReview({ id, onChanged, onNext }: { id: string; onChanged: () 
           </tbody>
         </table>
       </div>
+      {detail.proposals.length > 0 && unknown.length > 0 && (
+        <p className="muted small" data-testid="ia-inconnus">
+          Inconnu (ni lu ni proposé, rien n’est inventé) : {unknown.map((f) => FIELDS[f] ?? f).join(', ')}.
+        </p>
+      )}
       {pending.length > 0 && (
         <p className="ia-actions">
           <button className="btn" type="button" disabled={busy || !done} onClick={() => setChosen(Object.fromEntries(pending.map((p) => [p.field, true])))}>

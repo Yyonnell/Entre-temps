@@ -268,6 +268,38 @@ export function QualityPage() {
           ))}
         </ul>
       )}
+      <ReferentialIssues />
     </section>
   );
 }
+
+/** Lot 9B : incohérences du référentiel (mots-clés, synonymes, sous-catégories), signalées sans correction automatique. */
+function ReferentialIssues() {
+  const [issues, setIssues] = useState<{ code: string; label: string; items: string[] }[] | null>(null);
+  useEffect(() => {
+    requestJson<{ incoherences: { code: string; label: string; items: string[] }[] }>('GET', '/gestion/api/collection/referentiel/incoherences')
+      .then((r) => setIssues(r.incoherences))
+      .catch(() => setIssues(null));
+  }, []);
+  if (!issues) return null;
+  return (
+    <div className="plus-block" data-testid="referentiel-incoherences">
+      <h2>Référentiel</h2>
+      {issues.length === 0 ? (
+        <p className="muted">Aucune incohérence signalée dans les catégories, sous-catégories, mots-clés et synonymes.</p>
+      ) : (
+        <>
+          <p className="muted small">Signalé seulement : rien n’est fusionné ni modifié automatiquement. Corrigez au besoin dans Paramètres › Avancé (catégories, mots-clés).</p>
+          <ul className="plain-list">
+            {issues.map((x, n) => (
+              <li key={`${x.code}-${n}`}>
+                <strong>{x.label}</strong> : {x.items.join(' · ')}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+

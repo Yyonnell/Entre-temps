@@ -12,6 +12,7 @@ use App\Http\Controllers\Gestion\AiController;
 use App\Http\Controllers\Gestion\CardLinkController;
 use App\Http\Controllers\Gestion\Collection\BottleController;
 use App\Http\Controllers\Gestion\Collection\BulkController;
+use App\Http\Controllers\Gestion\Collection\ClassificationController;
 use App\Http\Controllers\Gestion\Collection\CutoutController;
 use App\Http\Controllers\Gestion\Collection\OwnerDataController;
 use App\Http\Controllers\Gestion\Collection\ReferenceController;
@@ -129,6 +130,11 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::delete('bottles/{bottle}', [BottleController::class, 'destroy'])->middleware('password.confirm');
             Route::post('bottles/{bottle}/photo', [BottleController::class, 'photo']);
             Route::delete('bottles/{bottle}/photo', [BottleController::class, 'destroyPhoto']);
+            // Classement contrôlé (lot 9B, décision 0049) : propositions simulées, réutilisation exacte, création justifiée.
+            Route::get('bottles/{bottle}/classement', [ClassificationController::class, 'suggest']);
+            Route::post('bottles/{bottle}/classement', [ClassificationController::class, 'apply'])->middleware('throttle:60,1');
+            Route::post('referentiel/correspondance', [ClassificationController::class, 'match'])->middleware('throttle:60,1');
+            Route::get('referentiel/incoherences', [ClassificationController::class, 'inconsistencies']);
             Route::post('bottles/{bottle}/photo/cadrage', [BottleController::class, 'reframePhoto'])->middleware('throttle:30,1');
             Route::post('bottles/{bottle}/visuals/{media}/approve', [BottleController::class, 'approveVisual'])->whereUuid('media');
             // Détourage automatique local (décision 0029) : masque calculé sur l'appareil, sans IA externe.

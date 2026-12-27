@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { api, explain, uploadCutout, uploadPhoto, type AdminBottle, type Framing, type Rating } from './api';
+import { ClassificationPanel } from './ClassificationPanel';
 import { FramingEditor } from './FramingEditor';
 
 const DETAIL: [string, string][] = [
@@ -93,6 +94,7 @@ export function PrivatePanel({ bottle: b, onRate, onEdit, signalLabels, onUpdate
       </section>
 
       <PhotoSection bottle={b} busy={busy} run={run} />
+      <ClassificationPanel bottleId={b.id} onApplied={() => void run(() => api.get(b.id))} />
 
       <section className="fiche-section" aria-labelledby="p-eval">
         <h3 id="p-eval">Mes évaluations</h3>
