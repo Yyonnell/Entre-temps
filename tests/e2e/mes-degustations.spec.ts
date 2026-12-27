@@ -40,3 +40,29 @@ test('collection : évaluer depuis la liste, Échap ferme seulement le panneau',
   await expect(quick).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Collection', level: 1 })).toBeVisible();
 });
+
+test('fiche : les flèches dans le panneau d’évaluation ne changent pas de bouteille ni ne perdent la saisie', async ({ page }) => {
+  await page.goto('/gestion/collection');
+  await page.getByTestId('collection-row').filter({ hasText: 'Glen d’Or 18 ans' }).getByRole('button', { name: /^(?!Évaluer ).*Glen d’Or 18 ans/ }).click();
+  const fiche = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Glen d’Or 18 ans' }) });
+  await expect(fiche.getByRole('heading', { name: 'Glen d’Or 18 ans', level: 2 })).toBeVisible();
+  await page.getByRole('button', { name: '★ Évaluer' }).first().click();
+  const quick = page.getByTestId('evaluation-rapide');
+  await quick.getByLabel('Plaisir global sur 100').fill('83');
+  const notes = quick.getByLabel('Impressions (facultatif)');
+  await notes.fill('Note de test');
+  for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowLeft']) await notes.press(key);
+  // Focus sur un tag (hors champ de saisie) : les flèches restent sans effet sur la fiche.
+  const chip = quick.getByRole('button', { name: 'Boisé', exact: true });
+  await chip.focus();
+  for (const key of ['ArrowRight', 'ArrowLeft']) await page.keyboard.press(key);
+  // Tab reste dans le panneau.
+  for (let i = 0; i < 40; i++) await page.keyboard.press('Tab');
+  expect(await quick.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await expect(quick).toContainText('Glen d’Or 18 ans');
+  await expect(notes).toHaveValue('Note de test');
+  await quick.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(quick).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Glen d’Or 18 ans', level: 2 })).toBeVisible();
+  await expect(page.getByTestId('private-panel')).toContainText('83/100');
+});

@@ -123,9 +123,10 @@ class OwnerDataController extends Controller
             'value_for_money_10' => ['nullable', 'integer', 'min:0', 'max:10'],
             'comment' => ['nullable', 'string', 'max:2000'],
             // Évaluation rapide (lot 7b) : signaux facultatifs dans une liste fermée, sans doublon.
-            'liked_signals' => ['sometimes', 'nullable', 'array', 'max:'.count(TastingSignals::POSITIVE)],
+            // Liste JSON imposée (revue ChatGPT de la PR 62) : un objet {"a": "fruite"} serait relu comme un objet.
+            'liked_signals' => ['sometimes', 'nullable', 'list', 'max:'.count(TastingSignals::POSITIVE)],
             'liked_signals.*' => ['distinct', Rule::in(array_keys(TastingSignals::POSITIVE))],
-            'disliked_signals' => ['sometimes', 'nullable', 'array', 'max:'.count(TastingSignals::NEGATIVE)],
+            'disliked_signals' => ['sometimes', 'nullable', 'list', 'max:'.count(TastingSignals::NEGATIVE)],
             'disliked_signals.*' => ['distinct', Rule::in(array_keys(TastingSignals::NEGATIVE))],
             'repurchase_intent' => ['sometimes', 'nullable', Rule::in(['yes', 'maybe', 'no'])],
         ];
@@ -151,8 +152,8 @@ class OwnerDataController extends Controller
             'value_for_money' => $data['value_for_money_10'] ?? null,
             'comment' => $data['comment'] ?? null,
             // Liste vide = aucun signal (jamais un rejet) : enregistrée comme absente.
-            'liked_signals' => ($data['liked_signals'] ?? null) ?: null,
-            'disliked_signals' => ($data['disliked_signals'] ?? null) ?: null,
+            'liked_signals' => array_values($data['liked_signals'] ?? []) ?: null,
+            'disliked_signals' => array_values($data['disliked_signals'] ?? []) ?: null,
         ];
     }
 

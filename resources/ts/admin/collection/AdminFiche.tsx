@@ -18,12 +18,17 @@ interface Props {
   compare?: { label: string; onClick: () => void };
 }
 
+const snapshot = (b: AdminBottle) => ({ id: b.id, name: b.card.name, repurchaseIntent: b.private.repurchaseIntent });
+
 /** La fiche de l'invité, enrichie en bas des données privées de Lionel. */
 export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchived, onChanged, onClose, compare }: Props) {
   const [loaded, setLoaded] = useState<AdminBottle | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Évaluation rapide (lot 7b) : panneau dédié ; « focus: rating » l'ouvre dès l'arrivée.
-  const [rating, setRating] = useState<{ edit: Rating | null } | null>(focus === 'rating' ? { edit: null } : null);
+  // L'évaluation reste attachée à la bouteille d'origine, même si la fiche change derrière (revue ChatGPT de la PR 62).
+  const [rating, setRating] = useState<{ edit: Rating | null; bottle?: { id: string; name: string; repurchaseIntent: string | null } } | null>(
+    focus === 'rating' ? { edit: null } : null,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -62,15 +67,16 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
       onNavigate={onNavigate}
       onClose={onClose}
       compare={compare}
+      suspended={!!rating}
       titleAction={
-        <button className="btn btn-primary fiche-rate" type="button" onClick={() => setRating({ edit: null })}>
+        <button className="btn btn-primary fiche-rate" type="button" onClick={() => setRating({ edit: null, bottle: snapshot(bottle) })}>
           ★ Évaluer
         </button>
       }
       extra={
         <PrivatePanel
           bottle={bottle}
-          onRate={(r) => setRating({ edit: r ?? null })}
+          onRate={(r) => setRating({ edit: r ?? null, bottle: snapshot(bottle) })}
           signalLabels={Object.fromEntries([...meta.signals.positive, ...meta.signals.negative].map((s) => [s.key, s.label]))}
           onUpdate={(b) => {
             setLoaded(b);
@@ -87,12 +93,12 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
     />
     {rating && (
       <RatingPanel
-        bottle={{ id: bottle.id, name: bottle.card.name, repurchaseIntent: bottle.private.repurchaseIntent }}
+        bottle={rating.bottle ?? snapshot(bottle)}
         signals={meta.signals}
         rating={rating.edit}
         onClose={() => setRating(null)}
         onSaved={(b) => {
-          setLoaded(b);
+          if (b.id === id) setLoaded(b);
           setRating(null);
           onChanged();
         }}

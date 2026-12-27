@@ -68,7 +68,8 @@ export function RatingPanel({ bottle, signals, rating, onSaved, onClose }: Props
   const first = useRef<HTMLInputElement>(null);
   const sum = DETAIL.reduce((s, [k]) => s + (Number(detail[k]) || 0), 0);
 
-  useEffect(() => first.current?.focus(), []);
+  // Focus initial dans le panneau, y compris en modification détaillée (pas de note globale saisie à la main).
+  useEffect(() => (first.current ?? panel.current?.querySelector<HTMLElement>('input, button'))?.focus(), []);
 
   const submit = async () => {
     setBusy(true);
@@ -96,17 +97,36 @@ export function RatingPanel({ bottle, signals, rating, onSaved, onClose }: Props
     }
   };
 
-  // Échap ferme le panneau seulement, pas la fiche ouverte derrière.
+  // Le clavier reste dans le panneau (revue ChatGPT de la PR 62) : aucune touche n'atteint la fiche derrière
+  // (flèches, Échap), Échap ferme seulement le panneau, et Tab circule entre ses éléments.
+  const panel = useRef<HTMLFormElement>(null);
   const onKey = (e: KeyboardEvent) => {
+    e.stopPropagation();
     if (e.key === 'Escape') {
-      e.stopPropagation();
+      e.preventDefault();
       onClose();
+      return;
+    }
+    if (e.key !== 'Tab' || !panel.current) return;
+    const items = Array.from(panel.current.querySelectorAll<HTMLElement>('button, input, textarea, select, summary, [tabindex]:not([tabindex="-1"])')).filter(
+      (el) => !el.hasAttribute('disabled') && el.offsetParent !== null,
+    );
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
     }
   };
 
   return (
     <div className="editor-backdrop rating-backdrop" role="dialog" aria-modal="true" aria-labelledby="evaluer-titre" onKeyDown={onKey} data-testid="evaluation-rapide">
       <form
+        ref={panel}
         className="editor rating-panel"
         onSubmit={(e) => {
           e.preventDefault();

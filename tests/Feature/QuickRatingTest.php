@@ -61,6 +61,10 @@ class QuickRatingTest extends TestCase
         $this->rate('Kumo Harmony', ['score_100' => 70, 'disliked_signals' => ['trop_sec', 'trop_sec']])->assertUnprocessable();
         $this->rate('Kumo Harmony', ['score_100' => 70, 'liked_signals' => ['trop_sec']])->assertUnprocessable();
         $this->rate('Kumo Harmony', ['liked_signals' => ['fruite']])->assertUnprocessable()->assertJsonValidationErrors('score_100');
+        // Revue ChatGPT de la PR 62 : un tableau associatif (objet JSON) est refusé, seule une liste est admise.
+        $this->rate('Kumo Harmony', ['score_100' => 70, 'liked_signals' => ['a' => 'fruite']])->assertUnprocessable()->assertJsonValidationErrors('liked_signals');
+        $this->rate('Kumo Harmony', ['score_100' => 70, 'disliked_signals' => [1 => 'trop_sec']])->assertUnprocessable()->assertJsonValidationErrors('disliked_signals');
+        $this->assertSame(0, OwnerRating::query()->where('bottle_id', $this->bottle('Kumo Harmony')->id)->where('score_100', 70)->count());
     }
 
     public function test_a_historical_detailed_rating_is_kept_unchanged_when_edited(): void

@@ -55,11 +55,13 @@ interface Props {
   extra?: ReactNode;
   /** Action à côté du titre (gestion : « Évaluer », lot 7b). Jamais fournie côté invité. */
   titleAction?: ReactNode;
+  /** Un panneau est ouvert par-dessus (gestion, évaluation rapide) : clavier et balayage de la fiche suspendus. */
+  suspended?: boolean;
   /** Comparateur (1b-C) : « Comparer » ou « Retour à la comparaison ». */
   compare?: { label: string; onClick: () => void };
 }
 
-export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, extra, compare, titleAction }: Props) {
+export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, extra, compare, titleAction, suspended = false }: Props) {
   const [zoom, setZoom] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -74,6 +76,7 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (suspended) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         if (zoom) setZoom(false);
@@ -81,12 +84,15 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
         return;
       }
       if (zoom || e.altKey || e.ctrlKey || e.metaKey) return;
+      // Les flèches d'un champ de saisie déplacent le curseur, pas la fiche (revue ChatGPT de la PR 62).
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
       if (e.key === 'ArrowLeft' && pos?.prev) onNavigate(pos.prev);
       if (e.key === 'ArrowRight' && pos?.next) onNavigate(pos.next);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [zoom, pos?.prev, pos?.next, onNavigate, onClose]);
+  }, [zoom, suspended, pos?.prev, pos?.next, onNavigate, onClose]);
 
   const onTouchStart = (e: TouchEvent) => {
     const t = e.touches[0];
@@ -95,7 +101,7 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
   const onTouchEnd = (e: TouchEvent) => {
     const start = touch.current;
     touch.current = null;
-    if (!start || start.multi || zoom) return;
+    if (!start || start.multi || zoom || suspended) return;
     const t = e.changedTouches[0];
     const dir = swipeDirection({
       dx: t.clientX - start.x,
