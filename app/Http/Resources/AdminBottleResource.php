@@ -99,6 +99,8 @@ class AdminBottleResource extends JsonResource
                 'processing' => $m->processing_method,
                 // Détourage local en attente : empreinte du groupe exigée pour le valider ou le refuser.
                 'cutout' => ($m->processing['engine'] ?? null) === LocalCutout::ENGINE ? ['source' => $m->source_sha256, 'model' => $m->processing['model'] ?? null] : null,
+                // Cadrage manuel appliqué à la photo publiable (rotation, zone retenue de l'original).
+                'framing' => $m->processing['framing'] ?? null,
                 'width' => $m->width,
                 'height' => $m->height,
                 'url' => route('media.show', $m),

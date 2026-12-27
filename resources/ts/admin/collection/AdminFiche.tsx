@@ -128,6 +128,7 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
         <PrivatePanel
           bottle={bottle}
           onRate={(r) => setRating({ edit: r ?? null, bottle: snapshot(bottle) })}
+          onEdit={() => onEdit(bottle.id)}
           signalLabels={Object.fromEntries([...meta.signals.positive, ...meta.signals.negative].map((s) => [s.key, s.label]))}
           onUpdate={(b) => {
             setLoaded(b);

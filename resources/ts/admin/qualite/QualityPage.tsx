@@ -245,7 +245,7 @@ export function QualityPage() {
                 </span>
               </p>
               <p className="muted small">
-                Identité : {b.state.verified} vérifié(s) ou sourcé(s), {b.state.uncertain} incertain(s), {b.state.missing} non renseigné(s).
+                Identité : {b.state.verified} vérifié(s) ou sourcé(s), {b.state.uncertain} estimé(s), {b.state.missing} inconnu(s).
               </p>
               <ul>
                 {b.issues.map((i) => (

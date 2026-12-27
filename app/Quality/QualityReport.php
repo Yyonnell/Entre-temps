@@ -120,25 +120,36 @@ final class QualityReport
     {
         $certainty = $provenance->mapWithKeys(fn (FieldProvenance $p) => [str_contains($p->field, '.') ? substr($p->field, strpos($p->field, '.') + 1) : $p->field => $p->certainty]);
         $state = ['verified' => [], 'uncertain' => [], 'missing' => []];
+        // Mandat ergonomie du 27.12 : statut vérifié / estimé / inconnu de chaque champ d'identité, avec sa provenance.
+        $fields = [];
+        $mark = function (string $field, string $bucket, ?string $provenance) use (&$state, &$fields) {
+            $state[$bucket][] = $field;
+            $fields[] = [
+                'field' => $field, 'label' => self::FIELD_LABELS[$field] ?? $field,
+                'status' => ['verified' => 'verified', 'uncertain' => 'estimated', 'missing' => 'unknown'][$bucket],
+                'provenance' => $bucket === 'missing' ? null : ($provenance ?? 'unknown'),
+            ];
+        };
         foreach ([...self::IDENTITY, 'maker'] as $field) {
             if ($field === 'maker') {
                 $present = array_values(array_filter(self::MAKER, fn ($f) => self::filled($b->getAttribute($f))));
                 if (! $present) {
-                    $state['missing'][] = 'maker';
+                    $mark('maker', 'missing', null);
 
                     continue;
                 }
                 $c = collect($present)->map(fn ($f) => $certainty->get($f))->first(fn ($c) => in_array($c, ['verified_by_owner', 'sourced'], true));
-                $state[$c ? 'verified' : 'uncertain'][] = 'maker';
+                $mark('maker', $c ? 'verified' : 'uncertain', $c ?? $certainty->get($present[0]));
 
                 continue;
             }
             if (! self::filled($b->getAttribute($field))) {
-                $state['missing'][] = $field;
+                $mark($field, 'missing', null);
 
                 continue;
             }
-            $state[in_array($certainty->get($field), ['verified_by_owner', 'sourced'], true) ? 'verified' : 'uncertain'][] = $field;
+            $c = $certainty->get($field);
+            $mark($field, in_array($c, ['verified_by_owner', 'sourced'], true) ? 'verified' : 'uncertain', $c);
         }
 
         $issues = [];
@@ -207,6 +218,7 @@ final class QualityReport
                 'uncertain' => count($state['uncertain']),
                 'missing' => count($state['missing']),
             ],
+            'fields' => $fields,
             'issues' => $issues,
             'worst' => $worst ?? 'info',
             // Actions qualité conseillées (lot 6g) : à préparer avec estimation du coût.

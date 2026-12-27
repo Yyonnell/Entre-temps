@@ -91,6 +91,9 @@ class PhotoFailed extends Error {
 export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   // Contrôle qualité de la bouteille tout juste enregistrée par « ajouter la suivante » (lot 5d).
   const [previous, setPrevious] = useState<{ id: string; name: string; at: number } | null>(null);
+  // Mandat ergonomie du 27.12 : deux parcours simples, une bouteille ou une série (même formulaire).
+  const [series, setSeries] = useState(false);
+  const [added, setAdded] = useState(0);
   const [form, setForm] = useState<BottleForm | null>(id ? null : emptyForm(meta.categories[0]?.key));
   const [photo, setPhoto] = useState<File | null>(null);
   // Aperçu local de la photo choisie (rien n'est envoyé avant l'enregistrement).
@@ -116,6 +119,11 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   const [provenance, setProvenance] = useState<Provenance>(EXPLICIT);
   const [duplicates, setDuplicates] = useState<Duplicates | null>(null);
   const [mustConfirm, setMustConfirm] = useState(false);
+  // Mode d'enregistrement demandé (suite de série, brouillon) : conservé jusqu'à la confirmation d'un doublon.
+  const [pending, setPending] = useState<{ next: boolean; asDraft: boolean }>({ next: false, asDraft: false });
+  useEffect(() => {
+    if (mustConfirm) document.querySelector('[data-testid="duplicates"]')?.scrollIntoView({ block: 'center' });
+  }, [mustConfirm]);
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -218,12 +226,15 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     }
   }
 
-  async function save(next: boolean, confirmDuplicate = false) {
+  async function save(next: boolean, confirmDuplicate = false, asDraft = false) {
     if (!form) return;
+    setConfirmLeave(false);
+    setPending({ next, asDraft });
     setBusy(true);
     setErrors([]);
     try {
-      const payload = { ...form, tags: tagText.split(',').map((t) => t.trim()).filter(Boolean) };
+      // « Garder en brouillon » : la fiche est enregistrée hors carte, retrouvable dans la Collection.
+      const payload = { ...form, published: asDraft ? false : form.published, tags: tagText.split(',').map((t) => t.trim()).filter(Boolean) };
       const target = id ?? createdId;
       // Avec une photo, une fiche pas encore publiée le reste tant que la photo n'est pas enregistrée :
       // un échec d'envoi ne publie jamais une fiche incomplète. Une fiche déjà publiée reste publiée,
@@ -245,6 +256,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
       setChanged(true);
       onSaved(bottle.card.name, bottle.id);
       if (next) {
+        setAdded((n) => n + 1);
         setPrevious({ id: bottle.id, name: bottle.card.name, at: Date.now() });
         const fresh = emptyForm(form.category);
         setForm(fresh);
@@ -301,6 +313,22 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
             ×
           </button>
         </div>
+
+        {!id && (
+          <div className="editor-mode" role="group" aria-label="Type d’ajout">
+            <button className={`btn btn-pill`} type="button" aria-pressed={!series} onClick={() => setSeries(false)}>
+              Une bouteille
+            </button>
+            <button className={`btn btn-pill`} type="button" aria-pressed={series} onClick={() => setSeries(true)}>
+              En série
+            </button>
+            {series && (
+              <span className="muted small" data-testid="serie-compteur">
+                {added === 0 ? 'La catégorie est gardée d’une bouteille à l’autre.' : `${added} ajoutée${added > 1 ? 's' : ''} dans cette série`}
+              </span>
+            )}
+          </div>
+        )}
 
         {previous && (
           <FicheQuality id={previous.id} version={previous.at} heading={`Contrôle qualité de « ${previous.name} »`} />
@@ -403,6 +431,28 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           </label>
         </fieldset>
 
+        {/* Mandat ergonomie du 27.12 : l'histoire fait partie des données de base, visible sans dépliage. */}
+        <fieldset className="editor-block" data-testid="editeur-histoire">
+          <legend>Histoire ou anecdote</legend>
+            {text('story_title', 'Titre', { max: 160 })}
+            {text('story_text', 'Texte', { max: 2000, area: true })}
+            {loadedStory && ((form.story_title ?? null) !== loadedStory.title || (form.story_text ?? null) !== loadedStory.text) ? (
+              <label className="check" data-testid="story-revalidate">
+                <input
+                  type="checkbox"
+                  checked={form.story_revalidated}
+                  onChange={(e) => set('story_revalidated', e.target.checked)}
+                />
+                Histoire modifiée : je l’ai relue et elle peut être montrée aux invités (sinon, elle sera masquée)
+              </label>
+            ) : (
+              <label className="check">
+                <input type="checkbox" checked={form.story_validated} onChange={(e) => set('story_validated', e.target.checked)} />
+                J’ai vérifié cette histoire : elle peut être montrée aux invités
+              </label>
+            )}
+        </fieldset>
+
         {duplicates && (
           <div className={`dup-notice${mustConfirm ? ' warning' : ''}`} role="status" data-testid="duplicates">
             {duplicates.same.length > 0 && (
@@ -416,8 +466,8 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
               </p>
             )}
             {mustConfirm && (
-              <button className="btn" type="button" disabled={busy} onClick={() => void save(false, true)}>
-                Enregistrer quand même
+              <button className="btn" type="button" disabled={busy} onClick={() => void save(pending.next, true, pending.asDraft)}>
+                {pending.asDraft ? 'Garder quand même en brouillon' : 'Enregistrer quand même'}
               </button>
             )}
           </div>
@@ -502,27 +552,6 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
               })}
             </div>
           </div>
-        </details>
-
-        <details className="editor-block editor-fold">
-          <summary>Histoire</summary>
-            {text('story_title', 'Titre', { max: 160 })}
-            {text('story_text', 'Texte', { max: 2000, area: true })}
-            {loadedStory && ((form.story_title ?? null) !== loadedStory.title || (form.story_text ?? null) !== loadedStory.text) ? (
-              <label className="check" data-testid="story-revalidate">
-                <input
-                  type="checkbox"
-                  checked={form.story_revalidated}
-                  onChange={(e) => set('story_revalidated', e.target.checked)}
-                />
-                Histoire modifiée : je l’ai relue et elle peut être montrée aux invités (sinon, elle sera masquée)
-              </label>
-            ) : (
-              <label className="check">
-                <input type="checkbox" checked={form.story_validated} onChange={(e) => set('story_validated', e.target.checked)} />
-                J’ai vérifié cette histoire : elle peut être montrée aux invités
-              </label>
-            )}
         </details>
 
         <details className="editor-block editor-fold">
@@ -630,13 +659,26 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         </details>
 
         <div className="editor-actions">
-          <button className="btn btn-primary" type="submit" disabled={busy}>
-            Enregistrer
-          </button>
-          {!id && (
-            <button className="btn" type="button" disabled={busy} onClick={() => void save(true)}>
-              Enregistrer et ajouter la suivante
-            </button>
+          {series && !id ? (
+            <>
+              <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void save(true)}>
+                Enregistrer et ajouter la suivante
+              </button>
+              <button className="btn" type="submit" disabled={busy}>
+                Enregistrer et terminer
+              </button>
+            </>
+          ) : (
+            <>
+              <button className="btn btn-primary" type="submit" disabled={busy}>
+                Enregistrer
+              </button>
+              {!id && (
+                <button className="btn" type="button" disabled={busy} onClick={() => void save(true)}>
+                  Enregistrer et ajouter la suivante
+                </button>
+              )}
+            </>
           )}
           <button className="btn" type="button" onClick={requestClose}>
             Annuler
@@ -646,11 +688,17 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           <div className="editor-leave" role="alertdialog" aria-labelledby="editor-leave-title" data-testid="quitter-sans-enregistrer">
             <p id="editor-leave-title">
               <strong>Modifications non enregistrées.</strong> Les quitter maintenant les perd.
+              {!id && form.name.trim() !== '' && ' « Garder en brouillon » l’enregistre dans votre collection, invisible des invités, pour la reprendre plus tard.'}
             </p>
             <div className="link-actions">
               <button className="btn" type="button" autoFocus onClick={() => setConfirmLeave(false)}>
                 Continuer la saisie
               </button>
+              {!id && form.name.trim() !== '' && (
+                <button className="btn" type="button" disabled={busy} onClick={() => void save(false, false, true)}>
+                  Garder en brouillon
+                </button>
+              )}
               <button className="btn btn-danger" type="button" onClick={() => onClose(changed)}>
                 Quitter sans enregistrer
               </button>

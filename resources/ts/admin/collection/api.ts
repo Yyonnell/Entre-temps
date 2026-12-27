@@ -129,6 +129,10 @@ export interface AdminBottle {
     height: number | null;
     /** Détourage local en attente : empreinte du groupe (validation ou refus). */
     cutout?: { source: string; model: string | null } | null;
+    /** Traitement de l'image publiable : « none » = photo issue de l'original (recadrable). */
+    processing?: string | null;
+    /** Cadrage manuel appliqué (rotation, zone retenue de l'original en fractions). */
+    framing?: Framing | null;
   }[];
   private: {
     acquisitions: Acquisition[];
@@ -186,6 +190,7 @@ export const api = {
     ),
   destroy: (id: string, confirmName: string) => requestJson('DELETE', `${base}/bottles/${id}`, { confirm_name: confirmName }),
   approveVisual: (id: string, media: string) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/visuals/${media}/approve`, {}),
+  reframePhoto: (id: string, framing: Framing) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/photo/cadrage`, framing),
   removePhoto: (id: string) => requestJson<{ bottle: AdminBottle }>('DELETE', `${base}/bottles/${id}/photo`),
   approveCutout: (id: string, source: string) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/detourage/validation`, { source }),
   refuseCutout: (id: string, source: string) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/detourage/refus`, { source }),
@@ -215,6 +220,11 @@ export const api = {
 };
 
 /** Envoi de la photo (multipart) : l'original reste privé, l'image publiable est cadrée en 4:5 (bouteille entière, sans recadrage). */
+export interface Framing {
+  rotate: 0 | 90 | 180 | 270;
+  crop: { x: number; y: number; w: number; h: number };
+}
+
 export async function uploadPhoto(id: string, file: File): Promise<AdminBottle> {
   const body = new FormData();
   body.append('photo', file);
