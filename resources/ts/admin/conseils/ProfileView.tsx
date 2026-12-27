@@ -30,6 +30,8 @@ export interface Profile {
   disliked: Evidence[];
   axes: AxisRow[];
   families: { key: string; label: string; liked: string[]; disliked: string[]; tendency: string }[];
+  /** Impressions de l'évaluation rapide (lot 7b), comptées par bouteille. */
+  signals?: { key: string; label: string; side: 'liked' | 'disliked'; count: number; bottles: string[]; trend: boolean }[];
   categories: { category: string | null; liked: number; rated: number; mean_score: number | null }[];
   missing: { rated: number; active_unrated: number; liked_without_profile: number };
   confidence: string;
@@ -144,6 +146,24 @@ export function ProfileView({
             ))}
           </ul>
         </>
+      )}
+      {!!p.signals?.length && (
+        <div data-testid="profil-signaux">
+          <h4>Mes impressions de dégustation</h4>
+          <p className="muted small">
+            Ce que tu as noté apprécier ou regretter, distinct des intensités des fiches. Une tendance demande au moins deux bouteilles ; ne rien noter n’est pas un rejet.
+          </p>
+          {(['liked', 'disliked'] as const).map((side) => {
+            const list = p.signals!.filter((x) => x.side === side);
+            if (!list.length) return null;
+            return (
+              <p key={side}>
+                <strong>{side === 'liked' ? 'Apprécié' : 'Moins apprécié'} :</strong>{' '}
+                {list.map((x) => `${x.label} (${x.count}${x.trend ? '' : ', cas isolé'})`).join(', ')}
+              </p>
+            );
+          })}
+        </div>
       )}
       {p.evolution.length > 0 && (
         <>

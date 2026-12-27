@@ -30,7 +30,7 @@ interface Stats {
 
 const chf = (n: number) => new Intl.NumberFormat('fr-CH', { style: 'currency', currency: 'CHF' }).format(n);
 const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('fr-CH');
-const fiche = (id: string) => `/gestion?fiche=${id}`;
+const fiche = (id: string) => `/gestion/collection?fiche=${id}`;
 
 /**
  * Plus › Statistiques (lot 4d, décision 0027) : tableau de bord privé, en lecture seule, relu à chaque retour

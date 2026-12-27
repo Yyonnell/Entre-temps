@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Fiche } from '../../guest/Fiche';
-import { api, explain, type AdminBottle, type Meta } from './api';
+import { api, explain, type AdminBottle, type Meta, type Rating } from './api';
 import { PrivatePanel } from './PrivatePanel';
+import { RatingPanel } from './RatingPanel';
 
 interface Props {
   id: string;
@@ -21,6 +22,8 @@ interface Props {
 export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchived, onChanged, onClose, compare }: Props) {
   const [loaded, setLoaded] = useState<AdminBottle | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Évaluation rapide (lot 7b) : panneau dédié ; « focus: rating » l'ouvre dès l'arrivée.
+  const [rating, setRating] = useState<{ edit: Rating | null } | null>(focus === 'rating' ? { edit: null } : null);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,6 +53,7 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
   if (!bottle) return null;
 
   return (
+    <>
     <Fiche
       bottle={bottle.card}
       ids={ids}
@@ -58,10 +62,16 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
       onNavigate={onNavigate}
       onClose={onClose}
       compare={compare}
+      titleAction={
+        <button className="btn btn-primary fiche-rate" type="button" onClick={() => setRating({ edit: null })}>
+          ★ Évaluer
+        </button>
+      }
       extra={
         <PrivatePanel
           bottle={bottle}
-          focus={focus}
+          onRate={(r) => setRating({ edit: r ?? null })}
+          signalLabels={Object.fromEntries([...meta.signals.positive, ...meta.signals.negative].map((s) => [s.key, s.label]))}
           onUpdate={(b) => {
             setLoaded(b);
             onChanged();
@@ -75,5 +85,19 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
         />
       }
     />
+    {rating && (
+      <RatingPanel
+        bottle={{ id: bottle.id, name: bottle.card.name, repurchaseIntent: bottle.private.repurchaseIntent }}
+        signals={meta.signals}
+        rating={rating.edit}
+        onClose={() => setRating(null)}
+        onSaved={(b) => {
+          setLoaded(b);
+          setRating(null);
+          onChanged();
+        }}
+      />
+    )}
+    </>
   );
 }

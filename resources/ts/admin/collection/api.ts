@@ -81,7 +81,20 @@ export interface Rating {
   score100: number | null;
   detail20: Record<string, number> | null;
   valueForMoney10: number | null;
+  likedSignals: string[];
+  dislikedSignals: string[];
   comment: string | null;
+}
+
+/** Signaux de l'évaluation rapide (lot 7b), en liste fermée côté serveur. */
+export interface SignalCatalogue {
+  positive: { key: string; label: string }[];
+  negative: { key: string; label: string }[];
+}
+
+/** « Mes dégustations » : une évaluation et sa bouteille. */
+export interface HistoryRating extends Omit<Rating, 'detail20'> {
+  bottle: { id: string; name: string; category: string | null; status: string };
 }
 
 export interface Acquisition {
@@ -142,6 +155,7 @@ export interface Meta {
   families: RefItem[];
   typeFields: Record<string, Record<string, TypeFieldDef>>;
   tags: { id: number; label: string; family: string | null; bottles: number; synonyms: { id: number; term: string; kind: SynonymKind }[] }[];
+  signals: SignalCatalogue;
 }
 
 export interface Duplicates {
@@ -173,6 +187,7 @@ export const api = {
   refuseCutout: (id: string, source: string) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/detourage/refus`, { source }),
   rating: (id: string, body: unknown, ratingId?: number) =>
     requestJson<{ bottle: AdminBottle }>(ratingId ? 'PUT' : 'POST', `${base}/bottles/${id}/ratings${ratingId ? `/${ratingId}` : ''}`, body),
+  history: () => requestJson<{ ratings: HistoryRating[] }>('GET', `${base}/evaluations`),
   deleteRating: (id: string, ratingId: number) => requestJson<{ bottle: AdminBottle }>('DELETE', `${base}/bottles/${id}/ratings/${ratingId}`),
   ownerNote: (id: string, body: unknown) => requestJson<{ bottle: AdminBottle }>('PUT', `${base}/bottles/${id}/owner-note`, body),
   acquisition: (id: string, body: unknown) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/acquisitions`, body),

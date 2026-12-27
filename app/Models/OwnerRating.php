@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /** Donnée privée : publiable uniquement selon les deux réglages globaux. */
 class OwnerRating extends Model
@@ -11,6 +12,12 @@ class OwnerRating extends Model
 
     protected function casts(): array
     {
-        return ['rated_on' => 'date', 'detail_20' => 'array', 'is_demo' => 'boolean'];
+        return ['rated_on' => 'date', 'detail_20' => 'array', 'liked_signals' => 'array', 'disliked_signals' => 'array', 'is_demo' => 'boolean'];
+    }
+
+    /** @return BelongsTo<Bottle, $this> */
+    public function bottle(): BelongsTo
+    {
+        return $this->belongsTo(Bottle::class);
     }
 }

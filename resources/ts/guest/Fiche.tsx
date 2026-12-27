@@ -53,11 +53,13 @@ interface Props {
   onClose: () => void;
   /** Sections ajoutées en bas de la fiche : données privées de Lionel (gestion) ou zone Mon carnet de l'invité (carte). */
   extra?: ReactNode;
+  /** Action à côté du titre (gestion : « Évaluer », lot 7b). Jamais fournie côté invité. */
+  titleAction?: ReactNode;
   /** Comparateur (1b-C) : « Comparer » ou « Retour à la comparaison ». */
   compare?: { label: string; onClick: () => void };
 }
 
-export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, extra, compare }: Props) {
+export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, extra, compare, titleAction }: Props) {
   const [zoom, setZoom] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -180,6 +182,7 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
             <div className="fiche-identity">
               {meta && <p className="kicker">{meta}</p>}
               <h2 id="fiche-titre">{b.name}</h2>
+              {titleAction}
               {facts.length > 0 && (
                 <dl className="facts">
                   {facts.map((f) => (

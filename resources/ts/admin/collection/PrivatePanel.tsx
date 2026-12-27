@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { FicheQuality } from '../qualite/FicheQuality';
-import { api, explain, uploadCutout, uploadPhoto, type AdminBottle } from './api';
+import { api, explain, uploadCutout, uploadPhoto, type AdminBottle, type Rating } from './api';
 
 const DETAIL: [string, string][] = [
   ['nose', 'Nez'],
@@ -16,7 +16,10 @@ const date = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00`).toLocale
 
 interface Props {
   bottle: AdminBottle;
-  focus?: 'rating';
+  /** Ouvre l'évaluation rapide (lot 7b) : nouvelle, ou modification d'une évaluation existante. */
+  onRate: (rating?: Rating) => void;
+  /** Libellés des signaux de l'évaluation rapide (référentiel du serveur). */
+  signalLabels: Record<string, string>;
   onUpdate: (b: AdminBottle) => void;
   onEdit: () => void;
   onArchive: () => void;
@@ -24,14 +27,10 @@ interface Props {
 }
 
 /** Données privées de Lionel, sous la fiche invité. Jamais visibles des invités. */
-export function PrivatePanel({ bottle: b, focus, onUpdate, onEdit, onArchive, onDeleted }: Props) {
+export function PrivatePanel({ bottle: b, onRate, signalLabels, onUpdate, onEdit, onArchive, onDeleted }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const ratingRef = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    if (focus === 'rating') ratingRef.current?.scrollIntoView({ block: 'start' });
-  }, [focus]);
+  const signalLabel = (k: string) => signalLabels[k] ?? k;
 
   const run = async (fn: () => Promise<{ bottle: AdminBottle } | AdminBottle>) => {
     setError(null);
@@ -100,7 +99,7 @@ export function PrivatePanel({ bottle: b, focus, onUpdate, onEdit, onArchive, on
 
       <PhotoSection bottle={b} busy={busy} run={run} />
 
-      <section className="fiche-section" aria-labelledby="p-eval" ref={ratingRef}>
+      <section className="fiche-section" aria-labelledby="p-eval">
         <h3 id="p-eval">Mes évaluations</h3>
         {b.private.ratings.length === 0 && <p className="muted">Aucune évaluation.</p>}
         <ul className="plain-list">
@@ -114,14 +113,26 @@ export function PrivatePanel({ bottle: b, focus, onUpdate, onEdit, onArchive, on
                   ({DETAIL.map(([k, l]) => `${l} ${r.detail20?.[k] ?? '—'}`).join(', ')})
                 </span>
               )}
+              {(r.likedSignals.length > 0 || r.dislikedSignals.length > 0) && (
+                <p className="small" data-testid="rating-signals">
+                  {r.likedSignals.length > 0 && <span>+ {r.likedSignals.map(signalLabel).join(', ')}</span>}
+                  {r.likedSignals.length > 0 && r.dislikedSignals.length > 0 && ' · '}
+                  {r.dislikedSignals.length > 0 && <span>− {r.dislikedSignals.map(signalLabel).join(', ')}</span>}
+                </p>
+              )}
               {r.comment && <p>{r.comment}</p>}
+              <button className="link-button" type="button" onClick={() => onRate(r)}>
+                Modifier
+              </button>{' '}
               <button className="link-button" type="button" onClick={() => void run(() => api.deleteRating(b.id, r.id))}>
                 Supprimer
               </button>
             </li>
           ))}
         </ul>
-        <RatingForm busy={busy} onSubmit={(body) => run(() => api.rating(b.id, body))} />
+        <button className="btn btn-primary" type="button" onClick={() => onRate()}>
+          ★ Évaluer
+        </button>
       </section>
 
       <section className="fiche-section" aria-labelledby="p-avis">
@@ -207,87 +218,6 @@ function MarketPriceField({ value, onSave }: { value: number | null; onSave: (v:
         onBlur={() => text !== initial && onSave(text === '' ? null : Number(text))}
       />
     </div>
-  );
-}
-
-function RatingForm({ busy, onSubmit }: { busy: boolean; onSubmit: (body: unknown) => Promise<boolean> }) {
-  const [ratedOn, setRatedOn] = useState(today);
-  const [detailed, setDetailed] = useState(false);
-  const [score, setScore] = useState('');
-  const [detail, setDetail] = useState<Record<string, string>>({});
-  const [vfm, setVfm] = useState('');
-  const [comment, setComment] = useState('');
-  const sum = DETAIL.reduce((s, [k]) => s + (Number(detail[k]) || 0), 0);
-
-  return (
-    <form
-      className="sub-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void onSubmit({
-          rated_on: ratedOn,
-          score_100: detailed || score === '' ? null : Number(score),
-          detail_20: detailed ? Object.fromEntries(DETAIL.map(([k]) => [k, Number(detail[k] || 0)])) : null,
-          value_for_money_10: vfm === '' ? null : Number(vfm),
-          comment: comment || null,
-        }).then((ok) => {
-          if (!ok) return;
-          setScore('');
-          setDetail({});
-          setVfm('');
-          setComment('');
-        });
-      }}
-    >
-      <h4>Nouvelle évaluation</h4>
-      <div className="form-grid">
-        <div className="field">
-          <label htmlFor="r-date">Date</label>
-          <input id="r-date" type="date" required max={today()} value={ratedOn} onChange={(e) => setRatedOn(e.target.value)} />
-        </div>
-        {!detailed && (
-          <div className="field">
-            <label htmlFor="r-score">Note sur 100</label>
-            <input id="r-score" type="number" min={0} max={100} required value={score} onChange={(e) => setScore(e.target.value)} />
-          </div>
-        )}
-        <div className="field">
-          <label htmlFor="r-vfm">Qualité-prix sur 10 (facultatif)</label>
-          <input id="r-vfm" type="number" min={0} max={10} value={vfm} onChange={(e) => setVfm(e.target.value)} />
-        </div>
-      </div>
-      <label className="check">
-        <input type="checkbox" checked={detailed} onChange={(e) => setDetailed(e.target.checked)} />
-        Mode détaillé (5 critères sur 20)
-      </label>
-      {detailed && (
-        <div className="form-grid">
-          {DETAIL.map(([k, l]) => (
-            <div className="field" key={k}>
-              <label htmlFor={`r-${k}`}>{l} /20</label>
-              <input
-                id={`r-${k}`}
-                type="number"
-                min={0}
-                max={20}
-                step={0.5}
-                required
-                value={detail[k] ?? ''}
-                onChange={(e) => setDetail({ ...detail, [k]: e.target.value })}
-              />
-            </div>
-          ))}
-          <p className="muted">Total : {sum}/100</p>
-        </div>
-      )}
-      <div className="field">
-        <label htmlFor="r-comment">Commentaire</label>
-        <textarea id="r-comment" rows={2} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)} />
-      </div>
-      <button className="btn btn-primary" type="submit" disabled={busy}>
-        Enregistrer l’évaluation
-      </button>
-    </form>
   );
 }
 
