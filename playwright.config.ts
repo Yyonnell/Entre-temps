@@ -18,6 +18,9 @@ export const e2eEnv: Record<string, string> = {
   GUEST_NOTEBOOK: 'true',
   GUEST_LINKS_PER_MINUTE: '1000',
   GUEST_LOGINS_PER_MINUTE: '1000',
+  // Lot 9D : « Demander au sommelier » (moteur simulé) activé pour les essais.
+  GUEST_AI_ADVISOR: 'true',
+  GUEST_AI_PER_DAY: '100000',
   MAIL_MAILER: 'log',
   MAIL_LOG_CHANNEL: 'mail_e2e',
 };

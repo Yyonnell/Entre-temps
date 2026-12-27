@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Card;
 
+use App\Advice\GuestAiAdvisor;
 use App\Hosts\CardHosts;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PublicBottleResource;
@@ -13,6 +14,7 @@ use App\Models\TagSynonym;
 use App\Models\TastingEvent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class CardCatalogController extends Controller
 {
@@ -64,6 +66,8 @@ class CardCatalogController extends Controller
             'suggestion_exclusions' => self::suggestionExclusions(),
             // Une dégustation à l'aveugle en cours suspend « Me conseiller » (choix du 26.12, sans rien dévoiler).
             'advisor_paused' => self::advisorPaused(),
+            // Lot 9D : « Demander au sommelier » proposé seulement s'il est activé.
+            'ai_advisor' => (bool) config('entretemps.guest_ai.enabled'),
         ]);
     }
 
@@ -77,6 +81,48 @@ class CardCatalogController extends Controller
         return response()->json([
             'advisor_paused' => self::advisorPaused(),
             'suggestion_exclusions' => self::suggestionExclusions(),
+            'ai_advisor' => (bool) config('entretemps.guest_ai.enabled'),
+        ]);
+    }
+
+    /**
+     * Lot 9D (décision 0051) : « Demander au sommelier ». Désactivé par défaut (404) ; suspendu pendant une
+     * dégustation à l'aveugle ; quotas par session de carte et pour toute la carte. Le texte n'est pas conservé.
+     */
+    public function askSommelier(Request $request): JsonResponse
+    {
+        abort_unless(config('entretemps.guest_ai.enabled'), 404);
+        if (self::advisorPaused()) {
+            return response()->json(['message' => 'Une dégustation à l’aveugle est en cours : je reviens te conseiller juste après.'], 409);
+        }
+        $data = $request->validate(['text' => ['required', 'string', 'max:1000']]);
+        $text = GuestAiAdvisor::sanitize($data['text']);
+        if (mb_strlen($text) < 3) {
+            return response()->json(['message' => 'Dis-m’en un peu plus sur ton envie.', 'errors' => ['text' => ['Trop court.']]], 422);
+        }
+        $day = now()->toDateString();
+        $session = $request->attributes->get('card_session');
+        $keys = [
+            'guest-ai:s:'.($session?->id ?? 'x').':'.$day => (int) config('entretemps.guest_ai.per_session_per_day'),
+            'guest-ai:all:'.$day => (int) config('entretemps.guest_ai.per_day'),
+        ];
+        foreach ($keys as $key => $max) {
+            if ((int) Cache::get($key, 0) >= $max) {
+                return response()->json(['message' => 'J’ai beaucoup conseillé aujourd’hui : utilise « Me conseiller » ci-dessus, ou reviens demain.'], 429);
+            }
+        }
+        foreach (array_keys($keys) as $key) {
+            Cache::add($key, 0, now()->endOfDay());
+            Cache::increment($key);
+        }
+        $candidates = GuestAiAdvisor::candidates($request);
+        $recommendations = GuestAiAdvisor::validate(GuestAiAdvisor::simulate($text, $candidates), $candidates);
+
+        return response()->json([
+            'source' => GuestAiAdvisor::SOURCE,
+            'understood' => $text,
+            'recommendations' => $recommendations,
+            'note' => $recommendations === [] ? 'Rien sur la carte ne correspond vraiment : essaie d’autres mots, ou « Me conseiller » ci-dessus.' : 'Suggestions tirées de la carte de ce soir uniquement.',
         ]);
     }
 
