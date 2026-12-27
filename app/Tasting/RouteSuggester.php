@@ -1,0 +1,121 @@
+<?php
+
+namespace App\Tasting;
+
+use App\Models\Axis;
+use App\Models\Bottle;
+use App\Models\TastingEvent;
+use App\Reference\ReferenceMatcher;
+use Illuminate\Support\Collection;
+
+/**
+ * Parcours de dégustation proposé (lot 9F, décision 0053) : une suite ordonnée tirée des seules références
+ * autorisées (disponibles et validées, comme l'ajout manuel), de la plus douce à la plus intense, le fumé en fin
+ * de parcours. Moteur simulé et déterministe : chaque étape dit pourquoi elle est là ; une intensité inconnue
+ * est dite, jamais supposée. Rien n'est écrit : le parcours ne s'applique que sur geste explicite, et jamais
+ * par-dessus une sélection existante.
+ */
+final class RouteSuggester
+{
+    public const SOURCE = 'Moteur simulé (parcours déterministe tiré de vos références autorisées, aucune IA)';
+
+    public const MIN = 3;
+
+    public const MAX = 8;
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function suggest(TastingEvent $event, int $count, ?string $category): array
+    {
+        $count = max(self::MIN, min(self::MAX, $count));
+        $axisKeys = Axis::query()->pluck('key', 'id');
+        $pool = self::authorised()
+            ->when($category, fn ($q) => $q->whereHas('category', fn ($c) => $c->where('slug', $category)))
+            ->with(['category:id,name,slug', 'axisValues'])->get()
+            ->map(function (Bottle $b) use ($axisKeys) {
+                $axes = $b->axisValues->whereNotNull('value')->mapWithKeys(fn ($v) => [$axisKeys[$v->axis_id] => (int) $v->value])->all();
+
+                return ['bottle' => $b, 'intensity' => $axes['intensite'] ?? null, 'smoke' => $axes['fume'] ?? null, 'abv' => $b->abv !== null ? (float) $b->abv : null];
+            });
+
+        // Thème libre de l'événement : les références dont le nom, le type ou la sous-catégorie le citent passent devant.
+        $themeWords = array_values(array_filter(explode(' ', ReferenceMatcher::normalize((string) $event->theme)), fn ($w) => mb_strlen($w) > 3));
+        $pool = $pool->map(function (array $r) use ($themeWords) {
+            $hay = ReferenceMatcher::normalize($r['bottle']->name.' '.($r['bottle']->category?->name ?? ''));
+            $r['theme'] = $themeWords !== [] && collect($themeWords)->contains(fn ($w) => str_contains($hay, $w));
+
+            return $r;
+        });
+
+        $known = $pool->filter(fn ($r) => $r['intensity'] !== null);
+        $picked = self::spread($pool->where('theme', true)->filter(fn ($r) => $r['intensity'] !== null)->values(), $count);
+        if (count($picked) < $count) {
+            $rest = $known->reject(fn ($r) => in_array($r['bottle']->id, array_map(fn ($p) => $p['bottle']->id, $picked), true))->values();
+            $picked = [...$picked, ...self::spread($rest, $count - count($picked))];
+        }
+        usort($picked, fn ($a, $b) => [($a['smoke'] ?? 0) >= 3 ? 1 : 0, $a['intensity'], $a['abv'] ?? 0] <=> [($b['smoke'] ?? 0) >= 3 ? 1 : 0, $b['intensity'], $b['abv'] ?? 0]);
+
+        $steps = [];
+        foreach ($picked as $i => $r) {
+            $why = [];
+            $why[] = match (true) {
+                $i === 0 => "Ouverture : intensité {$r['intensity']}/5",
+                $i === count($picked) - 1 => "Final : intensité {$r['intensity']}/5",
+                default => "Montée progressive : intensité {$r['intensity']}/5",
+            };
+            if (($r['smoke'] ?? 0) >= 3) {
+                $why[] = "fumé {$r['smoke']}/5, placé en fin de parcours pour ne pas masquer les suivants";
+            }
+            if ($r['abv'] !== null) {
+                $why[] = rtrim(rtrim(number_format($r['abv'], 1, '.', ''), '0'), '.').' % vol.';
+            }
+            if ($r['theme']) {
+                $why[] = 'correspond au thème';
+            }
+            $steps[] = ['position' => $i + 1, 'bottle' => $r['bottle']->uuid, 'name' => $r['bottle']->name, 'category' => $r['bottle']->category?->name, 'reason' => implode(' ; ', $why).'.'];
+        }
+
+        $notes = [];
+        $unknown = $pool->count() - $known->count();
+        if ($unknown > 0) {
+            $notes[] = "{$unknown} référence".($unknown > 1 ? 's' : '').' sans intensité renseignée : non placée'.($unknown > 1 ? 's' : '').' (rien n’est supposé).';
+        }
+        if (count($steps) < self::MIN) {
+            $notes[] = 'Trop peu de références autorisées au profil connu pour un parcours ('.self::MIN.' au moins).';
+            $steps = [];
+        } elseif (count($steps) < $count) {
+            $notes[] = 'Parcours plus court que demandé : pas assez de références autorisées au profil connu.';
+        }
+
+        return ['source' => self::SOURCE, 'steps' => $steps, 'notes' => $notes, 'applicable' => $steps !== [] && $event->items()->doesntExist() && $event->status !== 'terminee'];
+    }
+
+    /** Références autorisées : disponibles et validées, comme pour l'ajout manuel. */
+    public static function authorised()
+    {
+        return Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->whereNull('draft_source');
+    }
+
+    /**
+     * Choix réparti sur l'échelle d'intensité (et non les n premières), pour une vraie progression.
+     *
+     * @param  Collection<int, array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private static function spread(Collection $rows, int $n): array
+    {
+        $all = $rows->all();
+        usort($all, fn ($a, $b) => [$a['intensity'], $a['abv'] ?? 0, $a['bottle']->name] <=> [$b['intensity'], $b['abv'] ?? 0, $b['bottle']->name]);
+        $sorted = collect($all)->values();
+        if ($sorted->count() <= $n) {
+            return $sorted->all();
+        }
+        $out = [];
+        for ($i = 0; $i < $n; $i++) {
+            $out[] = $sorted[(int) round($i * ($sorted->count() - 1) / max(1, $n - 1))];
+        }
+
+        return $out;
+    }
+}

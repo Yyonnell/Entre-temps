@@ -223,6 +223,9 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('{event}/bouteilles', [TastingEventController::class, 'addBottle'])->whereUuid('event');
             Route::delete('{event}/bouteilles/{item}', [TastingEventController::class, 'removeBottle'])->whereUuid('event')->whereNumber('item');
             Route::put('{event}/ordre', [TastingEventController::class, 'reorder'])->whereUuid('event');
+            // Parcours proposé (lot 9F) : lecture seule, puis application explicite sur une dégustation vide.
+            Route::get('{event}/parcours', [TastingEventController::class, 'proposeRoute'])->whereUuid('event')->middleware('throttle:30,1,degustations-parcours');
+            Route::post('{event}/parcours', [TastingEventController::class, 'applyRoute'])->whereUuid('event')->middleware('throttle:30,1,degustations-parcours-application');
             Route::put('{event}/bouteilles/{item}/revelation', [TastingEventController::class, 'reveal'])->whereUuid('event')->whereNumber('item');
             Route::post('{event}/revelation-suivante', [TastingEventController::class, 'revealNext'])->whereUuid('event');
             // Lien de participation des invités (lot 6e-2) : révélé une fois, sous confirmation récente comme les QR de la carte.

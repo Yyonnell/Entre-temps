@@ -17,6 +17,8 @@ interface Detail {
   job: { id: string; status: string; provider: string; error: string | null };
   bottle: { id: string; name: string; category: string | null; draft: boolean; simulation: boolean; published: boolean };
   values: Record<string, string | number | null>;
+  /** Lot 9F : valeurs existantes qu'une proposition remplacerait (jeton de la valeur vue, correction sourcée ou non). */
+  replacing?: Record<string, { token: string; sourced: boolean }>;
   proposals: Proposal[];
   current: { url: string; transparent: boolean } | null;
   visual: { source: string; url: string; transparent: boolean; simulated: boolean } | null;
@@ -221,10 +223,14 @@ export function IaReview({ id, onChanged, onNext }: { id: string; onChanged: () 
             {detail.proposals.map((p) => (
               <tr key={p.field}>
                 <td>
-                  {p.status === 'proposee' ? (
+                  {p.status === 'proposee' && detail.replacing?.[p.field] && !detail.replacing[p.field].sourced ? (
+                    <span className="muted small" data-testid="ia-non-remplace">
+                      Correction non sourcée : la valeur actuelle est conservée
+                    </span>
+                  ) : p.status === 'proposee' ? (
                     <input
                       type="checkbox"
-                      aria-label={`Accepter ${FIELDS[p.field] ?? p.field}`}
+                      aria-label={detail.replacing?.[p.field] ? `Remplacer ${FIELDS[p.field] ?? p.field}` : `Accepter ${FIELDS[p.field] ?? p.field}`}
                       checked={Boolean(chosen[p.field])}
                       disabled={!done || busy}
                       onChange={(e) => setChosen({ ...chosen, [p.field]: e.target.checked })}
@@ -234,7 +240,10 @@ export function IaReview({ id, onChanged, onNext }: { id: string; onChanged: () 
                   )}
                 </td>
                 <th scope="row">{FIELDS[p.field] ?? p.field}</th>
-                <td>{detail.values[p.field] ?? '—'}</td>
+                <td>
+                  {detail.values[p.field] ?? '—'}
+                  {detail.replacing?.[p.field] && <small data-testid="ia-remplacement"> (valeur existante : ne change que si vous cochez « Remplacer »)</small>}
+                </td>
                 <td>
                   {String(p.value)}
                   <small>
@@ -258,7 +267,7 @@ export function IaReview({ id, onChanged, onNext }: { id: string; onChanged: () 
       )}
       {pending.length > 0 && (
         <p className="ia-actions">
-          <button className="btn" type="button" disabled={busy || !done} onClick={() => setChosen(Object.fromEntries(pending.map((p) => [p.field, true])))}>
+          <button className="btn" type="button" disabled={busy || !done} onClick={() => setChosen(Object.fromEntries(pending.filter((p) => detail.replacing?.[p.field]?.sourced !== false).map((p) => [p.field, true])))}>
             Tout cocher
           </button>
           <button
@@ -268,7 +277,8 @@ export function IaReview({ id, onChanged, onNext }: { id: string; onChanged: () 
             onClick={() =>
               void run(async () => {
                 const refuse = pending.filter((p) => !chosen[p.field]).map((p) => p.field);
-                const r = await requestJson<{ applied: string[]; refused: string[] }>('POST', `/gestion/api/ia/demandes/${id}/decisions`, { accept, refuse });
+                const replace = Object.fromEntries(accept.filter((f) => detail.replacing?.[f]).map((f) => [f, detail.replacing![f].token]));
+                const r = await requestJson<{ applied: string[]; refused: string[] }>('POST', `/gestion/api/ia/demandes/${id}/decisions`, { accept, refuse, replace });
                 return `${r.applied.length} champ(s) appliqué(s) à la fiche, ${r.refused.length} refusé(s). La fiche n’est pas publiée.`;
               })
             }

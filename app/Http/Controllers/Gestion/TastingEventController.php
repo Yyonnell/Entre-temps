@@ -9,8 +9,10 @@ use App\Models\TastingEvent;
 use App\Models\TastingEventBottle;
 use App\Services\CardAccess;
 use App\Services\QrCode;
+use App\Tasting\RouteSuggester;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -103,6 +105,48 @@ class TastingEventController extends Controller
         ]);
 
         return response()->json(['event' => $this->present($event)], 201);
+    }
+
+    /** Parcours proposé (lot 9F, décision 0053) : lecture seule, rien n'est écrit. */
+    public function proposeRoute(Request $request, TastingEvent $event): JsonResponse
+    {
+        $data = $request->validate([
+            'nombre' => ['nullable', 'integer', 'between:'.RouteSuggester::MIN.','.RouteSuggester::MAX],
+            'categorie' => ['nullable', 'string', Rule::exists('categories', 'slug')],
+        ]);
+
+        return response()->json(RouteSuggester::suggest($event, (int) ($data['nombre'] ?? 5), $data['categorie'] ?? null));
+    }
+
+    /**
+     * Applique le parcours vu par l'hôte, dans son ordre : seulement sur une dégustation modifiable et encore
+     * vide (aucun écrasement d'une sélection existante), avec des références toutes autorisées.
+     */
+    public function applyRoute(Request $request, TastingEvent $event): JsonResponse
+    {
+        $data = $request->validate([
+            'bottles' => ['required', 'array', 'min:'.RouteSuggester::MIN, 'max:'.TastingEvent::MAX_BOTTLES],
+            'bottles.*' => ['required', 'uuid', 'distinct'],
+        ]);
+
+        return DB::transaction(function () use ($event, $data) {
+            $event = TastingEvent::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+            $this->editable($event);
+            if ($event->items()->exists()) {
+                return response()->json(['code' => 'parcours_existant', 'message' => 'La dégustation a déjà une sélection : elle est conservée. Retirez-la d’abord pour appliquer un parcours.'], 409);
+            }
+            $bottles = RouteSuggester::authorised()->whereIn('uuid', $data['bottles'])->get()->keyBy('uuid');
+            if ($bottles->count() !== count($data['bottles'])) {
+                throw ValidationException::withMessages(['bottles' => 'Seules des références disponibles et validées peuvent former le parcours.']);
+            }
+            foreach (array_values($data['bottles']) as $i => $uuid) {
+                $b = $bottles[$uuid];
+                $event->items()->create(['bottle_id' => $b->id, 'bottle_name' => $b->name, 'position' => $i + 1]);
+            }
+            AuditLog::record('tasting_event.route_applied', null, ['event' => $event->uuid, 'bottles' => count($data['bottles'])]);
+
+            return response()->json(['event' => $this->present($event)], 201);
+        });
     }
 
     public function removeBottle(TastingEvent $event, int $item): JsonResponse

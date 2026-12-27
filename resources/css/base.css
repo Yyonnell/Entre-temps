@@ -822,3 +822,6 @@ button.stats-tile:hover { border-color: var(--gold); }
 .price-panel { display: grid; gap: 8px; margin-top: 8px; }
 .price-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .price-panel pre { white-space: pre-wrap; font-size: 13px; }
+
+/* Lot 9F : parcours de dégustation proposé */
+.event-route { display: grid; gap: 8px; margin: 12px 0; }

@@ -24,15 +24,16 @@ final class ProposalApplier
     /**
      * @param  list<string>  $accept
      * @param  list<string>  $refuse
+     * @param  array<string, string>  $replace  jeton de la valeur actuelle vue par l'hôte, par champ remplacé (lot 9F)
      * @return array{applied: list<string>, refused: list<string>}
      */
-    public function decide(AiJob $job, array $accept, array $refuse): array
+    public function decide(AiJob $job, array $accept, array $refuse, array $replace = []): array
     {
         if (array_intersect($accept, $refuse)) {
             throw ValidationException::withMessages(['accept' => 'Un champ ne peut pas être à la fois accepté et refusé.']);
         }
 
-        return DB::transaction(function () use ($job, $accept, $refuse) {
+        return DB::transaction(function () use ($job, $accept, $refuse, $replace) {
             $job = AiJob::query()->whereKey($job->id)->lockForUpdate()->firstOrFail();
             if ($job->status !== AiJob::DONE) {
                 throw ValidationException::withMessages(['accept' => 'La demande n’est pas terminée : ses propositions ne peuvent pas encore être appliquées.']);
@@ -74,6 +75,16 @@ final class ProposalApplier
 
                     continue;
                 }
+                // Lot 9F (décision 0053) : corriger une valeur existante exige une source vérifiable et la
+                // confirmation explicite de la valeur remplacée, telle que l'hôte l'a vue ; jamais d'écrasement automatique.
+                if (! $simulated && self::replaces($bottle->getAttribute($field), $p->value)) {
+                    if (! $p->source_url || $p->is_estimate) {
+                        throw ValidationException::withMessages(['accept' => "« {$field} » a déjà une valeur : une correction non sourcée ne la remplace pas."]);
+                    }
+                    if (($replace[$field] ?? null) !== self::token($bottle->getAttribute($field))) {
+                        throw ValidationException::withMessages(['accept' => "« {$field} » a déjà une valeur ou a changé : confirmez le remplacement de la valeur affichée."]);
+                    }
+                }
                 $bottle->setAttribute($field, $p->value);
                 $source = $simulated ? $this->simulationSource($bottle->id) : $this->source($bottle->id, $p);
                 $fp = FieldProvenance::query()->firstOrNew(['bottle_id' => $bottle->id, 'field' => $key]);
@@ -102,6 +113,18 @@ final class ProposalApplier
 
             return ['applied' => $applied, 'refused' => array_values($refuse)];
         });
+    }
+
+    /** Une proposition remplace une valeur existante, non vide et différente. */
+    public static function replaces(mixed $current, mixed $proposed): bool
+    {
+        return $current !== null && $current !== '' && (string) $current !== (string) (is_array($proposed) ? json_encode($proposed) : $proposed);
+    }
+
+    /** Jeton de la valeur actuelle, montré à l'hôte puis renvoyé pour confirmer le remplacement. */
+    public static function token(mixed $current): string
+    {
+        return hash('sha256', json_encode($current));
     }
 
     public const SIMULATION_NOTE = 'Donnée SIMULÉE (moteur simulé) : à remplacer avant publication';
