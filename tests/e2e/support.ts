@@ -96,3 +96,10 @@ export async function openAddBottle(page: Page): Promise<void> {
   await page.locator('.home').getByRole('link', { name: /^Ajouter/ }).click();
   await expect(page.getByRole('dialog', { name: 'Ajouter une bouteille' })).toBeVisible();
 }
+
+/** Mandat ergonomie du 27.12 : une saisie non enregistrée demande confirmation avant de quitter. */
+export async function leaveEditor(editor: Locator, button: 'Annuler' | 'Fermer'): Promise<void> {
+  await editor.getByRole('button', { name: button }).click();
+  await editor.getByTestId('quitter-sans-enregistrer').getByRole('button', { name: 'Quitter sans enregistrer' }).click();
+  await expect(editor).toHaveCount(0);
+}

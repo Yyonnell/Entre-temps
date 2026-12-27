@@ -125,6 +125,18 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   // Fiche déjà sur la carte à l'ouverture : un remplacement de photo ne la retire jamais de la carte.
   const [loadedPublished, setLoadedPublished] = useState(false);
   const [loadedStory, setLoadedStory] = useState<{ title: string | null; text: string | null } | null>(null);
+  // Mandat ergonomie du 27.12 : quitter une saisie non enregistrée demande confirmation.
+  const snap = (f: BottleForm | null, tags: string) => JSON.stringify([f, tags]);
+  const [baseline, setBaseline] = useState<string | null>(() => (id ? null : snap(form, '')));
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const dirty = form !== null && baseline !== null && (photo !== null || snap(form, tagText) !== baseline);
+  const requestClose = () => (dirty ? setConfirmLeave(true) : onClose(changed));
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
 
   useEffect(() => {
     if (!id) return;
@@ -133,8 +145,10 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
       .get(id)
       .then((d) => {
         if (cancelled) return;
-        setForm({ ...emptyForm(), ...d.bottle.form, sources: d.bottle.form.sources ?? [] });
+        const loadedForm = { ...emptyForm(), ...d.bottle.form, sources: d.bottle.form.sources ?? [] };
+        setForm(loadedForm);
         setTagText(d.bottle.form.tags.join(', '));
+        setBaseline(snap(loadedForm, d.bottle.form.tags.join(', ')));
         setLoadedPublished(d.bottle.form.published);
         setLoadedStory({ title: d.bottle.form.story_title, text: d.bottle.form.story_text });
       })
@@ -232,7 +246,9 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
       onSaved(bottle.card.name, bottle.id);
       if (next) {
         setPrevious({ id: bottle.id, name: bottle.card.name, at: Date.now() });
-        setForm(emptyForm(form.category));
+        const fresh = emptyForm(form.category);
+        setForm(fresh);
+        setBaseline(snap(fresh, ''));
         setProvenance(EXPLICIT);
         setPhoto(null);
         setTagText('');
@@ -281,7 +297,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
       >
         <div className="editor-head">
           <h2 id="editor-title">{id ? `Modifier « ${form.name} »` : 'Ajouter une bouteille'}</h2>
-          <button className="round" type="button" aria-label="Fermer" onClick={() => onClose(changed)}>
+          <button className="round" type="button" aria-label="Fermer" onClick={requestClose}>
             ×
           </button>
         </div>
@@ -622,10 +638,25 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
               Enregistrer et ajouter la suivante
             </button>
           )}
-          <button className="btn" type="button" onClick={() => onClose(changed)}>
+          <button className="btn" type="button" onClick={requestClose}>
             Annuler
           </button>
         </div>
+        {confirmLeave && (
+          <div className="editor-leave" role="alertdialog" aria-labelledby="editor-leave-title" data-testid="quitter-sans-enregistrer">
+            <p id="editor-leave-title">
+              <strong>Modifications non enregistrées.</strong> Les quitter maintenant les perd.
+            </p>
+            <div className="link-actions">
+              <button className="btn" type="button" autoFocus onClick={() => setConfirmLeave(false)}>
+                Continuer la saisie
+              </button>
+              <button className="btn btn-danger" type="button" onClick={() => onClose(changed)}>
+                Quitter sans enregistrer
+              </button>
+            </div>
+          </div>
+        )}
       </form>
     </div>
   );

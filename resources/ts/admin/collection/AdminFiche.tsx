@@ -42,6 +42,23 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
   }, [id]);
 
   const bottle = loaded?.id === id ? loaded : null;
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  // Actions de la fiche : une erreur s'affiche sous les boutons, la fiche reste ouverte.
+  const act = async (fn: () => Promise<{ bottle: AdminBottle } | AdminBottle>) => {
+    setActionError(null);
+    setBusy(true);
+    try {
+      const r = await fn();
+      setLoaded('bottle' in r ? r.bottle : r);
+      onChanged();
+    } catch (e) {
+      setActionError(explain(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (error) {
     return (
@@ -69,9 +86,43 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
       compare={compare}
       suspended={!!rating}
       titleAction={
-        <button className="btn btn-primary fiche-rate" type="button" onClick={() => setRating({ edit: null, bottle: snapshot(bottle) })}>
-          ★ Évaluer
+        <button
+          className={`fiche-favorite${bottle.private.favorite ? ' on' : ''}`}
+          type="button"
+          aria-pressed={bottle.private.favorite}
+          aria-label={bottle.private.favorite ? 'Retirer de mes favoris' : 'Ajouter à mes favoris'}
+          title={bottle.private.favorite ? 'Favori' : 'Ajouter aux favoris'}
+          disabled={busy}
+          onClick={() => void act(() => api.ownerNote(bottle.id, { favorite: !bottle.private.favorite }))}
+        >
+          {bottle.private.favorite ? '♥' : '♡'}
         </button>
+      }
+      identityActions={
+        <div className="fiche-actions" data-testid="fiche-actions">
+          <div className="link-actions">
+            <button className="btn btn-primary" type="button" onClick={() => setRating({ edit: null, bottle: snapshot(bottle) })}>
+              ★ Évaluer
+            </button>
+            <button className="btn" type="button" onClick={() => onEdit(bottle.id)}>
+              Modifier
+            </button>
+            {bottle.status === 'available' ? (
+              <button className="btn" type="button" onClick={() => onArchived({ id: bottle.id, name: bottle.card.name })}>
+                Marquer terminée
+              </button>
+            ) : (
+              <button className="btn" type="button" disabled={busy} onClick={() => void act(async () => (await api.restore(bottle.id), api.get(bottle.id)))}>
+                Remettre disponible
+              </button>
+            )}
+          </div>
+          {actionError && (
+            <p className="error" role="alert">
+              {actionError}
+            </p>
+          )}
+        </div>
       }
       extra={
         <PrivatePanel
@@ -82,8 +133,6 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
             setLoaded(b);
             onChanged();
           }}
-          onEdit={() => onEdit(bottle.id)}
-          onArchive={() => onArchived({ id: bottle.id, name: bottle.card.name })}
           onDeleted={() => {
             onChanged();
             onClose();

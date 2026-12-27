@@ -9,7 +9,6 @@ import { RatingPanel } from './RatingPanel';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { api, explain, uploadCutout, type AdminBottle, type Meta, type Row, type Status } from './api';
 import { BottleEditor } from './BottleEditor';
-import { rememberRecent } from '../recent';
 
 interface Toast {
   message: string;
@@ -23,13 +22,45 @@ async function adminCards(ids: string[]): Promise<PublicBottle[]> {
   return (await Promise.all(ids.map((id) => api.get(id)))).map((r) => r.bottle.card);
 }
 
+/**
+ * Mandat ergonomie du 27.12 : onglet, recherche et position de la liste sont retrouvés au retour dans la
+ * Collection. L'onglet et la position vont dans sessionStorage (même onglet du navigateur). La recherche
+ * libre, qui peut contenir une saisie privée, reste en mémoire seulement : elle disparaît au rechargement
+ * et à la déconnexion (revue ChatGPT 1/2 de la PR 68, navigateur partagé).
+ */
+const VIEW_KEY = 'et.gestion.collection.vue';
+let rememberedQuery = '';
+interface View {
+  status: Status;
+  query: string;
+  scrollY: number;
+}
+function readView(): View | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(VIEW_KEY) ?? 'null') as Partial<View> | null;
+    if (!v || (v.status !== 'available' && v.status !== 'finished')) return null;
+    return { status: v.status, query: rememberedQuery, scrollY: Number(v.scrollY) || 0 };
+  } catch {
+    return null;
+  }
+}
+function saveView(v: View) {
+  try {
+    rememberedQuery = v.query.slice(0, 200);
+    sessionStorage.setItem(VIEW_KEY, JSON.stringify({ status: v.status, scrollY: v.scrollY }));
+  } catch {
+    // Stockage indisponible : la vue repart simplement de zéro.
+  }
+}
+
 /** Collection de Lionel : onglets Disponible / Terminée, recherche, ajout, actions par référence et groupées. */
 export function CollectionPage() {
-  const [status, setStatus] = useState<Status>('available');
+  const [initialView] = useState(readView);
+  const [status, setStatus] = useState<Status>(initialView?.status ?? 'available');
   const [rows, setRows] = useState<Row[]>([]);
   const [counts, setCounts] = useState<Record<Status, number>>({ available: 0, finished: 0 });
   const [meta, setMeta] = useState<Meta | null>(null);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialView?.query ?? '');
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkCategory, setBulkCategory] = useState('');
   // « ?ajouter=1 » (tuile « Ajouter » de l'accueil, lot 7b) ouvre directement la saisie d'une nouvelle bouteille.
@@ -54,9 +85,32 @@ export function CollectionPage() {
    */
   const [comparing, setComparing] = useState<{ bottles: PublicBottle[]; pool: PublicBottle[] } | null>(null);
   const [ficheFromCompare, setFicheFromCompare] = useState(false);
+  // « Modifier » depuis une fiche : à la fermeture de la saisie, on retrouve cette fiche (mandat du 27.12).
+  const [editReturn, setEditReturn] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
+
+  // Mémorise la vue à chaque changement et en quittant la page ; la position est rétablie au premier affichage.
+  const view = useRef<View>({ status, query, scrollY: initialView?.scrollY ?? 0 });
+  useEffect(() => {
+    view.current = { ...view.current, status, query };
+    saveView(view.current);
+  }, [status, query]);
+  useEffect(() => {
+    const onScroll = () => (view.current.scrollY = window.scrollY);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      saveView(view.current);
+    };
+  }, []);
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || rows.length === 0) return;
+    restored.current = true;
+    if (initialView?.scrollY) window.scrollTo({ top: initialView.scrollY });
+  }, [rows, initialView]);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,11 +139,6 @@ export function CollectionPage() {
   }, [reloadKey]);
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
-  // Lot 8a : la fiche ouverte rejoint les « dernières fiches » de l'accueil (identifiant seulement).
-  useEffect(() => {
-    if (viewing) rememberRecent(viewing.id);
-  }, [viewing]);
-
   useEffect(() => {
     if (new URLSearchParams(window.location.search).has('fiche')) window.history.replaceState(window.history.state, '', window.location.pathname);
   }, []);
@@ -372,6 +421,8 @@ export function CollectionPage() {
           meta={meta}
           onClose={(changed) => {
             setEditing(null);
+            if (editReturn) setViewing({ id: editReturn });
+            setEditReturn(null);
             if (changed) {
               reload();
               void refreshCompared();
@@ -423,7 +474,9 @@ export function CollectionPage() {
           focus={viewing.focus}
           onNavigate={(id) => setViewing({ id })}
           onEdit={(id) => {
+            const fromCompare = ficheFromCompare;
             closeCompareFiche();
+            if (!fromCompare) setEditReturn(id);
             setEditing(id);
           }}
           onArchived={(row) => {

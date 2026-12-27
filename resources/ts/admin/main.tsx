@@ -16,6 +16,7 @@ import { IaPage } from './ia/IaPage';
 import { DegustationsPage } from './DegustationsPage';
 import { HomePage, Icon, type IconName } from './accueil/HomePage';
 import { MyTastingsPage } from './mes-degustations/MyTastingsPage';
+import { forgetLegacyRecent } from './recent';
 import { navigate, usePath } from './router';
 import { isHome, SECTIONS, sectionOf } from './sections';
 
@@ -123,6 +124,8 @@ function App({ logoutUrl }: { logoutUrl: string }) {
     </>
   );
 }
+
+forgetLegacyRecent();
 
 const root = document.getElementById('gestion')!;
 createRoot(root).render(

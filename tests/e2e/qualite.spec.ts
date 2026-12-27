@@ -81,15 +81,22 @@ test('gestion : quatre rubriques, anciennes adresses conservées (lot 6b)', asyn
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test('gestion : accueil en tuiles, le logo y ramène, aucun accès perdu (mandat du 27.12)', async ({ page }) => {
+test('gestion : accueil en quatre tuiles et liens compacts, le logo y ramène, aucun accès perdu (mandats du 27.12)', async ({ page }) => {
   await page.goto('/gestion/plus');
   await page.getByRole('link', { name: 'L’Entre-Temps — Accueil' }).click();
   await expect(page).toHaveURL(/\/gestion$/);
   const home = page.locator('.home');
-  for (const name of ['Collection', 'Ajouter', 'Contrôle qualité', 'Statistiques', 'Dégustations organisées', 'Avis des invités', 'Carte invités', 'Conseils et idées d’achat'])
-    await expect(home.getByRole('link', { name: new RegExp(`^${name}`) })).toBeVisible();
-  const technical = home.getByRole('region', { name: 'Technique' });
-  for (const name of ['Imports', 'Sauvegardes', 'IA', 'Comptes invités', 'Paramètres', 'Sécurité']) await expect(technical.getByRole('link', { name })).toBeVisible();
+  // Mandat ergonomie du 27.12 (option B) : quatre grandes tuiles, puis des liens compacts dans l'ordre validé.
+  const main = home.getByRole('navigation', { name: 'Accès principaux' }).getByRole('link');
+  await expect(main).toHaveCount(4);
+  for (const [i, name] of ['Collection', 'Ajouter une bouteille', 'Mes dégustations', 'Mon sommelier'].entries()) await expect(main.nth(i)).toContainText(name);
+  const links = home.getByRole('navigation', { name: 'Autres rubriques' }).getByRole('link');
+  await expect(links).toHaveText(['Statistiques', 'Dégustations organisées', 'Avis des invités', 'Carte invités', 'Contrôle qualité', 'Paramètres']);
+  // Les fonctions techniques restent accessibles depuis Paramètres.
+  await links.filter({ hasText: 'Paramètres' }).click();
+  for (const href of ['/gestion/imports', '/gestion/sauvegarde', '/gestion/ia', '/gestion/invites', '/gestion/securite'])
+    await expect(page.locator(`main a[href="${href}"]`).first()).toBeAttached();
+  await page.goto('/gestion');
   // Deux colonnes sur smartphone, sans débordement.
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);

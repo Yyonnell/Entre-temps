@@ -683,12 +683,14 @@ button.stats-tile:hover { border-color: var(--gold); }
 .tile-icon { width: 28px; height: 28px; fill: none; stroke: var(--gold); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; margin-bottom: 4px; }
 .tile-label { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .tile-hint { font-size: 0.85em; color: var(--muted); line-height: 1.3; }
-.home-technical .home-group-title { font-family: var(--sans); font-size: 0.85rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-.tiles-small { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
-.tile-small { min-height: 0; grid-template-columns: auto 1fr; align-items: center; gap: 10px; padding: 10px 12px; background: var(--surface); }
-.tile-small .tile-icon { width: 22px; height: 22px; margin: 0; stroke: var(--muted); }
-.tile-small .tile-label { font-weight: 500; font-size: 0.95em; }
-.tile-ai .tile-icon { stroke: var(--violet-soft); }
+.tiles-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 1060px) { .tiles-main { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.tiles-main .tile { min-height: 124px; }
+/* Mandat ergonomie du 27.12 : liens compacts sous les quatre tuiles, zones tactiles de 44 px au moins. */
+.home-link-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 12px; }
+.home-link { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border-radius: var(--radius); color: inherit; text-decoration: none; }
+.home-link:hover, .home-link:focus-visible { background: var(--surface-2); color: var(--champagne); }
+.home-link-icon { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 @media (prefers-reduced-motion: reduce) { .tile { transition: none; } .tile:active { transform: none; } }
 
 /* Évaluation rapide (lot 7b) : panneau dédié, tags sélectionnables, adapté au smartphone. */
@@ -705,7 +707,13 @@ button.stats-tile:hover { border-color: var(--gold); }
 .rating-detail summary { cursor: pointer; color: var(--muted); }
 .rating-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .rating-backdrop { z-index: 45; }
-.fiche-rate { margin-top: 8px; }
+.fiche-title-row { display: flex; align-items: flex-start; gap: 8px; }
+.fiche-title-row h2 { flex: 1; min-width: 0; }
+.fiche-favorite { flex: none; min-width: 44px; min-height: 44px; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--muted);
+  font-size: 1.3em; line-height: 1; cursor: pointer; }
+.fiche-favorite.on { color: var(--gold); border-color: var(--gold); }
+.fiche-favorite:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.fiche-actions { margin-top: 12px; }
 .row-rate { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 0; background: none; color: var(--gold); font-size: 20px; }
 .row-rate:hover { background: var(--surface-2); }
 .my-tastings { display: grid; gap: 12px; }
@@ -739,11 +747,6 @@ button.stats-tile:hover { border-color: var(--gold); }
 .plus-logout { display: none; margin-top: 24px; }
 .home-quick { display: grid; gap: 10px; }
 .home-found a { display: block; padding: 10px 0; color: inherit; text-decoration: none; }
-.home-shortcuts { display: grid; gap: 12px; }
-.chips-row { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.chip-link { display: inline-flex; flex-direction: column; gap: 2px; min-height: 44px; justify-content: center; padding: 6px 12px; border: 1px solid var(--line);
-  border-radius: var(--radius); background: var(--surface); color: inherit; text-decoration: none; max-width: 100%; overflow-wrap: anywhere; }
-.chip-link:hover, .chip-link:focus-visible { border-color: var(--gold); }
 @media (max-width: 719px) {
   .admin-top .admin-nav, .admin-top form { display: none; }
   .plus-logout { display: block; }
@@ -771,3 +774,8 @@ button.stats-tile:hover { border-color: var(--gold); }
 .editor-fold > summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 .editor-sub { display: grid; gap: 8px; margin-top: 8px; }
 .editor-sub h4 { margin: 8px 0 0; font-size: 0.95em; color: var(--muted); }
+
+/* Mandat ergonomie du 27.12 : confirmation avant de quitter une saisie non enregistrée. */
+.editor-leave { position: sticky; bottom: 0; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--gold); border-radius: var(--radius);
+  background: var(--surface-2); display: grid; gap: 8px; }
+.editor-leave p { margin: 0; }
