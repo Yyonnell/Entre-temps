@@ -142,6 +142,31 @@ class BottleController extends Controller
         return response()->json(['bottle' => new AdminBottleResource($bottle->refresh()->load(AdminBottleResource::WITH))]);
     }
 
+    /** Correction manuelle du cadrage de la photo publiable ; l'original privé reste intact. */
+    public function reframePhoto(Request $request, Bottle $bottle): JsonResponse
+    {
+        $v = $request->validate([
+            'rotate' => ['required', 'integer', 'in:0,90,180,270'],
+            'crop' => ['required', 'array:x,y,w,h'],
+            'crop.x' => ['required', 'numeric', 'between:0,0.8'],
+            'crop.y' => ['required', 'numeric', 'between:0,0.8'],
+            'crop.w' => ['required', 'numeric', 'between:0.2,1'],
+            'crop.h' => ['required', 'numeric', 'between:0.2,1'],
+        ]);
+        $crop = array_map('floatval', $v['crop']);
+        if ($crop['x'] + $crop['w'] > 1.0001 || $crop['y'] + $crop['h'] > 1.0001) {
+            abort(422, 'La zone retenue dépasse la photo.');
+        }
+        try {
+            BottlePhoto::reframe($bottle, ['rotate' => (int) $v['rotate'], 'crop' => $crop]);
+        } catch (RuntimeException $e) {
+            abort(422, $e->getMessage());
+        }
+        AuditLog::record('bottle.photo_reframed', $bottle);
+
+        return response()->json(['bottle' => new AdminBottleResource($bottle->refresh()->load(AdminBottleResource::WITH))]);
+    }
+
     public function destroyPhoto(Bottle $bottle): JsonResponse
     {
         $paths = $bottle->media()->pluck('path')->all();

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FicheQuality } from '../qualite/FicheQuality';
-import { api, explain, uploadCutout, uploadPhoto, type AdminBottle, type Rating } from './api';
+import { api, explain, uploadCutout, uploadPhoto, type AdminBottle, type Framing, type Rating } from './api';
+import { FramingEditor } from './FramingEditor';
 
 const DETAIL: [string, string][] = [
   ['nose', 'Nez'],
@@ -18,6 +19,8 @@ interface Props {
   bottle: AdminBottle;
   /** Ouvre l'évaluation rapide (lot 7b) : nouvelle, ou modification d'une évaluation existante. */
   onRate: (rating?: Rating) => void;
+  /** Ouvre la saisie de la fiche (correction d'un point du contrôle qualité). */
+  onEdit?: () => void;
   /** Libellés des signaux de l'évaluation rapide (référentiel du serveur). */
   signalLabels: Record<string, string>;
   onUpdate: (b: AdminBottle) => void;
@@ -25,7 +28,7 @@ interface Props {
 }
 
 /** Données privées de Lionel, sous la fiche invité. Jamais visibles des invités. */
-export function PrivatePanel({ bottle: b, onRate, signalLabels, onUpdate, onDeleted }: Props) {
+export function PrivatePanel({ bottle: b, onRate, onEdit, signalLabels, onUpdate, onDeleted }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const signalLabel = (k: string) => signalLabels[k] ?? k;
@@ -188,7 +191,7 @@ export function PrivatePanel({ bottle: b, onRate, signalLabels, onUpdate, onDele
       </section>
 
       {/* Contrôle qualité tout en bas (mandat du 27.12). */}
-      <FicheQuality id={b.id} version={b} />
+      <FicheQuality id={b.id} version={b} onEdit={onEdit} />
 
       <DeleteSection bottle={b} onDeleted={onDeleted} />
     </div>
@@ -305,6 +308,9 @@ function PhotoSection({
   const pending = b.photos.filter((p) => p.kind === 'harmonized' && p.variant === 'thumb' && p.needsReview && !p.cutout);
   const cutout = b.photos.find((p) => p.kind === 'harmonized' && p.variant === 'detail' && p.needsReview && p.cutout);
   const [cutting, setCutting] = useState<string | null>(null);
+  const [framing, setFraming] = useState(false);
+  // Seule la photo publiable issue de l'original se recadre ; un visuel détouré ou importé suit la bouteille.
+  const reframable = original?.width && publishable?.processing === 'none';
   const detour = async () => {
     if (!original?.width || !original.height) return;
     setCutting('Détourage en cours sur cet appareil (la première fois, le modèle de 44 Mo est téléchargé)…');
@@ -319,7 +325,7 @@ function PhotoSection({
     <section className="fiche-section" aria-labelledby="p-photo">
       <h3 id="p-photo">Photo</h3>
       <p className="muted small">
-        JPEG, PNG ou WebP. L’original reste privé (métadonnées et position GPS supprimées) ; la carte reçoit la bouteille entière, cadrée en 4:5 sans recadrage ni déformation.
+        JPEG, PNG ou WebP. L’original reste privé (métadonnées et position GPS supprimées) ; la carte reçoit la bouteille entière, cadrée en 4:5 sans déformation ; le cadrage peut être corrigé sans toucher à l’original.
       </p>
       <div className="photo-pair">
         {publishable && (
@@ -366,6 +372,17 @@ function PhotoSection({
           {cutting}
         </p>
       )}
+      {framing && original && reframable && (
+        <FramingEditor
+          src={original.url}
+          initial={b.photos.find((p) => p.kind === 'harmonized' && p.framing)?.framing ?? null}
+          busy={busy}
+          onCancel={() => setFraming(false)}
+          onApply={async (f: Framing) => {
+            if (await run(() => api.reframePhoto(b.id, f))) setFraming(false);
+          }}
+        />
+      )}
       <div className="link-actions">
         <label className="btn">
           {original ? 'Remplacer la photo' : 'Ajouter une photo'}
@@ -381,6 +398,11 @@ function PhotoSection({
             }}
           />
         </label>
+        {reframable && !framing && (
+          <button className="btn" type="button" disabled={busy} onClick={() => setFraming(true)}>
+            Corriger le cadrage
+          </button>
+        )}
         {original?.width && (
           <button className="btn" type="button" disabled={busy || cutting !== null && cutting.startsWith('Détourage en cours')} onClick={() => void detour()}>
             Détourer automatiquement

@@ -69,6 +69,64 @@ final class BottlePhoto
     }
 
     /**
+     * Correction manuelle du cadrage (mandat ergonomie du 27.12) : l'image publiable est recalculée à
+     * partir de l'original PRIVÉ, qui n'est jamais modifié. Rotation par quart de tour et zone
+     * retenue (fractions de l'original tourné), puis cadrage 4:5 « contain » : rien n'est déformé et
+     * la zone garde ses proportions. Seule la photo publiable issue de l'original est remplacée ; un
+     * visuel détouré ou importé n'est pas concerné (son cadrage suit la bouteille détourée).
+     *
+     * @param  array{rotate: int, crop: array{x: float, y: float, w: float, h: float}}  $framing
+     */
+    public static function reframe(Bottle $bottle, array $framing): Media
+    {
+        $original = $bottle->media()->where('kind', 'original')->latest('id')->first();
+        $old = $original ? $bottle->media()->where('kind', 'harmonized')->where('derived_from_id', $original->id)
+            ->where('processing_method', 'none')->get() : collect();
+        if (! $original || $old->isEmpty() || ! Storage::disk('local')->exists($original->path)) {
+            throw new RuntimeException('Aucune photo d’origine à recadrer : le visuel actuel est détouré ou importé, son cadrage suit la bouteille.');
+        }
+        $image = self::decode(Storage::disk('local')->path($original->path));
+        if ($framing['rotate'] !== 0) {
+            $image = imagerotate($image, -$framing['rotate'], 0) ?: throw new RuntimeException('Rotation impossible.');
+        }
+        ['x' => $x, 'y' => $y, 'w' => $w, 'h' => $h] = $framing['crop'];
+        $iw = imagesx($image);
+        $ih = imagesy($image);
+        $rect = ['x' => (int) round($x * $iw), 'y' => (int) round($y * $ih), 'width' => max(1, (int) round($w * $iw)), 'height' => max(1, (int) round($h * $ih))];
+        $rect['width'] = min($rect['width'], $iw - $rect['x']);
+        $rect['height'] = min($rect['height'], $ih - $rect['y']);
+        $image = imagecrop($image, $rect) ?: throw new RuntimeException('Cadrage impossible.');
+
+        $guest = (bool) $old->first()->guest_visible;
+        $primary = (bool) $old->contains('is_primary', true);
+        $written = [];
+        try {
+            $first = DB::transaction(function () use ($bottle, $image, $original, $old, $framing, $guest, $primary, &$written) {
+                $first = null;
+                foreach ($old as $m) {
+                    $m->delete();
+                }
+                foreach (self::SIZES as $variant => [$cw, $ch]) {
+                    $m = self::save($bottle, self::frame($image, $cw, $ch), 'harmonized', $variant, guest: $guest, quality: 86, written: $written, derivedFrom: $original);
+                    $m->forceFill(['is_primary' => $primary, 'processing' => ['framing' => $framing]])->save();
+                    $first ??= $m;
+                }
+
+                return $first;
+            });
+        } catch (\Throwable $e) {
+            foreach ($written as $path) {
+                Storage::disk('local')->delete($path);
+            }
+            throw $e;
+        }
+        $oldPaths = $old->pluck('path')->all();
+        DB::afterCommit(fn () => Storage::disk('local')->delete($oldPaths));
+
+        return $first;
+    }
+
+    /**
      * Lit une image JPEG, PNG ou WebP (type réel vérifié, 40 Mpx au plus), orientation EXIF appliquée.
      * Le décodage par GD abandonne toutes les métadonnées.
      */

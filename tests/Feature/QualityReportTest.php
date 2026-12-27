@@ -6,6 +6,7 @@ use App\Models\Bottle;
 use App\Models\FieldProvenance;
 use App\Models\Media;
 use App\Models\Source;
+use App\Quality\QualityReport;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -102,6 +103,17 @@ class QualityReportTest extends TestCase
         if ($item) {
             $this->assertSame(['verified' => 5, 'uncertain' => 0, 'missing' => 0], $item['state']);
         }
+
+        // Statut et provenance par champ (mandat du 27.12) : vérifié par moi ou sourcé ; estimé ; inconnu.
+        FieldProvenance::query()->where('bottle_id', $b->id)->where('field', 'identity.country')->update(['certainty' => 'estimated']);
+        $b->forceFill(['volume_ml' => null])->saveQuietly();
+        $fields = collect(QualityReport::forBottle($b->fresh())['fields'])->keyBy('field');
+        $this->assertSame(['name', 'country', 'abv', 'volume_ml', 'maker'], $fields->keys()->all());
+        $this->assertSame(['verified', 'verified_by_owner'], [$fields['name']['status'], $fields['name']['provenance']]);
+        $this->assertSame(['estimated', 'estimated'], [$fields['country']['status'], $fields['country']['provenance']]);
+        $this->assertSame(['verified', 'verified_by_owner'], [$fields['abv']['status'], $fields['abv']['provenance']]);
+        $this->assertSame(['unknown', null], [$fields['volume_ml']['status'], $fields['volume_ml']['provenance']]);
+        $this->assertSame('verified', $fields['maker']['status']);
     }
 
     public function test_visuals_are_checked_like_the_card_variant_by_variant_and_on_disk(): void

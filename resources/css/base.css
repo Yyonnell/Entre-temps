@@ -24,7 +24,9 @@ body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); f
 h1, h2, h3 { font-family: var(--serif); font-weight: 400; letter-spacing: -0.02em; margin: 0; }
 a { color: var(--gold); }
 button, input, select, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; }
+button { cursor: pointer; -webkit-appearance: none; appearance: none; }
+/* Recette mobile du 27.12 : pas de bouton à fond transparent sur un contenu qui défile (barres collantes, panneaux). */
+select { background-color: var(--surface); }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .wishlist { margin-top: 24px; }
 .wishlist-filter, .wishlist-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -35,7 +37,7 @@ button { cursor: pointer; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 16px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); }
 .btn-primary { background: var(--gold); border-color: var(--gold); color: #19181c; font-weight: 600; }
-.btn-danger { border-color: var(--danger); color: var(--danger); background: transparent; }
+.btn-danger { border-color: var(--danger); color: var(--danger); background: var(--surface); }
 .field { display: grid; gap: 6px; margin-bottom: 16px; }
 .field input { min-height: 44px; padding: 10px 12px; border-radius: var(--radius); border: 1px solid #554f55; background: var(--surface); }
 .error { color: var(--danger); }
@@ -779,3 +781,15 @@ button.stats-tile:hover { border-color: var(--gold); }
 .editor-leave { position: sticky; bottom: 0; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--gold); border-radius: var(--radius);
   background: var(--surface-2); display: grid; gap: 8px; }
 .editor-leave p { margin: 0; }
+
+/* Mandat ergonomie du 27.12 : ajout d'une bouteille ou d'une série. */
+.editor-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.framing { display: grid; gap: 10px; margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.framing-preview { display: block; max-width: 100%; max-height: 60vh; margin: 0 auto; border-radius: 8px; background: var(--bg); }
+.framing-sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 16px; }
+.framing-slider { display: grid; gap: 4px; font-size: 14px; }
+.framing-slider input { width: 100%; min-height: 32px; }
+.q-fix { margin-left: 8px; font-size: 14px; }
+.q-fields { margin-top: 10px; }
+.q-fields summary { cursor: pointer; min-height: 32px; }
+.q-field-unknown strong { color: var(--muted); }

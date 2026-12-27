@@ -128,6 +128,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::delete('bottles/{bottle}', [BottleController::class, 'destroy'])->middleware('password.confirm');
             Route::post('bottles/{bottle}/photo', [BottleController::class, 'photo']);
             Route::delete('bottles/{bottle}/photo', [BottleController::class, 'destroyPhoto']);
+            Route::post('bottles/{bottle}/photo/cadrage', [BottleController::class, 'reframePhoto'])->middleware('throttle:30,1');
             Route::post('bottles/{bottle}/visuals/{media}/approve', [BottleController::class, 'approveVisual'])->whereUuid('media');
             // Détourage automatique local (décision 0029) : masque calculé sur l'appareil, sans IA externe.
             Route::post('bottles/{bottle}/detourage', [CutoutController::class, 'store'])->middleware('throttle:20,1,detourage');
