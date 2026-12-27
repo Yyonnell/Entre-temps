@@ -119,6 +119,11 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   const [provenance, setProvenance] = useState<Provenance>(EXPLICIT);
   const [duplicates, setDuplicates] = useState<Duplicates | null>(null);
   const [mustConfirm, setMustConfirm] = useState(false);
+  // Mode d'enregistrement demandé (suite de série, brouillon) : conservé jusqu'à la confirmation d'un doublon.
+  const [pending, setPending] = useState<{ next: boolean; asDraft: boolean }>({ next: false, asDraft: false });
+  useEffect(() => {
+    if (mustConfirm) document.querySelector('[data-testid="duplicates"]')?.scrollIntoView({ block: 'center' });
+  }, [mustConfirm]);
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -224,6 +229,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   async function save(next: boolean, confirmDuplicate = false, asDraft = false) {
     if (!form) return;
     setConfirmLeave(false);
+    setPending({ next, asDraft });
     setBusy(true);
     setErrors([]);
     try {
@@ -460,8 +466,8 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
               </p>
             )}
             {mustConfirm && (
-              <button className="btn" type="button" disabled={busy} onClick={() => void save(false, true)}>
-                Enregistrer quand même
+              <button className="btn" type="button" disabled={busy} onClick={() => void save(pending.next, true, pending.asDraft)}>
+                {pending.asDraft ? 'Garder quand même en brouillon' : 'Enregistrer quand même'}
               </button>
             )}
           </div>

@@ -38,14 +38,19 @@ test('ajout en série : catégorie gardée, compteur, puis brouillon gardé hors
   await expect(editor.getByLabel('Catégorie *').locator('option:checked')).toHaveText('Rhum');
 
   // Saisie interrompue : « Garder en brouillon » l'enregistre hors carte, retrouvable dans la Collection.
-  await editor.getByLabel('Nom *').fill(`Série e2e B ${stamp}`);
+  // Même nom que la précédente : le doublon est confirmé sans perdre le mode brouillon (revue 1/2 de la PR 70).
+  await editor.getByLabel('Nom *').fill(`Série e2e A ${stamp}`);
+  await expect(editor.getByLabel(/Visible sur la carte/)).toBeChecked();
   await editor.getByRole('button', { name: 'Annuler' }).click();
   const leave = editor.getByTestId('quitter-sans-enregistrer');
   await expect(leave).toContainText('Garder en brouillon');
   await leave.getByRole('button', { name: 'Garder en brouillon' }).click();
+  await editor.getByTestId('duplicates').getByRole('button', { name: 'Garder quand même en brouillon' }).click();
   await expect(editor).toHaveCount(0);
-  await page.getByPlaceholder('Nom, marque, pays…').fill(`Série e2e B ${stamp}`);
-  await expect(page.getByText('Non publiée').first()).toBeVisible();
+  await page.getByPlaceholder('Nom, marque, pays…').fill(`Série e2e A ${stamp}`);
+  const rows = page.locator('.admin-row').filter({ hasText: `Série e2e A ${stamp}` });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'Non publiée' })).toHaveCount(2);
 });
 
 test('cadrage corrigé sans toucher à l’original, fiabilité de l’identité et points à corriger', async ({ page }) => {

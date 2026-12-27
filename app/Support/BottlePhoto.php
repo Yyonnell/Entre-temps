@@ -82,7 +82,11 @@ final class BottlePhoto
         $original = $bottle->media()->where('kind', 'original')->latest('id')->first();
         $old = $original ? $bottle->media()->where('kind', 'harmonized')->where('derived_from_id', $original->id)
             ->where('processing_method', 'none')->get() : collect();
-        if (! $original || $old->isEmpty() || ! Storage::disk('local')->exists($original->path)) {
+        // Groupe ACTIF (principal, celui de la carte) : il doit être issu directement de l'original. Des dérivés bruts
+        // restés en base après l'approbation d'un détourage ou d'un visuel importé ne sont jamais recadrés (revue 1/2).
+        $active = $bottle->media()->where('kind', 'harmonized')->where('is_primary', true)->get();
+        $direct = $active->isNotEmpty() && $active->every(fn (Media $m) => $original && $m->derived_from_id === $original->id && $m->processing_method === 'none');
+        if (! $original || $old->isEmpty() || ! $direct || ! Storage::disk('local')->exists($original->path)) {
             throw new RuntimeException('Aucune photo d’origine à recadrer : le visuel actuel est détouré ou importé, son cadrage suit la bouteille.');
         }
         $image = self::decode(Storage::disk('local')->path($original->path));
@@ -97,8 +101,8 @@ final class BottlePhoto
         $rect['height'] = min($rect['height'], $ih - $rect['y']);
         $image = imagecrop($image, $rect) ?: throw new RuntimeException('Cadrage impossible.');
 
-        $guest = (bool) $old->first()->guest_visible;
-        $primary = (bool) $old->contains('is_primary', true);
+        $guest = (bool) $active->first()->guest_visible;
+        $primary = true;
         $written = [];
         try {
             $first = DB::transaction(function () use ($bottle, $image, $original, $old, $framing, $guest, $primary, &$written) {

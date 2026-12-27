@@ -118,4 +118,25 @@ class PhotoFramingTest extends TestCase
         $this->app['auth']->forgetGuards();
         $this->postJson($this->url('photo/cadrage'), $zone)->assertUnauthorized();
     }
+
+    public function test_raw_variants_left_behind_an_approved_cutout_are_never_reframed(): void
+    {
+        // Cas réel : après l'approbation d'un détourage, les dérivés bruts de l'original restent en base, non principaux.
+        $original = Media::query()->where('kind', 'original')->firstOrFail();
+        Media::query()->where('kind', 'harmonized')->update(['is_primary' => false, 'guest_visible' => false]);
+        foreach (['master', 'detail', 'thumb'] as $variant) {
+            Storage::disk('local')->put("media/{$this->bottle->uuid}/cutout-{$variant}.webp", 'x');
+            Media::query()->create([
+                'uuid' => (string) \Illuminate\Support\Str::uuid7(), 'bottle_id' => $this->bottle->id, 'kind' => 'harmonized', 'variant' => $variant,
+                'path' => "media/{$this->bottle->uuid}/cutout-{$variant}.webp", 'mime' => 'image/webp', 'width' => 10, 'height' => 10, 'has_alpha' => true,
+                'sha256' => str_repeat('a', 64), 'guest_visible' => true, 'is_primary' => true, 'origin' => 'derived',
+                'processing_method' => 'segmentation_composite', 'derived_from_id' => $original->id, 'rights_holder' => 'Lionel',
+            ]);
+        }
+        $before = Media::query()->orderBy('id')->get(['id', 'path', 'is_primary', 'guest_visible'])->toArray();
+
+        $this->actingAs($this->admin)->postJson($this->url('photo/cadrage'), ['rotate' => 0, 'crop' => ['x' => 0, 'y' => 0, 'w' => 1, 'h' => 1]])
+            ->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'détouré'));
+        $this->assertSame($before, Media::query()->orderBy('id')->get(['id', 'path', 'is_primary', 'guest_visible'])->toArray());
+    }
 }
