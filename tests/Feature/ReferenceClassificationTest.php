@@ -44,7 +44,7 @@ class ReferenceClassificationTest extends TestCase
         TagSynonym::query()->create(['tag_id' => $tourbe->id, 'term' => 'peaty']);
         $this->bottle = Bottle::query()->create([
             'uuid' => (string) Str::uuid7(), 'category_id' => $this->whisky->id, 'name' => 'Glen Fictif Single Malts 12',
-            'description' => 'Notes de vanille, un côté fumé et peaty, très agricole.',
+            'description' => 'Notes de vanille et d’agrumes, un côté fumé et peaty, très agricole.',
         ]);
     }
 
@@ -180,6 +180,11 @@ class ReferenceClassificationTest extends TestCase
         $fresh = $draft->fresh();
         $this->assertSame('rhum', $fresh->category->slug);
         $this->assertNull($fresh->subcategory_id, 'la sous-catégorie du whisky ne suit pas vers le rhum');
+        // Deux types cités (dont celui de la fiche) : aucun type n'est présenté comme unique.
+        $two = Bottle::query()->create(['uuid' => (string) Str::uuid7(), 'category_id' => $this->whisky->id, 'name' => 'Whisky fini en fût de rhum', 'draft_source' => 'photo_ia']);
+        $t = $this->actingAs($this->admin)->getJson("/gestion/api/collection/bottles/{$two->uuid}/classement")->assertOk()->json('classement.types');
+        $this->assertSame('uncertain', $t[0]['status']);
+        $this->assertNull($t[0]['match']);
         // Fiche enregistrée (hors ajout) : le type se change dans « Modifier ».
         $this->apply(['kind' => 'category', 'label' => 'Rhum', 'action' => 'reuse', 'replace' => true])->assertUnprocessable();
         $this->assertSame($this->whisky->id, $this->bottle->fresh()->category_id);
