@@ -6,6 +6,7 @@ use App\Http\Controllers\Gestion\PasskeyController;
 use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\Category;
+use App\Models\Host;
 use App\Models\User;
 use App\Support\PasskeyCeremony;
 use App\Support\RecentAuth;
@@ -374,6 +375,10 @@ class PasskeyAdminTest extends TestCase
         $admin = $this->makeAdmin();
         $other = User::query()->create(['name' => 'B', 'email' => 'b@test.invalid', 'password' => self::ADMIN_PASSWORD]);
         $other->forceFill(['two_factor_secret' => encrypt('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'), 'two_factor_confirmed_at' => now()])->save();
+        // Lot 8b : seul le compte d'un hôte actif accède à la gestion ; l'autre compte est un second hôte fictif.
+        config(['entretemps.hosts.second_enabled' => true]);
+        $this->actingAs($admin)->getJson('/gestion/api/hotes')->assertOk();
+        Host::query()->create(['user_id' => $other->id, 'is_owner' => false]);
         $foreign = $this->registerPasskey($other);
         $this->flushSession();
 

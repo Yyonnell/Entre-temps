@@ -83,14 +83,14 @@ class HostsCardOpinionTest extends TestCase
         $this->enableSecond();
         $this->actingAs($this->owner)->putJson('/gestion/api/hotes/moi', ['card' => ['scores' => true]])->assertOk()
             ->assertJsonPath('myCard.scores', true);
-        $this->assertSame([['name' => 'ton hôte', 'score' => 81, 'comment' => null, 'favorite' => null]], $this->opinions());
+        $this->assertSame([['key' => 'h1', 'name' => 'ton hôte', 'score' => 81, 'comment' => null, 'favorite' => null]], $this->opinions());
         // Le réglage du propriétaire reste celui de la v0.18 (compatibilité des sauvegardes et des écrans).
         $this->assertTrue(Setting::bool('show_owner_scores'));
 
         $this->actingAs($this->second)->putJson('/gestion/api/hotes/moi', ['card' => ['comments' => true, 'favorites' => true]])->assertOk();
         $this->assertSame([
-            ['name' => 'ton hôte', 'score' => 81, 'comment' => null, 'favorite' => null],
-            ['name' => 'Hôte fictif B', 'score' => null, 'comment' => 'CANARI-HOTE-B', 'favorite' => true],
+            ['key' => 'h1', 'name' => 'ton hôte', 'score' => 81, 'comment' => null, 'favorite' => null],
+            ['key' => 'h2', 'name' => 'Hôte fictif B', 'score' => null, 'comment' => 'CANARI-HOTE-B', 'favorite' => true],
         ], $this->opinions());
         // Le choix du second hôte ne touche pas ceux du propriétaire.
         $this->assertFalse(Setting::bool('show_owner_comments'));
@@ -111,6 +111,7 @@ class HostsCardOpinionTest extends TestCase
 
     public function test_one_rating_can_be_excluded_and_only_by_its_author(): void
     {
+        $this->enableSecond();
         Setting::put('show_owner_scores', true);
         Setting::put('show_owner_comments', true);
         $latest = OwnerRating::query()->whereNull('host_id')->where('bottle_id', $this->bottle->id)->where('comment', 'CANARI-HOTE-A')->firstOrFail();
@@ -175,5 +176,30 @@ class HostsCardOpinionTest extends TestCase
         $this->assertSame('Identifiant', $header[20], 'colonnes existantes à leur place');
         $this->assertStringNotContainsString('CANARI-NOTE-B', $csv);
         $this->assertStringNotContainsString('@test.invalid', $csv);
+    }
+
+    public function test_the_legacy_settings_route_is_reserved_to_the_principal_host(): void
+    {
+        $this->enableSecond();
+        $this->actingAs($this->second)->putJson('/gestion/api/collection/settings', ['show_owner_scores' => true])->assertForbidden();
+        $this->actingAs($this->second)->getJson('/gestion/api/collection/settings')->assertForbidden();
+        $this->assertFalse(Setting::bool('show_owner_scores'));
+        $this->actingAs($this->owner)->putJson('/gestion/api/collection/settings', ['show_owner_scores' => true])->assertOk();
+        $this->assertTrue(Setting::bool('show_owner_scores'));
+        // Le second hôte ne masque pas non plus l'avis du principal par cette voie.
+        $this->actingAs($this->second)->putJson('/gestion/api/collection/settings', ['show_owner_scores' => false])->assertForbidden();
+        $this->assertTrue(Setting::bool('show_owner_scores'));
+    }
+
+    public function test_two_identical_display_names_stay_two_distinct_authors(): void
+    {
+        $this->enableSecond();
+        Host::owner()->update(['display_name' => 'Hôte fictif B']);
+        Setting::put('show_owner_comments', true);
+        $this->secondHost->update(['card_scores' => true]);
+        $this->assertSame([
+            ['key' => 'h1', 'name' => 'Hôte fictif B', 'score' => null, 'comment' => 'CANARI-HOTE-A', 'favorite' => null],
+            ['key' => 'h2', 'name' => 'Hôte fictif B', 'score' => 67, 'comment' => null, 'favorite' => null],
+        ], $this->opinions());
     }
 }
