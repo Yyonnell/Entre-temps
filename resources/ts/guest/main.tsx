@@ -4,6 +4,7 @@ import logo from '../../images/marque/logo-horizontal-C.svg';
 import { HttpError, requestJson } from '../shared/http';
 import { extractAccessToken, extractNotebookToken } from './access';
 import { extractEventToken } from './events';
+import { arbitrate } from './gate';
 import { Carnet } from './Carnet';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
 import { NotebookZone } from './NotebookZone';
@@ -28,6 +29,8 @@ type State =
 const REFRESH_MS = 10 * 60 * 1000;
 /** « Me conseiller » affiché : la pause d'une dégustation à l'aveugle est revérifiée plus souvent (revue de la PR 59). */
 const ADVISOR_CHECK_MS = 60 * 1000;
+
+
 
 /** Mon carnet (lot 3b) : visible seulement si l'administration l'a activé (GUEST_NOTEBOOK). */
 const NOTEBOOK_ENABLED = document.getElementById('carte')?.dataset.carnet === '1';
@@ -298,6 +301,29 @@ function App() {
   const [advisorGate, setAdvisorGate] = useState<AdvisorGate>('ok');
   const gateSeq = useRef(0);
   const gateApplied = useRef<{ seq: number; gate: Pick<Catalog, 'advisor_paused' | 'suggestion_exclusions'> } | null>(null);
+  /**
+   * Toute revalidation du catalogue complet passe par ici (régulière, premier plan, après 401). Arbitrage avec les
+   * vérifications légères : si l'une d'elles a été demandée pendant ou après le départ du catalogue (numéro égal ou
+   * supérieur, y compris en vol), le catalogue arrivé ensuite ne peut pas écraser la pause et les exclusions qu'elle a
+   * vérifiées ; seule une vérification légère plus récente que toutes les autres fait foi.
+   */
+  const refreshCatalog = useCallback(() => {
+    const startedAt = gateSeq.current;
+    void fetchCatalog(false).then((r) => {
+      if (r.kind === 'ready' && NOTEBOOK_ENABLED) {
+        const last = gateApplied.current;
+        const source = arbitrate(startedAt, gateSeq.current, last?.seq ?? null);
+        if (source === 'light' && last) r = { ...r, catalog: { ...r.catalog, ...last.gate } };
+        if (source === 'catalog') {
+          // Le catalogue est la vérification la plus récente : les vérifications légères plus anciennes sont ignorées.
+          const seq = ++gateSeq.current;
+          gateApplied.current = { seq, gate: { advisor_paused: r.catalog.advisor_paused, suggestion_exclusions: r.catalog.suggestion_exclusions } };
+          setAdvisorGate('ok');
+        }
+      }
+      apply(r, false);
+    });
+  }, [apply]);
   const checkGate = useCallback(
     () => {
       const seq = ++gateSeq.current;
@@ -311,21 +337,12 @@ function App() {
         .catch((e: unknown) => {
           if (seq !== gateSeq.current) return;
           setAdvisorGate('failed');
-          // Session de carte expirée : la revalidation complète prend le relais (écran d'accès).
-          if (e instanceof HttpError && e.status === 401) void fetchCatalog(false).then((r) => apply(r, false));
+          // Session de carte expirée : la revalidation complète prend le relais (écran d'accès), avec le même arbitrage.
+          if (e instanceof HttpError && e.status === 401) refreshCatalog();
         });
     },
-    [apply],
+    [refreshCatalog],
   );
-  /** Catalogue complet de la revalidation régulière, sans écraser une vérification de pause plus récente. */
-  const refreshCatalog = useCallback(() => {
-    const startedAt = gateSeq.current;
-    void fetchCatalog(false).then((r) => {
-      const last = gateApplied.current;
-      if (r.kind === 'ready' && NOTEBOOK_ENABLED && last && last.seq > startedAt) r = { ...r, catalog: { ...r.catalog, ...last.gate } };
-      apply(r, false);
-    });
-  }, [apply]);
   useEffect(() => {
     if (!NOTEBOOK_ENABLED || !advisorShown) return;
     const seqRef = gateSeq;

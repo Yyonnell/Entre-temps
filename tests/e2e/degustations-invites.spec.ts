@@ -164,3 +164,33 @@ test('« Me conseiller » : vérification de la pause en échec, aucune suggesti
   await expect(page.getByTestId('conseil-indisponible')).toHaveCount(0);
   await expect(page.locator('.advisor-item').first()).toBeVisible();
 });
+
+test('« Me conseiller » : un catalogue ancien arrivé après la vérification ne lève pas la pause', async ({ page }, testInfo) => {
+  const title = `Inversion ${testInfo.project.name} ${Date.now() % 100000}`;
+  await page.goto(path(artisan('card:link', `E2E inversion ${testInfo.project.name}`)));
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+  // Catalogue « d'avant » (sans pause), renvoyé avec retard à la prochaine revalidation complète.
+  const stale = await page.evaluate(() => fetch('/api/card/bottles', { headers: { Accept: 'application/json' } }).then((r) => r.text()));
+  expect(JSON.parse(stale).advisor_paused).toBe(false);
+  await page.route('**/api/card/bottles', async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: stale });
+  });
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(page.locator('.advisor-item').first()).toBeVisible();
+
+  artisan(
+    'tinker',
+    `--execute=$e = App\\Models\\TastingEvent::create(['uuid' => (string) Illuminate\\Support\\Str::uuid(), 'title' => '${title}', 'mode' => 'aveugle', 'status' => 'en_cours']);` +
+      ` $b = App\\Models\\Bottle::where('name', 'Kumo Harmony')->first(); $e->items()->create(['bottle_id' => $b->id, 'bottle_name' => $b->name, 'position' => 1]);`,
+  );
+  // Retour au premier plan : catalogue complet (retardé, ancien) et vérification légère (récente) se chevauchent.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('conseil-en-pause')).toBeVisible();
+  await page.waitForTimeout(2500);
+  await expect(page.getByTestId('conseil-en-pause')).toBeVisible();
+  await expect(page.locator('.advisor-item')).toHaveCount(0);
+
+  await page.unroute('**/api/card/bottles');
+  artisan('tinker', `--execute=App\\Models\\TastingEvent::where('title', '${title}')->update(['status' => 'terminee']);`);
+});
