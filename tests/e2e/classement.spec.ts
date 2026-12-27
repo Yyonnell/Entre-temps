@@ -92,3 +92,37 @@ test('ajout en cours : type seul proposé, puis sous-catégorie recalculée pour
   const sub = artisan('tinker', `--execute=echo App\\Models\\Bottle::query()->where("uuid", "${id}")->first()->subcategory?->parent?->slug;`).split('\n').pop();
   expect(sub).toBe('rhum');
 });
+
+test('recalcul en échec après un changement de type : aucune ancienne proposition actionnable, échec affiché, nouvel essai possible', async ({ page }) => {
+  const name = `Rhum fictif recalcul ${test.info().project.name} ${Date.now()}`;
+  const id = artisan(
+    'tinker',
+    `--execute=$b = App\\Models\\Bottle::query()->create(["uuid" => (string) Illuminate\\Support\\Str::uuid7(), "category_id" => App\\Models\\Category::query()->where("slug", "whisky")->value("id"), "name" => "${name} agricole", "draft_source" => "photo_ia"]); echo $b->uuid;`,
+  )
+    .split('\n')
+    .pop()!;
+  await page.goto(`/gestion/collection?fiche=${id}`);
+  const panel = page.getByTestId('classement');
+  await panel.getByRole('button', { name: 'Proposer un classement' }).click();
+  await expect(panel.locator('[data-testid="classement-proposition"]').first()).toBeVisible();
+
+  // Le GET de recalcul échoue (une seule fois) juste après le changement de type.
+  let failNext = false;
+  await page.route(`**/gestion/api/collection/bottles/${id}/classement`, (route) => {
+    if (route.request().method() === 'GET' && failNext) {
+      failNext = false;
+      return route.fulfill({ status: 500, body: '{}' });
+    }
+    return route.continue();
+  });
+  failNext = true;
+  await panel.locator('[data-kind="category"]').getByRole('button', { name: 'Utiliser « Rhum »' }).click();
+  await panel.getByTestId('classement-remplacer').getByRole('button', { name: 'Remplacer par « Rhum »' }).click();
+  await expect(panel.getByRole('status')).toContainText('n’ont pas pu être recalculées');
+  await expect(panel.getByTestId('classement-proposition')).toHaveCount(0);
+
+  // Nouvel essai : propositions recalculées pour le rhum, plus de type proposé.
+  await panel.getByRole('button', { name: 'Proposer un classement' }).click();
+  await expect(panel.locator('[data-testid="classement-proposition"]').first()).toBeVisible();
+  await expect(panel.locator('[data-kind="category"]')).toHaveCount(0);
+});
