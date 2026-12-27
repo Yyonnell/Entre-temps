@@ -3,8 +3,7 @@ import { navigate } from './router';
 
 const LINKS: [string, string, string][] = [
   ['/gestion/mes-degustations', 'Mes dégustations', 'Mes évaluations personnelles : évaluer une bouteille, historique daté.'],
-  ['/gestion/avis', 'Avis invités', 'Dégustations, favoris et appréciations enregistrés par les invités ; profils qu’ils ont activés.'],
-  ['/gestion/invites', 'Invités de Mon carnet', 'Adresses confirmées par lien e-mail, mot de passe choisi ou non, effacement à la demande.'],
+  ['/gestion/avis', 'Avis invités', 'Tous les avis ou par invité : historique, favoris et profils qu’ils ont activés.'],
 ];
 
 /** Rubrique « Dégustations » (lots 6b et 6e) : dégustations organisées et retours des invités. */

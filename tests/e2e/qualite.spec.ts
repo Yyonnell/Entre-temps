@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN_STATE } from './support';
+import { ADMIN_STATE, openAddBottle, sectionLink } from './support';
 
 /** Lot 5b : contrôle qualité des fiches, sans IA, en lecture seule, accessible discrètement depuis Collection. */
 test.use({ storageState: ADMIN_STATE });
@@ -30,8 +30,7 @@ test('contrôle qualité : bilan, filtre par point, fiche ouvrable', async ({ pa
 
 test('ajout réel : contrôle qualité affiché après « ajouter la suivante » et après fermeture, sans bloquer', async ({ page }, testInfo) => {
   const name = `E2E Qualité ${testInfo.project.name} ${Date.now()}`;
-  await page.goto('/gestion/collection');
-  await page.getByRole('button', { name: '+ Ajouter' }).click();
+  await openAddBottle(page);
   const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
   await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
   await editor.getByLabel('Catégorie *').selectOption('rhum');
@@ -55,11 +54,14 @@ test('ajout réel : contrôle qualité affiché après « ajouter la suivante »
   await expect(page.getByTestId('private-panel').getByTestId('fiche-quality')).toContainText('Identité incomplète');
 });
 
-test('gestion : quatre rubriques, anciennes adresses conservées (lot 6b)', async ({ page }) => {
+test('gestion : quatre rubriques, anciennes adresses conservées (lot 6b)', async ({ page }, testInfo) => {
   await page.goto('/gestion/collection');
-  const nav = page.getByRole('navigation', { name: 'Gestion' });
-  await expect(nav.getByRole('link')).toHaveText(['Collection', 'Dégustations', 'Mon sommelier', 'Paramètres']);
-  await nav.getByRole('link', { name: 'Paramètres' }).click();
+  // Lot 8a : menu en tête sur ordinateur, barre fixe sur smartphone.
+  if (testInfo.project.name === 'desktop')
+    await expect(page.getByRole('navigation', { name: 'Gestion' }).getByRole('link')).toHaveText(['Collection', 'Dégustations', 'Mon sommelier', 'Paramètres']);
+  else
+    await expect(page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link')).toHaveText(['Accueil', 'Collection', 'Dégustations', 'Sommelier', 'Plus']);
+  await (await sectionLink(page, 'Paramètres')).click();
   await expect(page.getByRole('heading', { name: 'Paramètres', level: 1 })).toBeVisible();
   // Réglages techniques repliés par défaut.
   await expect(page.getByRole('link', { name: /^Sauvegarde/ })).toBeHidden();
@@ -69,11 +71,11 @@ test('gestion : quatre rubriques, anciennes adresses conservées (lot 6b)', asyn
   // Anciennes adresses : toujours servies, dans la bonne rubrique.
   await page.goto('/gestion/plus');
   await expect(page.getByRole('heading', { name: 'Paramètres', level: 1 })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Paramètres' })).toHaveAttribute('aria-current', 'page');
+  await expect(await sectionLink(page, 'Paramètres')).toHaveAttribute('aria-current', 'page');
   await page.goto('/gestion/conseils');
   await expect(page.getByRole('heading', { name: 'Mon sommelier', level: 1 })).toBeVisible();
   await page.goto('/gestion/qualite');
-  await expect(nav.getByRole('link', { name: 'Collection' })).toHaveAttribute('aria-current', 'page');
+  await expect(await sectionLink(page, 'Collection')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('link', { name: '← Collection' })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
@@ -84,10 +86,10 @@ test('gestion : accueil en tuiles, le logo y ramène, aucun accès perdu (mandat
   await page.getByRole('link', { name: 'L’Entre-Temps — Accueil' }).click();
   await expect(page).toHaveURL(/\/gestion$/);
   const home = page.locator('.home');
-  for (const name of ['Collection', 'Ajouter', 'Contrôle qualité', 'Statistiques', 'Dégustations organisées', 'Invités', 'Avis', 'Carte invités', 'Conseils et idées d’achat'])
+  for (const name of ['Collection', 'Ajouter', 'Contrôle qualité', 'Statistiques', 'Dégustations organisées', 'Avis des invités', 'Carte invités', 'Conseils et idées d’achat'])
     await expect(home.getByRole('link', { name: new RegExp(`^${name}`) })).toBeVisible();
   const technical = home.getByRole('region', { name: 'Technique' });
-  for (const name of ['Imports', 'Sauvegardes', 'IA', 'Paramètres', 'Sécurité']) await expect(technical.getByRole('link', { name })).toBeVisible();
+  for (const name of ['Imports', 'Sauvegardes', 'IA', 'Comptes invités', 'Paramètres', 'Sécurité']) await expect(technical.getByRole('link', { name })).toBeVisible();
   // Deux colonnes sur smartphone, sans débordement.
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);

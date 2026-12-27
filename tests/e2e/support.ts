@@ -1,4 +1,4 @@
-import { expect, type Locator } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { e2eEnv } from '../../playwright.config';
@@ -77,4 +77,22 @@ export async function expectWholeBottles(images: Locator, minCount = 1): Promise
     expect(r.imgBg).toBe('rgba(0, 0, 0, 0)');
     expect(r.parentBg).toBe('rgba(0, 0, 0, 0)');
   }
+}
+
+/**
+ * Lot 8a : menu de la gestion selon l'écran. Ordinateur : « Gestion » en tête (Collection, Dégustations,
+ * Mon sommelier, Paramètres) ; smartphone : barre fixe « Navigation principale » (Sommelier, Plus).
+ */
+const MOBILE_LABEL: Record<string, string> = { 'Mon sommelier': 'Sommelier', Paramètres: 'Plus' };
+export async function sectionLink(page: Page, label: 'Collection' | 'Dégustations' | 'Mon sommelier' | 'Paramètres'): Promise<Locator> {
+  const bar = page.getByRole('navigation', { name: 'Navigation principale' });
+  if (await bar.isVisible()) return bar.getByRole('link', { name: MOBILE_LABEL[label] ?? label, exact: true });
+  return page.getByRole('navigation', { name: 'Gestion' }).getByRole('link', { name: label, exact: true });
+}
+
+/** Lot 8a : l'ajout se fait depuis la tuile « Ajouter » de l'accueil (plus de bouton dans la liste). */
+export async function openAddBottle(page: Page): Promise<void> {
+  await page.goto('/gestion');
+  await page.locator('.home').getByRole('link', { name: /^Ajouter/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Ajouter une bouteille' })).toBeVisible();
 }

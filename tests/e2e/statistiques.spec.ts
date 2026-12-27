@@ -5,7 +5,9 @@ import { ADMIN_STATE } from './support';
 test.use({ storageState: ADMIN_STATE });
 
 test('statistiques : quatre onglets, chiffres cliquables vers les fiches, aucune liste de fiches à compléter', async ({ page }) => {
-  await page.goto('/gestion/statistiques');
+  // Lot 8a : accès par la tuile de l'accueil (le lien en tête de la Collection est retiré).
+  await page.goto('/gestion');
+  await page.locator('.home').getByRole('link', { name: /^Statistiques/ }).click();
   await expect(page.getByRole('heading', { name: 'Statistiques', level: 1 })).toBeVisible();
   const tabs = page.getByRole('tablist', { name: 'Rubriques des statistiques' }).getByRole('tab');
   await expect(tabs).toHaveText(['Collection', 'Mes goûts', 'Achats', 'Invités']);

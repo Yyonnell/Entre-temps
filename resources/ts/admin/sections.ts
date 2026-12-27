@@ -7,13 +7,14 @@ export type Section = 'collection' | 'degustations' | 'sommelier' | 'parametres'
 
 export const SECTIONS: { key: Section; label: string; home: string; paths: string[] }[] = [
   { key: 'collection', label: 'Collection', home: '/gestion/collection', paths: ['/gestion/collection', '/gestion/qualite', '/gestion/statistiques'] },
-  { key: 'degustations', label: 'Dégustations', home: '/gestion/degustations', paths: ['/gestion/degustations', '/gestion/mes-degustations', '/gestion/avis', '/gestion/invites'] },
+  // Lot 8a : la gestion des comptes invités (« /gestion/invites ») est regroupée dans Paramètres.
+  { key: 'degustations', label: 'Dégustations', home: '/gestion/degustations', paths: ['/gestion/degustations', '/gestion/mes-degustations', '/gestion/avis'] },
   { key: 'sommelier', label: 'Mon sommelier', home: '/gestion/sommelier', paths: ['/gestion/sommelier', '/gestion/conseils'] },
   {
     key: 'parametres',
     label: 'Paramètres',
     home: '/gestion/parametres',
-    paths: ['/gestion/parametres', '/gestion/plus', '/gestion/acces', '/gestion/securite', '/gestion/ia', '/gestion/sauvegarde', '/gestion/imports'],
+    paths: ['/gestion/parametres', '/gestion/plus', '/gestion/acces', '/gestion/invites', '/gestion/securite', '/gestion/ia', '/gestion/sauvegarde', '/gestion/imports'],
   },
 ];
 
