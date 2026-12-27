@@ -7,7 +7,7 @@ import { extractEventToken } from './events';
 import { Carnet } from './Carnet';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
 import { NotebookZone } from './NotebookZone';
-import { Advisor } from './Advisor';
+import { Advisor, type AdvisorGate } from './Advisor';
 import { EMPTY_PREFS, type AdvisorPrefs } from './advisor';
 import { CardView } from './CardView';
 import { Compare } from './Compare';
@@ -290,43 +290,68 @@ function App() {
     };
   }, [owner, refreshIdentity]);
 
-  // « Me conseiller » : pause et exclusions revérifiées à l'ouverture de l'onglet, puis chaque minute tant qu'il est
-  // affiché. Une dégustation démarrée après l'ouverture de la carte suspend ainsi les suggestions sans attendre.
+  // « Me conseiller » : pause et exclusions revérifiées à l'ouverture de l'onglet, au retour au premier plan, puis
+  // chaque minute tant qu'il est affiché (revues ChatGPT des PR 59 et 60). Aucune suggestion tant que la
+  // vérification n'a pas abouti : un échec laisse les suggestions indisponibles, avec « Réessayer ». Seule la
+  // réponse la plus récente compte ; un catalogue complet demandé avant elle ne peut pas lever une pause plus récente.
   const advisorShown = ready && tab === 'conseil';
-  const [advisorChecking, setAdvisorChecking] = useState(false);
-  useEffect(() => {
-    if (!NOTEBOOK_ENABLED || !advisorShown) return;
-    let alive = true;
-    const check = (first: boolean) => {
-      if (!first && document.visibilityState !== 'visible') return;
+  const [advisorGate, setAdvisorGate] = useState<AdvisorGate>('ok');
+  const gateSeq = useRef(0);
+  const gateApplied = useRef<{ seq: number; gate: Pick<Catalog, 'advisor_paused' | 'suggestion_exclusions'> } | null>(null);
+  const checkGate = useCallback(
+    () => {
+      const seq = ++gateSeq.current;
       requestJson<Pick<Catalog, 'advisor_paused' | 'suggestion_exclusions'>>('GET', '/api/card/conseil')
         .then((gate) => {
-          if (!alive) return;
+          if (seq !== gateSeq.current) return;
+          gateApplied.current = { seq, gate };
           setState((s) => (s.kind === 'ready' ? { kind: 'ready', catalog: { ...s.catalog, ...gate } } : s));
+          setAdvisorGate('ok');
         })
         .catch((e: unknown) => {
-          // Session de carte expirée : la revalidation complète prend le relais.
-          if (alive && e instanceof HttpError && e.status === 401) void fetchCatalog(false).then((r) => apply(r, false));
-        })
-        .finally(() => alive && setAdvisorChecking(false));
+          if (seq !== gateSeq.current) return;
+          setAdvisorGate('failed');
+          // Session de carte expirée : la revalidation complète prend le relais (écran d'accès).
+          if (e instanceof HttpError && e.status === 401) void fetchCatalog(false).then((r) => apply(r, false));
+        });
+    },
+    [apply],
+  );
+  /** Catalogue complet de la revalidation régulière, sans écraser une vérification de pause plus récente. */
+  const refreshCatalog = useCallback(() => {
+    const startedAt = gateSeq.current;
+    void fetchCatalog(false).then((r) => {
+      const last = gateApplied.current;
+      if (r.kind === 'ready' && NOTEBOOK_ENABLED && last && last.seq > startedAt) r = { ...r, catalog: { ...r.catalog, ...last.gate } };
+      apply(r, false);
+    });
+  }, [apply]);
+  useEffect(() => {
+    if (!NOTEBOOK_ENABLED || !advisorShown) return;
+    const seqRef = gateSeq;
+    checkGate();
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      // Retour au premier plan : l'état a pu changer pendant l'absence, rien n'est suggéré avant la vérification.
+      setAdvisorGate('checking');
+      checkGate();
     };
-    check(true);
-    const onVisible = () => check(false);
     document.addEventListener('visibilitychange', onVisible);
-    const timer = window.setInterval(() => check(false), ADVISOR_CHECK_MS);
+    const timer = window.setInterval(() => document.visibilityState === 'visible' && checkGate(), ADVISOR_CHECK_MS);
     return () => {
-      alive = false;
+      // Une réponse arrivée après la fermeture de l'onglet est ignorée.
+      seqRef.current++;
       document.removeEventListener('visibilitychange', onVisible);
       window.clearInterval(timer);
     };
-  }, [advisorShown, apply]);
+  }, [advisorShown, checkGate]);
 
   // Revalidation au retour au premier plan et à intervalle régulier (collection, révocation, réglages).
   useEffect(() => {
     if (!ready) return;
     const refresh = () => {
       if (document.visibilityState !== 'visible') return;
-      void fetchCatalog(false).then((r) => apply(r, false));
+      refreshCatalog();
       // Mon carnet : l'identité a pu changer dans un autre onglet pendant l'absence.
       if (NOTEBOOK_ENABLED && identityRef.current !== null) refreshIdentity();
     };
@@ -336,7 +361,7 @@ function App() {
       document.removeEventListener('visibilitychange', refresh);
       window.clearInterval(timer);
     };
-  }, [ready, apply, refreshIdentity]);
+  }, [ready, refreshCatalog, refreshIdentity]);
 
   const bottles = state.kind === 'ready' ? state.catalog.bottles : EMPTY;
   const byId = useMemo(() => new Map(bottles.map((b) => [b.id, b])), [bottles]);
@@ -511,7 +536,7 @@ function App() {
                   setSelecting(false);
                   setAdvisorMounted(true);
                   // Aucune suggestion tant que la pause n'est pas revérifiée (voir l'effet ci-dessus).
-                  if (NOTEBOOK_ENABLED && tab !== 'conseil') setAdvisorChecking(true);
+                  if (NOTEBOOK_ENABLED && tab !== 'conseil') setAdvisorGate('checking');
                   setTab('conseil');
                 }}
               >
@@ -549,7 +574,11 @@ function App() {
               <div hidden={tab !== 'conseil'}>
                 <Advisor
                   catalog={state.catalog}
-                  checking={advisorChecking}
+                  gate={NOTEBOOK_ENABLED ? advisorGate : 'ok'}
+                  onRetryGate={() => {
+                    setAdvisorGate('checking');
+                    checkGate();
+                  }}
                   prefs={advice}
                   onChange={setAdvice}
                   onOpen={openFiche}

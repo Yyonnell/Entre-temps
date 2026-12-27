@@ -149,3 +149,18 @@ test('« Me conseiller » se met en pause dès qu’une dégustation à l’aveu
   await expect(page.getByTestId('conseil-en-pause')).toHaveCount(0);
   await expect(page.locator('.advisor-results')).toBeVisible();
 });
+
+test('« Me conseiller » : vérification de la pause en échec, aucune suggestion puis reprise au réessai', async ({ page }, testInfo) => {
+  await page.goto(path(artisan('card:link', `E2E échec ${testInfo.project.name}`)));
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+  // Panne à l'entrée : les suggestions restent indisponibles, sans attendre le rafraîchissement du catalogue.
+  await page.route('**/api/card/conseil', (route) => route.fulfill({ status: 503, body: '{}' }));
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(page.getByTestId('conseil-indisponible')).toBeVisible();
+  await expect(page.locator('.advisor-item')).toHaveCount(0);
+  // Retour du service : « Réessayer » rétablit les suggestions.
+  await page.unroute('**/api/card/conseil');
+  await page.getByTestId('conseil-indisponible').getByRole('button', { name: 'Réessayer' }).click();
+  await expect(page.getByTestId('conseil-indisponible')).toHaveCount(0);
+  await expect(page.locator('.advisor-item').first()).toBeVisible();
+});
