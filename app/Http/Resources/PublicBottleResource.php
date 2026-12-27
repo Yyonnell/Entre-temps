@@ -94,7 +94,7 @@ class PublicBottleResource extends JsonResource
         return $data;
     }
 
-    /** @return list<array{name: string, score: ?int, comment: ?string, favorite: ?bool}> */
+    /** @return list<array{key: string, name: string, score: ?int, comment: ?string, favorite: ?bool}> */
     private function hostOpinions(Bottle $b): array
     {
         $out = [];
@@ -113,7 +113,8 @@ class PublicBottleResource extends JsonResource
             if ($score === null && $comment === null && $favorite === null) {
                 continue;
             }
-            $out[] = ['name' => $host->cardName(), 'score' => $score, 'comment' => $comment, 'favorite' => $favorite];
+            // Clé publique stable et neutre (ni identifiant de compte ni adresse) : sépare deux noms identiques.
+            $out[] = ['key' => $host->is_owner ? 'h1' : 'h2', 'name' => $host->cardName(), 'score' => $score, 'comment' => $comment, 'favorite' => $favorite];
         }
 
         return $out;

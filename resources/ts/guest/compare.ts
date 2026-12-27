@@ -128,3 +128,21 @@ export function sameValues(values: (string | null | undefined)[]): boolean {
 export function sameTags(lists: string[][]): boolean {
   return sameValues(lists.map((l) => l.map(normalize).sort().join('|')));
 }
+
+/**
+ * Lot 8b-2 : lignes « L'avis des hôtes » du comparateur, une par auteur. Regroupées par clé publique stable,
+ * jamais par nom : deux noms affichés identiques restent deux auteurs, distingués par un numéro.
+ */
+export function hostLines(bottles: PublicBottle[]): { key: string; label: string; scores: (number | null)[]; comments: (string | null)[] }[] {
+  const keys = [...new Map(bottles.flatMap((b) => (b.hosts ?? []).map((h) => [h.key, h.name] as const))).entries()];
+  return keys.map(([key, name], i) => {
+    const twin = keys.filter(([, n]) => n === name).length > 1;
+    const of = (b: PublicBottle) => b.hosts?.find((h) => h.key === key);
+    return {
+      key,
+      label: twin ? `${name} (${i + 1})` : name,
+      scores: bottles.map((b) => of(b)?.score ?? null),
+      comments: bottles.map((b) => of(b)?.comment ?? null),
+    };
+  });
+}

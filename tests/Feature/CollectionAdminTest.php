@@ -514,10 +514,10 @@ class CollectionAdminTest extends TestCase
             ->assertExactJson(['settings' => ['show_owner_scores' => false, 'show_owner_comments' => false]]);
 
         $this->actingAs($this->admin)->putJson('/gestion/api/collection/settings', ['show_owner_scores' => true])->assertOk();
-        $card()->assertJsonPath('bottles.0.hosts', [['name' => 'ton hôte', 'score' => 91, 'comment' => null, 'favorite' => null]]);
+        $card()->assertJsonPath('bottles.0.hosts', [['key' => 'h1', 'name' => 'ton hôte', 'score' => 91, 'comment' => null, 'favorite' => null]]);
 
         $this->actingAs($this->admin)->putJson('/gestion/api/collection/settings', ['show_owner_scores' => false, 'show_owner_comments' => true]);
-        $card()->assertJsonPath('bottles.0.hosts', [['name' => 'ton hôte', 'score' => null, 'comment' => 'Mon avis fictif.', 'favorite' => null]]);
+        $card()->assertJsonPath('bottles.0.hosts', [['key' => 'h1', 'name' => 'ton hôte', 'score' => null, 'comment' => 'Mon avis fictif.', 'favorite' => null]]);
         $this->assertFalse(Setting::bool('show_owner_scores'));
         $this->assertSame(3, AuditLog::query()->where('action', 'setting.updated')->count());
     }

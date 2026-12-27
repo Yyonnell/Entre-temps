@@ -346,7 +346,7 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
           {b.hosts && b.hosts.length > 0 && (
             <Section title="L’avis des hôtes" id="hote">
               {b.hosts.map((h) => (
-                <div className="host-opinion" key={h.name} data-testid="avis-hote">
+                <div className="host-opinion" key={h.key} data-testid="avis-hote">
                   <p className="host-opinion-name">
                     <strong>{capitalize(h.name)}</strong>
                     {h.favorite && (
