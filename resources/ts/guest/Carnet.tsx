@@ -239,7 +239,7 @@ export function Carnet({
         <p>Retrouve tes dégustations sur tous tes appareils. C’est facultatif.</p>
         <AccountAccess key={access.at} initial={access.mode} idPrefix="carnet" linkMinutes={LINK_MINUTES} onIdentity={onIdentity} />
         {join}
-        <p className="muted carnet-note">Ton adresse sert uniquement à retrouver ton carnet. Aucune publicité, aucun partage.</p>
+        <p className="muted carnet-note">Ton adresse sert uniquement à retrouver ton carnet. Elle n’est ni transmise ni utilisée pour de la publicité.</p>
       </section>
     );
   }
