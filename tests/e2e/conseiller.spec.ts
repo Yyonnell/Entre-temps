@@ -5,6 +5,8 @@ import { artisan } from './support';
 test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans perte, aucun appel réseau', async ({ page }) => {
   await page.goto(artisan('card:link', 'E2E conseiller').replace(/^https?:\/\/[^/]+/, ''));
   await expect(page.locator('article.bottle')).toHaveCount(8);
+  // Le bandeau de compte a lu l'état de connexion au chargement ; ensuite, plus aucune requête.
+  await expect(page.getByTestId('bandeau-compte')).toBeVisible();
   const calls: string[] = [];
   page.on('request', (r) => {
     // Seule exception : l'état de pause (GET sans paramètre, revue de la PR 59). Les préférences ne quittent jamais l'appareil.
