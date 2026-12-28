@@ -52,6 +52,29 @@ test('barre des invités : quatre entrées, recherche et position conservées, r
   await expect(page.getByRole('heading', { name: 'Mon carnet', level: 1 })).toBeVisible();
 });
 
+test('page du carnet, logo, retour au carnet : la page et l’historique restent accordés', async ({ page }) => {
+  await page.goto(cardUrl('logo'));
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+  await bar(page).getByRole('button', { name: 'Mon carnet' }).click();
+  await page.locator('.carnet').getByRole('button', { name: 'Réglages' }).click();
+  await page.getByRole('button', { name: 'L’Entre-Temps — retour à l’accueil' }).click();
+  await expect(bar(page).getByRole('button', { name: 'La carte' })).toHaveAttribute('aria-current', 'page');
+  expect(await page.evaluate(() => history.state)).toEqual({ carnet: 'reglages' });
+  const steps = await page.evaluate(() => history.length);
+
+  // Une fiche ouverte puis fermée entre-temps ne dérègle rien non plus.
+  await page.locator('article.bottle').first().getByRole('button').click();
+  await page.getByRole('button', { name: 'Fermer la fiche' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await bar(page).getByRole('button', { name: 'Mon carnet' }).click();
+  await expect(page.getByRole('heading', { name: 'Réglages', level: 1 })).toBeVisible();
+  await page.locator('.carnet-back').click();
+  await expect(page.getByRole('heading', { name: 'Mon carnet', level: 1 })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => history.state)).toBeNull();
+  expect(await page.evaluate(() => history.length)).toBeLessThanOrEqual(steps + 1);
+});
+
 test('bandeau compte : facultatif, mène au bon formulaire, fermé une fois pour toutes', async ({ page }) => {
   await page.goto(cardUrl('bandeau'));
   const banner = page.getByTestId('bandeau-compte');

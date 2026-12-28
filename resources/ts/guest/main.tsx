@@ -543,6 +543,8 @@ function App() {
   );
 
   const close = useCallback(() => {
+    // Sans fiche ouverte (logo depuis une page du carnet), l'historique n'est pas touché.
+    if (openRef.current === null) return;
     if (pushed.current) {
       pushed.current = false;
       history.back();
