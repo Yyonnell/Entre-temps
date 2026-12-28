@@ -4,7 +4,7 @@ import { attachDrafts, draftsAsNotebook, dropDraft, getDrafts, newSecret, parseD
 import { notebookData } from '../../resources/ts/guest/notebook';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const draft = (n: number, extra: Partial<Draft> = {}): Draft => ({ key: id(n), bottle: id(900), name: 'Exemple', tasted_on: '2026-12-24', rating: 4, comment: '', flavors: [], ...extra });
+const draft = (n: number, extra: Partial<Draft> = {}): Draft => ({ key: id(n), bottle: id(900), name: 'Exemple', tasted_on: '2026-12-24', rating: 4, comment: '', flavors: [], perceptions: {}, ...extra });
 
 afterEach(() => {
   localStorage.clear();
@@ -15,6 +15,8 @@ describe('souvenirs sans compte', () => {
   it('ignore un contenu illisible ou étranger', () => {
     expect(parseDrafts('{')).toEqual({ tastings: [], favorites: [], later: 0 });
     expect(parseDrafts(null).tastings).toEqual([]);
+    // Souvenir gardé avant les intensités perçues : lu sans elles.
+    expect(parseDrafts(JSON.stringify({ tastings: [{ ...draft(1), perceptions: undefined }] })).tastings).toEqual([draft(1)]);
     expect(parseDrafts(JSON.stringify({ tastings: [draft(1), { key: 'x' }, null, { ...draft(2), rating: 9 }], favorites: [null, { id: id(1), name: 'A' }] }))).toMatchObject({
       tastings: [{ key: id(1) }],
       favorites: [{ id: id(1) }],

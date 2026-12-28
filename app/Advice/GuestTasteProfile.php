@@ -7,6 +7,8 @@ use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\Guest;
 use App\Models\GuestTasting;
+use App\Support\Perceptions;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * Profil gustatif facultatif d'un invité (lot 3d, CDC §5) : déduit de ses seules appréciations dans
@@ -59,16 +61,16 @@ final class GuestTasteProfile
             $name = $t?->bottle_name ?? (string) $favorites->get($id);
             $favorite = $favorites->has($id);
             if (($t && $t->rating >= self::LIKED_MIN) || ($favorite && (! $t || $t->rating > self::DISLIKED_MAX))) {
-                $liked[] = ['bottle' => $b, 'name' => $name, 'why' => $t && $t->rating >= self::LIKED_MIN ? GuestTasting::RATINGS[$t->rating] : 'favori', 'flavors' => $t?->flavors ?? []];
+                $liked[] = ['bottle' => $b, 'name' => $name, 'why' => $t && $t->rating >= self::LIKED_MIN ? GuestTasting::RATINGS[$t->rating] : 'favori', 'flavors' => $t?->flavors ?? [], 'perceptions' => $t?->perceptions];
             } elseif ($t && $t->rating <= self::DISLIKED_MAX) {
-                $disliked[] = ['bottle' => $b, 'name' => $name, 'why' => GuestTasting::RATINGS[$t->rating], 'flavors' => $t->flavors ?? []];
+                $disliked[] = ['bottle' => $b, 'name' => $name, 'why' => GuestTasting::RATINGS[$t->rating], 'flavors' => $t->flavors ?? [], 'perceptions' => $t->perceptions];
             }
         }
 
         $axes = [];
         foreach (Axis::query()->orderBy('sort_order')->get(['id', 'key', 'label']) as $axis) {
-            [$lv, $ln] = self::values($liked, $axis->id);
-            [$dv, $dn] = self::values($disliked, $axis->id);
+            [$lv, $ln] = self::values($liked, $axis);
+            [$dv, $dn] = self::values($disliked, $axis);
             if (! $lv && ! $dv) {
                 continue;
             }
@@ -97,6 +99,8 @@ final class GuestTasteProfile
             'basis' => ['liked' => count($liked), 'disliked' => count($disliked), 'unrated' => $tastings->whereNull('rating')->unique('bottle_id')->count()],
             'axes' => $axes,
             'families' => ['liked' => self::families($liked), 'disliked' => self::families($disliked)],
+            // Sensibilité, tirée de toutes ses dégustations, notées ou non : jamais lue comme une préférence.
+            'perception' => self::perception($tastings),
             'categories' => collect($liked)->groupBy(fn ($e) => $e['bottle']->category?->name ?? '—')
                 ->map(fn ($g, $name) => ['name' => $name, 'count' => $g->count()])->sortByDesc('count')->values()->all(),
             'confidence' => self::confidence(count($liked)),
@@ -104,15 +108,29 @@ final class GuestTasteProfile
     }
 
     /**
+     * @param  Collection<int, GuestTasting>  $tastings
+     * @return list<array<string, mixed>>
+     */
+    private static function perception(Collection $tastings): array
+    {
+        $latest = $tastings->filter(fn (GuestTasting $t) => (bool) $t->perceptions)->keyBy('bottle_id');
+        $bottles = Bottle::query()->whereIn('id', $latest->keys())->with('axisValues')->get();
+
+        return Perceptions::gaps($bottles->map(fn (Bottle $b) => ['bottle' => $b, 'perceptions' => $latest[$b->id]->perceptions]));
+    }
+
+    /**
+     * Niveau d'un axe dans des bouteilles jugées : ce que l'invité y a perçu s'il l'a dit, sinon celui de la fiche.
+     *
      * @param  list<array<string, mixed>>  $list
      * @return array{0: list<float>, 1: list<string>}
      */
-    private static function values(array $list, int $axisId): array
+    private static function values(array $list, Axis $axis): array
     {
         $values = [];
         $names = [];
         foreach ($list as $e) {
-            $v = $e['bottle']->axisValues->firstWhere('axis_id', $axisId)?->value;
+            $v = $e['perceptions'][$axis->key] ?? $e['bottle']->axisValues->firstWhere('axis_id', $axis->id)?->value;
             if ($v !== null) {
                 $values[] = (float) $v;
                 $names[] = $e['name'];

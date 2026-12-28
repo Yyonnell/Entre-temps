@@ -1,6 +1,8 @@
+import type { Perceptions } from '../shared/AromaScales';
 import { HttpError, requestJson } from '../shared/http';
 import { hashOfLink } from './access';
 import { notebookError } from './notebook';
+import type { RefItem } from './types';
 
 /**
  * Dégustations organisées côté invité (lot 6e-2, décision 0038). Le jeton du lien dédié arrive dans
@@ -39,6 +41,9 @@ export interface Glass {
   revealed: boolean;
   rating: number | null;
   comment: string | null;
+  perceptions: Perceptions;
+  /** Verre que l'invité n'a pas goûté. */
+  skipped: boolean;
   in_notebook: boolean;
   /** Présents seulement une fois le verre dévoilé. */
   name?: string;
@@ -52,7 +57,16 @@ export interface EventDetail extends EventSummary {
   participants: number;
   /** Prénom facultatif donné sans compte, vu des hôtes. */
   name: string | null;
+  axes: RefItem[];
   glasses: Glass[];
+}
+
+/** Avis complet sur un verre ; `tasted` faux : pas goûté, l'avis est effacé. */
+export interface GlassOpinion {
+  rating: number | null;
+  comment: string;
+  perceptions: Perceptions;
+  tasted?: boolean;
 }
 
 const base = '/api/card/moi/degustations-organisees';
@@ -65,14 +79,14 @@ export interface EventsAccess {
   list: () => Promise<{ events: EventSummary[] }>;
   join: (token: string) => Promise<One>;
   show: (id: string) => Promise<One>;
-  rate: (id: string, position: number, rating: number | null, comment: string) => Promise<One>;
+  rate: (id: string, position: number, opinion: GlassOpinion) => Promise<One>;
 }
 
 const access = (at: string, headers: Record<string, string>): EventsAccess => ({
   list: () => requestJson('GET', at, undefined, headers),
   join: (token) => requestJson('POST', `${at}/rejoindre`, { token }, headers),
   show: (id) => requestJson('GET', `${at}/${id}`, undefined, headers),
-  rate: (id, position, rating, comment) => requestJson('PUT', `${at}/${id}/verres/${position}`, { rating, comment }, headers),
+  rate: (id, position, opinion) => requestJson('PUT', `${at}/${id}/verres/${position}`, opinion, headers),
 });
 
 const deviceBase = '/api/card/degustation';

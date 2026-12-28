@@ -1,3 +1,4 @@
+import type { Perceptions } from '../../shared/AromaScales';
 import { HttpError, requestJson } from '../../shared/http';
 import type { Catalog, PublicBottle, RefItem } from '../../guest/types';
 
@@ -83,6 +84,8 @@ export interface Rating {
   valueForMoney10: number | null;
   likedSignals: string[];
   dislikedSignals: string[];
+  /** Intensités perçues, 0 à 5 ; axe absent = non renseigné. */
+  perceptions: Perceptions;
   comment: string | null;
   /** Lot 8b-2 : évaluation exclue de « L'avis des hôtes ». */
   hiddenFromCard?: boolean;

@@ -10,9 +10,14 @@ class TastingEventRating extends Model
 {
     protected $guarded = ['id'];
 
+    public function hasOpinion(): bool
+    {
+        return $this->rating !== null || $this->comment !== null || $this->perceptions;
+    }
+
     protected function casts(): array
     {
-        return ['rating' => 'integer'];
+        return ['rating' => 'integer', 'perceptions' => 'array', 'kept_out' => 'boolean'];
     }
 
     public function item(): BelongsTo

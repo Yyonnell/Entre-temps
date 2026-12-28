@@ -11,6 +11,7 @@ use App\Models\Guest;
 use App\Models\GuestFavorite;
 use App\Models\GuestProfile;
 use App\Models\GuestTasting;
+use App\Support\Perceptions;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -89,6 +90,8 @@ class GuestReviewController extends Controller
                 'ratingLabel' => $t->rating ? GuestTasting::RATINGS[$t->rating] : null,
                 'comment' => $t->comment,
                 'flavors' => $t->flavors ?? [],
+                'perceptions' => (object) ($t->perceptions ?? []),
+                'event' => $t->event_title,
             ])->values()->all(),
             'anonymous' => $anonymous->map(fn (AnonymousReview $a) => [
                 'id' => $a->uuid,
@@ -98,6 +101,7 @@ class GuestReviewController extends Controller
                 'ratingLabel' => $a->rating ? GuestTasting::RATINGS[$a->rating] : null,
                 'comment' => $a->comment,
                 'flavors' => $a->flavors ?? [],
+                'perceptions' => (object) ($a->perceptions ?? []),
             ])->values()->all(),
             'truncated' => $truncated,
             'favorites' => $favorites->map(fn (GuestFavorite $f) => [
@@ -107,6 +111,7 @@ class GuestReviewController extends Controller
                 'since' => $f->created_at?->toDateString(),
             ])->values()->all(),
             'profiles' => $profiles->all(),
+            'axes' => Perceptions::axes(),
             'filters' => [
                 'guests' => Guest::query()->orderBy('email')->get(['uuid', 'email', 'first_name'])->map(fn ($g) => $this->guest($g))->all(),
                 'bottles' => Bottle::query()->whereIn('id', GuestTasting::query()->whereNotNull('bottle_id')->visibleToHosts()->select('bottle_id'))

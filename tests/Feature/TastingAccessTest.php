@@ -245,9 +245,12 @@ class TastingAccessTest extends TestCase
 
         foreach ([1, 2] as $_) {
             $this->device($me, $guest)->postJson($save)->assertOk()->assertJsonPath('event.account', false)
-                ->assertJsonPath('event.glasses.0.in_notebook', true)->assertJsonPath('event.glasses.1.in_notebook', false);
+                ->assertJsonPath('event.glasses.0.in_notebook', true)->assertJsonPath('event.glasses.1.in_notebook', true);
         }
-        $tasting = GuestTasting::query()->sole();
+        // Le verre servi sans avis entre lui aussi, « À évaluer » (décision 0067).
+        $this->assertSame([5, null], GuestTasting::query()->orderByDesc('rating')->pluck('rating')->all());
+        $this->assertSame([true, true], GuestTasting::query()->get()->pluck('is_private')->all());
+        $tasting = GuestTasting::query()->whereNotNull('rating')->sole();
         $this->assertTrue($tasting->is_private);
         $this->assertSame([$guest->id, 5, 'Superbe'], [$tasting->guest_id, $tasting->rating, $tasting->comment]);
         $this->assertSame($before, $this->anonymousState());
@@ -295,7 +298,8 @@ class TastingAccessTest extends TestCase
         $before = $this->anonymousState();
         $this->device($me, $ana)->postJson(self::ACCOUNT."/{$second}/appareil/carnet")->assertForbidden();
         $this->device($me, $ana)->postJson(self::ACCOUNT."/{$first}/appareil/carnet")->assertOk();
-        $this->assertSame(['Premier'], GuestTasting::query()->pluck('comment')->all());
+        // Venue aussi avec son compte : ses verres sont déjà notés « À évaluer », la copie demandée complète le premier.
+        $this->assertSame(['Premier', null], GuestTasting::query()->orderByDesc('comment')->pluck('comment')->all());
         // Autre personne sur la même tablette : son propre carnet, rien de changé pour la première ni pour l'hôte.
         $ben = $this->account('ben@exemple.test');
         $other = $tablet + ['guest.cookie' => app(GuestIdentity::class)->openSession($ben)[0]];
@@ -330,16 +334,17 @@ class TastingAccessTest extends TestCase
         $here = $tablet + ['guest.cookie' => $session];
         $this->device($here, $guest)->postJson(self::ACCOUNT."/{$id}/appareil/carnet")->assertOk();
 
-        // Le verre déjà apprécié avec le compte garde cet avis ; l'autre entre en privé.
-        $copy = GuestTasting::query()->sole();
-        $this->assertSame(['Kumo Harmony', 3, true], [$copy->bottle_name, $copy->rating, $copy->is_private]);
-        $this->assertSame([4], TastingEventRating::query()->pluck('rating')->all());
+        // Le verre déjà apprécié avec le compte garde cet avis ; l'autre, encore à évaluer, reçoit celui de la tablette.
+        $this->assertSame([['Glen d’Or 18 ans', 4, true], ['Kumo Harmony', 3, true]], GuestTasting::query()->orderBy('bottle_name')->get()->map(fn ($t) => [$t->bottle_name, $t->rating, $t->is_private])->all());
+        $this->assertSame([4], TastingEventRating::query()->whereNotNull('rating')->pluck('rating')->all());
         $this->assertHiddenFromHosts($guest);
 
         // Ses propres verres restent partageables comme avant, sans doublon ni changement du souvenir privé.
         $this->device($phone, $guest)->postJson(self::ACCOUNT."/{$id}/carnet")->assertOk();
         $this->device($phone, $guest)->postJson(self::ACCOUNT."/{$id}/verres/2/carnet")->assertOk();
         $this->device($here, $guest)->postJson(self::ACCOUNT."/{$id}/appareil/carnet")->assertOk();
+        $glen = GuestTasting::query()->where('bottle_name', 'Glen d’Or 18 ans')->sole();
+        $this->device($phone, $guest)->putJson("/api/card/moi/carnet/degustations/{$glen->uuid}", ['tasted_on' => $glen->tasted_on->format('Y-m-d'), 'rating' => 4, 'private' => false])->assertOk();
         $this->assertSame([['Glen d’Or 18 ans', 4, false], ['Kumo Harmony', 3, true]], GuestTasting::query()->orderBy('bottle_name')->get()->map(fn ($t) => [$t->bottle_name, $t->rating, $t->is_private])->all());
         $this->assertSame($before, $this->anonymousState());
         $reviews = $this->desk()->getJson('/gestion/api/avis')->assertOk()->assertJsonCount(1, 'tastings');

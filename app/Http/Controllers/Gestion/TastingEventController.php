@@ -13,6 +13,7 @@ use App\Models\TastingEventParticipant;
 use App\Services\CardAccess;
 use App\Services\QrCode;
 use App\Tasting\GroupTaste;
+use App\Tasting\Participation;
 use App\Tasting\RouteSuggester;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
@@ -30,6 +31,8 @@ use Illuminate\Validation\ValidationException;
  */
 class TastingEventController extends Controller
 {
+    public function __construct(private readonly Participation $participation) {}
+
     public function index(): JsonResponse
     {
         $events = TastingEvent::query()->withCount('items')
@@ -88,6 +91,7 @@ class TastingEventController extends Controller
             // Fin de l'événement : tout est dévoilé, l'historique reste lisible.
             if ($event->status === 'terminee') {
                 $event->items()->whereNull('revealed_at')->update(['revealed_at' => now()]);
+                $this->participation->fillNotebooks($event);
             }
             AuditLog::record('tasting_event.updated', $event);
 
@@ -296,6 +300,8 @@ class TastingEventController extends Controller
     private function setAccess(TastingEvent $event, TastingEventParticipant|TastingEventDevice $model, bool $open): JsonResponse
     {
         $model->forceFill(['revoked_at' => $open ? null : ($model->revoked_at ?? now())])->save();
+        // Accès rétabli après la fin : le carnet reçoit les verres qu'il attendait.
+        $open && $this->participation->fillNotebooks($event);
 
         return $this->accessChanged($event, $open);
     }
@@ -318,6 +324,7 @@ class TastingEventController extends Controller
             if (! $data['open']) {
                 $event->links()->active()->update(['revoked_at' => now()]);
             }
+            $this->participation->fillNotebooks($event);
             AuditLog::record($data['open'] ? 'tasting_event.access_opened' : 'tasting_event.access_closed', $event);
 
             return response()->json(['event' => $this->present($event)]);

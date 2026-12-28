@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { isGuestChanged, notebookApi, notebookData, notebookError, RATING_LABELS, type Identity, type NotebookData, type TastingInput } from './notebook';
+import { isGuestChanged, isPending, notebookApi, notebookData, notebookError, opinionLabel, type Identity, type NotebookData, type TastingInput } from './notebook';
 import { putDraft, setDraftFavorite, useDrafts } from './drafts';
+import { localOps, remoteOps } from './notebookOps';
 import { ShareReview } from './ShareReview';
 import { TastingForm } from './TastingForm';
 import type { PublicBottle, RefItem } from './types';
@@ -15,6 +16,7 @@ const formatDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateStri
 export function NotebookZone({
   bottle,
   families,
+  axes,
   identity,
   data,
   onIdentity,
@@ -27,6 +29,7 @@ export function NotebookZone({
   onSave: () => void;
   bottle: PublicBottle;
   families: RefItem[];
+  axes: RefItem[];
   identity: Identity | null;
   data: NotebookData | null;
   onIdentity: (i: Identity) => void;
@@ -37,6 +40,8 @@ export function NotebookZone({
   // l'annulation. Aucun doublon possible.
   const draftKey = `fiche:${bottle.id}`;
   const [editing, setEditing] = useState(() => unfinished.has(draftKey));
+  /** Dégustation encore à évaluer, complétée d'ici ; sinon la saisie en crée une nouvelle. */
+  const [completing, setCompleting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [lastKey, setLastKey] = useState<string | null>(null);
@@ -45,11 +50,13 @@ export function NotebookZone({
 
   const mine = useMemo(
     () => [
-      ...drafts.tastings.filter((t) => t.bottle === bottle.id).map((t) => ({ id: t.key, tastedOn: t.tasted_on, rating: t.rating })),
-      ...(data?.tastings ?? []).filter((t) => t.bottle.id === bottle.id),
+      ...drafts.tastings.filter((t) => t.bottle === bottle.id).map((t) => ({ ...t, id: t.key, tastedOn: t.tasted_on, event: null, local: true })),
+      ...(data?.tastings ?? []).filter((t) => t.bottle.id === bottle.id).map((t) => ({ ...t, local: false })),
     ],
     [drafts, data, bottle.id],
   );
+  const waiting = mine.filter(isPending);
+  const target = mine.find((t) => t.id === completing);
   const favorite = drafts.favorites.some((f) => f.id === bottle.id) || (data?.favorites ?? []).some((f) => f.bottle.id === bottle.id);
   const last = drafts.tastings.find((t) => t.key === lastKey);
 
@@ -111,12 +118,25 @@ export function NotebookZone({
         setLastKey(key);
         setMessage('Dégustation gardée sur cet appareil.');
       } else {
-        await notebookData.add(ref, bottle.id, input, key);
+        await notebookData.add(ref, bottle.id, input, key, waiting.length > 0);
         setMessage('Dégustation ajoutée à ton carnet.');
       }
       unfinished.forget(draftKey);
       setEditing(false);
       if (ref !== null) onData(await notebookData.load(ref));
+    });
+
+  /** L'entrée d'origine reçoit l'avis : même dégustation, même date, aucun doublon. */
+  const complete = (input: TastingInput) =>
+    run(async () => {
+      if (!target) return;
+      const ops = target.local || !identity?.identified ? localOps : remoteOps(identity.ref, onData);
+      await ops.update(target.id, input);
+      if (target.local) setLastKey(target.id);
+      unfinished.forget(`carnet:${target.id}`);
+      setCompleting(null);
+      setMessage('Avis enregistré.');
+      await ops.reload();
     });
 
   return (
@@ -126,29 +146,45 @@ export function NotebookZone({
         <ul className="notebook-mine">
           {mine.map((t) => (
             <li key={t.id}>
-              {formatDate(t.tastedOn)} · {t.rating ? RATING_LABELS[t.rating] : 'Dégusté · Sans évaluation'}
+              {formatDate(t.tastedOn)} · {opinionLabel(t)}
+              {t.event ? ` · ${t.event}` : ''}
             </li>
           ))}
         </ul>
       )}
-      {!editing && (
+      {!editing && !target && (
         <div className="notebook-actions">
           <button className="btn" type="button" aria-pressed={favorite} disabled={busy} onClick={() => void toggleFavorite()}>
             {favorite ? '♥ Favori' : '♡ Ajouter aux favoris'}
           </button>
-          <button
-            className="btn btn-primary"
-            type="button"
-            disabled={busy}
-            onClick={() => setEditing(true)}
-          >
-            J’ai dégusté
+          {waiting.slice(0, 2).map((t) => (
+            <button key={t.id} className="btn btn-primary" type="button" disabled={busy} onClick={() => setCompleting(t.id)}>
+              Évaluer · {t.event ?? formatDate(t.tastedOn)}
+            </button>
+          ))}
+          <button className={waiting.length > 0 ? 'btn' : 'btn btn-primary'} type="button" disabled={busy} onClick={() => setEditing(true)}>
+            {waiting.length > 0 ? 'Autre dégustation' : 'J’ai dégusté'}
           </button>
         </div>
+      )}
+      {target && (
+        <TastingForm
+          key={target.id}
+          families={families}
+          axes={axes}
+          sharing={'isPrivate' in target && target.isPrivate !== undefined && !target.sharedAnonymously}
+          initial={{ tasted_on: target.tastedOn, private: 'isPrivate' in target ? target.isPrivate : undefined }}
+          submitLabel="Enregistrer"
+          busy={busy}
+          draftKey={`carnet:${target.id}`}
+          onCancel={() => setCompleting(null)}
+          onSubmit={(input) => void complete(input)}
+        />
       )}
       {editing && (
         <TastingForm
           families={families}
+          axes={axes}
           submitLabel={signedIn ? 'Enregistrer dans mon carnet' : 'Enregistrer'}
           busy={busy}
           draftKey={draftKey}

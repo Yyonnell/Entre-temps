@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { perceptionText } from '../../shared/AromaScales';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { api, explain, type AdminBottle, type Rating } from './api';
 
@@ -22,12 +23,13 @@ interface Props {
   onEdit?: () => void;
   /** Libellés des signaux de l'évaluation rapide (référentiel du serveur). */
   signalLabels: Record<string, string>;
+  axes: { key: string; label: string }[];
   onUpdate: (b: AdminBottle) => void;
   onDeleted: () => void;
 }
 
 /** Données privées de Lionel, sous la fiche invité. Jamais visibles des invités. */
-export function PrivatePanel({ bottle: b, onRate, onEdit, signalLabels, onUpdate, onDeleted }: Props) {
+export function PrivatePanel({ bottle: b, onRate, onEdit, signalLabels, axes, onUpdate, onDeleted }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const signalLabel = (k: string) => signalLabels[k] ?? k;
@@ -99,6 +101,7 @@ export function PrivatePanel({ bottle: b, onRate, onEdit, signalLabels, onUpdate
                   {r.dislikedSignals.length > 0 && <span>− {r.dislikedSignals.map(signalLabel).join(', ')}</span>}
                 </p>
               )}
+              {perceptionText(r.perceptions, axes) && <p className="small">Perçu : {perceptionText(r.perceptions, axes)}</p>}
               {r.comment && <p>{r.comment}</p>}
               <label className="check small">
                 <input type="checkbox" checked={r.hiddenFromCard ?? false} onChange={(e) => void run(() => api.ratingCard(b.id, r.id, e.target.checked))} />

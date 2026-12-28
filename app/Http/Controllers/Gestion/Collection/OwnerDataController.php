@@ -11,6 +11,7 @@ use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\OwnerBottleNote;
 use App\Models\OwnerRating;
+use App\Support\Perceptions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -44,6 +45,7 @@ class OwnerDataController extends Controller
                 'valueForMoney10' => $r->value_for_money,
                 'likedSignals' => $r->liked_signals ?? [],
                 'dislikedSignals' => $r->disliked_signals ?? [],
+                'perceptions' => (object) ($r->perceptions ?? []),
                 'comment' => $r->comment,
             ])->values(),
         ]);
@@ -148,7 +150,7 @@ class OwnerDataController extends Controller
             'disliked_signals' => ['sometimes', 'nullable', 'list', 'max:'.count(TastingSignals::NEGATIVE)],
             'disliked_signals.*' => ['distinct', Rule::in(array_keys(TastingSignals::NEGATIVE))],
             'repurchase_intent' => ['sometimes', 'nullable', Rule::in(['yes', 'maybe', 'no'])],
-        ];
+        ] + Perceptions::rules();
         foreach (self::DETAIL_KEYS as $k) {
             // Demi-points acceptés, comme ETIF (17,5).
             $rules["detail_20.$k"] = ['required_with:detail_20', 'numeric', 'min:0', 'max:20', 'multiple_of:0.5'];
@@ -173,7 +175,7 @@ class OwnerDataController extends Controller
             // Liste vide = aucun signal (jamais un rejet) : enregistrée comme absente.
             'liked_signals' => array_values($data['liked_signals'] ?? []) ?: null,
             'disliked_signals' => array_values($data['disliked_signals'] ?? []) ?: null,
-        ];
+        ] + (array_key_exists('perceptions', $data) ? ['perceptions' => Perceptions::clean($data['perceptions'])] : []);
     }
 
     /** Intention de racheter, saisie avec l'évaluation rapide : elle reste une donnée de la bouteille. */

@@ -36,7 +36,8 @@ Statut : référentiel fonctionnel en cours de développement. Évolution v0.16 
 - aucun nouveau filtre personnel, aucune action groupée supplémentaire, aucun historique des modifications.
 
 **Évolutions v0.23 (retours TEST de Lionel du 28.12.2026, issue 26, commentaire 8162655392) :**
-- comparateur à emplacements numérotés, « Me conseiller » dans son profil ou vers d'autres horizons, accueil du carnet sans doublon, mot de passe changé sans ressaisie juste après une connexion (décision 0066).
+- comparateur à emplacements numérotés, « Me conseiller » dans son profil ou vers d'autres horizons, accueil du carnet sans doublon, mot de passe changé sans ressaisie juste après une connexion (décision 0066) ;
+- verres d'une dégustation organisée notés dans le carnet, « À évaluer » s'ils sont sans avis, complétés plus tard sans doublon ; intensités perçues facultatives, sur les axes des fiches, pour les invités et les hôtes (décision 0067).
 
 **Évolutions v0.22 (mandat groupé du 28.12.2026, après retour sur TEST) :**
 - barre fixe des invités (La carte, Comparer, Me conseiller, Mon carnet), Mon carnet en tuiles avec réglages à part, bandeau de compte facultatif, installation de la carte sur l'écran d'accueil (décision 0057) ;
@@ -281,7 +282,7 @@ Le nombre de références correspond à un programme de découverte ; aucune pre
 - Fiches accessibles pour les références de l'événement et évaluation individuelle facultative.
 - En mode à l'aveugle ou à révélation progressive, l'identité n'est pas révélée tant que Lionel ne la dévoile pas ; cette confidentialité doit également être assurée côté serveur (aucune donnée de la référence masquée dans les réponses de l'API ni dans les médias).
 - **(v0.17)** Les appréciations des participants sont recueillies simplement. Elles alimentent les résultats et les préférences du groupe, consultables par Lionel, ainsi que l'historique des événements. Aucun classement public entre invités.
-- Récapitulatif personnel après l'événement et intégration dans Mon carnet des seules références que l'invité confirme avoir dégustées ; conserver les appréciations distinctes et éviter les doublons.
+- Récapitulatif personnel après l'événement. **(v0.23)** Les verres servis rejoignent d'office, en privé, le carnet des participants identifiés venus pendant la soirée, avec leur avis ou « À évaluer » ; « Pas goûté » les écarte (décision 0067, remplace la confirmation verre par verre). Sans compte, seulement sur demande. Appréciations distinctes conservées, sans doublon.
 - Les références archivées ultérieurement ne doivent pas casser les historiques d'événements.
 
 ## 7. Autres fonctions complémentaires

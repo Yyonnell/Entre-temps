@@ -1,31 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { AromaScales, perceptionText } from '../shared/AromaScales';
 import { HttpError } from '../shared/http';
-import { eventError, eventsApi, glassLabel, openEvent, type EventDetail, type EventsAccess, type EventSummary, type Glass } from './events';
+import { eventError, eventsApi, glassLabel, openEvent, type EventDetail, type EventsAccess, type EventSummary, type Glass, type GlassOpinion } from './events';
 import { isGuestChanged, RATING_LABELS, type Identity } from './notebook';
 import { AccountAccess } from './SaveDrafts';
+import type { RefItem } from './types';
 import { unfinished } from './unfinished';
 
 const STATUS: Record<EventSummary['status'], string> = { brouillon: 'Bientôt', en_cours: 'En cours', terminee: 'Terminée' };
 
 /** Un verre : appréciation facultative pendant la dégustation, ajout au carnet une fois dévoilé. */
-function GlassRow({ draftKey, glass, open, busy, onRate, onAdd, onOpen }: {
+function GlassRow({ draftKey, glass, axes, open, busy, onRate, onAdd, onOpen }: {
   /** Repère de la saisie en cours, retrouvée en revenant sur la dégustation. */
   draftKey: string;
   glass: Glass;
+  axes: RefItem[];
   open: boolean;
   busy: boolean;
-  onRate: (rating: number | null, comment: string) => void;
+  onRate: (opinion: GlassOpinion) => void;
   /** Absent sans compte : l'enregistrement est proposé une fois, à la fin. */
   onAdd: (() => void) | null;
   onOpen: (id: string) => void;
 }) {
-  const [initial] = useState(() => unfinished.get<{ rating: number | null; comment: string }>(draftKey) ?? { rating: glass.rating, comment: glass.comment ?? '' });
-  const [rating, setRating] = useState<number | null>(initial.rating);
-  const [comment, setComment] = useState(initial.comment);
-  useEffect(
-    () => unfinished.track(draftKey, { rating, comment }, { rating: glass.rating, comment: glass.comment ?? '' }),
-    [draftKey, rating, comment, glass.rating, glass.comment],
-  );
+  const saved = useMemo<GlassOpinion>(() => ({ rating: glass.rating, comment: glass.comment ?? '', perceptions: glass.perceptions }), [glass]);
+  const [opinion, setOpinion] = useState<GlassOpinion>(() => unfinished.get<GlassOpinion>(draftKey) ?? saved);
+  const { rating, comment, perceptions } = opinion;
+  const patch = (p: Partial<GlassOpinion>) => setOpinion((o) => ({ ...o, ...p }));
+  useEffect(() => unfinished.track(draftKey, opinion, saved), [draftKey, opinion, saved]);
   return (
     <li className="event-glass" data-testid="verre">
       <p>
@@ -38,11 +39,20 @@ function GlassRow({ draftKey, glass, open, busy, onRate, onAdd, onOpen }: {
         )}
         {!glass.revealed && <span className="muted"> · à découvrir</span>}
       </p>
-      {open ? (
+      {glass.skipped ? (
+        <p className="muted small">
+          Pas goûté.{' '}
+          {open && (
+            <button type="button" className="link" disabled={busy} onClick={() => onRate(opinion)}>
+              Finalement goûté
+            </button>
+          )}
+        </p>
+      ) : open ? (
         <div className="event-rate">
           <label className="field">
             <span>Ton appréciation</span>
-            <select value={rating ?? ''} onChange={(e) => setRating(e.target.value === '' ? null : Number(e.target.value))}>
+            <select value={rating ?? ''} onChange={(e) => patch({ rating: e.target.value === '' ? null : Number(e.target.value) })}>
               <option value="">Sans note</option>
               {Object.entries(RATING_LABELS).map(([v, label]) => (
                 <option key={v} value={v}>
@@ -51,16 +61,36 @@ function GlassRow({ draftKey, glass, open, busy, onRate, onAdd, onOpen }: {
               ))}
             </select>
           </label>
+          <AromaScales axes={axes} value={perceptions} onChange={(p) => patch({ perceptions: p })} />
           <label className="field">
             <span>Commentaire</span>
-            <input type="text" maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} />
+            <input type="text" maxLength={1000} value={comment} onChange={(e) => patch({ comment: e.target.value })} />
           </label>
-          <button type="button" className="btn" disabled={busy} onClick={() => onRate(rating, comment)}>
-            Enregistrer
-          </button>
+          <div className="event-actions">
+            <button type="button" className="btn" disabled={busy} onClick={() => onRate(opinion)}>
+              Enregistrer
+            </button>
+            {glass.rating === null && glass.comment === null && !glass.in_notebook && (
+              <button
+                type="button"
+                className="link"
+                disabled={busy}
+                onClick={() => {
+                  const empty = { rating: null, comment: '', perceptions: {} };
+                  setOpinion(empty);
+                  onRate({ ...empty, tasted: false });
+                }}
+              >
+                Pas goûté
+              </button>
+            )}
+          </div>
         </div>
       ) : (
-        glass.rating !== null && <p className="muted small">Ton appréciation : {RATING_LABELS[glass.rating]}</p>
+        <>
+          {glass.rating !== null && <p className="muted small">Ton appréciation : {RATING_LABELS[glass.rating]}</p>}
+          {perceptionText(glass.perceptions, axes) && <p className="muted small">Perçu : {perceptionText(glass.perceptions, axes)}</p>}
+        </>
       )}
       {glass.results && (
         <p className="muted small" data-testid="resultats">
@@ -109,7 +139,8 @@ function NameForm({ event }: { event: EventDetail }) {
 
 /**
  * Dégustations organisées (lot 6e-2, décision 0062), dans Mon carnet ou ouvertes par le seul QR : rejoindre, apprécier
- * chaque verre, retrouver les résultats du groupe. Rien n'entre dans le carnet sans action explicite.
+ * chaque verre, retrouver les résultats du groupe. À la fin, les verres servis rejoignent d'eux-mêmes le carnet
+ * d'un invité identifié (décision 0067) ; sans compte, seulement sur demande.
  */
 export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onStale, onNotebookChange, onIdentity, saving, onSaving, join }: {
   /** Invité identifié ; null : participations de ce seul appareil. */
@@ -146,10 +177,20 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
       alive.current = false;
     };
   }, []);
+  const change = useRef(onNotebookChange);
+  useEffect(() => {
+    change.current = onNotebookChange;
+  });
+  const noted = useRef<string | null>(null);
   const setCurrent = useCallback((event: EventDetail | null) => {
     if (!alive.current) return;
     openEvent.set(event && event.status !== 'terminee' ? event.id : null);
     setCurrentState(event);
+    // Dégustation finie : ses verres viennent d'entrer dans le carnet, relu une fois.
+    if (event?.account && event.status === 'terminee' && noted.current !== event.id) {
+      noted.current = event.id;
+      change.current();
+    }
   }, []);
 
   const run = useCallback(
@@ -170,10 +211,6 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
     [onStale, setCurrent],
   );
 
-  const change = useRef(onNotebookChange);
-  useEffect(() => {
-    change.current = onNotebookChange;
-  });
   const save = useCallback(
     async (e: EventSummary) => {
       if (!account) return;
@@ -227,7 +264,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
   if (events === null && !message) return null;
   // Carnet ouvert ailleurs, pas encore reconnu par la page : lecture seule le temps de le retrouver.
   const editable = current !== null && (!current.account || account !== null);
-  const rated = current?.glasses.some((g) => g.revealed && g.can_add && !g.in_notebook && (g.rating !== null || g.comment !== null));
+  const toKeep = current?.glasses.some((g) => g.revealed && g.can_add && !g.in_notebook && !g.skipped);
   return (
     <div className="carnet-events" data-testid="degustations-organisees">
       {message && (
@@ -260,14 +297,14 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
               Participation de cet appareil, sans compte : elle n’est pas reliée à ton carnet.
             </p>
           )}
-          {current.status === 'terminee' && rated && !saved && (
+          {current.status === 'terminee' && toKeep && !saved && (
             <div className="event-save" data-testid="enregistrer-degustation">
               {account || !identifying ? (
                 <>
                   <button type="button" className="btn btn-primary" disabled={busy} onClick={() => (account ? void run(() => save(current)) : setIdentifying(true))}>
                     Enregistrer cette dégustation dans Mon carnet
                   </button>
-                  {!current.account && <p className="muted small">Copie privée de tes verres appréciés ici. Ton hôte n’en est pas informé.</p>}
+                  {!current.account && <p className="muted small">Copie privée de tes verres dégustés ici. Ton hôte n’en est pas informé.</p>}
                 </>
               ) : (
                 <>
@@ -297,10 +334,11 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
                 key={`${g.position}-${g.revealed}`}
                 draftKey={`verre:${current.account ? 'compte' : 'appareil'}:${current.id}:${g.position}`}
                 glass={g}
+                axes={current.axes}
                 open={current.status === 'en_cours' && editable}
                 busy={busy}
                 onOpen={onOpen}
-                onRate={(rating, comment) => void run(async () => setCurrent((await accessTo(current).rate(current.id, g.position, rating, comment)).event))}
+                onRate={(opinion) => void run(async () => setCurrent((await accessTo(current).rate(current.id, g.position, opinion)).event))}
                 onAdd={
                   account && current.account
                     ? () =>

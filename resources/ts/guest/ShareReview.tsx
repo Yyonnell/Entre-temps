@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { HttpError } from '../shared/http';
 import { newSecret, patchDraft, type Draft } from './drafts';
-import { anonymousApi, notebookError } from './notebook';
+import { anonymousApi, isPending, notebookError } from './notebook';
 
 /**
  * Transmission volontaire d'un avis aux hôtes, sans compte ni nom (option B, décision 0056). Sans ce geste, la
@@ -10,7 +10,7 @@ import { anonymousApi, notebookError } from './notebook';
 export function ShareReview({ draft }: { draft: Draft }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const empty = draft.rating === null && draft.comment.trim() === '' && draft.flavors.length === 0;
+  const empty = isPending(draft);
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -30,7 +30,7 @@ export function ShareReview({ draft }: { draft: Draft }) {
       // Gardé avant l'envoi : une réponse perdue se rejoue sans doublon.
       if (!draft.secret && !patchDraft(draft.key, { secret })) return setError('Ton navigateur ne garde pas les données : envoi impossible.');
       try {
-        await anonymousApi.send(draft.key, secret, draft.bottle, { tasted_on: draft.tasted_on, rating: draft.rating, comment: draft.comment, flavors: draft.flavors });
+        await anonymousApi.send(draft.key, secret, draft.bottle, { tasted_on: draft.tasted_on, rating: draft.rating, comment: draft.comment, flavors: draft.flavors, perceptions: draft.perceptions });
         patchDraft(draft.key, { sent: true });
       } catch (e) {
         // Refus net (4xx) d'un premier envoi : rien n'a été transmis, la dégustation redevient un brouillon.

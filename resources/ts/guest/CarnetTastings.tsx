@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { filterTastings, groupByDate, RATING_LABELS, type NotebookData, type Tasting } from './notebook';
+import { perceptionText } from '../shared/AromaScales';
+import { filterTastings, groupByDate, isPending, opinionLabel, type NotebookData, type Tasting } from './notebook';
 import { formatDate, STATE_LABEL, useNotebookRun, type NotebookOps } from './notebookOps';
 import { TastingForm } from './TastingForm';
 import type { PublicBottle, RefItem } from './types';
@@ -13,6 +14,7 @@ export function Tastings({
   data,
   bottles,
   families,
+  axes,
   onOpen,
   onStale,
   onNotice,
@@ -26,16 +28,19 @@ export function Tastings({
   data: NotebookData;
   bottles: PublicBottle[];
   families: RefItem[];
+  axes: RefItem[];
   onOpen: (id: string) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [hearts, setHearts] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'hearts' | 'pending'>('all');
   // Une évaluation laissée en cours est rouverte au retour.
   const [editing, setEditing] = useState<string | null>(() => data.tastings.find((t) => unfinished.has(draftKey(t.id)))?.id ?? null);
   const { busy, error, run } = useNotebookRun(ops, onStale, onNotice);
   const byId = useMemo(() => new Map(bottles.map((b) => [b.id, b])), [bottles]);
   const favoriteNames = useMemo(() => new Set(data.favorites.map((f) => f.bottle.name)), [data.favorites]);
-  const groups = groupByDate(filterTastings(data.tastings, query, hearts, favoriteNames));
+  const waiting = data.tastings.filter(isPending).length;
+  const shown = filter === 'pending' && waiting > 0 ? data.tastings.filter((t) => isPending(t) || editing === t.id) : data.tastings;
+  const groups = groupByDate(filterTastings(shown, query, filter === 'hearts', favoriteNames));
   const familyLabel = useMemo(() => new Map(families.map((f) => [f.key, f.label])), [families]);
 
   const item = (t: Tasting) => {
@@ -53,19 +58,24 @@ export function Tastings({
               <span className="carnet-name">{t.bottle.name}</span>
             )}
             {t.bottle.state !== 'available' && <span className="badge">{STATE_LABEL[t.bottle.state]}</span>}
-            <p className="carnet-rating">{t.rating ? RATING_LABELS[t.rating] : 'Dégusté · Sans évaluation'}</p>
+            <p className={isPending(t) ? 'carnet-rating carnet-waiting' : 'carnet-rating'}>{opinionLabel(t)}</p>
+            {t.event && <p className="muted small">{t.event}</p>}
           </div>
         </div>
         {t.flavors.length > 0 && <p className="muted">{t.flavors.map((k) => familyLabel.get(k) ?? k).join(' · ')}</p>}
+        {perceptionText(t.perceptions, axes) && <p className="muted">Perçu : {perceptionText(t.perceptions, axes)}</p>}
         {t.comment && <p className="carnet-comment">{t.comment}</p>}
+        {t.reviewedOn && t.reviewedOn > t.tastedOn && <p className="muted small">Avis donné le {formatDate(t.reviewedOn)}</p>}
         {t.sharedAnonymously && <p className="muted">Avis envoyé anonymement : tes hôtes ne savent pas qu’il vient de toi.</p>}
         {t.isPrivate && !t.sharedAnonymously && <p className="muted">Privé : tes hôtes ne le voient pas.</p>}
         {footer?.(t)}
         {editing === t.id ? (
           <TastingForm
             draftKey={draftKey(t.id)}
-            initial={{ tasted_on: t.tastedOn, rating: t.rating, comment: t.comment ?? '', flavors: t.flavors }}
+            initial={{ tasted_on: t.tastedOn, rating: t.rating, comment: t.comment ?? '', flavors: t.flavors, perceptions: t.perceptions, private: t.isPrivate }}
             families={families}
+            axes={axes}
+            sharing={t.isPrivate !== undefined && !t.sharedAnonymously}
             submitLabel="Enregistrer"
             busy={busy}
             onCancel={() => setEditing(null)}
@@ -81,7 +91,7 @@ export function Tastings({
         ) : (
           <div className="carnet-item-actions">
             <button className="btn" type="button" disabled={busy} onClick={() => setEditing(t.id)}>
-              {t.rating ? 'Modifier' : 'Compléter mon avis'}
+              {t.rating ? 'Modifier' : isPending(t) ? 'Évaluer' : 'Compléter mon avis'}
             </button>
             <button
               className="btn"
@@ -118,10 +128,15 @@ export function Tastings({
               <input id="carnet-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
             <div className="carnet-filter-buttons" role="group" aria-label="Filtre">
-              <button type="button" className="btn" aria-pressed={!hearts} onClick={() => setHearts(false)}>
+              <button type="button" className="btn" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
                 Toutes
               </button>
-              <button type="button" className="btn" aria-pressed={hearts} onClick={() => setHearts(true)}>
+              {waiting > 0 && (
+                <button type="button" className="btn" aria-pressed={filter === 'pending'} onClick={() => setFilter('pending')}>
+                  À évaluer ({waiting})
+                </button>
+              )}
+              <button type="button" className="btn" aria-pressed={filter === 'hearts'} onClick={() => setFilter('hearts')}>
                 Coups de cœur
               </button>
             </div>

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react';
+import { INTENSITY } from '../shared/AromaScales';
 import { AROMA_ICONS } from './aromas';
 import { position, swipeDirection } from './navigation';
 import { photoLoaded } from './photo';
 import { longestWord } from './names';
 import type { Certainty, PublicBottle, RefItem } from './types';
 
-const LEVELS = ['Absent', 'Très léger', 'Léger', 'Moyen', 'Marqué', 'Intense'];
 
 const SOURCE_TYPES: Record<string, string> = {
   official: 'Site officiel',
@@ -277,13 +277,13 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
                   return (
                     <li key={a.key}>
                       <span className="scale-label">{a.label}</span>
-                      <span className="scale" role="meter" aria-valuemin={0} aria-valuemax={5} aria-valuenow={v.value} aria-label={a.label} aria-valuetext={LEVELS[v.value]}>
+                      <span className="scale" role="meter" aria-valuemin={0} aria-valuemax={5} aria-valuenow={v.value} aria-label={a.label} aria-valuetext={INTENSITY[v.value]}>
                         {[1, 2, 3, 4, 5].map((i) => (
                           <span key={i} className={i <= v.value ? 'on' : ''} />
                         ))}
                       </span>
                       <span className="scale-value">
-                        {LEVELS[v.value] ?? v.value}
+                        {INTENSITY[v.value] ?? v.value}
                         {v.certainty === 'estimated' && <span className="star" aria-label=" (estimé)">*</span>}
                       </span>
                     </li>
