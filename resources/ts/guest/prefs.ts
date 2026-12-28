@@ -45,3 +45,16 @@ export function pushRecent(id: string): string[] {
 export function clearDeviceData(): void {
   storage()?.removeItem(RECENT_KEY);
 }
+
+/** Propositions discrètes de la carte (compte, installation) : fermées une fois, elles ne reviennent pas. */
+export type Proposal = 'compte' | 'installation';
+
+export const isDismissed = (p: Proposal) => storage()?.getItem(`et.carte.${p}.plus-tard`) === '1';
+
+export function dismissProposal(p: Proposal): void {
+  try {
+    storage()?.setItem(`et.carte.${p}.plus-tard`, '1');
+  } catch {
+    // Stockage refusé : la proposition est masquée pour cette visite seulement.
+  }
+}

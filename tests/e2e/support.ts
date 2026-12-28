@@ -123,3 +123,14 @@ export async function addPhotoThenEdit(page: Page, id: string): Promise<void> {
   await open();
   await expect(editor.getByTestId('photo-outils')).toBeVisible();
 }
+
+/** Ouvre une page de Mon carnet (tuile ou « Réglages ») depuis n'importe quelle rubrique. */
+export async function carnetPage(page: Page, name: 'Mes dégustations' | 'Mes favoris' | 'Mon profil gustatif' | 'Mes dégustations organisées' | 'Réglages') {
+  await page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'Mon carnet' }).click();
+  const back = page.locator('.carnet-back');
+  if (await back.isVisible()) await back.click();
+  const carnet = page.locator('.carnet');
+  if (name === 'Réglages') await carnet.getByRole('button', { name }).click();
+  else await carnet.locator('.tile').filter({ has: page.getByText(name, { exact: true }) }).click();
+  return carnet;
+}

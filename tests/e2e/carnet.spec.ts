@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync, rmSync } from 'node:fs';
-import { artisan } from './support';
+import { artisan, carnetPage } from './support';
 
 /**
  * Lot 3b : identité invitée de Mon carnet. Lien personnel lu dans l'e-mail simulé (journal e2e),
@@ -82,7 +82,8 @@ test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et e
   await carnet.getByLabel('Nouveau mot de passe (10 caractères au moins)').fill('secret-de-test-e2e');
   await carnet.getByLabel('Confirmer le mot de passe').fill('secret-de-test-e2e');
   await carnet.getByRole('button', { name: 'Enregistrer le mot de passe' }).click();
-  await expect(carnet.locator('.carnet-message')).toContainText('Mot de passe enregistré');
+  await expect(phone.locator('.toast')).toContainText('Mot de passe enregistré');
+  await carnetPage(phone, 'Réglages');
   await expect(carnet.getByRole('heading', { name: 'Mon mot de passe' })).toBeVisible();
   await expect(phone.getByText(/empreinte|Face ID|appareils reconnus/)).toHaveCount(0);
 
@@ -98,10 +99,11 @@ test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et e
   await expect(carnet.locator('.carnet-who')).toContainText('Carnet de i•••@exemple.invalid');
 
   // 5. Effacement : adresse et mot de passe supprimés, la carte reste ouverte.
+  await carnetPage(phone, 'Réglages');
   phone.once('dialog', (d) => void d.accept());
   await carnet.getByRole('button', { name: 'Effacer mon carnet et mon adresse' }).click();
   await expect(carnet.getByRole('form', { name: 'Créer mon carnet' })).toBeVisible();
-  await expect(carnet.getByRole('alert')).toContainText('effacés');
+  await expect(phone.locator('.toast')).toContainText('effacés');
   await phone.getByRole('button', { name: 'La carte' }).click();
   await expect(phone.locator('article.bottle')).toHaveCount(8);
   await device.close();

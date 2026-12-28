@@ -1,6 +1,6 @@
 # 0054 — Installation de la gestion sur l'écran d'accueil (point 11)
 
-Statut : proposée (mandats #26, commentaires 8121999109 et 8122210857 : « PWA gestion seule »).
+Statut : complétée par 0057 (la carte des invités est installable à son tour) ; proposée (mandats #26, commentaires 8121999109 et 8122210857 : « PWA gestion seule »).
 
 ## Décision
 

@@ -76,7 +76,7 @@ test('le logo ramène à la carte depuis une autre rubrique (mandat du 26.12)', 
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   await expect(page.locator('.advisor')).toBeVisible();
   await page.getByRole('button', { name: 'L’Entre-Temps — retour à l’accueil' }).click();
-  await expect(page.getByRole('button', { name: 'La carte' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'La carte' })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('article.bottle').first()).toBeVisible();
 });
 

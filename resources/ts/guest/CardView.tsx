@@ -23,7 +23,7 @@ interface Props {
   catalog: Catalog;
   onOpen: (id: string, ids: string[]) => void;
   /** Comparateur : mode sélection et références choisies (absent = pas de comparateur). */
-  compare?: { selecting: boolean; selected: string[]; onMode: () => void; onToggle: (id: string) => void };
+  compare?: { selecting: boolean; selected: string[]; onToggle: (id: string) => void };
   /** Change quand une fiche est consultée (relecture des dernières fiches). */
   recentVersion: number;
 }
@@ -42,7 +42,7 @@ function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
   );
 }
 
-function Photo({ bottle, size }: { bottle: PublicBottle; size: 'thumb' | 'list' }) {
+export function Photo({ bottle, size }: { bottle: PublicBottle; size: 'thumb' | 'list' }) {
   return (
     <span
       className={`${size === 'thumb' ? 'bottle-photo' : 'row-photo'}${bottle.photo.thumb ? ' loading-photo' : ''}${bottle.photo.transparent ? ' cutout' : ''}`}
@@ -268,11 +268,6 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
           {!pristine && ` sur ${catalog.bottles.length}`}
         </p>
         <div className="view-toggle" role="group" aria-label="Affichage">
-          {compare && (
-            <button type="button" className="btn btn-pill" aria-pressed={compare.selecting} onClick={compare.onMode}>
-              ⇄ Comparer
-            </button>
-          )}
           <button type="button" className="btn btn-pill" aria-pressed={view === 'gallery'} onClick={() => changeView('gallery')}>
             ▦ Galerie
           </button>
