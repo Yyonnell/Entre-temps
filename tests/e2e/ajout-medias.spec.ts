@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ADMIN_STATE } from './support';
+import { addPhotoThenEdit, ADMIN_STATE, editorAction } from './support';
 
 /** Mandat ergonomie du 27.12 : ajout unitaire ou en série, brouillon, histoire visible, cadrage, fiabilité. */
 test.use({ storageState: ADMIN_STATE });
@@ -41,7 +41,7 @@ test('ajout en série : catégorie gardée, compteur, puis brouillon gardé hors
   // Même nom que la précédente : le doublon est confirmé sans perdre le mode brouillon (revue 1/2 de la PR 70).
   await editor.getByLabel('Nom *').fill(`Série e2e A ${stamp}`);
   await expect(editor.getByLabel(/Visible sur la carte/)).toBeChecked();
-  await editor.getByRole('button', { name: 'Annuler' }).click();
+  await editorAction(editor, 'Annuler');
   const leave = editor.getByTestId('quitter-sans-enregistrer');
   await expect(leave).toContainText('Garder en brouillon');
   await leave.getByRole('button', { name: 'Garder en brouillon' }).click();
@@ -55,9 +55,8 @@ test('ajout en série : catégorie gardée, compteur, puis brouillon gardé hors
 
 test('cadrage corrigé sans toucher à l’original, fiabilité de l’identité et points à corriger', async ({ page }) => {
   const id = await createBottle(page, `Cadrage e2e ${Date.now()}`);
-  await page.goto(`/gestion/collection?fiche=${id}`);
-  const panel = page.getByTestId('private-panel');
-  await panel.getByText('Ajouter une photo').locator('input[type=file]').setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
+  await addPhotoThenEdit(page, id);
+  const panel = page.locator('.editor-backdrop');
   await expect(panel.getByRole('button', { name: 'Corriger le cadrage' })).toBeVisible();
   const before = await panel.locator('.photo-pair img').first().getAttribute('src');
   const original = await panel.getByRole('link', { name: 'Ouvrir l’original privé' }).getAttribute('href');
@@ -73,8 +72,9 @@ test('cadrage corrigé sans toucher à l’original, fiabilité de l’identité
   // L'original privé est le même fichier.
   await expect(panel.getByRole('link', { name: 'Ouvrir l’original privé' })).toHaveAttribute('href', original ?? '');
 
+  await panel.getByRole('button', { name: 'Fermer' }).click();
   // Contrôle qualité : statut par champ et correction d'un geste.
-  const quality = page.getByTestId('fiche-quality');
+  const quality = page.getByRole('dialog').getByTestId('fiche-quality');
   await quality.getByTestId('fiabilite-identite').locator('summary').click();
   await expect(quality.getByTestId('fiabilite-identite')).toContainText('nom : Estimé');
   await expect(quality.getByTestId('fiabilite-identite')).toContainText('pays : Inconnu');

@@ -1,15 +1,17 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN_STATE, sectionLink } from './support';
+import { ADMIN_STATE } from './support';
 
 /** Lot 3e : Plus › Avis invités (administrateur, lecture seule, données fictives des essais). */
 test.use({ storageState: ADMIN_STATE });
 
-test('avis invités : accès depuis Plus, filtres, lecture seule, sans débordement', async ({ page }) => {
-  // Lot 6b : rubrique « Dégustations ».
-  await page.goto('/gestion/collection');
-  await (await sectionLink(page, 'Dégustations')).click();
-  await page.getByRole('link', { name: /^Avis invités/ }).click();
-  await expect(page.getByRole('heading', { name: 'Avis invités', level: 1 })).toBeVisible();
+test('avis invités : accès depuis l’accueil, filtres, lecture seule, sans débordement', async ({ page }) => {
+  // Mandat du 28.12 : plus de raccourci dans « Dégustations invitées », l'accueil suffit.
+  await page.goto('/gestion/degustations');
+  await expect(page.getByRole('heading', { name: 'Dégustations invitées', level: 1 })).toBeVisible();
+  await expect(page.locator('main').getByRole('link', { name: /Mes dégustations|Avis/ })).toHaveCount(0);
+  await page.goto('/gestion');
+  await page.getByRole('link', { name: 'Avis des invités' }).click();
+  await expect(page.getByRole('heading', { name: 'Avis des invités', level: 1 })).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Dégustations/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Profils gustatifs activés/ })).toBeVisible();
 

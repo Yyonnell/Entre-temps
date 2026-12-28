@@ -100,7 +100,7 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
       }
       identityActions={
         <div className="fiche-actions" data-testid="fiche-actions">
-          <div className="link-actions">
+          <div className="fiche-actions-row">
             <button className="btn btn-primary" type="button" onClick={() => setRating({ edit: null, bottle: snapshot(bottle) })}>
               ★ Évaluer
             </button>
@@ -108,12 +108,12 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
               Modifier
             </button>
             {bottle.status === 'available' ? (
-              <button className="btn" type="button" onClick={() => onArchived({ id: bottle.id, name: bottle.card.name })}>
-                Marquer terminée
+              <button className="btn" type="button" title="Marquer terminée" onClick={() => onArchived({ id: bottle.id, name: bottle.card.name })}>
+                Terminé
               </button>
             ) : (
-              <button className="btn" type="button" disabled={busy} onClick={() => void act(async () => (await api.restore(bottle.id), api.get(bottle.id)))}>
-                Remettre disponible
+              <button className="btn" type="button" title="Remettre disponible" disabled={busy} onClick={() => void act(async () => (await api.restore(bottle.id), api.get(bottle.id)))}>
+                Disponible
               </button>
             )}
           </div>

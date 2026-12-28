@@ -44,7 +44,7 @@ const date = (d: string | null) => (d ? new Date(d).toLocaleDateString('fr-CH') 
 const explain = (e: unknown) => (e instanceof HttpError ? e.message : 'Action impossible.');
 
 /**
- * Dégustations organisées (lot 6e-1, CDC v0.17 §6) : création, sélection ordonnée, modes classique,
+ * Dégustations invitées, auparavant « organisées » (lot 6e-1, CDC v0.17 §6) : création, sélection ordonnée, modes classique,
  * à l'aveugle et à révélation progressive, historique. Lot 6e-2 : lien de participation et résultats des invités.
  */
 export function EventsPanel() {
@@ -78,7 +78,6 @@ export function EventsPanel() {
 
   return (
     <div className="plus-block events" data-testid="degustations-organisees">
-      <h2>Dégustations organisées</h2>
       <p className="muted">
         Un programme de découverte, sans quantité. En mode à l’aveugle ou à révélation progressive, chaque référence reste masquée jusqu’à ce que vous la
         dévoiliez. Vos évaluations restent distinctes de celles des invités.

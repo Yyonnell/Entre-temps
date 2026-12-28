@@ -117,6 +117,10 @@ class PurchaseAdviceTest extends TestCase
         $this->actingAs($this->admin)->postJson('/gestion/api/conseils/analyse', ['name' => 'x', 'axes' => ['inconnu' => 3]])->assertUnprocessable();
         $this->actingAs($this->admin)->postJson('/gestion/api/conseils/analyse', ['name' => 'x', 'axes' => ['fume' => 9]])->assertUnprocessable();
         $this->actingAs($this->admin)->postJson('/gestion/api/conseils/analyse', ['name' => 'x', 'families' => ['nope']])->assertUnprocessable();
+        // Une adresse n'est jamais prise pour un nom (elle n'est pas consultée).
+        foreach (['https://exemple.test/offre', ' www.exemple.test/offre'] as $url) {
+            $this->actingAs($this->admin)->postJson('/gestion/api/conseils/analyse', ['name' => $url])->assertUnprocessable()->assertJsonValidationErrors('name');
+        }
     }
 
     public function test_other_or_missing_category_is_aromatic_proximity_not_redundancy(): void

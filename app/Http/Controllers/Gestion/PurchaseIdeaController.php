@@ -216,7 +216,7 @@ class PurchaseIdeaController extends Controller
     private function criteria(Request $request): array
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:200'],
+            'name' => ['required', 'string', 'max:200', 'not_regex:/^\s*(https?:|www\.)/i'],
             'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
             'axes' => ['nullable', 'array'],
             'axes.*' => ['nullable', 'integer', 'between:0,5'],
@@ -225,7 +225,7 @@ class PurchaseIdeaController extends Controller
             'price_chf' => ['nullable', 'numeric', 'min:0', 'max:100000'],
             // Lot 9E : format du prix vu, pour le comparer aux relevés dans la même unité ; inconnu = aucune position.
             'price_volume_cl' => ['nullable', 'integer', 'between:3,500'],
-        ]);
+        ], ['name.not_regex' => 'Indiquez le nom de la bouteille : l’adresse n’est pas consultée.']);
         if ($unknown = array_diff(array_keys($data['axes'] ?? []), Axis::query()->pluck('key')->all())) {
             throw ValidationException::withMessages(['axes' => 'Axe inconnu : '.implode(', ', $unknown)]);
         }

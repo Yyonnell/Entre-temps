@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
-import { type Analysis, AnalysisDetails } from './AnalysisView';
+import { type Analysis, AnalysisDetails, AnalysisSummary } from './AnalysisView';
+import { offerUrl } from './offer';
 import { navigate } from '../router';
 import { type CategoryProfile, type Profile } from './ProfileView';
 import { SuggestionPanel } from './SuggestionPanel';
@@ -37,7 +38,9 @@ export function AdvicePage() {
   const [path, setPath] = useState<'analyse' | 'suggestion'>('analyse');
   const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [name, setName] = useState('');
+  // Champ unique (mandat du 28.12) : un nom, ou l'adresse d'une page marchande, qui n'est jamais consultée ici.
+  const [offer, setOffer] = useState('');
+  const [nameForUrl, setNameForUrl] = useState('');
   const [category, setCategory] = useState('');
   const [axes, setAxes] = useState<Record<string, number>>({});
   const [families, setFamilies] = useState<string[]>([]);
@@ -66,6 +69,9 @@ export function AdvicePage() {
     setSaved(null);
   };
 
+  const url = offerUrl(offer);
+  const name = (url ? nameForUrl : offer).trim();
+
   const submit = async () => {
     const criteria: Criteria = {
       name,
@@ -82,7 +88,10 @@ export function AdvicePage() {
     setSaved(null);
     try {
       const r = await requestJson<{ analysis: Analysis }>('POST', `${base}/analyse`, criteria);
-      if (mine === seq.current) setAnalysis({ criteria, result: r.analysis });
+      if (mine === seq.current) {
+        setAnalysis({ criteria, result: r.analysis });
+        setLink(url ?? '');
+      }
     } catch (e) {
       if (mine === seq.current) setError(e instanceof HttpError ? e.message : 'Analyse impossible.');
     } finally {
@@ -118,7 +127,7 @@ export function AdvicePage() {
         Pour éclairer une décision, pas pour pousser à l’achat. Tout est calculé ici, à partir de vos évaluations : aucune recherche externe, aucune offre ni
         aucun prix inventé.
       </p>
-      <div className="editor-mode" role="group" aria-label="Parcours">
+      <div className="advice-paths" role="group" aria-label="Parcours">
         <button className="btn btn-pill" type="button" aria-pressed={path === 'analyse'} onClick={() => setPath('analyse')}>
           Analyser une offre
         </button>
@@ -132,7 +141,6 @@ export function AdvicePage() {
       ) : (
       <div className="plus-block">
         <h2>Analyser une offre</h2>
-        <p className="muted small">Nom et, si vous les connaissez, profil et prix vus. La lecture d’une photo ou d’une page web demandera le moteur IA, non activé.</p>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -140,9 +148,27 @@ export function AdvicePage() {
           }}
         >
           <label className="field">
-            <span>Nom (expression exacte si possible)</span>
-            <input value={name} onChange={(e) => edit(() => setName(e.target.value))} required maxLength={200} />
+            <span>Nom de la bouteille ou adresse du site marchand</span>
+            <input value={offer} onChange={(e) => edit(() => setOffer(e.target.value))} required maxLength={500} autoCapitalize="none" autoComplete="off" />
           </label>
+          {url && (
+            <div className="advice-url" data-testid="offre-adresse">
+              <p className="warning small" role="note">
+                La lecture des pages marchandes n’est pas activée : cette adresse n’a pas été consultée. Recopiez le nom de la bouteille ; l’adresse sera
+                gardée comme lien de référence.
+              </p>
+              <label className="field">
+                <span>Nom de la bouteille, tel qu’affiché sur la page</span>
+                <input value={nameForUrl} onChange={(e) => edit(() => setNameForUrl(e.target.value))} required maxLength={200} />
+              </label>
+            </div>
+          )}
+          <label className="field">
+            <span>Prix proposé (CHF, facultatif)</span>
+            <input inputMode="decimal" value={price} onChange={(e) => edit(() => setPrice(e.target.value))} />
+          </label>
+          <details className="advice-more" data-testid="offre-avancee">
+            <summary>Préciser le profil (facultatif, rend l’analyse plus juste)</summary>
           <label className="field">
             <span>Catégorie</span>
             <select value={category} onChange={(e) => edit(() => setCategory(e.target.value))}>
@@ -194,24 +220,23 @@ export function AdvicePage() {
             </div>
           </fieldset>
           <label className="field">
-            <span>Prix vu (CHF, facultatif, non vérifié)</span>
-            <input inputMode="decimal" value={price} onChange={(e) => edit(() => setPrice(e.target.value))} />
-          </label>
-          <label className="field">
             <span>Format de ce prix (cl, facultatif)</span>
             <input inputMode="numeric" value={priceVolume} onChange={(e) => edit(() => setPriceVolume(e.target.value))} />
           </label>
-          <button className="btn btn-primary" type="submit" disabled={busy || name.trim() === ''}>
+          </details>
+          <button className="btn btn-primary" type="submit" disabled={busy || name === ''}>
             Analyser
           </button>
         </form>
         {error && <p role="alert">{error}</p>}
         {analysis && (
           <div className="advice-result" role="status">
-            <h3>
-              {analysis.result.name} : {analysis.result.verdict}
-            </h3>
-            <AnalysisDetails analysis={analysis.result} />
+            <h3>{analysis.result.name}</h3>
+            <AnalysisSummary analysis={analysis.result} />
+            <details className="advice-more">
+              <summary>Voir le détail de l’analyse</summary>
+              <AnalysisDetails analysis={analysis.result} />
+            </details>
             <p className="muted">La décision vous appartient.</p>
             <div className="advice-keep">
               <label className="field">

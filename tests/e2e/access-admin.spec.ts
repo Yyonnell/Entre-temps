@@ -6,7 +6,7 @@ async function adminPage(browser: Browser, baseURL: string) {
   const page = await context.newPage();
   page.on('dialog', (dialog) => void dialog.accept());
   await page.goto('/gestion/acces');
-  await expect(page.getByRole('heading', { name: 'Accès et QR de la carte' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Carte invités', level: 1 })).toBeVisible();
   return page;
 }
 
@@ -19,7 +19,7 @@ async function createLink(page: Awaited<ReturnType<typeof adminPage>>, label: st
   return url.replace(/^https?:\/\/[^/]+/, '');
 }
 
-test.describe('Accès et QR (admin)', () => {
+test.describe('Carte invités (admin)', () => {
   test.skip(({ isMobile }) => isMobile, 'Parcours admin vérifié sur ordinateur');
 
   test('révoquer coupe une session déjà ouverte (T6)', async ({ browser, baseURL }) => {

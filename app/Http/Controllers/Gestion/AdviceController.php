@@ -113,7 +113,8 @@ class AdviceController extends Controller
     {
         $axes = Axis::query()->pluck('key')->all();
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:200'],
+            // Une adresse n'est pas un nom : elle n'est ni consultée ni analysée (mandat du 28.12).
+            'name' => ['required', 'string', 'max:200', 'not_regex:/^\s*(https?:|www\.)/i'],
             'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
             'axes' => ['nullable', 'array'],
             'axes.*' => ['nullable', 'integer', 'between:0,5'],
@@ -122,7 +123,7 @@ class AdviceController extends Controller
             'price_chf' => ['nullable', 'numeric', 'min:0', 'max:100000'],
             // Lot 9E : format du prix vu, pour le comparer aux relevés dans la même unité ; inconnu = aucune position.
             'price_volume_cl' => ['nullable', 'integer', 'between:3,500'],
-        ]);
+        ], ['name.not_regex' => 'Indiquez le nom de la bouteille : l’adresse n’est pas consultée.']);
         if ($unknown = array_diff(array_keys($data['axes'] ?? []), $axes)) {
             return response()->json(['message' => 'Axe inconnu : '.implode(', ', $unknown), 'errors' => ['axes' => ['Axe inconnu.']]], 422);
         }

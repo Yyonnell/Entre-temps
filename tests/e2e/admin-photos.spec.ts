@@ -28,9 +28,11 @@ test('espace administratif : bouteilles entières, centrées, sans cadre (24.12)
   for (const s of sizes) expect(s.row).toBeLessThanOrEqual(Math.max(s.body, 64) + 8 + 1);
   await page.screenshot({ path: `storage/e2e-results/admin-vignettes-${info.project.name}.png` });
 
-  // Fiche privée : image publiable entière, sans fond ni cadre.
+  // « Modifier » (mandat du 28.12) : image publiable entière, sans fond ni cadre.
   await rows.first().getByRole('button').first().click();
-  const panel = page.getByTestId('private-panel');
+  await expect(page.getByTestId('private-panel')).toBeVisible();
+  await page.getByTestId('fiche-actions').getByRole('button', { name: 'Modifier' }).click();
+  const panel = page.locator('.editor-backdrop');
   await expect(panel).toBeVisible();
   await expectWholeBottles(panel.locator('.photo-pair img'), 1);
   await panel.locator('.photo-pair').scrollIntoViewIfNeeded();

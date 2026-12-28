@@ -27,10 +27,21 @@ class CardLinkController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $data = $request->validate(['label' => ['required', 'string', 'max:120']]);
+        $data = $request->validate(['label' => ['required', 'string', 'max:120'], 'bar' => ['sometimes', 'boolean']]);
         [$link] = $this->access->createLink($data['label']);
+        if ($data['bar'] ?? false) {
+            $this->access->designateBar($link);
+        }
 
-        return response()->json(['link' => $this->present($link->loadCount('sessions'))], 201);
+        return response()->json(['link' => $this->present($link->refresh()->loadCount('sessions'))], 201);
+    }
+
+    /** Désignation explicite du QR du bar, sous confirmation récente. */
+    public function bar(CardAccessLink $link): JsonResponse
+    {
+        abort_unless($this->access->designateBar($link), 422, 'Ce lien est révoqué.');
+
+        return response()->json(['link' => $this->present($link->refresh()->loadCount('sessions'))]);
     }
 
     public function revoke(CardAccessLink $link): JsonResponse
@@ -48,12 +59,12 @@ class CardLinkController extends Controller
             abort(422, 'Ce lien est déjà révoqué.');
         }
 
-        return response()->json(['link' => $this->present($new->loadCount('sessions'))], 201);
+        return response()->json(['link' => $this->present($new->refresh()->loadCount('sessions'))], 201);
     }
 
     /**
      * URL complète d'un lien actif (contient le jeton) : révélée seulement après
-     * une confirmation récente, comme le QR. La liste n'expose que les métadonnées.
+     * une confirmation récente (seul le QR du bar s'affiche sans : décision 0055). La liste n'expose que les métadonnées.
      */
     public function url(CardAccessLink $link): JsonResponse
     {
@@ -63,15 +74,26 @@ class CardLinkController extends Controller
         return response()->json(['url' => $this->access->urlFor($link->token_encrypted)]);
     }
 
-    /** QR imprimable (SVG) d'un lien actif. */
+    /**
+     * QR du bar désigné, affiché en grand dans la gestion (décision 0055) : administrateur avec TOTP confirmé, sans
+     * confirmation récente. La route ne prend aucun identifiant : aucun autre lien ne peut en profiter.
+     */
+    public function barQr(): Response
+    {
+        return $this->qr(CardAccessLink::query()->active()->where('is_bar', true)->firstOrFail());
+    }
+
+    /** QR (SVG) d'un lien actif, sous confirmation récente. Aucun cache ; ni jeton ni adresse au journal. */
     public function qr(CardAccessLink $link): Response
     {
         abort_unless($link->isActive(), 404);
+        AuditLog::record('card_link.qr_displayed', $link);
 
         return response($this->qr->svg($this->access->urlFor($link->token_encrypted)), 200, [
             'Content-Type' => 'image/svg+xml',
             'Content-Disposition' => 'attachment; filename="carte-'.$link->uuid.'.svg"',
             'Cache-Control' => 'private, no-store, max-age=0',
+            'Cross-Origin-Resource-Policy' => 'same-origin',
         ]);
     }
 
@@ -82,6 +104,7 @@ class CardLinkController extends Controller
             'id' => $link->uuid,
             'label' => $link->label,
             'active' => $link->isActive(),
+            'bar' => $link->is_bar && $link->isActive(),
             'createdAt' => $link->created_at?->toIso8601String(),
             'revokedAt' => $link->revoked_at?->toIso8601String(),
             'sessions' => (int) ($link->sessions_count ?? 0),

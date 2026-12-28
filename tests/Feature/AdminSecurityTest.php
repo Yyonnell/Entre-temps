@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\CardAccessLink;
 use App\Services\CardAccess;
 use App\Support\AdminPassword;
 use App\Support\AdminSessions;
@@ -59,11 +60,76 @@ class AdminSecurityTest extends TestCase
         $this->actingAs($admin)->postJson('/gestion/api/card-links', ['label' => 'X'])->assertStatus(423);
         $this->actingAs($admin)->postJson("/gestion/api/card-links/{$link->uuid}/revoke")->assertStatus(423);
         $this->actingAs($admin)->postJson("/gestion/api/card-links/{$link->uuid}/renew")->assertStatus(423);
-        $this->actingAs($admin)->get("/gestion/api/card-links/{$link->uuid}/qr.svg")->assertRedirect('/gestion/confirmer');
+        $this->actingAs($admin)->getJson("/gestion/api/card-links/{$link->uuid}/url")->assertStatus(423);
         $this->assertTrue($link->fresh()->isActive());
 
         // La simple consultation de la liste reste possible.
         $this->actingAs($admin)->getJson('/gestion/api/card-links')->assertOk();
+    }
+
+    /** Décision 0055 (28.12) : QR existant sans confirmation récente, mais jamais hors session administrateur + TOTP. */
+    public function test_existing_qr_is_shown_without_recent_confirmation_but_never_outside_the_admin_session(): void
+    {
+        [$link, $token] = $this->newLink('QR du bar');
+        [$second, $secondToken] = $this->newLink('Second QR du bar');
+        $uri = '/gestion/api/card-links/bar/qr.svg';
+
+        // Anonyme, puis invité porteur d'une session de carte : refusés.
+        $this->get($uri)->assertUnauthorized();
+        $this->getJson($uri)->assertUnauthorized();
+        $session = $this->postJson('/api/card/session', ['token' => $token])->assertSuccessful();
+        $cookie = $session->getCookie(config('entretemps.card_cookie'), false)->getValue();
+        $this->withUnencryptedCookie(config('entretemps.card_cookie'), $cookie)->getJson($uri)->assertUnauthorized();
+
+        // Administrateur : affiché sans confirmation récente, jamais mis en cache.
+        $admin = $this->makeAdmin();
+        // Rien n'est désigné d'après un nom ; désigner demande la confirmation récente.
+        $this->actingAs($admin)->get($uri)->assertNotFound();
+        $this->actingAs($admin)->postJson("/gestion/api/card-links/{$link->uuid}/bar")->assertStatus(423);
+        $this->withSession(['auth.password_confirmed_at' => time()])->actingAs($admin)->postJson("/gestion/api/card-links/{$link->uuid}/bar")
+            ->assertOk()->assertJsonPath('link.bar', true);
+        $this->withSession(['auth.password_confirmed_at' => 0]);
+
+        // Second lien actif : jamais servi par cette route, et confirmation exigée sur la sienne.
+        foreach ([$link, $second] as $l) {
+            $this->actingAs($admin)->getJson("/gestion/api/card-links/{$l->uuid}/qr.svg")->assertStatus(423);
+        }
+
+        $r = $this->actingAs($admin)->get($uri)->assertOk()
+            ->assertHeader('Content-Type', 'image/svg+xml')
+            ->assertHeader('Cache-Control', 'max-age=0, no-store, private')
+            ->assertHeader('Cross-Origin-Resource-Policy', 'same-origin');
+        $this->assertStringNotContainsString($token, (string) $r->getContent());
+
+        // Journal : affichage tracé, sans jeton ni adresse.
+        $entry = AuditLog::query()->where('action', 'card_link.qr_displayed')->sole();
+        $this->assertSame($link->uuid, $entry->target_id);
+        $this->assertStringNotContainsString($token, AuditLog::query()->get()->toJson());
+
+        $this->assertStringNotContainsString($secondToken, AuditLog::query()->get()->toJson());
+
+        // Un seul QR du bar ; renouvelé, il le reste ; révoqué, aucun autre ne le remplace.
+        $access = app(CardAccess::class);
+        $this->assertTrue($access->designateBar($second));
+        $this->assertSame([$second->id], CardAccessLink::query()->where('is_bar', true)->pluck('id')->all());
+        [$renewed] = $access->renew($second->refresh());
+        $this->assertSame([$renewed->id], CardAccessLink::query()->where('is_bar', true)->pluck('id')->all());
+        $access->revoke($renewed->refresh());
+        $this->assertFalse($access->designateBar($renewed->refresh()));
+        $this->actingAs($admin)->get($uri)->assertNotFound();
+        $this->assertTrue($access->designateBar($link));
+
+        // Limite de fréquence propre à cette route.
+        $this->assertContains('throttle:30,1,carte-qr-bar', app('router')->getRoutes()->match(request()->create($uri))->gatherMiddleware());
+
+        // Lien révoqué : plus de QR.
+        $link->forceFill(['revoked_at' => now()])->save();
+        $this->actingAs($admin)->get($uri)->assertNotFound();
+
+        // Second facteur non confirmé : refusé.
+        $link->forceFill(['revoked_at' => null])->save();
+        $admin->forceFill(['two_factor_confirmed_at' => null])->save();
+        $this->assertNotSame(200, $this->actingAs($admin->fresh())->get($uri)->status());
     }
 
     public function test_full_link_url_is_revealed_only_after_recent_confirmation(): void

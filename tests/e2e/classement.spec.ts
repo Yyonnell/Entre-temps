@@ -1,8 +1,17 @@
 import { expect, test } from '@playwright/test';
 import { ADMIN_STATE, artisan } from './support';
+import type { Page } from '@playwright/test';
 
 /** Lot 9B (décision 0049) : classement contrôlé, propositions simulées, création justifiée, incohérences signalées. */
 test.use({ storageState: ADMIN_STATE });
+
+/** Mandat du 28.12 : le classement se fait dans « Modifier », plus dans la fiche consultée. */
+async function openClassement(page: Page, id: string) {
+  await page.goto(`/gestion/collection?fiche=${id}`);
+  await page.getByTestId('fiche-actions').getByRole('button', { name: 'Modifier' }).click();
+  await page.getByTestId('editeur-classement').locator('> summary').click();
+  return page.getByTestId('classement');
+}
 
 test('classement proposé : réutilisation exacte, notion voisine distincte justifiée, rien sans geste', async ({ page }) => {
   const name = `Classement e2e ${test.info().project.name} ${Date.now()}`;
@@ -17,8 +26,7 @@ test('classement proposé : réutilisation exacte, notion voisine distincte just
     });
     return ((await r.json()) as { bottle: { id: string } }).bottle.id;
   }, name);
-  await page.goto(`/gestion/collection?fiche=${id}`);
-  const panel = page.getByTestId('classement');
+  const panel = await openClassement(page, id);
   await panel.getByRole('button', { name: 'Proposer un classement' }).click();
   await expect(panel).toContainText('Moteur simulé');
   const items = panel.getByTestId('classement-proposition');
@@ -48,6 +56,13 @@ test('classement proposé : réutilisation exacte, notion voisine distincte just
   await expect(panel).toContainText('Moteur simulé');
   await expect(items.filter({ hasText: /^gourmand/i })).toHaveCount(0);
   await expect(items.filter({ hasText: /^Fumé/ })).toHaveCount(0);
+  // Repris dans la saisie en cours : enregistrer la fiche ensuite n'efface pas le classement appliqué.
+  const editor = page.locator('.editor-backdrop');
+  await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  const tags = artisan('tinker', `--execute=echo App\\Models\\Bottle::query()->where("uuid", "${id}")->first()->tags->pluck("label")->implode("|");`).split('\n').pop();
+  expect(tags).toMatch(/Fumé/);
+  expect(tags).toMatch(/gourmand/i);
 });
 
 test('contrôle qualité : incohérences du référentiel signalées sans correction automatique', async ({ page }) => {
@@ -65,8 +80,7 @@ test('ajout en cours : type seul proposé, puis sous-catégorie recalculée pour
   )
     .split('\n')
     .pop()!;
-  await page.goto(`/gestion/collection?fiche=${id}`);
-  const panel = page.getByTestId('classement');
+  const panel = await openClassement(page, id);
   await panel.getByRole('button', { name: 'Proposer un classement' }).click();
   const type = panel.locator('[data-kind="category"]');
   await expect(type).toContainText('Rhum');
@@ -101,8 +115,7 @@ test('recalcul en échec après un changement de type : aucune ancienne proposit
   )
     .split('\n')
     .pop()!;
-  await page.goto(`/gestion/collection?fiche=${id}`);
-  const panel = page.getByTestId('classement');
+  const panel = await openClassement(page, id);
   await panel.getByRole('button', { name: 'Proposer un classement' }).click();
   await expect(panel.locator('[data-testid="classement-proposition"]').first()).toBeVisible();
 
@@ -125,4 +138,46 @@ test('recalcul en échec après un changement de type : aucune ancienne proposit
   await panel.getByRole('button', { name: 'Proposer un classement' }).click();
   await expect(panel.locator('[data-testid="classement-proposition"]').first()).toBeVisible();
   await expect(panel.locator('[data-kind="category"]')).toHaveCount(0);
+});
+
+test('classement appliqué : « Enregistrer » attend la relecture ; en échec, reprise sans perdre la saisie', async ({ page }) => {
+  const name = `Rhum fictif relecture ${test.info().project.name} ${Date.now()}`;
+  const id = artisan(
+    'tinker',
+    `--execute=$b = App\\Models\\Bottle::query()->create(["uuid" => (string) Illuminate\\Support\\Str::uuid7(), "category_id" => App\\Models\\Category::query()->where("slug", "whisky")->value("id"), "name" => "${name}", "description" => "Un caractère fumé.", "draft_source" => "photo_ia"]); echo $b->uuid;`,
+  )
+    .split('\n')
+    .pop()!;
+  const panel = await openClassement(page, id);
+  const editor = page.locator('.editor-backdrop');
+  const save = editor.getByRole('button', { name: 'Enregistrer', exact: true });
+  await editor.getByLabel('Marque').fill('Marque saisie avant');
+  await panel.getByRole('button', { name: 'Proposer un classement' }).click();
+  const fume = panel.getByTestId('classement-proposition').filter({ hasText: /^Fumé/ });
+  await expect(fume).toBeVisible();
+
+  // Relecture retardée puis en échec.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let failed = false;
+  await page.route(`**/gestion/api/collection/bottles/${id}`, async (route) => {
+    if (route.request().method() !== 'GET' || failed) return route.continue();
+    failed = true;
+    await held;
+    await route.fulfill({ status: 500, body: '{}' });
+  });
+  await fume.getByRole('button', { name: 'Utiliser « Fumé »' }).click();
+  await expect(save).toBeDisabled();
+  release();
+  const stale = editor.getByTestId('classement-a-relire');
+  await expect(stale).toBeVisible();
+  await expect(save).toBeDisabled();
+
+  await stale.getByRole('button', { name: 'Relire la fiche' }).click();
+  await expect(stale).toHaveCount(0);
+  await expect(editor.getByLabel('Marque')).toHaveValue('Marque saisie avant');
+  await save.click();
+  await expect(editor).toHaveCount(0);
+  const row = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("uuid", "${id}")->first(); echo $b->brand."|".$b->tags->pluck("label")->implode("|");`).split('\n').pop();
+  expect(row).toBe('Marque saisie avant|Fumé');
 });

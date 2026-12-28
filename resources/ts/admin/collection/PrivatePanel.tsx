@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { FicheQuality } from '../qualite/FicheQuality';
-import { api, explain, uploadCutout, uploadPhoto, type AdminBottle, type Framing, type Rating } from './api';
-import { ClassificationPanel } from './ClassificationPanel';
-import { FramingEditor } from './FramingEditor';
+import { api, explain, type AdminBottle, type Rating } from './api';
 
 const DETAIL: [string, string][] = [
   ['nose', 'Nez'],
@@ -52,19 +50,6 @@ export function PrivatePanel({ bottle: b, onRate, onEdit, signalLabels, onUpdate
   return (
     <div className="private" data-testid="private-panel">
       <p className="private-note">Partie privée : visible seulement dans la gestion.</p>
-      {b.importQuality && (
-        <section className="fiche-section" aria-labelledby="p-import" data-testid="import-quality">
-          <h3 id="p-import">À vérifier (préparation de la fiche)</h3>
-          {b.importQuality.notes_for_lionel && <p>{b.importQuality.notes_for_lionel}</p>}
-          {!!b.importQuality.warnings?.length && (
-            <ul className="plain-list">
-              {b.importQuality.warnings.map((w) => (
-                <li key={w}>{w}</li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
       {b.fromRevertedImport && (
         <p className="muted" data-testid="reverted-import">
           Fiche conservée après l’annulation d’un import, car elle contient un historique (évaluation, achat ou modification). Elle n’est plus publiée.
@@ -92,9 +77,6 @@ export function PrivatePanel({ bottle: b, onRate, onEdit, signalLabels, onUpdate
             .join(' · ')}
         </p>
       </section>
-
-      <PhotoSection bottle={b} busy={busy} run={run} />
-      <ClassificationPanel bottleId={b.id} onApplied={() => void run(() => api.get(b.id))} />
 
       <section className="fiche-section" aria-labelledby="p-eval">
         <h3 id="p-eval">Mes évaluations</h3>
@@ -131,48 +113,34 @@ export function PrivatePanel({ bottle: b, onRate, onEdit, signalLabels, onUpdate
             </li>
           ))}
         </ul>
+        {/* Lot 8b : l'avis de l'autre hôte, consultable mais jamais modifiable d'ici. */}
+        {(b.private.otherHosts ?? []).map((h) => (
+          <div role="group" className="other-host" aria-label={`Avis de ${h.name}`} data-testid="avis-autre-hote" key={h.name}>
+            <h4>Avis de {h.name}</h4>
+            <p className="muted small">
+              {[h.favorite ? 'Favori' : null, h.repurchaseIntent ? `Racheter : ${INTENT[h.repurchaseIntent]}` : null].filter(Boolean).join(' · ') ||
+                'Lecture seule.'}
+            </p>
+            <ul className="plain-list">
+              {h.ratings.map((r) => (
+                <li key={r.id}>
+                  <strong>{r.score100 ?? '—'}/100</strong> · {date(r.ratedOn)}
+                  {r.valueForMoney10 !== null && ` · qualité-prix ${r.valueForMoney10}/10`}
+                  {(r.likedSignals.length > 0 || r.dislikedSignals.length > 0) && (
+                    <span className="small">
+                      {' · '}
+                      {r.likedSignals.length > 0 && <span>+ {r.likedSignals.map(signalLabel).join(', ')}</span>}
+                      {r.likedSignals.length > 0 && r.dislikedSignals.length > 0 && ' · '}
+                      {r.dislikedSignals.length > 0 && <span>− {r.dislikedSignals.map(signalLabel).join(', ')}</span>}
+                    </span>
+                  )}
+                  {r.comment && <p>{r.comment}</p>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </section>
-
-      {/* Lot 8b : l'avis de l'autre hôte, consultable mais jamais modifiable d'ici. */}
-      {(b.private.otherHosts ?? []).map((h) => (
-        <section className="fiche-section other-host" aria-label={`Avis de ${h.name}`} data-testid="avis-autre-hote" key={h.name}>
-          <h3>Avis de {h.name}</h3>
-          <p className="muted small">
-            {[h.favorite ? 'Favori' : null, h.repurchaseIntent ? `Racheter : ${INTENT[h.repurchaseIntent]}` : null].filter(Boolean).join(' · ') ||
-              'Lecture seule.'}
-          </p>
-          <ul className="plain-list">
-            {h.ratings.map((r) => (
-              <li key={r.id}>
-                <strong>{r.score100 ?? '—'}/100</strong> · {date(r.ratedOn)}
-                {r.valueForMoney10 !== null && ` · qualité-prix ${r.valueForMoney10}/10`}
-                {(r.likedSignals.length > 0 || r.dislikedSignals.length > 0) && (
-                  <span className="small">
-                    {' · '}
-                    {r.likedSignals.length > 0 && <span>+ {r.likedSignals.map(signalLabel).join(', ')}</span>}
-                    {r.likedSignals.length > 0 && r.dislikedSignals.length > 0 && ' · '}
-                    {r.dislikedSignals.length > 0 && <span>− {r.dislikedSignals.map(signalLabel).join(', ')}</span>}
-                  </span>
-                )}
-                {r.comment && <p>{r.comment}</p>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-
-      <details className="fiche-section fiche-more" data-testid="notes-generales">
-        <summary>
-          <h3>Notes générales (facultatives)</h3>
-        </summary>
-        <p className="muted small">Distinctes des impressions datées de chaque évaluation.</p>
-        <NotesField key={b.id} value={b.private.notes ?? ''} onSave={(notes) => void run(() => api.ownerNote(b.id, { notes: notes || null }))} />
-        <MarketPriceField
-          key={`m-${b.id}`}
-          value={b.private.marketPriceChf}
-          onSave={(v) => void run(() => api.ownerNote(b.id, { market_price_chf: v }))}
-        />
-      </details>
 
       <section className="fiche-section" aria-labelledby="p-achats">
         <h3 id="p-achats">Achats</h3>
@@ -192,7 +160,28 @@ export function PrivatePanel({ bottle: b, onRate, onEdit, signalLabels, onUpdate
         <AcquisitionForm busy={busy} onSubmit={(body) => run(() => api.acquisition(b.id, body))} />
       </section>
 
-      {/* Contrôle qualité tout en bas (mandat du 27.12). */}
+      <details className="fiche-section fiche-more" data-testid="notes-generales">
+        <summary>
+          <h3>Notes générales (facultatives)</h3>
+        </summary>
+        <p className="muted small">Distinctes des impressions datées de chaque évaluation.</p>
+        <NotesField key={b.id} value={b.private.notes ?? ''} onSave={(notes) => void run(() => api.ownerNote(b.id, { notes: notes || null }))} />
+      </details>
+
+      {/* Ordre validé le 28.12 : évaluations, achats, notes générales, contrôle qualité, suppression. */}
+      {b.importQuality && (
+        <section className="fiche-section" aria-labelledby="p-import" data-testid="import-quality">
+          <h3 id="p-import">À vérifier (préparation de la fiche)</h3>
+          {b.importQuality.notes_for_lionel && <p>{b.importQuality.notes_for_lionel}</p>}
+          {!!b.importQuality.warnings?.length && (
+            <ul className="plain-list">
+              {b.importQuality.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       <FicheQuality id={b.id} version={b} onEdit={onEdit} />
 
       <DeleteSection bottle={b} onDeleted={onDeleted} />
@@ -206,26 +195,6 @@ function NotesField({ value, onSave }: { value: string; onSave: (v: string) => v
     <div className="field">
       <label htmlFor="p-notes">Notes personnelles</label>
       <textarea id="p-notes" rows={3} maxLength={5000} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => text !== value && onSave(text)} />
-    </div>
-  );
-}
-
-function MarketPriceField({ value, onSave }: { value: number | null; onSave: (v: number | null) => void }) {
-  const initial = value === null ? '' : String(value);
-  const [text, setText] = useState(initial);
-  return (
-    <div className="field">
-      <label htmlFor="p-market">Prix du marché suisse estimé (CHF, facultatif)</label>
-      <input
-        id="p-market"
-        type="number"
-        inputMode="decimal"
-        min={0}
-        step={0.01}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => text !== initial && onSave(text === '' ? null : Number(text))}
-      />
     </div>
   );
 }
@@ -292,136 +261,6 @@ function AcquisitionForm({ busy, onSubmit }: { busy: boolean; onSubmit: (body: u
         </button>
       </div>
     </form>
-  );
-}
-
-function PhotoSection({
-  bottle: b,
-  busy,
-  run,
-}: {
-  bottle: AdminBottle;
-  busy: boolean;
-  run: (fn: () => Promise<{ bottle: AdminBottle } | AdminBottle>) => Promise<boolean>;
-}) {
-  const original = b.photos.find((p) => p.kind === 'original');
-  const thumbs = b.photos.filter((p) => p.kind === 'harmonized' && p.variant === 'thumb' && !p.needsReview);
-  const publishable = thumbs.find((p) => p.primary) ?? thumbs[0];
-  const pending = b.photos.filter((p) => p.kind === 'harmonized' && p.variant === 'thumb' && p.needsReview && !p.cutout);
-  const cutout = b.photos.find((p) => p.kind === 'harmonized' && p.variant === 'detail' && p.needsReview && p.cutout);
-  const [cutting, setCutting] = useState<string | null>(null);
-  const [framing, setFraming] = useState(false);
-  // Seule la photo publiable issue de l'original se recadre ; un visuel détouré ou importé suit la bouteille.
-  const reframable = original?.width && publishable?.processing === 'none';
-  const detour = async () => {
-    if (!original?.width || !original.height) return;
-    setCutting('Détourage en cours sur cet appareil (la première fois, le modèle de 44 Mo est téléchargé)…');
-    const ok = await run(async () => {
-      const { computeMask, CUTOUT_MODEL } = await import('../detourage/cutout');
-      const { mask, sha256 } = await computeMask(original.url, original.width ?? 0, original.height ?? 0);
-      return uploadCutout(b.id, mask, original.id, sha256, CUTOUT_MODEL);
-    });
-    setCutting(ok ? null : 'Le détourage n’a pas abouti : essayez une photo sur un fond plus uni, ou depuis un ordinateur.');
-  };
-  return (
-    <section className="fiche-section" aria-labelledby="p-photo">
-      <h3 id="p-photo">Photo</h3>
-      <p className="muted small">
-        JPEG, PNG ou WebP. L’original reste privé (métadonnées et position GPS supprimées) ; la carte reçoit la bouteille entière, cadrée en 4:5 sans déformation ; le cadrage peut être corrigé sans toucher à l’original.
-      </p>
-      <div className="photo-pair">
-        {publishable && (
-          <figure>
-            <img src={publishable.url} alt="Image publiable" />
-            <figcaption>Publiable</figcaption>
-          </figure>
-        )}
-        {original && (
-          <figure>
-            <a href={original.url} target="_blank" rel="noopener">
-              Ouvrir l’original privé
-            </a>
-          </figure>
-        )}
-      </div>
-      {pending.map((p) => (
-        <div className="visual-review" key={p.id}>
-          <figure>
-            <img src={p.url} alt="Visuel retouché à valider" />
-            <figcaption>Retouché, masqué aux invités</figcaption>
-          </figure>
-          <button className="btn" type="button" disabled={busy} onClick={() => void run(() => api.approveVisual(b.id, p.id))}>
-            Valider ce visuel (conforme à la bouteille)
-          </button>
-        </div>
-      ))}
-      {cutout?.cutout && (
-        <div className="visual-review">
-          <figure>
-            <img src={cutout.url} alt="Détourage automatique à valider" />
-            <figcaption>Détouré sur cet appareil, masqué aux invités</figcaption>
-          </figure>
-          <button className="btn" type="button" disabled={busy} onClick={() => void run(() => api.approveCutout(b.id, cutout.cutout?.source ?? ''))}>
-            Utiliser ce détourage
-          </button>
-          <button className="btn" type="button" disabled={busy} onClick={() => void run(() => api.refuseCutout(b.id, cutout.cutout?.source ?? ''))}>
-            Refuser
-          </button>
-        </div>
-      )}
-      {cutting && (
-        <p className="muted small" role="status">
-          {cutting}
-        </p>
-      )}
-      {framing && original && reframable && (
-        <FramingEditor
-          src={original.url}
-          initial={b.photos.find((p) => p.kind === 'harmonized' && p.framing)?.framing ?? null}
-          busy={busy}
-          onCancel={() => setFraming(false)}
-          onApply={async (f: Framing) => {
-            if (await run(() => api.reframePhoto(b.id, f))) setFraming(false);
-          }}
-        />
-      )}
-      <div className="link-actions">
-        <label className="btn">
-          {original ? 'Remplacer la photo' : 'Ajouter une photo'}
-          <input
-            className="sr-only"
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            disabled={busy}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (file) void run(() => uploadPhoto(b.id, file));
-            }}
-          />
-        </label>
-        {reframable && !framing && (
-          <button className="btn" type="button" disabled={busy} onClick={() => setFraming(true)}>
-            Corriger le cadrage
-          </button>
-        )}
-        {original?.width && (
-          <button className="btn" type="button" disabled={busy || cutting !== null && cutting.startsWith('Détourage en cours')} onClick={() => void detour()}>
-            Détourer automatiquement
-          </button>
-        )}
-        {original && (
-          <button
-            className="btn"
-            type="button"
-            disabled={busy}
-            onClick={() => window.confirm('Retirer la photo de cette référence ?') && void run(() => api.removePhoto(b.id))}
-          >
-            Retirer la photo
-          </button>
-        )}
-      </div>
-    </section>
   );
 }
 
