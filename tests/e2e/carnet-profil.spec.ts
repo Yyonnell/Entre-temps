@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { artisan } from './support';
+import { artisan, carnetPage } from './support';
 
 /**
  * Lot 3d : profil gustatif facultatif. Désactivé par défaut ; activé dans Mon carnet, il est déduit des
@@ -62,7 +62,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await fiche.getByRole('button', { name: 'Fermer la fiche' }).click();
 
   // Profil désactivé par défaut, puis activé : déduction justifiée par la référence.
-  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  await carnetPage(page, 'Mon profil gustatif');
   const profile = carnet.locator('.carnet-profile');
   await profile.getByRole('button', { name: 'Activer mon profil gustatif' }).click();
   await expect(profile).toContainText('Une suggestion, pas une vérité');
@@ -71,6 +71,10 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   // Correction : la déduction n'est plus utilisée, la note d'origine reste.
   await axis.getByRole('combobox').selectOption('ignore');
   await expect(axis.getByRole('combobox')).toHaveValue('ignore');
+  await expect(axis.getByRole('meter')).toHaveCount(0);
+  await expect(profile.getByTestId('profil-radar')).toBeVisible();
+  await page.screenshot({ path: `storage/e2e-results/carnet-profil-${testInfo.project.name}.png`, fullPage: true });
+  await carnetPage(page, 'Mes dégustations');
   await expect(carnet.getByTestId('carnet-tasting').first()).toContainText('Coup de cœur');
 
   // Me conseiller : le profil n'est utilisé qu'à la demande ; repères « déjà dégustée » et découvertes.
@@ -87,7 +91,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   // Consentement retiré dans Mon carnet : de retour sur le conseil, le profil n'est plus utilisé.
   await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
   await expect(advisor.getByTestId('advisor-kind').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  await carnetPage(page, 'Mon profil gustatif');
   await profile.getByRole('button', { name: 'Désactiver mon profil gustatif' }).click();
   await expect(profile.getByRole('button', { name: 'Activer mon profil gustatif' })).toBeVisible();
   await page.getByRole('button', { name: 'Me conseiller' }).click();
@@ -95,12 +99,12 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
 
   // Sortie puis retour sur le même carnet : le profil n'est pas réappliqué sans nouvelle demande.
-  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  await carnetPage(page, 'Mon profil gustatif');
   await profile.getByRole('button', { name: 'Activer mon profil gustatif' }).click();
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
   await expect(advisor.getByTestId('advisor-kind').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  await carnetPage(page, 'Réglages');
   await carnet.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
   await carnet.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
   await carnet.getByRole('button', { name: 'Mot de passe oublié ?' }).click();

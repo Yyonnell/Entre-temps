@@ -4,6 +4,7 @@ import { putDraft, setDraftFavorite, useDrafts } from './drafts';
 import { ShareReview } from './ShareReview';
 import { TastingForm } from './TastingForm';
 import type { PublicBottle, RefItem } from './types';
+import { unfinished } from './unfinished';
 
 const formatDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-CH', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -31,10 +32,11 @@ export function NotebookZone({
   onIdentity: (i: Identity) => void;
   onData: (d: NotebookData) => void;
 }) {
-  const [editing, setEditing] = useState(false);
-  // Clé d'appareil de la saisie en cours : la même pour toutes les relances (réponse perdue,
-  // identification), jusqu'au succès confirmé ou à l'annulation. Aucun doublon possible.
-  const [attemptKey, setAttemptKey] = useState<string | null>(null);
+  // Saisie laissée en cours sur cette bouteille : retrouvée telle quelle, avec sa clé d'enregistrement.
+  // La clé est la même pour toutes les relances (réponse perdue, identification), jusqu'au succès confirmé ou à
+  // l'annulation. Aucun doublon possible.
+  const draftKey = `fiche:${bottle.id}`;
+  const [editing, setEditing] = useState(() => unfinished.has(draftKey));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [lastKey, setLastKey] = useState<string | null>(null);
@@ -57,8 +59,8 @@ export function NotebookZone({
   const fail = (e: unknown) => {
     if (isGuestChanged(e)) {
       // Un autre carnet a été ouvert ailleurs dans ce navigateur : rien n'a été écrit ; saisie abandonnée.
+      unfinished.forget(draftKey);
       setEditing(false);
-      setAttemptKey(null);
       onStale();
     }
     setMessage(notebookError(e));
@@ -112,8 +114,8 @@ export function NotebookZone({
         await notebookData.add(ref, bottle.id, input, key);
         setMessage('Dégustation ajoutée à ton carnet.');
       }
+      unfinished.forget(draftKey);
       setEditing(false);
-      setAttemptKey(null);
       if (ref !== null) onData(await notebookData.load(ref));
     });
 
@@ -138,10 +140,7 @@ export function NotebookZone({
             className="btn btn-primary"
             type="button"
             disabled={busy}
-            onClick={() => {
-              setAttemptKey(crypto.randomUUID());
-              setEditing(true);
-            }}
+            onClick={() => setEditing(true)}
           >
             J’ai dégusté
           </button>
@@ -152,11 +151,9 @@ export function NotebookZone({
           families={families}
           submitLabel={signedIn ? 'Enregistrer dans mon carnet' : 'Enregistrer'}
           busy={busy}
-          onCancel={() => {
-            setEditing(false);
-            setAttemptKey(null);
-          }}
-          onSubmit={(input) => attemptKey && void saveTasting(input, attemptKey)}
+          draftKey={draftKey}
+          onCancel={() => setEditing(false)}
+          onSubmit={(input) => void saveTasting(input, unfinished.attempt(draftKey))}
         />
       )}
       {message && (

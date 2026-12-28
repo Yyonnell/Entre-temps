@@ -5,6 +5,8 @@ import { artisan } from './support';
 test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans perte, aucun appel réseau', async ({ page }) => {
   await page.goto(artisan('card:link', 'E2E conseiller').replace(/^https?:\/\/[^/]+/, ''));
   await expect(page.locator('article.bottle')).toHaveCount(8);
+  // Le bandeau de compte a lu l'état de connexion au chargement ; ensuite, plus aucune requête.
+  await expect(page.getByTestId('bandeau-compte')).toBeVisible();
   const calls: string[] = [];
   page.on('request', (r) => {
     // Seule exception : l'état de pause (GET sans paramètre, revue de la PR 59). Les préférences ne quittent jamais l'appareil.
@@ -76,7 +78,7 @@ test('le logo ramène à la carte depuis une autre rubrique (mandat du 26.12)', 
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   await expect(page.locator('.advisor')).toBeVisible();
   await page.getByRole('button', { name: 'L’Entre-Temps — retour à l’accueil' }).click();
-  await expect(page.getByRole('button', { name: 'La carte' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'La carte' })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('article.bottle').first()).toBeVisible();
 });
 

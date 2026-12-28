@@ -11,7 +11,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Gestion">
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
-    <link rel="apple-touch-icon" href="/icons/gestion-180.png">
+    <link rel="apple-touch-icon" href="/icons/application-180.png">
     <title>L’Entre-Temps — Connexion</title>
     @vite(['resources/css/base.css'])
     @yield('scripts')

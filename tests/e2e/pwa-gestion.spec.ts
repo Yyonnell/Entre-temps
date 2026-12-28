@@ -30,12 +30,3 @@ test('installer la gestion depuis Paramètres, sans bandeau ni cache hors ligne'
   expect((await manifest.json()).scope).toBe('/gestion');
   await page.screenshot({ path: `storage/e2e-results/pwa-gestion-${test.info().project.name}.png`, fullPage: true });
 });
-
-test('la carte des invités ne propose aucune installation', async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  await page.goto('/');
-  await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
-  await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveCount(0);
-  await context.close();
-});

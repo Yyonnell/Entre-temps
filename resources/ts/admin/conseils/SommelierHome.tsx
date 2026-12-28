@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import { Icon, type IconName } from '../accueil/HomePage';
+import { Icon, type IconName } from '../../shared/Icon';
 import { navigate } from '../router';
 
 const ENTRIES: { label: string; hint: string; to: string; icon: IconName }[] = [

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { eventsApi, glassLabel, type EventDetail, type EventSummary, type Glass } from './events';
 import { isGuestChanged, notebookError, RATING_LABELS } from './notebook';
+import { unfinished } from './unfinished';
 
 const STATUS: Record<EventSummary['status'], string> = { brouillon: 'Bientôt', en_cours: 'En cours', terminee: 'Terminée' };
 
 /** Un verre : appréciation facultative pendant la dégustation, ajout au carnet une fois dévoilé. */
-function GlassRow({ glass, open, busy, onRate, onAdd, onOpen }: {
+function GlassRow({ draftKey, glass, open, busy, onRate, onAdd, onOpen }: {
+  /** Repère de la saisie en cours, retrouvée en revenant sur la dégustation. */
+  draftKey: string;
   glass: Glass;
   open: boolean;
   busy: boolean;
@@ -13,8 +16,13 @@ function GlassRow({ glass, open, busy, onRate, onAdd, onOpen }: {
   onAdd: () => void;
   onOpen: (id: string) => void;
 }) {
-  const [rating, setRating] = useState<number | null>(glass.rating);
-  const [comment, setComment] = useState(glass.comment ?? '');
+  const [initial] = useState(() => unfinished.get<{ rating: number | null; comment: string }>(draftKey) ?? { rating: glass.rating, comment: glass.comment ?? '' });
+  const [rating, setRating] = useState<number | null>(initial.rating);
+  const [comment, setComment] = useState(initial.comment);
+  useEffect(
+    () => unfinished.track(draftKey, { rating, comment }, { rating: glass.rating, comment: glass.comment ?? '' }),
+    [draftKey, rating, comment, glass.rating, glass.comment],
+  );
   return (
     <li className="event-glass" data-testid="verre">
       <p>
@@ -132,8 +140,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
 
   if (events === null && !message) return null;
   return (
-    <section className="carnet-events" aria-labelledby="degustations-organisees" data-testid="degustations-organisees">
-      <h2 id="degustations-organisees">Dégustations organisées</h2>
+    <div className="carnet-events" data-testid="degustations-organisees">
       {message && (
         <p className="carnet-error" role="alert">
           {message}
@@ -146,7 +153,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
               ← Toutes les dégustations
             </button>
           </p>
-          <h3>{current.title}</h3>
+          <h2>{current.title}</h2>
           <p className="muted small">
             {STATUS[current.status]} · {current.participants} participant(s)
             {current.status === 'brouillon' ? ' · les appréciations s’ouvriront au début de la dégustation' : ''}
@@ -155,6 +162,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
             {current.glasses.map((g) => (
               <GlassRow
                 key={`${g.position}-${g.revealed}`}
+                draftKey={`verre:${current.id}:${g.position}`}
                 glass={g}
                 open={current.status === 'en_cours'}
                 busy={busy}
@@ -187,6 +195,6 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
       ) : (
         <p className="muted">Scanne le QR d’une dégustation pour la rejoindre.</p>
       )}
-    </section>
+    </div>
   );
 }

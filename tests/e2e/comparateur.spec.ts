@@ -14,8 +14,11 @@ function setStatus(name: string, status: 'available' | 'finished') {
 
 const stored = (page: Page) => page.evaluate(() => sessionStorage.getItem('et.carte.comparaison'));
 
+/** Entrée « Comparer » de la barre des rubriques. */
+const startCompare = (page: Page) => page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'Comparer' }).click();
+
 async function select(page: Page, names: string[]) {
-  await page.getByRole('button', { name: '⇄ Comparer' }).click();
+  await startCompare(page);
   for (const name of names) await card(page, name).click();
   return page.getByRole('region', { name: 'Sélection à comparer' });
 }
@@ -29,7 +32,7 @@ async function shot(page: Page, name: string) {
 
 test('sélection sur la carte, 2 à 4 références, différences seulement, retour sans perte (R11)', async ({ page }) => {
   await openCard(page);
-  await page.getByRole('button', { name: '⇄ Comparer' }).click();
+  await startCompare(page);
   const tray = page.getByRole('region', { name: 'Sélection à comparer' });
   await expect(tray.getByRole('button', { name: 'Comparer (0)' })).toBeDisabled();
 
@@ -85,7 +88,7 @@ test('sélection sur la carte, 2 à 4 références, différences seulement, reto
 test('depuis une fiche : choisir une seconde référence puis revenir à la fiche', async ({ page }) => {
   await openCard(page);
   await card(page, 'Canne des Îles').click();
-  await page.getByRole('button', { name: '⇄ Comparer' }).last().click();
+  await page.getByRole('button', { name: '⇄ Comparer' }).click();
   const picker = page.getByRole('dialog', { name: 'Choisir une référence à comparer' });
   await expect(picker).toContainText('Comparer avec : Canne des Îles');
   await picker.getByRole('searchbox').fill('sierra');
@@ -148,7 +151,7 @@ test('cinquième référence depuis une fiche : jamais de remplacement silencieu
   const tray = await select(page, ['Glen d’Or', 'Kumo Harmony', 'Port Royal', 'Sylve Botanique']);
   await tray.getByRole('button', { name: 'Terminer' }).click();
   await card(page, 'Canne des Îles').click();
-  await page.getByRole('button', { name: '⇄ Comparer' }).last().click();
+  await page.getByRole('button', { name: '⇄ Comparer' }).click();
 
   const dialog = page.getByRole('dialog', { name: /Comparaison · 4 références/ });
   await expect(dialog.getByRole('alert')).toContainText('Laquelle remplacer par Canne des Îles');
@@ -162,7 +165,7 @@ test('cinquième référence depuis une fiche : jamais de remplacement silencieu
 
   // Choix explicite de la référence remplacée.
   await page.getByRole('button', { name: 'Retour à la fiche' }).click();
-  await page.getByRole('button', { name: '⇄ Comparer' }).last().click();
+  await page.getByRole('button', { name: '⇄ Comparer' }).click();
   await dialog.getByRole('alert').getByRole('button', { name: 'Remplacer Kumo Harmony' }).click();
   await expect(dialog.getByRole('button', { name: 'Voir la fiche de Canne des Îles' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Voir la fiche de Kumo Harmony' })).toHaveCount(0);

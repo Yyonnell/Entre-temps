@@ -20,9 +20,11 @@ export function SaveBanner({ drafts, onSave }: { drafts: Drafts; onSave: () => v
   );
 }
 
+export type AccessMode = 'register' | 'login';
+
 /** Inscription minimale ou connexion, au choix. Aucune obligation : tout le reste de la carte marche sans compte. */
-export function AccountAccess({ idPrefix, linkMinutes, onIdentity }: { idPrefix: string; linkMinutes: number; onIdentity: (i: Identity) => void }) {
-  const [mode, setMode] = useState<'register' | 'login'>('register');
+export function AccountAccess({ initial, idPrefix, linkMinutes, onIdentity }: { initial: AccessMode; idPrefix: string; linkMinutes: number; onIdentity: (i: Identity) => void }) {
+  const [mode, setMode] = useState<AccessMode>(initial);
   return (
     <div className="account-access">
       <div className="carnet-filter-buttons" role="group" aria-label="Inscription ou connexion">

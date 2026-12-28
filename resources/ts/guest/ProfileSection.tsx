@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { LEVEL_LABELS, type Level } from './advisor';
+import { Radar } from './Radar';
 import { isGuestChanged, notebookData, notebookError, profileCorrections, type Correction, type GuestProfile } from './notebook';
 
 const CONFIDENCE: Record<string, string> = {
@@ -74,8 +75,7 @@ export function ProfileSection({
   };
 
   return (
-    <section className="carnet-profile" aria-labelledby="carnet-profil">
-      <h2 id="carnet-profil">Mon profil gustatif</h2>
+    <div className="carnet-profile">
       {current === null ? (
         <p className="muted">{message ?? 'Chargement…'}</p>
       ) : !current.enabled ? (
@@ -106,7 +106,9 @@ export function ProfileSection({
               Pas encore assez d’appréciations notées : donne un avis à tes prochaines dégustations.
             </p>
           ) : (
-            <ul className="profile-axes">
+            <>
+              <Radar points={current.axes.filter((a) => a.effective !== null).map((a) => ({ key: a.key, label: a.label, value: a.effective! }))} />
+              <ul className="profile-axes">
               {current.axes.map((a) => (
                 <li key={a.key} data-testid="profile-axis">
                   <label htmlFor={`profil-${a.key}`}>
@@ -117,6 +119,21 @@ export function ProfileSection({
                       {CONFIDENCE[a.confidence] ?? a.confidence})
                     </span>
                   </label>
+                  {a.effective !== null && (
+                    <span
+                      className="scale"
+                      role="meter"
+                      aria-valuemin={0}
+                      aria-valuemax={5}
+                      aria-valuenow={a.effective}
+                      aria-label={a.label}
+                      aria-valuetext={LEVEL_LABELS[a.effective as Level]}
+                    >
+                      {[1, 2, 3, 4, 5].map((i) => (
+                        <span key={i} className={i <= a.effective! ? 'on' : ''} />
+                      ))}
+                    </span>
+                  )}
                   <select
                     id={`profil-${a.key}`}
                     value={a.correction === null ? '' : String(a.correction)}
@@ -137,7 +154,8 @@ export function ProfileSection({
                   </p>
                 </li>
               ))}
-            </ul>
+              </ul>
+            </>
           )}
           {current.families.liked.length > 0 && (
             <p>Arômes récurrents dans ce que tu apprécies : {current.families.liked.map((f) => `${f.label} (${f.names.join(', ')})`).join(' ; ')}.</p>
@@ -156,6 +174,6 @@ export function ProfileSection({
           {message}
         </p>
       )}
-    </section>
+    </div>
   );
 }

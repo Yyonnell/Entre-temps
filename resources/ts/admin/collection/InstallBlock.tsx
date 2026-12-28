@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
-import { canPrompt, isIos, isStandalone, promptInstall, subscribe } from '../install';
+import { canPrompt, isIos, isStandalone, promptInstall, subscribe } from '../../shared/install';
 
 /** « Installer la gestion » (point 11) : geste explicite, jamais de bandeau ; la carte invités n'est pas concernée. */
 export function InstallBlock() {

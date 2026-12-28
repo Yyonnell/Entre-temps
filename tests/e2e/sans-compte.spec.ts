@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { ADMIN_STATE, artisan } from './support';
+import { ADMIN_STATE, artisan, carnetPage } from './support';
 
 /** Invités sans compte (mandat du 28.12, décision 0056) : souvenirs locaux, avis anonyme, inscription, rattachement. */
 const path = (url: string) => url.replace(/^https?:\/\/[^/]+/, '');
@@ -89,7 +89,7 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
   await page.reload();
   await expect(page.locator('article.bottle').first()).toBeVisible();
   await expect(banner).toHaveCount(0);
-  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  await carnetPage(page, 'Mes dégustations');
   const local = page.getByTestId('carnet-local');
   await expect(local.getByTestId('carnet-tasting')).toHaveCount(2);
   await page.screenshot({ path: `storage/e2e-results/sans-compte-carnet-${testInfo.project.name}.png`, fullPage: true });
@@ -104,6 +104,7 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
   await expect(anonymous).toContainText('Anonyme');
 
   // 5. Inscription minimale : un seul e-mail, ouvert dans ce navigateur.
+  await page.locator('.carnet-back').click();
   const form = page.getByRole('form', { name: 'Créer mon carnet' });
   await form.getByLabel('Prénom').fill('Camille');
   await form.getByLabel('E-mail').fill(email);
@@ -128,9 +129,12 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
   await expect(page.getByText('attendent encore de rejoindre ton carnet')).toBeVisible();
   expect((await drafts(page)).tastings).toHaveLength(2);
   await page.getByRole('button', { name: 'Réessayer' }).click();
+  await carnetPage(page, 'Mes favoris');
+  await expect(page.getByTestId('carnet-favorite')).toHaveCount(1);
+  await page.screenshot({ path: `storage/e2e-results/carnet-favoris-${testInfo.project.name}.png` });
+  await carnetPage(page, 'Mes dégustations');
   await expect(page.getByTestId('carnet-tasting')).toHaveCount(2);
   await expect(page.locator('.carnet-day')).toHaveCount(2);
-  await expect(page.getByTestId('carnet-favorite')).toHaveCount(1);
   await expect.poll(async () => (await drafts(page)).tastings.length).toBe(0);
   await expect(page.getByTestId('carnet-tasting').filter({ hasText: 'Avis envoyé anonymement' })).toHaveCount(1);
 
@@ -152,6 +156,8 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
   await expect(anonymous).toHaveCount(0);
 
   // 8. Déconnexion, nouvelle dégustation sans compte, connexion par mot de passe : elle rejoint le carnet.
+  await carnetPage(page, 'Réglages');
+  await page.screenshot({ path: `storage/e2e-results/carnet-reglages-${testInfo.project.name}.png`, fullPage: true });
   await page.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
   await expect(page.getByTestId('carnet-tasting')).toHaveCount(0);
   zone = await taste(page, 'Kumo', 'Agréable', '2026-12-22');
@@ -160,6 +166,10 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
   await page.getByLabel('Ton adresse e-mail').fill(email);
   await page.getByLabel('Mot de passe', { exact: true }).fill('souvenirs-de-cave');
   await page.getByRole('button', { name: 'Me connecter' }).click();
+  await expect(page.locator('.carnet-who')).toContainText('Bonjour Camille');
+  await expect(page.locator('.tile').first()).toContainText('2 dégustations');
+  await page.screenshot({ path: `storage/e2e-results/carnet-accueil-${testInfo.project.name}.png` });
+  await carnetPage(page, 'Mes dégustations');
   await expect(page.getByTestId('carnet-tasting')).toHaveCount(2);
   await context.close();
   await admin.close();
@@ -184,10 +194,10 @@ test('sans compte : hors réseau tout reste sur l’appareil, un avis se retire,
   await closeFiche(page);
 
   // Suppression locale.
-  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  await carnetPage(page, 'Mes dégustations');
   page.once('dialog', (d) => void d.accept());
   await page.getByTestId('carnet-tasting').getByRole('button', { name: 'Supprimer' }).click();
-  await expect(page.getByTestId('carnet-local')).toHaveCount(0);
+  await expect(page.getByTestId('carnet-tasting')).toHaveCount(0);
 
   const other = await (await browser.newContext({ baseURL })).newPage();
   await other.goto(card);

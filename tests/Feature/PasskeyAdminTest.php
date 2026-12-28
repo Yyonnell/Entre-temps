@@ -513,14 +513,27 @@ class PasskeyAdminTest extends TestCase
         $this->assertStringContainsString('AddType application/manifest+json .webmanifest', (string) file_get_contents(public_path('.htaccess')));
     }
 
-    /** Point 11 (décision 0054) : seule la gestion est installable ; la carte invités ne propose aucune installation. */
-    public function test_only_admin_pages_announce_installation(): void
+    /** Décisions 0054 et 0057 : deux applications distinctes, chacune annoncée sur ses pages seulement. */
+    public function test_admin_and_card_announce_their_own_installation(): void
     {
-        $this->get('/gestion/login')->assertOk()->assertSee('apple-mobile-web-app-capable', false)->assertSee('/icons/gestion-180.png', false);
-        $card = $this->get('/')->assertOk();
-        foreach (['manifest', 'apple-mobile-web-app-capable', 'mobile-web-app-capable', 'apple-touch-icon'] as $marker) {
-            $this->assertStringNotContainsString($marker, (string) $card->getContent());
+        $this->get('/gestion/login')->assertOk()->assertSee('/gestion.webmanifest', false)->assertDontSee('/carte.webmanifest', false)
+            ->assertSee('/icons/application-180.png', false);
+        $card = $this->get('/')->assertOk()->assertSee('/carte.webmanifest', false)->assertDontSee('gestion.webmanifest', false);
+        $this->assertStringContainsString('apple-mobile-web-app-capable', (string) $card->getContent());
+        $this->assertStringNotContainsString('serviceWorker', (string) $card->getContent());
+    }
+
+    /** Le manifeste de la carte est public : ni jeton, ni lien d'accès, ni mention de la gestion. */
+    public function test_card_manifest_carries_no_access(): void
+    {
+        $raw = (string) file_get_contents(public_path('carte.webmanifest'));
+        $manifest = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+
+        $this->assertSame(['/', '/', '/'], [$manifest['id'], $manifest['start_url'], $manifest['scope']]);
+        $this->assertStringNotContainsStringIgnoringCase('acces', $raw);
+        $this->assertStringNotContainsStringIgnoringCase('gestion', $raw);
+        foreach ($manifest['icons'] as $icon) {
+            $this->assertFileExists(public_path(ltrim($icon['src'], '/')));
         }
-        $this->assertStringNotContainsString('beforeinstallprompt', (string) file_get_contents(resource_path('views/card.blade.php')));
     }
 }

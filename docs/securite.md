@@ -24,7 +24,8 @@
 | Médias | Disque privé, jamais servi directement (`serve: false`) ; contrôleur vérifiant session + visibilité + bouteille sur la carte | `CardAccessTest` |
 | Bundle invité | Aucun code ni libellé d’administration | `scripts/check-guest-bundle.mjs` (T10) |
 | En-têtes | CSP stricte sans `unsafe-inline`, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, HSTS hors local, `X-Robots-Tag: noindex` | `SecurityHeadersTest` |
-| Raccourci installable | `public/gestion.webmanifest` (portée `/gestion`), icônes ; aucun service worker, aucune donnée hors ligne (décision 0005) | `test_installable_manifest_is_scoped_to_admin_and_has_no_service_worker` |
+| Raccourci installable (gestion) | `public/gestion.webmanifest` (portée `/gestion`), icônes ; aucun service worker, aucune donnée hors ligne (décision 0005) | `test_installable_manifest_is_scoped_to_admin_and_has_no_service_worker` |
+| Carte installable | `public/carte.webmanifest` (départ `/`), sans jeton, sans service worker ni donnée hors ligne (décision 0057) | `test_card_manifest_carries_no_access` |
 | Cache | `Cache-Control: private, no-store` sur l’API carte, les pages et l’API d’administration, les pages de connexion, les QR et les médias ; aucun service worker | `SecurityHeadersTest`, `test_private_admin_content_is_never_cached` |
 | CSRF | Jeton Laravel sur toutes les requêtes modifiantes | `test_post_without_csrf_token_is_refused` |
 | Secrets | `.env` hors dépôt, gitleaks en CI | CI |
