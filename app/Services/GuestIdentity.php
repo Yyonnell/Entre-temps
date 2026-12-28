@@ -178,13 +178,13 @@ class GuestIdentity
      * Première preuve d'une adresse inscrite sans confirmation (décision 0061). Rien ne dit que l'auteur du carnet et
      * le propriétaire de l'adresse sont la même personne, sauf si le lien est ouvert là où ce carnet l'est déjà :
      * - même navigateur : le carnet est gardé, l'adresse devient prouvée, les autres connexions sont fermées ;
-     * - ailleurs : le carnet précédent est effacé avec tout son contenu, son mot de passe et ses connexions, puis un
-     *   carnet vide est ouvert. Rien de l'un n'est montré à l'autre.
+     * - ailleurs : rien n'est ouvert, montré ni effacé ; un hôte, qui connaît la personne, envoie son propre lien ou
+     *   efface le carnet (décision 0064).
      *
      * @param  string|null  $held  session de carnet présentée par le navigateur qui ouvre le lien
-     * @return array{0: string, 1: GuestSession, 2: bool}|null le dernier élément signale un carnet reparti de zéro
+     * @return array{0: string, 1: GuestSession}|null|false null si le lien ne vaut plus, false s'il faut passer par un hôte
      */
-    public function consume(string $token, ?string $held = null): ?array
+    public function consume(string $token, ?string $held = null): array|null|false
     {
         if (! CardAccess::isWellFormedToken($token)) {
             return null;
@@ -206,13 +206,13 @@ class GuestIdentity
                 return $this->consumeHostLink($link);
             }
 
-            $link->forceFill(['used_at' => now(), 'first_name' => null, 'password' => null, 'card_session_hash' => null])->save();
-            $previous = Guest::query()->where('email', $link->email)->lockForUpdate()->first();
-            $restarted = $previous !== null && $previous->email_verified_at === null && ! $this->holds($previous, $held);
-            if ($restarted) {
-                AuditLog::record('guest.unverified_replaced', $previous);
-                $this->deleteNotebook($previous);
+            $known = Guest::query()->where('email', $link->email)->lockForUpdate()->first();
+            if ($known !== null && $known->email_verified_at === null && ! $this->holds($known, $held)) {
+                // Lien non consommé : il reste valable dans le navigateur où ce carnet est ouvert.
+                return false;
             }
+
+            $link->forceFill(['used_at' => now(), 'first_name' => null, 'password' => null, 'card_session_hash' => null])->save();
             $guest = Guest::query()->whereKey($this->guestFor($link->email)->getKey())->lockForUpdate()->firstOrFail();
             AuditLog::record('guest.login_link', $guest);
             if ($guest->email_verified_at === null) {
@@ -224,7 +224,7 @@ class GuestIdentity
             [$sessionId, $session] = $this->openSession($guest);
             $session->forceFill(['password_until' => now()->addMinutes(self::PASSWORD_WINDOW_MINUTES)])->save();
 
-            return [$sessionId, $session, $restarted];
+            return [$sessionId, $session];
         });
     }
 
@@ -232,7 +232,7 @@ class GuestIdentity
      * Lien d'un hôte : le carnet désigné est gardé en entier et passe à l'adresse qui a reçu le lien. L'ancien mot de passe
      * et toutes les connexions sont annulés.
      *
-     * @return array{0: string, 1: GuestSession, 2: bool}|null
+     * @return array{0: string, 1: GuestSession}|null
      */
     private function consumeHostLink(GuestLoginLink $link): ?array
     {
@@ -254,7 +254,7 @@ class GuestIdentity
         [$sessionId, $session] = $this->openSession($guest);
         $session->forceFill(['password_until' => now()->addMinutes(self::PASSWORD_WINDOW_MINUTES)])->save();
 
-        return [$sessionId, $session, false];
+        return [$sessionId, $session];
     }
 
     /** Ce navigateur a-t-il déjà ce carnet ouvert ? Relu sous le verrou de l'invité. */

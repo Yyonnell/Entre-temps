@@ -13,8 +13,6 @@ export type Identity = { identified: false } | {
       emailVerified: boolean;
       hasPassword: boolean;
       canSetPassword: boolean;
-      /** Le lien vient de remplacer un carnet à l'adresse jamais confirmée : celui-ci est vide. */
-      restarted?: boolean;
     };
 
 const base = '/api/card/moi';

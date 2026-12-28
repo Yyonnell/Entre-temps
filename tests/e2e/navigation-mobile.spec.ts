@@ -32,11 +32,12 @@ test('barre fixe du smartphone : cinq onglets, états actifs, rien de masqué, e
 
   // « Plus » : fonctions secondaires et déconnexion ; la gestion des comptes invités y est regroupée.
   const logout = page.getByRole('button', { name: 'Se déconnecter' });
-  await logout.scrollIntoViewIfNeeded();
-  await expect(logout).toBeVisible();
-  // Rien n'est masqué : le bas de la page reste au-dessus de la barre.
-  const [logoutBox, barBox] = await Promise.all([logout.boundingBox(), bar.boundingBox()]);
-  expect(logoutBox!.y + logoutBox!.height).toBeLessThanOrEqual(barBox!.y);
+  // Rien n'est masqué : le bas de la page reste au-dessus de la barre (mesuré une fois la page entièrement chargée).
+  await expect(async () => {
+    await logout.scrollIntoViewIfNeeded();
+    const [logoutBox, barBox] = await Promise.all([logout.boundingBox(), bar.boundingBox()]);
+    expect(logoutBox!.y + logoutBox!.height).toBeLessThanOrEqual(barBox!.y);
+  }).toPass({ timeout: 5000 });
   await page.getByRole('link', { name: /^Comptes invités/ }).click();
   await expect(page.getByRole('link', { name: '← Paramètres' })).toBeVisible();
   await expect(bar.getByRole('link', { name: 'Plus', exact: true })).toHaveAttribute('aria-current', 'page');

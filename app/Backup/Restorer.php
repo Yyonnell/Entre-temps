@@ -285,7 +285,7 @@ class Restorer
                         }, $chunk));
                     }
                     // Sauvegarde antérieure à l'inscription immédiate (0061) : ces carnets étaient tous nés d'un lien reçu par
-                    // e-mail. Les laisser « non vérifiés » les ferait repartir de zéro au premier mot de passe oublié.
+                    // e-mail. Les laisser « non vérifiés » obligerait à passer par un hôte au premier mot de passe oublié.
                     if ($table === 'guests' && ! in_array('email_verified_at', $reader->manifest['tables'][$table]['columns'] ?? [], true)) {
                         $this->db->table($table)->update(['email_verified_at' => $this->db->raw('COALESCE(created_at, CURRENT_TIMESTAMP)')]);
                     }

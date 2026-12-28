@@ -44,7 +44,7 @@ function LinkForm({ guest, onSent, onCancel }: { guest: GuestRow; onSent: (email
         <input id={`lien-${guest.id}`} type="email" inputMode="email" autoComplete="off" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
       </div>
       <p className="muted">
-        La personne qui ouvre ce lien voit tout le carnet : vérifiez que l’adresse est bien la sienne. Elle choisit un nouveau mot de passe ; l’ancienne
+        La personne qui ouvre ce lien voit tout le carnet : vérifiez que l’adresse et le carnet sont bien les siens ; sinon, effacez plutôt cet invité. Elle choisit un nouveau mot de passe ; l’ancienne
         adresse, l’ancien mot de passe et les autres connexions ne serviront plus. Rien ne change tant que le lien n’est pas ouvert (24 heures).
       </p>
       <div className="guests-actions">

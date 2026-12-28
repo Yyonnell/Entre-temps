@@ -293,11 +293,6 @@ export function Carnet({
       {!identity.emailVerified && <ConfirmEmail ownerRef={identity.ref} minutes={LINK_MINUTES} onStale={onStale} />}
       {identity.canSetPassword && !identity.hasPassword && (
         <div className="carnet-password-first">
-          {identity.restarted && (
-            <p data-testid="carnet-reparti">
-              Un carnet existait à ton adresse sans qu’elle ait été confirmée. Pour protéger ce qu’il contenait, il a été effacé : celui-ci est vide.
-            </p>
-          )}
           <h2>Choisis ton mot de passe</h2>
           <p className="muted">La prochaine fois, ton adresse e-mail et ce mot de passe suffiront pour retrouver ton carnet.</p>
           <PasswordChoice identity={identity} onIdentity={onIdentity} onStale={onStale} onSaved={onNotice} />

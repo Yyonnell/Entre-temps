@@ -6,12 +6,12 @@ Statut : acceptée sur le fond par Lionel le 28.12.2026 (inscription sans confir
 - Prénom, e-mail, mot de passe, confirmation : le carnet est créé et ouvert aussitôt. Une session de carte reste exigée.
 - Un e-mail de bienvenue, informatif, part après la réponse. L'adresse n'étant pas prouvée, il ne contient **aucun jeton** : ni accès à la carte, ni lien personnel. Son bouton mène à l'adresse du site, où la carte garde ses contrôles habituels. Son échec ne bloque rien.
 - **L'adresse n'est pas prouvée** : `guests.email_verified_at` reste vide et la gestion affiche « Adresse non vérifiée ». Seule l'ouverture d'un lien reçu par e-mail la prouve.
-- **Adresse d'autrui.** Le propriétaire de la boîte utilise « Mot de passe oublié ? ». À la première preuve, rien ne dit que l'auteur du carnet est la même personne : le carnet précédent est effacé en entier (souvenirs, favoris, profil, avis anonymes rattachés, inscriptions aux dégustations, mot de passe, sessions), puis un **carnet vide**, avec un autre identifiant, est ouvert. Rien de l'un n'est transmis à l'autre.
+- **Adresse d'autrui, ou mot de passe oublié sans adresse confirmée.** L'application ne peut pas savoir si l'auteur du carnet et le propriétaire de l'adresse sont la même personne. Un lien « Mot de passe oublié ? » n'ouvre donc pas ce carnet : rien n'est montré, transmis ni effacé, et un message invite à demander un lien aux hôtes (0064). L'hôte connaît la personne : il lui envoie un lien vers son carnet entier, ou efface un carnet créé par quelqu'un d'autre. Choix de Lionel du 28.12.2026 à 18 h 16.
 - **Même navigateur.** Si le lien est ouvert là où ce carnet est déjà ouvert, la même personne tient les deux : tout est gardé, l'adresse devient prouvée et les autres sessions sont fermées.
-- **Conséquence assumée** : un invité qui n'a jamais confirmé son adresse, oublie son mot de passe et n'a plus aucun appareil connecté repart de zéro. Pour l'éviter, Mon carnet propose, sans obliger, de « Recevoir le lien » de confirmation. L'e-mail du lien et l'écran « Mot de passe oublié ? » l'expliquent avant l'ouverture.
+- **Confirmation facultative.** Mon carnet propose, sans obliger, de « Recevoir le lien » ; l'adresse confirmée, « Mot de passe oublié ? » suffit ensuite partout.
 - Une sauvegarde antérieure à cette version, sans `email_verified_at`, est restaurée avec des adresses vérifiées : ces carnets étaient tous nés d'un lien.
 - **Adresse déjà connue** : refus clair, rien n'est ouvert, modifié ni rattaché, aucun e-mail. Cela révèle qu'une adresse a un carnet. C'est inhérent à l'ouverture immédiate et borné : accès à la carte exigé, 5 essais par accès et par heure (refus compris), 100 par jour en tout.
-- Risques acceptés : après une faute de frappe, le propriétaire de l'adresse saisie peut faire effacer le carnet, jamais le lire.
+- Risques acceptés : une adresse saisie par erreur reste occupée jusqu'à ce qu'un hôte la corrige ou efface le carnet.
 - Les souvenirs de l'appareil rejoignent le carnet comme avant (0056) : une fois, avec leur date, leur anonymat et leur caractère privé.
 
 ## Profil gustatif

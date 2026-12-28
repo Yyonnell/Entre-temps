@@ -68,10 +68,14 @@ class GuestIdentityController extends Controller
             return response()->json(['error' => 'invalid_link'], 401);
         }
 
-        [$sessionId, $session, $restarted] = $opened;
+        if ($opened === false) {
+            return response()->json(['error' => 'ask_host'], 409);
+        }
+
+        [$sessionId, $session] = $opened;
         $this->closePrevious($request, $session);
 
-        return response()->json(['identified' => true, 'restarted' => $restarted] + $this->present($session->guest, $session))
+        return response()->json(['identified' => true] + $this->present($session->guest, $session))
             ->withCookie($this->identity->cookieFor($sessionId, $session));
     }
 

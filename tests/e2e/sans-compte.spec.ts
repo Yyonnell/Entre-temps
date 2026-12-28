@@ -207,7 +207,7 @@ test('sans compte : hors réseau tout reste sur l’appareil, un avis se retire,
   await context.close();
 });
 
-test('adresse jamais confirmée : confirmée dans le carnet ouvert elle garde tout, ouverte ailleurs elle repart de zéro', async ({ browser, baseURL }, testInfo) => {
+test('adresse jamais confirmée : le lien ne l’ouvre que là où il l’est déjà ; sinon, un hôte rend tout le carnet', async ({ browser, baseURL }, testInfo) => {
   const card = path(artisan('card:link', `E2E adresse ${testInfo.project.name}`));
   const register = async (email: string) => {
     const page = await (await browser.newContext({ baseURL })).newPage();
@@ -243,8 +243,8 @@ test('adresse jamais confirmée : confirmée dans le carnet ouvert elle garde to
   await expect(page.locator('.tile').first()).toContainText('1 dégustation');
   await expect(page.getByTestId('confirmer-adresse')).toHaveCount(0);
 
-  // 2. Ailleurs, par « Mot de passe oublié ? » : carnet vide, l'ancien appareil est déconnecté.
-  const taken = `reparti-${testInfo.project.name}-${Date.now()}@exemple.invalid`;
+  // 2. Ailleurs, par « Mot de passe oublié ? » : rien n'est ouvert ni effacé, l'invité est renvoyé vers ses hôtes.
+  const taken = `ailleurs-${testInfo.project.name}-${Date.now()}@exemple.invalid`;
   const old = await register(taken);
   const mine = await (await browser.newContext({ baseURL })).newPage();
   await mine.goto(card);
@@ -255,12 +255,11 @@ test('adresse jamais confirmée : confirmée dans le carnet ouvert elle garde to
   await mine.getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(mine.getByText('Si l’adresse est valide')).toBeVisible();
   await openLink(mine, await link(taken));
-  await expect(mine.getByTestId('carnet-reparti')).toContainText('celui-ci est vide');
-  await expect(mine.locator('.tile').first()).toContainText('Aucune dégustation');
-  await mine.screenshot({ path: `storage/e2e-results/carnet-reparti-${testInfo.project.name}.png` });
+  await expect(mine.getByTestId('lien-hote')).toContainText('Demande à tes hôtes');
+  await mine.screenshot({ path: `storage/e2e-results/carnet-lien-hote-${testInfo.project.name}.png` });
   await old.reload();
   await old.getByRole('button', { name: 'Mon carnet' }).click();
-  await expect(old.getByRole('form', { name: 'Créer mon carnet' })).toBeVisible();
+  await expect(old.locator('.tile').first()).toContainText('1 dégustation');
 
   // 3. L'hôte corrige l'adresse et envoie un lien (décision 0064) : carnet entier retrouvé sur un appareil inconnu.
   const wrong = `faute-${testInfo.project.name}-${Date.now()}@exemple.invalid`;
