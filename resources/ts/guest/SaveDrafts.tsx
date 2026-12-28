@@ -35,19 +35,18 @@ export function AccountAccess({ initial, idPrefix, linkMinutes, onIdentity }: { 
           J’ai déjà un carnet
         </button>
       </div>
-      {mode === 'register' ? <RegisterForm linkMinutes={linkMinutes} /> : <PasswordLogin idPrefix={idPrefix} linkMinutes={linkMinutes} onIdentity={onIdentity} />}
+      {mode === 'register' ? <RegisterForm onIdentity={onIdentity} /> : <PasswordLogin idPrefix={idPrefix} linkMinutes={linkMinutes} onIdentity={onIdentity} />}
     </div>
   );
 }
 
-function RegisterForm({ linkMinutes }: { linkMinutes: number }) {
+function RegisterForm({ onIdentity }: { onIdentity: (i: Identity) => void }) {
   const id = useId();
   const [firstName, setFirstName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async (e: FormEvent) => {
@@ -56,10 +55,7 @@ function RegisterForm({ linkMinutes }: { linkMinutes: number }) {
     setBusy(true);
     setError(null);
     try {
-      await notebookApi.register(firstName.trim(), email.trim(), password, confirmation);
-      setPassword('');
-      setConfirmation('');
-      setSent(true);
+      onIdentity(await notebookApi.register(firstName.trim(), email.trim(), password, confirmation));
     } catch (err) {
       setError(notebookError(err));
     } finally {
@@ -67,19 +63,6 @@ function RegisterForm({ linkMinutes }: { linkMinutes: number }) {
     }
   };
 
-  if (sent) {
-    return (
-      <div className="carnet-sent" role="status">
-        <p>
-          Un e-mail de bienvenue part à {email.trim()}. Ouvre son lien dans ce navigateur, dans les {linkMinutes} minutes, pour confirmer ton
-          adresse. Tes dégustations rejoindront alors ton carnet ; d’ici là, elles restent sur cet appareil.
-        </p>
-        <button type="button" className="btn btn-link" onClick={() => setSent(false)}>
-          Rien reçu ? Vérifier l’adresse et recommencer
-        </button>
-      </div>
-    );
-  }
   return (
     <form className="carnet-form" aria-label="Créer mon carnet" onSubmit={(e) => void submit(e)}>
       <div className="field">
@@ -98,6 +81,9 @@ function RegisterForm({ linkMinutes }: { linkMinutes: number }) {
         <label htmlFor={`${id}-confirmation`}>Confirmation</label>
         <input id={`${id}-confirmation`} type="password" autoComplete="new-password" required minLength={10} maxLength={200} value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
       </div>
+      <p className="muted" data-testid="inscription-information">
+        Ton profil gustatif se construit avec tes avis. Il est visible de tes hôtes ; tu peux couper ce partage ou le profil dans Mon carnet.
+      </p>
       <button className="btn btn-primary" type="submit" disabled={busy}>
         Créer mon carnet
       </button>

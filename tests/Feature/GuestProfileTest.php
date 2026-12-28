@@ -79,13 +79,13 @@ class GuestProfileTest extends TestCase
         return collect($profile['axes'])->firstWhere('key', $key);
     }
 
-    public function test_profile_is_off_by_default_and_requires_identity(): void
+    public function test_profile_is_on_by_default_but_not_shown_to_hosts_without_notice_and_requires_identity(): void
     {
         $alice = $this->identify('alice@exemple.ch');
         [$a] = $this->onCard(1);
         $this->taste($alice, $a, 5);
 
-        $this->as($alice)->getJson('/api/card/moi/carnet/profil')->assertOk()->assertExactJson(['enabled' => false]);
+        $this->as($alice)->getJson('/api/card/moi/carnet/profil')->assertOk()->assertJson(['enabled' => true, 'shared' => false])->assertJsonPath('basis.liked', 1);
         $this->unencryptedCookies = [];
         $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $this->card)
             ->getJson('/api/card/moi/carnet/profil')->assertUnauthorized();
@@ -153,7 +153,7 @@ class GuestProfileTest extends TestCase
         $this->taste($alice, $a, 5);
         $this->as($alice)->putJson('/api/card/moi/carnet/profil', ['enabled' => true])->assertOk();
 
-        $this->as($bob)->getJson('/api/card/moi/carnet/profil')->assertExactJson(['enabled' => false]);
+        $this->as($bob)->getJson('/api/card/moi/carnet/profil')->assertOk()->assertJsonPath('basis.liked', 0);
         $this->as($bob)->putJson('/api/card/moi/carnet/profil', ['enabled' => true])->assertOk()->assertJsonPath('basis.liked', 0);
 
         $export = $this->as($alice)->get('/api/card/moi/carnet/export?ref='.Guest::query()->where('email', 'alice@exemple.ch')->sole()->interfaceRef())->assertOk()->json();

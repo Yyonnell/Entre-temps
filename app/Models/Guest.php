@@ -22,7 +22,7 @@ class Guest extends Model implements PasskeyUser
 
     protected function casts(): array
     {
-        return ['last_login_at' => 'datetime'];
+        return ['last_login_at' => 'datetime', 'email_verified_at' => 'datetime'];
     }
 
     public function sessions(): HasMany

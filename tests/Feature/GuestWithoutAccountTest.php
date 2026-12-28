@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\GuestHostLinkMail;
 use App\Mail\GuestLoginLinkMail;
 use App\Mail\GuestWelcomeMail;
 use App\Models\AnonymousReview;
@@ -110,66 +111,293 @@ class GuestWithoutAccountTest extends TestCase
         return (string) ($parts[$key] ?? '');
     }
 
-    public function test_registration_creates_nothing_before_the_single_welcome_mail_is_opened_in_the_same_browser(): void
+    public function test_registration_opens_the_notebook_at_once_and_sends_one_informative_mail(): void
     {
         $this->postJson('/api/card/moi/inscription', $this->registration())->assertUnauthorized();
-        $this->device()->postJson('/api/card/moi/inscription', $this->registration())->assertOk()->assertExactJson(['ok' => true]);
-        Mail::assertSentCount(1);
-        $this->assertSame(0, Guest::query()->count());
-        $pending = GuestLoginLink::query()->firstOrFail();
-        $this->assertTrue(Hash::check(self::PASSWORD, $pending->password));
+        $opened = $this->device()->postJson('/api/card/moi/inscription', $this->registration(' Invite@Exemple.test '))->assertCreated()
+            ->assertJson(['identified' => true, 'firstName' => 'Camille', 'email' => 'i•••@exemple.test', 'hasPassword' => true, 'canSetPassword' => false]);
+        $me = $opened->getCookie(config('entretemps.guest.cookie'), false)->getValue();
+        $this->device($me)->getJson('/api/card/moi/carnet')->assertOk();
 
-        // Un seul lien : il ouvre la carte et confirme l'adresse.
-        $url = $this->welcomeUrl();
-        $this->assertNotNull(app(CardAccess::class)->openSession($this->fragment($url, 'acces')));
-        $opened = $this->device()->postJson('/api/card/moi/connexion', ['token' => $this->fragment($url, 'carnet')])->assertOk();
-        $opened->assertJson(['identified' => true, 'firstName' => 'Camille', 'hasPassword' => true, 'canSetPassword' => false]);
+        // L'adresse n'est jamais présentée comme vérifiée.
+        $guest = Guest::query()->sole();
+        $this->assertNull($guest->email_verified_at);
+        $this->actingAs($this->makeAdmin())->getJson('/gestion/api/invites')->assertJsonPath('guests.0.emailVerified', false);
+        $this->app['auth']->forgetGuards();
+
+        // Un seul e-mail, informatif : adresse du site, sans accès à la carte ni lien personnel.
         Mail::assertSentCount(1);
-        $this->assertNull($pending->refresh()->password);
-        $this->assertNull($pending->first_name);
+        $this->assertSame(rtrim((string) config('app.url'), '/').'/', $this->welcomeUrl());
+        $text = '';
+        Mail::assertSent(GuestWelcomeMail::class, function (GuestWelcomeMail $m) use (&$text) {
+            $text = $m->render();
+
+            return true;
+        });
+        $this->assertDoesNotMatchRegularExpression('/#(acces|carnet)=/', $text);
+        $this->assertSame(0, GuestLoginLink::query()->count());
 
         $this->device()->postJson('/api/card/moi/connexion-mot-de-passe', ['email' => 'invite@exemple.test', 'password' => self::PASSWORD])->assertOk();
     }
 
-    public function test_a_registration_prepared_by_someone_else_never_sets_the_password(): void
+    public function test_a_failed_welcome_mail_never_blocks_the_registration(): void
     {
-        // Usurpation : l'adresse d'autrui est inscrite avec un mot de passe connu du demandeur.
-        $this->device()->postJson('/api/card/moi/inscription', $this->registration('victime@exemple.test'))->assertOk();
-        $url = $this->welcomeUrl('victime@exemple.test');
-        [, $token] = $this->newLink();
-        $other = $this->openCardSession($token);
-
-        $this->device(null, $other)->postJson('/api/card/moi/connexion', ['token' => $this->fragment($url, 'carnet')])->assertOk()
-            ->assertJson(['firstName' => null, 'hasPassword' => false, 'canSetPassword' => true]);
-        $this->device()->postJson('/api/card/moi/connexion-mot-de-passe', ['email' => 'victime@exemple.test', 'password' => self::PASSWORD])->assertUnprocessable();
+        Mail::shouldReceive('to')->andThrow(new \RuntimeException('smtp down'));
+        $this->device()->postJson('/api/card/moi/inscription', $this->registration())->assertCreated();
+        $this->assertSame(1, Guest::query()->count());
     }
 
-    public function test_registering_a_known_address_reveals_nothing_and_changes_nothing(): void
+    /** Lien demandé par le formulaire « Mot de passe oublié ? », lu dans l'e-mail envoyé. */
+    private function forgottenLink(string $email): string
     {
-        $guest = Guest::query()->create(['uuid' => (string) Str::uuid7(), 'email' => 'connu@exemple.test', 'first_name' => 'Alix']);
-        $guest->credential()->create(['password' => Hash::make('mot-de-passe-initial')]);
-        $this->device()->postJson('/api/card/moi/inscription', $this->registration('connu@exemple.test'))->assertOk()->assertExactJson(['ok' => true]);
-        Mail::assertNotSent(GuestWelcomeMail::class);
+        $this->device()->postJson('/api/card/moi/lien', ['email' => $email])->assertOk();
+
+        return $this->lastLink();
+    }
+
+    private function lastLink(): string
+    {
         $url = '';
         Mail::assertSent(GuestLoginLinkMail::class, function (GuestLoginLinkMail $m) use (&$url) {
             $url = $m->url;
 
             return true;
         });
-        $this->assertSame('', $this->fragment($url, 'acces'));
-        $this->device()->postJson('/api/card/moi/connexion', ['token' => $this->fragment($url, 'carnet')])->assertOk()->assertJson(['firstName' => 'Alix']);
+
+        return $this->fragment($url, 'carnet');
+    }
+
+    public function test_an_unverified_address_is_never_opened_elsewhere_nor_erased_without_a_host(): void
+    {
+        // Quelqu'un inscrit l'adresse d'autrui avec un mot de passe qu'il connaît, sur deux appareils, et y écrit.
+        $first = $this->device()->postJson('/api/card/moi/inscription', $this->registration('victime@exemple.test'))->assertCreated()
+            ->getCookie(config('entretemps.guest.cookie'), false)->getValue();
+        $second = $this->device()->postJson('/api/card/moi/connexion-mot-de-passe', ['email' => 'victime@exemple.test', 'password' => self::PASSWORD])->assertOk()
+            ->getCookie(config('entretemps.guest.cookie'), false)->getValue();
+        $review = $this->review(['comment' => 'Avis anonyme de l’autre']);
+        $this->device()->postJson('/api/card/moi/avis-anonymes', $review)->assertSuccessful();
+        $this->device($first)->postJson('/api/card/moi/carnet/rattachement', [
+            'tastings' => [
+                $this->draft(['comment' => 'Souvenir privé de l’autre']),
+                $this->draft(['key' => $review['key'], 'secret' => $review['secret'], 'comment' => $review['comment']]),
+            ],
+            'favorites' => [['id' => $this->bottle()->uuid, 'name' => 'Glen d’Or 18 ans']],
+        ])->assertOk();
+        $this->device($first)->putJson('/api/card/moi/carnet/profil', ['enabled' => true, 'corrections' => ['fruite' => 5]])->assertOk();
+        $old = Guest::query()->sole();
+        $this->assertSame([2, 1, 1], [$old->tastings()->count(), $old->favorites()->count(), AnonymousReview::query()->count()]);
+
+        // Le propriétaire de la boîte ouvre le lien « Mot de passe oublié » ailleurs : rien n'est ouvert, montré ni effacé.
+        $token = $this->forgottenLink('victime@exemple.test');
+        $r = $this->device()->postJson('/api/card/moi/connexion', ['token' => $token])->assertConflict()->assertExactJson(['error' => 'ask_host']);
+        $this->assertNull($r->getCookie(config('entretemps.guest.cookie'), false));
+        $this->assertNull($old->refresh()->email_verified_at);
+        $this->assertSame([2, 1, 1], [$old->tastings()->count(), $old->favorites()->count(), AnonymousReview::query()->count()]);
+        foreach ([$first, $second] as $open) {
+            $this->device($open)->getJson('/api/card/moi')->assertJson(['identified' => true, 'hasPassword' => true]);
+        }
+
+        // L'hôte efface ce carnet : anciennes connexions fermées, l'adresse est libre et repart sans rien du précédent.
+        $this->withSession(['auth.password_confirmed_at' => time()])->actingAs($this->makeAdmin())->deleteJson('/gestion/api/invites/'.$old->uuid)->assertOk();
+        $this->app['auth']->forgetGuards();
+        foreach ([$first, $second] as $closed) {
+            $this->device($closed)->getJson('/api/card/moi')->assertExactJson(['identified' => false]);
+        }
+        foreach (['guest_tastings', 'guest_favorites', 'guest_profiles', 'guest_credentials', 'guest_sessions'] as $table) {
+            $this->assertDatabaseMissing($table, ['guest_id' => $old->id]);
+        }
+        $this->assertSame(0, AnonymousReview::query()->count());
+        $this->device()->postJson('/api/card/moi/connexion', ['token' => $token])->assertUnauthorized();
+        $mine = $this->device()->postJson('/api/card/moi/inscription', $this->registration('victime@exemple.test'))->assertCreated()
+            ->getCookie(config('entretemps.guest.cookie'), false)->getValue();
+        $guest = Guest::query()->sole();
+        $this->assertStringNotContainsString('de l’autre', $this->device($mine)->get('/api/card/moi/carnet/export?ref='.$guest->interfaceRef())->assertOk()->getContent());
+
+        // Adresse prouvée : « Mot de passe oublié ? » suffit ensuite sur n'importe quel appareil, sans rien fermer.
+        $guest->forceFill(['email_verified_at' => now()])->save();
+        $this->device()->postJson('/api/card/moi/connexion', ['token' => $this->issueLink('victime@exemple.test')])->assertOk()->assertJson(['firstName' => 'Camille']);
+        $this->device($mine)->getJson('/api/card/moi')->assertJson(['identified' => true]);
+    }
+
+    public function test_confirming_the_address_where_the_notebook_is_open_keeps_everything(): void
+    {
+        $me = $this->device()->postJson('/api/card/moi/inscription', $this->registration())->assertCreated()->assertJson(['emailVerified' => false])
+            ->getCookie(config('entretemps.guest.cookie'), false)->getValue();
+        $elsewhere = $this->device()->postJson('/api/card/moi/connexion-mot-de-passe', ['email' => 'invite@exemple.test', 'password' => self::PASSWORD])->assertOk()
+            ->getCookie(config('entretemps.guest.cookie'), false)->getValue();
+        $this->device($me)->postJson('/api/card/moi/carnet/rattachement', ['tastings' => [$this->draft(['comment' => 'À garder'])], 'favorites' => []])->assertOk();
+
+        // Le lien part à l'adresse du carnet, quoi que contienne la requête.
+        $this->device()->postJson('/api/card/moi/adresse')->assertUnauthorized();
+        $this->device($me)->postJson('/api/card/moi/adresse', ['email' => 'autre@exemple.test'])->assertOk()->assertExactJson(['ok' => true]);
+        Mail::assertSent(GuestLoginLinkMail::class, fn (GuestLoginLinkMail $m) => $m->hasTo('invite@exemple.test') && ! $m->hasTo('autre@exemple.test'));
+
+        $r = $this->device($me)->postJson('/api/card/moi/connexion', ['token' => $this->lastLink()])->assertOk()
+            ->assertJson(['firstName' => 'Camille', 'emailVerified' => true, 'hasPassword' => true]);
+        $now = $r->getCookie(config('entretemps.guest.cookie'), false)->getValue();
+        $this->device($now)->getJson('/api/card/moi/carnet')->assertOk()->assertJsonPath('tastings.0.comment', 'À garder');
+        $this->device($elsewhere)->getJson('/api/card/moi')->assertExactJson(['identified' => false]);
+
+        // Déjà confirmée : aucun nouvel envoi.
+        $this->device($now)->postJson('/api/card/moi/adresse')->assertOk();
+        Mail::assertSent(GuestLoginLinkMail::class, 1);
+    }
+
+    public function test_a_session_of_another_notebook_or_an_expired_one_never_opens_an_unverified_notebook(): void
+    {
+        $identity = app(GuestIdentity::class);
+        foreach (['autre', 'expiree'] as $case) {
+            $email = "{$case}@exemple.test";
+            $guest = Guest::query()->create(['uuid' => (string) Str::uuid7(), 'email' => $email]);
+            [$held, $session] = $identity->openSession($guest);
+            if ($case === 'autre') {
+                $held = $this->account('tiers@exemple.test');
+            } else {
+                $session->forceFill(['expires_at' => now()->subMinute()])->save();
+            }
+            $this->assertFalse($identity->consume($this->issueLink($email), $held), $case);
+            $this->assertNull($guest->refresh()->email_verified_at);
+        }
+        $this->assertTrue(Guest::query()->where('email', 'tiers@exemple.test')->exists());
+    }
+
+    private function issueLink(string $email): string
+    {
+        $token = $this->secret();
+        GuestLoginLink::query()->create(['email' => $email, 'token_hash' => CardAccess::hash($token), 'expires_at' => now()->addMinutes(5)]);
+
+        return $token;
+    }
+
+    private function hostLink(string $email): string
+    {
+        $url = '';
+        Mail::assertSent(GuestHostLinkMail::class, function (GuestHostLinkMail $m) use ($email, &$url) {
+            $url = $m->hasTo($email) ? $m->url : $url;
+
+            return $m->hasTo($email);
+        });
+
+        return $this->fragment($url, 'carnet');
+    }
+
+    public function test_a_host_corrects_the_address_and_the_guest_gets_the_whole_notebook_back(): void
+    {
+        $me = $this->device()->postJson('/api/card/moi/inscription', $this->registration('faute@exemple.test'))->assertCreated()
+            ->getCookie(config('entretemps.guest.cookie'), false)->getValue();
+        $this->device($me)->postJson('/api/card/moi/carnet/rattachement', ['tastings' => [$this->draft(['comment' => 'À garder'])], 'favorites' => []])->assertOk();
+        $guest = Guest::query()->sole();
+        $uri = "/gestion/api/invites/{$guest->uuid}/lien";
+        $old = $this->issueLink('faute@exemple.test');
+
+        $this->postJson($uri, ['email' => 'juste@exemple.test'])->assertUnauthorized();
+        $this->actingAs($this->makeAdmin())->postJson($uri, ['email' => 'juste@exemple.test'])->assertStatus(423);
+        $this->withSession(['auth.password_confirmed_at' => time()]);
+        $this->postJson($uri, ['email' => 'pas-une-adresse'])->assertUnprocessable();
+        $this->postJson($uri, ['email' => 'typo@exemple.test'])->assertOk();
+        $this->postJson($uri, ['email' => ' Juste@Exemple.test '])->assertOk()->assertExactJson(['ok' => true]);
+        $this->getJson('/gestion/api/invites')->assertJsonPath('guests.0.email', 'faute@exemple.test')->assertJsonPath('guests.0.pendingLink', 'juste@exemple.test');
+        $this->app['auth']->forgetGuards();
+
+        // Rien ne change avant l'ouverture ; l'envoi précédent est annulé.
+        $this->device($me)->getJson('/api/card/moi/carnet')->assertOk()->assertJsonCount(1, 'tastings');
+        $this->device()->postJson('/api/card/moi/connexion', ['token' => $this->hostLink('typo@exemple.test')])->assertUnauthorized();
+
+        // Ouvert sur un appareil inconnu, sans carnet ouvert : tout est là, à la nouvelle adresse.
+        $token = $this->hostLink('juste@exemple.test');
+        $r = $this->device()->postJson('/api/card/moi/connexion', ['token' => $token])->assertOk()
+            ->assertJson(['firstName' => 'Camille', 'email' => 'j•••@exemple.test', 'emailVerified' => true, 'hasPassword' => false, 'canSetPassword' => true]);
+        $now = $r->getCookie(config('entretemps.guest.cookie'), false)->getValue();
+        $this->assertSame([$guest->uuid, 'juste@exemple.test'], [Guest::query()->sole()->uuid, Guest::query()->sole()->email]);
+        $this->device($now)->getJson('/api/card/moi/carnet')->assertOk()->assertJsonPath('tastings.0.comment', 'À garder');
+
+        // Anciens accès annulés, lien à usage unique.
+        $this->device($me)->getJson('/api/card/moi')->assertExactJson(['identified' => false]);
+        foreach (['faute@exemple.test', 'juste@exemple.test'] as $email) {
+            $this->device()->postJson('/api/card/moi/connexion-mot-de-passe', ['email' => $email, 'password' => self::PASSWORD])->assertUnprocessable();
+        }
+        foreach ([$token, $old] as $dead) {
+            $this->device()->postJson('/api/card/moi/connexion', ['token' => $dead])->assertUnauthorized();
+        }
+    }
+
+    public function test_a_host_link_never_merges_two_notebooks_expires_and_leaves_nothing_when_the_mail_fails(): void
+    {
+        $identity = app(GuestIdentity::class);
+        $this->account('un@exemple.test');
+        $this->account('deux@exemple.test');
+        $one = Guest::query()->where('email', 'un@exemple.test')->sole();
+        $uri = "/gestion/api/invites/{$one->uuid}/lien";
+        $this->withSession(['auth.password_confirmed_at' => time()])->actingAs($this->makeAdmin());
+        $this->postJson($uri, ['email' => 'Deux@exemple.test'])->assertUnprocessable()->assertJsonValidationErrors('email');
+        Mail::assertNothingSent();
+
+        // L'adresse ouvre son propre carnet entre l'envoi et l'ouverture : refus, les deux restent intacts.
+        $this->postJson($uri, ['email' => 'libre@exemple.test'])->assertOk();
+        $this->account('libre@exemple.test');
+        $this->assertNull($identity->consume($this->hostLink('libre@exemple.test')));
+        $this->assertSame('un@exemple.test', $one->refresh()->email);
+
+        $this->postJson($uri, ['email' => 'un@exemple.test'])->assertOk();
+        $this->travel(GuestIdentity::HOST_LINK_HOURS * 60 + 1)->minutes();
+        $this->assertNull($identity->consume($this->hostLink('un@exemple.test')));
+
+        GuestLoginLink::query()->delete();
+        $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+        Mail::shouldReceive('to')->andThrow(new \RuntimeException('smtp down'));
+        $this->postJson($uri, ['email' => 'un@exemple.test'])->assertStatus(503);
+        $this->assertSame(0, GuestLoginLink::query()->count());
+    }
+
+    public function test_registering_a_known_address_opens_nothing_attaches_nothing_and_changes_nothing(): void
+    {
+        $guest = Guest::query()->create(['uuid' => (string) Str::uuid7(), 'email' => 'connu@exemple.test', 'first_name' => 'Alix']);
+        $guest->credential()->create(['password' => Hash::make('mot-de-passe-initial')]);
+        $r = $this->device()->postJson('/api/card/moi/inscription', $this->registration('Connu@exemple.test'))->assertUnprocessable()->assertJsonValidationErrors('email');
+        $this->assertNull($r->getCookie(config('entretemps.guest.cookie'), false));
+        Mail::assertNothingSent();
+        $this->assertSame(0, GuestSession::query()->count());
+        $this->assertSame('Alix', $guest->refresh()->first_name);
         $this->assertTrue(Hash::check('mot-de-passe-initial', $guest->credential()->first()->password));
     }
 
-    public function test_registration_is_validated_and_limited_per_address(): void
+    public function test_registration_is_validated_and_limited_even_when_refused(): void
     {
         foreach ([['first_name' => 'https://pub.test'], ['email' => 'pas-une-adresse'], ['password_confirmation' => 'autre'], ['password' => 'court', 'password_confirmation' => 'court']] as $bad) {
             $this->device()->postJson('/api/card/moi/inscription', $bad + $this->registration())->assertUnprocessable();
         }
-        for ($i = 0; $i < 6; $i++) {
-            $this->device()->postJson('/api/card/moi/inscription', $this->registration())->assertOk();
+        $this->device()->postJson('/api/card/moi/inscription', $this->registration())->assertCreated();
+        // Adresses déjà connues : chaque essai compte, ce qui borne la recherche d'adresses inscrites.
+        for ($i = 1; $i < config('entretemps.guest.registrations_per_access'); $i++) {
+            $this->device()->postJson('/api/card/moi/inscription', $this->registration())->assertUnprocessable();
         }
-        Mail::assertSentCount(config('entretemps.guest.links_per_email'));
+        $this->device()->postJson('/api/card/moi/inscription', $this->registration('autre@exemple.test'))->assertTooManyRequests();
+        $this->assertSame(1, Guest::query()->count());
+
+        config(['entretemps.guest.registrations_per_day' => 1]);
+        [, $token] = $this->newLink();
+        $this->device(null, $this->openCardSession($token))->postJson('/api/card/moi/inscription', $this->registration('autre@exemple.test'))->assertTooManyRequests();
+    }
+
+    public function test_the_profile_is_on_and_shared_from_the_registration_and_the_guest_can_cut_both(): void
+    {
+        $me = $this->device()->postJson('/api/card/moi/inscription', $this->registration())->assertCreated()
+            ->getCookie(config('entretemps.guest.cookie'), false)->getValue();
+        $this->device($me)->getJson('/api/card/moi/carnet/profil')->assertOk()->assertJson(['enabled' => true, 'shared' => true]);
+        $admin = $this->makeAdmin();
+        $seen = function (int $n) use ($admin) {
+            $this->actingAs($admin)->getJson('/gestion/api/avis')->assertOk()->assertJsonCount($n, 'profiles');
+            $this->app['auth']->forgetGuards();
+        };
+        $seen(1);
+        $this->device($me)->putJson('/api/card/moi/carnet/profil', ['enabled' => true, 'shared' => false])->assertOk()->assertJson(['enabled' => true, 'shared' => false]);
+        $seen(0);
+        // Corriger un axe ne rétablit jamais le partage.
+        $this->device($me)->putJson('/api/card/moi/carnet/profil', ['enabled' => true, 'corrections' => ['fruite' => 2]])->assertOk()->assertJson(['shared' => false]);
+        $seen(0);
+        $this->device($me)->putJson('/api/card/moi/carnet/profil', ['enabled' => false])->assertOk()->assertExactJson(['enabled' => false]);
+        $this->device($me)->getJson('/api/card/moi/carnet/profil')->assertExactJson(['enabled' => false]);
+        $seen(0);
     }
 
     public function test_an_anonymous_review_is_sent_once_updated_and_withdrawn_only_with_its_secret(): void
@@ -287,7 +515,7 @@ class GuestWithoutAccountTest extends TestCase
             'tastings' => [$this->draft(['comment' => 'Souvenir privé']), $this->draft(['key' => $sent['key'], 'secret' => $sent['secret'], 'comment' => 'Avis envoyé'])],
             'favorites' => [['id' => $this->bottle()->uuid, 'name' => 'Glen d’Or 18 ans']],
         ])->assertOk();
-        $this->device($me)->putJson('/api/card/moi/carnet/profil', ['enabled' => true])->assertOk();
+        $this->device($me)->putJson('/api/card/moi/carnet/profil', ['enabled' => true, 'shared' => true])->assertOk();
         $data = $this->device($me)->getJson('/api/card/moi/carnet')->assertJsonPath('favorites.0.isPrivate', true)->json();
         $this->assertSame([true, true], array_column($data['tastings'], 'isPrivate'));
         // Modifier un souvenir privé ne le publie pas.

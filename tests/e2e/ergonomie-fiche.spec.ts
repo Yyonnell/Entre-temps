@@ -74,7 +74,11 @@ test('modification non enregistrée : confirmation avant de quitter, vue de la C
   await editor.getByTestId('quitter-sans-enregistrer').getByRole('button', { name: 'Quitter sans enregistrer' }).click();
   await expect(editor).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Glen d’Or 18 ans', level: 2 })).toBeVisible();
-  await page.keyboard.press('Escape');
+  // La fiche n'écoute de nouveau Échap qu'une fois l'éditeur retiré : la touche est rejouée jusqu'à la fermeture.
+  await expect(async () => {
+    if (await page.locator('.fiche-backdrop').count()) await page.keyboard.press('Escape');
+    await expect(page.locator('.fiche-backdrop')).toHaveCount(0, { timeout: 500 });
+  }).toPass();
 
   // Retour depuis l'accueil sans recharger : la recherche est conservée, en mémoire seulement.
   await page.getByRole('link', { name: 'L’Entre-Temps — Accueil' }).click();

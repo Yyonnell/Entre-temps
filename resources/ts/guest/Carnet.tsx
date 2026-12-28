@@ -13,6 +13,7 @@ import { localOps, remoteOps } from './notebookOps';
 import { OrganisedTastings } from './OrganisedTastings';
 import { PasswordChoice } from './PasswordLogin';
 import { ProfileSection } from './ProfileSection';
+import { ConfirmEmail } from './ConfirmEmail';
 import { AccountAccess, type AccessMode } from './SaveDrafts';
 import { Scanner } from './Scanner';
 import { ShareReview } from './ShareReview';
@@ -239,7 +240,7 @@ export function Carnet({
         <p>Retrouve tes dégustations sur tous tes appareils. C’est facultatif.</p>
         <AccountAccess key={access.at} initial={access.mode} idPrefix="carnet" linkMinutes={LINK_MINUTES} onIdentity={onIdentity} />
         {join}
-        <p className="muted carnet-note">Ton adresse sert uniquement à retrouver ton carnet. Aucune publicité, aucun partage.</p>
+        <p className="muted carnet-note">Ton adresse sert uniquement à retrouver ton carnet. Elle n’est ni transmise ni utilisée pour de la publicité.</p>
       </section>
     );
   }
@@ -289,6 +290,7 @@ export function Carnet({
           </button>
         </p>
       )}
+      {!identity.emailVerified && <ConfirmEmail ownerRef={identity.ref} minutes={LINK_MINUTES} onStale={onStale} />}
       {identity.canSetPassword && !identity.hasPassword && (
         <div className="carnet-password-first">
           <h2>Choisis ton mot de passe</h2>

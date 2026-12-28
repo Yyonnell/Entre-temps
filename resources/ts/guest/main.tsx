@@ -41,7 +41,7 @@ const ADVISOR_CHECK_MS = 60 * 1000;
 const NOTEBOOK_ENABLED = document.getElementById('carte')?.dataset.carnet === '1';
 
 /** Résultat de l'ouverture d'un lien Mon carnet présent dans l'URL, lu une fois par l'application. */
-let notebookLink: { identity: Identity } | 'invalid' | null = null;
+let notebookLink: { identity: Identity } | 'invalid' | 'host' | null = null;
 
 /** Jeton d'un lien de dégustation organisée (lot 6e-2), lu une fois puis gardé en mémoire seulement. */
 let eventToken: string | null = null;
@@ -59,8 +59,8 @@ async function openSessionFromFragment(): Promise<void> {
     // avant que la carte n'y soit ouverte avec son propre lien.
     try {
       notebookLink = { identity: await notebookApi.consume(notebookToken) };
-    } catch {
-      notebookLink = 'invalid';
+    } catch (e) {
+      notebookLink = e instanceof HttpError && e.code === 'ask_host' ? 'host' : 'invalid';
     }
   }
   if (token) {
@@ -75,6 +75,10 @@ function urlWithFiche(id: string | null): string {
   const qs = params.toString();
   return window.location.pathname + (qs ? `?${qs}` : '');
 }
+
+/** Adresse jamais confirmée, carnet non ouvert ici : seul un hôte peut dire à qui il est (décision 0064). */
+const ASK_HOST =
+  'Ton adresse n’a jamais été confirmée : pour protéger ce carnet, ce lien ne l’ouvre pas ici. Demande à tes hôtes de t’envoyer un lien, et tu retrouveras tout. Si ton carnet est encore ouvert dans un autre navigateur, ouvre-y ce lien.';
 
 /** Distance de défilement sur laquelle l'en-tête passe de l'état « repos » à l'état compact. */
 const COMPACT_RANGE = 120;
@@ -212,7 +216,7 @@ function App() {
   const clearJoin = useCallback(() => setJoinToken(null), []);
   // QR de dégustation scanné sans accès à la carte sur cet appareil : on explique quoi faire.
   const [joinWithoutCard, setJoinWithoutCard] = useState(false);
-  const [linkOutcome, setLinkOutcome] = useState<'ok' | 'invalid' | null>(null);
+  const [linkOutcome, setLinkOutcome] = useState<'ok' | 'invalid' | 'host' | null>(null);
   const [advice, setAdvice] = useState<AdvisorPrefs>(EMPTY_PREFS);
   /** Monté à la première ouverture seulement (aucune image chargée tant qu'on reste sur la carte). */
   const [advisorMounted, setAdvisorMounted] = useState(false);
@@ -299,7 +303,7 @@ function App() {
       } else if (join) {
         setJoinWithoutCard(true);
       }
-      if (link === 'invalid') setLinkOutcome('invalid');
+      if (link === 'invalid' || link === 'host') setLinkOutcome(link);
       else if (link) {
         setLinkOutcome('ok');
         setIdentity(link.identity);
@@ -630,6 +634,8 @@ function App() {
                 Ton carnet est reconnu sur cet appareil. Ouvre maintenant la carte avec le lien ou le QR code de ton hôte pour le
                 retrouver.
               </p>
+            ) : linkOutcome === 'host' ? (
+              <p data-testid="lien-hote">{ASK_HOST}</p>
             ) : (
               <p>Ce lien n’est pas ou plus valable. Demande un nouveau lien ou le QR code à ton hôte.</p>
             )}
@@ -658,6 +664,11 @@ function App() {
                 </button>
               ))}
             </nav>
+            {linkOutcome === 'host' && (
+              <p className="notice" role="alert" data-testid="lien-hote">
+                {ASK_HOST}
+              </p>
+            )}
             {linkOutcome === 'invalid' && (
               <p className="notice" role="alert">
                 Ce lien Mon carnet n’est plus valable (déjà utilisé ou expiré). Demandes-en un nouveau dans Mon carnet.

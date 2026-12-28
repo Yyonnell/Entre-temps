@@ -1,24 +1,71 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { requestJson } from '../../shared/http';
 import { explain } from '../collection/api';
 
 interface GuestRow {
   id: string;
   email: string;
+  /** Adresse prouvée par un lien reçu ; sinon, seulement saisie à l'inscription. */
+  emailVerified: boolean;
   firstName: string | null;
   createdAt: string | null;
   lastLoginAt: string | null;
   hasPassword: boolean;
   sessions: number;
+  /** Adresse d'un lien envoyé par un hôte et pas encore ouvert. */
+  pendingLink: string | null;
 }
 
 const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('fr-CH') : '—');
 
-/** Plus › Invités de Mon carnet : adresses confirmées par lien e-mail, effacement à la demande. */
+/** Adresse à corriger ou mot de passe perdu (décision 0064) : l'hôte répond de la personne, qui retrouve tout son carnet. */
+function LinkForm({ guest, onSent, onCancel }: { guest: GuestRow; onSent: (email: string) => void; onCancel: () => void }) {
+  const [email, setEmail] = useState(guest.pendingLink ?? guest.email);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await requestJson('POST', `/gestion/api/invites/${guest.id}/lien`, { email: email.trim() });
+      onSent(email.trim());
+    } catch (err) {
+      setError(explain(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="guests-link" onSubmit={(e) => void submit(e)} aria-label={`Envoyer un lien à ${guest.firstName ?? guest.email}`}>
+      <div className="field">
+        <label htmlFor={`lien-${guest.id}`}>Adresse e-mail (corrigez-la au besoin)</label>
+        <input id={`lien-${guest.id}`} type="email" inputMode="email" autoComplete="off" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
+      </div>
+      <p className="muted">
+        La personne qui ouvre ce lien voit tout le carnet : vérifiez que l’adresse et le carnet sont bien les siens ; sinon, effacez plutôt cet invité. Elle choisit un nouveau mot de passe ; l’ancienne
+        adresse, l’ancien mot de passe et les autres connexions ne serviront plus. Rien ne change tant que le lien n’est pas ouvert (24 heures).
+      </p>
+      <div className="guests-actions">
+        <button className="btn btn-primary" type="submit" disabled={busy}>
+          Envoyer le lien
+        </button>
+        <button className="btn" type="button" onClick={onCancel}>
+          Annuler
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  );
+}
+
+/** Plus › Invités de Mon carnet : adresse prouvée ou non, effacement à la demande. */
 export function GuestsPage() {
   const [guests, setGuests] = useState<GuestRow[] | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [linking, setLinking] = useState<string | null>(null);
 
   const load = useCallback(() => {
     requestJson<{ enabled: boolean; guests: GuestRow[] }>('GET', '/gestion/api/invites')
@@ -46,7 +93,7 @@ export function GuestsPage() {
     <section className="guests-admin">
       <h1>Invités de Mon carnet</h1>
       <p className="muted">
-        Un invité n’apparaît ici qu’après avoir ouvert le lien reçu par e-mail. La carte reste accessible sans identification.
+        La carte reste accessible sans identification. Une adresse « non vérifiée » a seulement été saisie à l’inscription.
         {enabled ? '' : ' Mon carnet est actuellement masqué pour les invités (réglage GUEST_NOTEBOOK).'}
       </p>
       {message && <p role="status">{message}</p>}
@@ -60,11 +107,31 @@ export function GuestsPage() {
             <li key={g.id} data-testid="guest">
               <strong>{g.firstName ? `${g.firstName} (${g.email})` : g.email}</strong>
               <span className="muted">
-                Depuis le {date(g.createdAt)} · dernière connexion {date(g.lastLoginAt)} · {g.hasPassword ? 'mot de passe choisi' : 'sans mot de passe'} · {g.sessions} connexion(s) ouverte(s)
+                {g.emailVerified ? 'Adresse vérifiée' : 'Adresse non vérifiée'} · depuis le {date(g.createdAt)} · dernière connexion {date(g.lastLoginAt)} · {g.hasPassword ? 'mot de passe choisi' : 'sans mot de passe'} · {g.sessions} connexion(s) ouverte(s)
               </span>
-              <button className="btn" type="button" onClick={() => void erase(g)}>
-                Effacer cet invité
-              </button>
+              {g.pendingLink && <span className="muted">Lien envoyé à {g.pendingLink}, pas encore ouvert.</span>}
+              {linking === g.id ? (
+                <LinkForm
+                  guest={g}
+                  onCancel={() => setLinking(null)}
+                  onSent={(email) => {
+                    setLinking(null);
+                    setMessage(`Lien envoyé à ${email}.`);
+                    load();
+                  }}
+                />
+              ) : (
+                <div className="guests-actions">
+                  {enabled && (
+                    <button className="btn" type="button" onClick={() => setLinking(g.id)}>
+                      Corriger l’adresse ou envoyer un lien
+                    </button>
+                  )}
+                  <button className="btn" type="button" onClick={() => void erase(g)}>
+                    Effacer cet invité
+                  </button>
+                </div>
+              )}
             </li>
           ))}
         </ul>

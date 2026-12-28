@@ -10,9 +10,9 @@ const CONFIDENCE: Record<string, string> = {
 };
 
 /**
- * Profil gustatif facultatif (lot 3d, CDC §5) : désactivé par défaut. Une fois activé, il est déduit de
- * vos appréciations et présenté comme une suggestion, avec les références qui la justifient ; vous pouvez
- * corriger chaque déduction sans que vos notes changent, ou le désactiver (les corrections sont oubliées).
+ * Profil gustatif (décision 0061) : actif par défaut, déduit des appréciations et présenté comme une suggestion, avec
+ * les références qui la justifient. L'invité peut corriger chaque déduction sans que ses notes changent, couper le
+ * partage avec les hôtes, ou le désactiver (les corrections sont oubliées).
  */
 export function ProfileSection({
   ownerRef,
@@ -49,13 +49,13 @@ export function ProfileSection({
     };
   }, [ownerRef, revision, onStale]); // recalculé après chaque changement du carnet
 
-  const save = async (enabled: boolean, corrections: Record<string, Correction> = {}) => {
+  const save = async (enabled: boolean, shared: boolean, corrections: Record<string, Correction> = {}) => {
     setBusy(true);
     setMessage(null);
     try {
       // Le conseil cesse d'utiliser l'ancien profil dès l'envoi, puis relit le nouveau.
       onChange();
-      const data = await notebookData.saveProfile(ownerRef, enabled, corrections);
+      const data = await notebookData.saveProfile(ownerRef, enabled, shared, corrections);
       setProfile({ owner: ownerRef, data });
       onChange();
     } catch (e) {
@@ -71,7 +71,7 @@ export function ProfileSection({
     const next = profileCorrections(current);
     if (value === '') delete next[key];
     else next[key] = value === 'ignore' ? 'ignore' : (Number(value) as Correction);
-    void save(true, next);
+    void save(true, current.shared, next);
   };
 
   return (
@@ -81,10 +81,10 @@ export function ProfileSection({
       ) : !current.enabled ? (
         <>
           <p className="muted">
-            Facultatif. Déduit de tes appréciations, il peut aider « Me conseiller » à te proposer des bouteilles proches de tes goûts. Lionel, ton hôte,
-            pourra le consulter ; les autres invités, jamais.
+            Déduit de tes avis, il aide « Me conseiller » à te proposer des bouteilles proches de tes goûts. Une fois activé, il est visible de tes hôtes ;
+            tu peux ensuite couper ce partage.
           </p>
-          <button className="btn" type="button" disabled={busy} onClick={() => void save(true)}>
+          <button className="btn" type="button" disabled={busy} onClick={() => void save(true, true)}>
             Activer mon profil gustatif
           </button>
         </>
@@ -101,6 +101,13 @@ export function ProfileSection({
             ({CONFIDENCE[current.confidence] ?? current.confidence}
             ).
           </p>
+          <label className="profile-share">
+            <input type="checkbox" checked={current.shared} disabled={busy} onChange={(e) => void save(true, e.target.checked, profileCorrections(current))} />
+            <span>
+              Partager mon profil avec mes hôtes
+              <small className="muted">Sans tes souvenirs privés ni tes avis anonymes. Les autres invités ne le voient jamais.</small>
+            </span>
+          </label>
           {current.axes.length === 0 ? (
             <p className="muted" data-testid="profile-empty">
               Pas encore assez d’appréciations notées : donne un avis à tes prochaines dégustations.
@@ -164,7 +171,12 @@ export function ProfileSection({
             <p className="muted">Plutôt dans ce que tu apprécies moins : {current.families.disliked.map((f) => f.label).join(', ')}.</p>
           )}
           {current.categories.length > 1 && <p className="muted">Types appréciés : {current.categories.map((c) => `${c.name} (${c.count})`).join(', ')}.</p>}
-          <button className="btn" type="button" disabled={busy} onClick={() => void save(false)}>
+          {Object.keys(profileCorrections(current)).length > 0 && (
+            <button className="btn" type="button" disabled={busy} onClick={() => void save(true, current.shared)}>
+              Réinitialiser mes corrections
+            </button>
+          )}
+          <button className="btn" type="button" disabled={busy} onClick={() => void save(false, current.shared)}>
             Désactiver mon profil gustatif
           </button>
         </>

@@ -73,6 +73,7 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
 
             Route::middleware('guest.identity')->group(function () {
                 Route::put('mot-de-passe', [GuestIdentityController::class, 'setPassword'])->middleware(['serialize.writes', 'throttle:10,1,carnet-mdp-choix']);
+                Route::post('adresse', [GuestIdentityController::class, 'confirmEmail'])->middleware('throttle:'.config('entretemps.guest.links_per_minute').',1,carnet-adresse');
                 Route::post('sessions/fermeture', [GuestIdentityController::class, 'closeOthers']);
                 Route::delete('/', [GuestIdentityController::class, 'destroy']);
 
@@ -217,6 +218,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         // Invités Mon carnet (lot 3b) : liste et effacement sous confirmation récente.
         Route::prefix('invites')->group(function () {
             Route::get('/', [GuestController::class, 'index']);
+            Route::post('{guest}/lien', [GuestController::class, 'sendLink'])->whereUuid('guest')->middleware(['password.confirm', 'throttle:10,1,invites-lien']);
             Route::delete('{guest}', [GuestController::class, 'destroy'])->whereUuid('guest')->middleware('password.confirm');
         });
 

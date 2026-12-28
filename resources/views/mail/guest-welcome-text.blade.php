@@ -1,9 +1,11 @@
 @extends('mail.layout-text')
 @section('titre', 'Bienvenue à L’Entre-Temps')
 @section('contenu')
-Ce lien confirme ton adresse, puis ouvre la carte et ton carnet. La confirmation fonctionne une seule fois, pendant {{ $minutes }} minutes, de préférence dans le navigateur où tu as commencé :
+Ton carnet est prêt : tes dégustations, tes favoris et tes goûts t’y attendent. Pour les retrouver :
 
 {!! $url !!}
 
-Garde ce message : le même lien continue d’ouvrir la carte. Tu n’as rien demandé ? Ignore-le : aucun carnet ne sera créé.
+Sur un nouvel appareil, connecte-toi avec ton adresse e-mail et ton mot de passe. La carte s’ouvre avec le QR de tes hôtes.
+
+Ce n’est pas toi qui as créé ce carnet ? Dis-le aux hôtes de L’Entre-Temps : ils peuvent l’effacer.
 @endsection

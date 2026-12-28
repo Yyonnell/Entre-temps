@@ -95,7 +95,7 @@ class RouteGuardsTest extends TestCase
 
     public function test_notebook_export_and_organised_tastings_require_the_guest_identity(): void
     {
-        foreach (['GET api/card/moi/carnet', 'GET api/card/moi/carnet/export', 'GET api/card/moi/degustations-organisees', 'PUT api/card/moi/mot-de-passe', 'DELETE api/card/moi'] as $key) {
+        foreach (['GET api/card/moi/carnet', 'GET api/card/moi/carnet/export', 'GET api/card/moi/degustations-organisees', 'PUT api/card/moi/mot-de-passe', 'POST api/card/moi/adresse', 'DELETE api/card/moi'] as $key) {
             [$method, $uri] = explode(' ', $key);
             $route = Route::getRoutes()->match(Request::create('/'.$uri, $method));
             $this->assertContains('guest.identity', $route->gatherMiddleware(), $key);

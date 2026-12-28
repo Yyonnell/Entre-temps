@@ -4,7 +4,16 @@ import { HttpError, requestJson } from '../shared/http';
  * Identité invitée de Mon carnet (lot 3b ; mot de passe : lot 3f, décision 0025). Aucune donnée d'un
  * carnet identifié n'est gardée sur l'appareil (sans compte : voir drafts.ts). `canSetPassword` : un lien e-mail vient d'être ouvert, le mot de passe peut être choisi sans l'ancien.
  */
-export type Identity = { identified: false } | { identified: true; ref: string; firstName: string | null; email: string; hasPassword: boolean; canSetPassword: boolean };
+export type Identity = { identified: false } | {
+      identified: true;
+      ref: string;
+      firstName: string | null;
+      email: string;
+      /** Adresse prouvée par l'ouverture d'un lien reçu (décision 0061). */
+      emailVerified: boolean;
+      hasPassword: boolean;
+      canSetPassword: boolean;
+    };
 
 const base = '/api/card/moi';
 const scoped = (ref: string) => ({ 'X-Carnet-Ref': ref });
@@ -35,11 +44,13 @@ export const notebookApi = {
     }
   },
   requestLink: (email: string) => requestJson<{ ok: true }>('POST', `${base}/lien`, { email }),
-  /** Inscription : rien n'est créé avant l'ouverture de l'e-mail de bienvenue. */
+  /** Inscription immédiate (décision 0061) : le carnet est ouvert dès la réponse. */
   register: (firstName: string, email: string, password: string, confirmation: string) =>
-    requestJson<{ ok: true }>('POST', `${base}/inscription`, { first_name: firstName, email, password, password_confirmation: confirmation }),
+    changing(() => requestJson<Identity>('POST', `${base}/inscription`, { first_name: firstName, email, password, password_confirmation: confirmation })),
   consume: (token: string) => changing(() => requestJson<Identity>('POST', `${base}/connexion`, { token })),
   leave: () => changing(() => requestJson('DELETE', `${base}/session`)),
+  /** Lien envoyé à l'adresse du carnet ouvert, pour la confirmer sans rien perdre. */
+  confirmEmail: (ref: string) => requestJson<{ ok: true }>('POST', `${base}/adresse`, undefined, scoped(ref)),
   // Actions sensibles : liées au carnet affiché (409 guest_changed si un autre invité est connecté entre-temps).
   closeOthers: (ref: string) => requestJson<{ closedSessions: number }>('POST', `${base}/sessions/fermeture`, undefined, scoped(ref)),
   erase: (ref: string) => changing(() => requestJson('DELETE', base, undefined, scoped(ref))),
@@ -180,12 +191,12 @@ export const notebookData = {
   favorite: (ref: string, bottle: string, on: boolean) => requestJson(on ? 'PUT' : 'DELETE', `${carnet}/favoris/${bottle}`, undefined, scoped(ref)),
   removeFavorite: (ref: string, id: string) => requestJson('DELETE', `${carnet}/favoris-enregistres/${id}`, undefined, scoped(ref)),
   profile: (ref: string) => requestJson<GuestProfile>('GET', `${carnet}/profil`, undefined, scoped(ref)),
-  saveProfile: (ref: string, enabled: boolean, corrections: Record<string, Correction> = {}) =>
-    requestJson<GuestProfile>('PUT', `${carnet}/profil`, { enabled, corrections }, scoped(ref)),
+  saveProfile: (ref: string, enabled: boolean, shared: boolean, corrections: Record<string, Correction> = {}) =>
+    requestJson<GuestProfile>('PUT', `${carnet}/profil`, { enabled, shared, corrections }, scoped(ref)),
   exportUrl: (ref: string) => `${carnet}/export?ref=${encodeURIComponent(ref)}`,
 };
 
-/** Profil gustatif facultatif (lot 3d) : suggestion déduite de Mon carnet, corrigeable par l'invité. */
+/** Profil gustatif, actif par défaut (décision 0061) : suggestion déduite de Mon carnet, corrigeable par l'invité. */
 export type Correction = 1 | 2 | 3 | 4 | 5 | 'ignore';
 
 export interface ProfileAxis {
@@ -213,6 +224,8 @@ export type GuestProfile =
   | { enabled: false }
   | {
       enabled: true;
+      /** Visible des hôtes. */
+      shared: boolean;
       liked: { name: string; why: string }[];
       disliked: { name: string; why: string }[];
       basis: { liked: number; disliked: number; unrated: number };

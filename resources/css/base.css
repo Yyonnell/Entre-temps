@@ -556,6 +556,10 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .advisor-kind-close { border-color: var(--gold); color: var(--gold); }
 .advisor-profile { display: grid; gap: 6px; margin: 4px 0; }
 .advisor-profile p { margin: 0; }
+.profile-share { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0; min-height: 44px; }
+.carnet .profile-share input { width: 22px; height: 22px; min-width: 0; min-height: 0; padding: 0; margin: 2px 0 0; flex: 0 0 22px; accent-color: var(--champagne); }
+.profile-share span { flex: 1; min-width: 0; }
+.profile-share small { display: block; font-size: 0.85em; }
 
 /* Mon carnet (lot 3b) : identité invitée, une colonne sur mobile. */
 .carnet { display: grid; gap: 10px; max-width: 720px; overflow-wrap: anywhere; }
@@ -617,6 +621,9 @@ button.stats-tile:hover { border-color: var(--gold); }
 .reviews-list li { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; overflow-wrap: anywhere; }
 .reviews-list p { margin: 0; }
 .guests-list li .btn { justify-self: start; }
+.guests-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.guests-link { display: grid; gap: 8px; }
+.guests-link p { margin: 0; }
 
 /* Mon carnet (lot 3c) : zone de fiche et chronologie. */
 .notebook-zone .notebook-actions, .carnet-item-actions, .tasting-buttons, .carnet-filter-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
