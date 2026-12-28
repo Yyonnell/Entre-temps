@@ -1,116 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { AromaScales, perceptionText } from '../shared/AromaScales';
 import { HttpError } from '../shared/http';
-import { eventError, eventsApi, glassLabel, openEvent, type EventDetail, type EventsAccess, type EventSummary, type Glass, type GlassOpinion } from './events';
-import { isGuestChanged, RATING_LABELS, type Identity } from './notebook';
+import { eventError, eventsApi, openEvent, type EventDetail, type EventsAccess, type EventSummary } from './events';
+import { Glasses } from './Glasses';
+import { isGuestChanged, type Identity } from './notebook';
 import { AccountAccess } from './SaveDrafts';
-import type { RefItem } from './types';
-import { unfinished } from './unfinished';
+
+/** Écart entre deux lectures pendant la dégustation. */
+const FOLLOW_MS = 6000;
 
 const STATUS: Record<EventSummary['status'], string> = { brouillon: 'Bientôt', en_cours: 'En cours', terminee: 'Terminée' };
-
-/** Un verre : appréciation facultative pendant la dégustation, ajout au carnet une fois dévoilé. */
-function GlassRow({ draftKey, glass, axes, open, busy, onRate, onAdd, onOpen }: {
-  /** Repère de la saisie en cours, retrouvée en revenant sur la dégustation. */
-  draftKey: string;
-  glass: Glass;
-  axes: RefItem[];
-  open: boolean;
-  busy: boolean;
-  onRate: (opinion: GlassOpinion) => void;
-  /** Absent sans compte : l'enregistrement est proposé une fois, à la fin. */
-  onAdd: (() => void) | null;
-  onOpen: (id: string) => void;
-}) {
-  const saved = useMemo<GlassOpinion>(() => ({ rating: glass.rating, comment: glass.comment ?? '', perceptions: glass.perceptions }), [glass]);
-  const [opinion, setOpinion] = useState<GlassOpinion>(() => unfinished.get<GlassOpinion>(draftKey) ?? saved);
-  const { rating, comment, perceptions } = opinion;
-  const patch = (p: Partial<GlassOpinion>) => setOpinion((o) => ({ ...o, ...p }));
-  useEffect(() => unfinished.track(draftKey, opinion, saved), [draftKey, opinion, saved]);
-  return (
-    <li className="event-glass" data-testid="verre">
-      <p>
-        {glass.revealed && glass.bottle ? (
-          <button type="button" className="link" onClick={() => onOpen(glass.bottle!)}>
-            {glassLabel(glass)}
-          </button>
-        ) : (
-          <strong>{glassLabel(glass)}</strong>
-        )}
-        {!glass.revealed && <span className="muted"> · à découvrir</span>}
-      </p>
-      {glass.skipped ? (
-        <p className="muted small">
-          Pas goûté.{' '}
-          {open && (
-            <button type="button" className="link" disabled={busy} onClick={() => onRate(opinion)}>
-              Finalement goûté
-            </button>
-          )}
-        </p>
-      ) : open ? (
-        <div className="event-rate">
-          <label className="field">
-            <span>Ton appréciation</span>
-            <select value={rating ?? ''} onChange={(e) => patch({ rating: e.target.value === '' ? null : Number(e.target.value) })}>
-              <option value="">Sans note</option>
-              {Object.entries(RATING_LABELS).map(([v, label]) => (
-                <option key={v} value={v}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <AromaScales axes={axes} value={perceptions} onChange={(p) => patch({ perceptions: p })} />
-          <label className="field">
-            <span>Commentaire</span>
-            <input type="text" maxLength={1000} value={comment} onChange={(e) => patch({ comment: e.target.value })} />
-          </label>
-          <div className="event-actions">
-            <button type="button" className="btn" disabled={busy} onClick={() => onRate(opinion)}>
-              Enregistrer
-            </button>
-            {glass.rating === null && glass.comment === null && !glass.in_notebook && (
-              <button
-                type="button"
-                className="link"
-                disabled={busy}
-                onClick={() => {
-                  const empty = { rating: null, comment: '', perceptions: {} };
-                  setOpinion(empty);
-                  onRate({ ...empty, tasted: false });
-                }}
-              >
-                Pas goûté
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <>
-          {glass.rating !== null && <p className="muted small">Ton appréciation : {RATING_LABELS[glass.rating]}</p>}
-          {perceptionText(glass.perceptions, axes) && <p className="muted small">Perçu : {perceptionText(glass.perceptions, axes)}</p>}
-        </>
-      )}
-      {glass.results && (
-        <p className="muted small" data-testid="resultats">
-          Groupe : {glass.results.count} appréciation(s)
-          {glass.results.average !== null ? `, moyenne ${glass.results.average.toFixed(1)} / 5` : ''}
-          {glass.results.favourites ? `, ${glass.results.favourites} coup(s) de cœur` : ''}
-        </p>
-      )}
-      {onAdd && glass.revealed && glass.can_add && (
-        glass.in_notebook ? (
-          <p className="muted small">Dans ton carnet.</p>
-        ) : (
-          <button type="button" className="link" disabled={busy} onClick={onAdd}>
-            Ajouter à mon carnet
-          </button>
-        )
-      )}
-    </li>
-  );
-}
 
 /** Prénom facultatif d'un participant sans compte, pour que l'hôte le reconnaisse. */
 function NameForm({ event }: { event: EventDetail }) {
@@ -185,7 +83,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
   const setCurrent = useCallback((event: EventDetail | null) => {
     if (!alive.current) return;
     openEvent.set(event && event.status !== 'terminee' ? event.id : null);
-    setCurrentState(event);
+    setCurrentState((was) => (JSON.stringify(was) === JSON.stringify(event) ? was : event));
     // Dégustation finie : ses verres viennent d'entrer dans le carnet, relu une fois.
     if (event?.account && event.status === 'terminee' && noted.current !== event.id) {
       noted.current = event.id;
@@ -193,8 +91,11 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
     }
   }, []);
 
+  /** Numéro du dernier geste : une lecture partie avant lui n'écrase pas son résultat. */
+  const turn = useRef(0);
   const run = useCallback(
     async (action: () => Promise<void>) => {
+      turn.current += 1;
       setBusy(true);
       setMessage(null);
       try {
@@ -205,11 +106,39 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
         if (e instanceof HttpError && e.status === 403) setCurrent(null);
         if (isGuestChanged(e)) onStale();
       } finally {
+        turn.current += 1;
         setBusy(false);
       }
     },
     [onStale, setCurrent],
   );
+
+  // Suivi de l'hôte : relu toutes les quelques secondes, page visible seulement, et dès le retour au premier plan.
+  const followed = current?.id ?? null;
+  const live = current !== null && current.status !== 'terminee';
+  const source = current && accessTo(current);
+  useEffect(() => {
+    if (followed === null || source === null || busy) return;
+    const read = () => {
+      if (document.visibilityState !== 'visible') return;
+      const at = turn.current;
+      source
+        .show(followed)
+        .then(({ event }) => {
+          if (alive.current && at === turn.current) setCurrent(event);
+        })
+        .catch((e: unknown) => {
+          // Réseau absent : l'écran reste tel quel jusqu'à la prochaine lecture. Accès coupé : il se ferme.
+          if (alive.current && at === turn.current && e instanceof HttpError && (e.status === 403 || isGuestChanged(e))) void run(() => Promise.reject(e));
+        });
+    };
+    const timer = live ? window.setInterval(read, FOLLOW_MS) : undefined;
+    document.addEventListener('visibilitychange', read);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', read);
+    };
+  }, [followed, live, source, busy, run, setCurrent]);
 
   const save = useCallback(
     async (e: EventSummary) => {
@@ -254,7 +183,9 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
         onSaving(null);
       }
       // Même événement avec et sans compte : à enregistrer, celle de l'appareil ; sinon celle du compte, listée d'abord.
-      const found = list.find((e) => e.id === again && (!toSave || !e.account));
+      // Rouvert sans compte : retour direct à la seule dégustation en cours déjà rejointe.
+      const running = account === null && again === null && !joinToken && joined.current === null ? list.filter((e) => e.status === 'en_cours' && !e.invited) : [];
+      const found = list.find((e) => e.id === again && (!toSave || !e.account)) ?? (running.length === 1 ? running[0] : undefined);
       if (!found) return;
       if (toSave) await save(found);
       else setCurrent((await accessTo(found).show(found.id)).event);
@@ -290,7 +221,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
           <h2>{current.title}</h2>
           <p className="muted small">
             {STATUS[current.status]} · {current.participants} participant(s)
-            {current.status === 'brouillon' ? ' · les appréciations s’ouvriront au début de la dégustation' : ''}
+            {current.status === 'brouillon' ? ' · en attente du début' : ''}
           </p>
           {account && !current.account && (
             <p className="muted small" data-testid="sans-compte">
@@ -328,29 +259,23 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
             </p>
           )}
           {!current.account && current.status !== 'terminee' && <NameForm key={current.id} event={current} />}
-          <ol className="event-glasses">
-            {current.glasses.map((g) => (
-              <GlassRow
-                key={`${g.position}-${g.revealed}`}
-                draftKey={`verre:${current.account ? 'compte' : 'appareil'}:${current.id}:${g.position}`}
-                glass={g}
-                axes={current.axes}
-                open={current.status === 'en_cours' && editable}
-                busy={busy}
-                onOpen={onOpen}
-                onRate={(opinion) => void run(async () => setCurrent((await accessTo(current).rate(current.id, g.position, opinion)).event))}
-                onAdd={
-                  account && current.account
-                    ? () =>
-                        void run(async () => {
-                          setCurrent((await account.toNotebook(current.id, g.position)).event);
-                          onNotebookChange();
-                        })
-                    : null
-                }
-              />
-            ))}
-          </ol>
+          <Glasses
+            key={`${current.id}-${current.account}`}
+            event={current}
+            open={current.status === 'en_cours' && editable}
+            busy={busy}
+            onOpen={onOpen}
+            onRate={(glass, opinion) => void run(async () => setCurrent((await accessTo(current).rate(current.id, glass, opinion)).event))}
+            onAdd={
+              account && current.account
+                ? (glass) =>
+                    void run(async () => {
+                      setCurrent((await account.toNotebook(current.id, glass)).event);
+                      onNotebookChange();
+                    })
+                : null
+            }
+          />
           <button type="button" className="link" disabled={busy} onClick={() => void run(async () => setCurrent((await accessTo(current).show(current.id)).event))}>
             Actualiser
           </button>

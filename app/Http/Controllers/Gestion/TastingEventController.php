@@ -13,9 +13,12 @@ use App\Models\TastingEventDevice;
 use App\Models\TastingEventParticipant;
 use App\Services\CardAccess;
 use App\Services\QrCode;
+use App\Support\Perceptions;
 use App\Tasting\GroupTaste;
 use App\Tasting\Participation;
 use App\Tasting\RouteSuggester;
+use App\Tasting\TastingResults;
+use App\Tasting\TastingSheet;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -84,7 +87,12 @@ class TastingEventController extends Controller
             if ($event->isFinished() && ($data['status'] !== 'terminee' || $data['mode'] !== $event->mode)) {
                 throw ValidationException::withMessages(['status' => 'Dégustation terminée : elle ne peut être ni rouverte ni changée de mode.']);
             }
+            $starting = $event->status === 'brouillon' && $data['status'] === 'en_cours';
             $event->update($data);
+            // Début : les invités arrivent sur le premier verre.
+            if ($starting && $event->currentGlass($event->items()->get()) === null) {
+                self::setCurrent($event, $event->items()->first());
+            }
             if ($event->isFinished()) {
                 // Plus de participation possible : les liens sont révoqués.
                 $event->links()->active()->update(['revoked_at' => now()]);
@@ -244,6 +252,40 @@ class TastingEventController extends Controller
             throw ValidationException::withMessages(['revealed' => 'Mode classique : toutes les références sont visibles.']);
         }
         $this->item($event, $item)->update(['revealed_at' => $data['revealed'] ? now() : null]);
+
+        return response()->json(['event' => $this->present($event)]);
+    }
+
+    /** Verre en cours sur l'écran des invités (décision 0069). Ne dévoile rien et ne ferme aucun verre précédent. */
+    public function step(Request $request, TastingEvent $event): JsonResponse
+    {
+        $data = $request->validate(['item' => ['required', 'integer']]);
+
+        return DB::transaction(function () use ($event, $data) {
+            $event = TastingEvent::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+            if ($event->status !== 'en_cours') {
+                throw ValidationException::withMessages(['item' => 'La dégustation n’est pas en cours.']);
+            }
+            self::setCurrent($event, $this->item($event, $data['item']));
+
+            return response()->json(['event' => $this->present($event)]);
+        });
+    }
+
+    private static function setCurrent(TastingEvent $event, ?TastingEventBottle $item): void
+    {
+        $event->items()->update(['current_at' => null]);
+        $item?->update(['current_at' => now()]);
+    }
+
+    /** Montre ou retire les résultats du groupe aux invités ; l'hôte les voit toujours. */
+    public function showResults(Request $request, TastingEvent $event): JsonResponse
+    {
+        $data = $request->validate(['shown' => ['required', 'boolean']]);
+        if ($event->status === 'brouillon') {
+            throw ValidationException::withMessages(['shown' => 'La dégustation n’a pas encore commencé.']);
+        }
+        $event->update(['results_shown' => $data['shown']]);
 
         return response()->json(['event' => $this->present($event)]);
     }
@@ -436,10 +478,17 @@ class TastingEventController extends Controller
     /** @return array<string, mixed> */
     private function present(TastingEvent $e): array
     {
-        $items = $e->items()->with('bottle:id,uuid,status,category_id', 'bottle.category:id,name', 'bottle.media', 'ratings', 'deviceRatings')->get();
+        $items = $e->items()->with('bottle.category:id,name', 'bottle.media', 'ratings', 'deviceRatings')->get();
+        $current = $e->currentGlass($items);
+        $people = $e->participants()->joined()->count() + $e->devices()->count();
 
         return $this->summary($e) + [
-            'participants' => $e->participants()->joined()->count() + $e->devices()->count(),
+            'participants' => $people,
+            'results_shown' => $e->showsResults(),
+            'axes' => Perceptions::axes(),
+            // Verre en cours, avec sa fiche pour l'hôte, dévoilé ou non.
+            'current' => $current?->id,
+            'sheet' => $current?->bottle ? TastingSheet::of($current->bottle) : null,
             'access_open' => $e->access_closed_at === null,
             'people' => $this->people($e),
             'link_active' => $e->links()->active()->exists(),
@@ -450,7 +499,7 @@ class TastingEventController extends Controller
                 'finished' => $i->bottle ? $i->bottle->status !== Bottle::STATUS_AVAILABLE : null,
                 'revealed' => $e->isRevealed($i),
                 // Appréciations des invités, distinctes de celles de Lionel ; commentaires sans nom.
-                'results' => self::results($i),
+                'results' => TastingResults::of($i, $people),
                 // Participants qui en ont fini avec ce verre : avis donné, ou verre non goûté. Un nombre, jamais des noms.
                 'answered' => $i->ratings->toBase()->merge($i->deviceRatings)->filter(fn ($r) => $r->hasOpinion() || $r->kept_out)->count(),
             ])->values(),
@@ -474,20 +523,5 @@ class TastingEventController extends Controller
         ]);
 
         return [...$accounts, ...$devices];
-    }
-
-    /** @return array{count: int, average: ?float, favourites: int, comments: list<string>} */
-    public static function results(TastingEventBottle $item): array
-    {
-        // Avec ou sans compte, les appréciations comptent de la même façon.
-        $all = $item->ratings->toBase()->merge($item->deviceRatings);
-        $rated = $all->whereNotNull('rating');
-
-        return [
-            'count' => $rated->count(),
-            'average' => $rated->isEmpty() ? null : round((float) $rated->avg('rating'), 1),
-            'favourites' => $rated->where('rating', 5)->count(),
-            'comments' => $all->pluck('comment')->filter()->values()->all(),
-        ];
     }
 }

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
+import { TastingRecap } from '../../shared/TastingRecap';
+import { TastingSheet } from '../../shared/TastingSheet';
 import { BOTTLES, GUESTS, INFOS, Thumb } from './EventWizard';
 import { base, eventDate, LEVEL_LABELS, MODE_LABELS, STATUS_LABELS, updateEvent, type EventItem, type HostedEvent, type Run } from './types';
 
@@ -39,11 +41,6 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicated, onDelet
             Démarrer la dégustation
           </button>
         )}
-        {masked && !frozen && event.items.some((i) => !i.revealed) && (
-          <button type="button" className={event.status === 'en_cours' ? 'btn btn-primary' : 'btn'} disabled={busy} onClick={() => void run(() => requestJson('POST', `${url}/revelation-suivante`))}>
-            Dévoiler la suivante
-          </button>
-        )}
         {event.status === 'en_cours' && (
           <button type="button" className="btn" disabled={busy} onClick={() => setConfirming('terminer')}>
             Terminer
@@ -69,6 +66,28 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicated, onDelet
         </p>
       )}
 
+      {event.status === 'en_cours' && event.items.length > 0 && <LiveStep event={event} masked={masked} busy={busy} run={run} />}
+      {event.items.some((i) => frozen || i.results.count + i.results.unrated + i.results.skipped > 0) && (
+        <section aria-labelledby="bilan-titre" data-testid="bilan">
+          <div className="recap-head">
+            <h3 id="bilan-titre">{frozen ? 'Bilan' : 'Résultats'}</h3>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={event.results_shown}
+                disabled={busy}
+                onChange={(e) => {
+                  const shown = e.target.checked;
+                  void run(() => requestJson('PUT', `${url}/resultats`, { shown }));
+                }}
+              />
+              <span>Montrer aux invités</span>
+            </label>
+          </div>
+          <TastingRecap rows={event.items.map((i) => ({ position: i.position, name: i.name, results: i.results }))} axes={event.axes} />
+        </section>
+      )}
+
       <Participation event={event} busy={busy} run={run} onAdd={() => onEdit(GUESTS)} />
 
       <section aria-labelledby="parcours-titre">
@@ -85,6 +104,11 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicated, onDelet
             <BoardItem key={i.item} item={i} event={event} masked={masked} busy={busy} run={run} />
           ))}
         </ol>
+        {event.mode === 'progressive' && !frozen && event.items.some((i) => !i.revealed) && (
+          <button type="button" className="btn" disabled={busy} onClick={() => void run(() => requestJson('POST', `${url}/revelation-suivante`))}>
+            Dévoiler la suivante
+          </button>
+        )}
       </section>
 
       <div className="board-foot">
@@ -113,11 +137,48 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicated, onDelet
   );
 }
 
+/** Pilotage (décision 0069) : l'étape choisie ici s'ouvre chez les invités ; dévoiler reste un geste à part. */
+function LiveStep({ event, masked, busy, run }: { event: HostedEvent; masked: boolean; busy: boolean; run: Run }) {
+  const url = `${base}/${event.id}`;
+  const index = event.items.findIndex((i) => i.item === event.current);
+  const item = event.items[index];
+  const go = (to: number) => void run(() => requestJson('PUT', `${url}/etape`, { item: event.items[to].item }));
+  return (
+    <section className="live-step" data-testid="etape-en-cours" aria-label="Étape en cours">
+      {item && (
+        <>
+          {event.sheet ? <TastingSheet sheet={event.sheet} label={`Verre ${item.position} sur ${event.items.length}`} /> : <h3>{item.name}</h3>}
+          <p className="live-state small">
+            {masked && <span>{item.revealed ? 'Dévoilée' : 'Masquée pour les invités'}</span>}
+            <span>
+              {item.answered} sur {event.participants} évaluation(s)
+            </span>
+          </p>
+          {masked && !item.revealed && (
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(() => requestJson('PUT', `${url}/bouteilles/${item.item}/revelation`, { revealed: true }))}>
+              Dévoiler cette bouteille
+            </button>
+          )}
+        </>
+      )}
+      <div className="live-nav">
+        <button type="button" className="btn" disabled={busy || index <= 0} onClick={() => go(index - 1)}>
+          ‹ Précédent
+        </button>
+        <button type="button" className="btn" disabled={busy || index >= event.items.length - 1} onClick={() => go(index + 1)}>
+          {item ? 'Verre suivant ›' : 'Premier verre ›'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function BoardItem({ item: i, event, masked, busy, run }: { item: EventItem; event: HostedEvent; masked: boolean; busy: boolean; run: Run }) {
   const { results: r } = i;
   const facts = [i.category, i.finished && 'terminée', i.bottle === null && 'retirée de la collection', masked && (i.revealed ? 'dévoilée' : 'masquée pour les invités')];
+  const now = event.current === i.item;
   return (
-    <li data-testid="degustation-reference" data-revealed={i.revealed ? 'oui' : 'non'}>
+    <li className={now ? 'now' : undefined} aria-current={now ? 'step' : undefined} data-testid="degustation-reference" data-revealed={i.revealed ? 'oui' : 'non'}>
       <Thumb src={i.thumb} />
       <div>
         {i.position}. <strong>{i.name}</strong>
@@ -138,6 +199,11 @@ function BoardItem({ item: i, event, masked, busy, run }: { item: EventItem; eve
             {r.comments.length ? ` — « ${r.comments.join(' » · « ')} »` : ''}
           </small>
         )}
+        {event.status === 'en_cours' && !now && (
+          <button type="button" className="link-button" aria-label={`Présenter ${i.name}`} disabled={busy} onClick={() => void run(() => requestJson('PUT', `${base}/${event.id}/etape`, { item: i.item }))}>
+            Présenter
+          </button>
+        )}{' '}
         {masked && event.status !== 'terminee' && (
           <button
             type="button"

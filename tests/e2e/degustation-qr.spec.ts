@@ -45,6 +45,8 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
 
   await page.reload();
   await expect(event.getByRole('heading', { name: title })).toBeVisible();
+  // Le premier verre à évaluer est ouvert ; celui qui l'est déjà se rouvre d'un geste.
+  await glass.getByRole('button', { name: /Verre 1.*Évalué/ }).click();
   await expect(glass.getByLabel('Ton appréciation')).toHaveValue('5');
   await expect(page.getByTestId('enregistrer-degustation')).toHaveCount(0);
 

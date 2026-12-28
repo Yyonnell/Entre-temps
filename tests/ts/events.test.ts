@@ -13,7 +13,7 @@ describe('dégustations organisées côté invité (lot 6e-2)', () => {
   });
 
   it('un verre masqué ne montre que son numéro', () => {
-    const base = { position: 2, rating: null, comment: null, perceptions: {}, skipped: false, in_notebook: false };
+    const base = { key: 'k', position: 2, rating: null, comment: null, perceptions: {}, skipped: false, in_notebook: false };
     expect(glassLabel({ ...base, revealed: false, name: 'Ne doit pas paraître' })).toBe('Verre 2');
     expect(glassLabel({ ...base, revealed: true, name: 'Kumo Harmony' })).toBe('Verre 2 · Kumo Harmony');
   });

@@ -2,7 +2,7 @@
 
 namespace App\Tasting;
 
-use App\Http\Controllers\Gestion\TastingEventController;
+use App\Models\Bottle;
 use App\Models\Guest;
 use App\Models\GuestTasting;
 use App\Models\TastingEvent;
@@ -16,6 +16,7 @@ use App\Models\TastingEventSession;
 use App\Services\CardAccess;
 use App\Support\Perceptions;
 use Closure;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -101,6 +102,12 @@ final class Participation
         }
     }
 
+    /** @return array<string, mixed> repère du verre affiché chez l'invité : un ordre changé entre-temps ne vise pas une autre bouteille */
+    public static function glassRules(): array
+    {
+        return ['glass' => ['sometimes', 'uuid']];
+    }
+
     /** @return array<string, mixed> avis facultatif sur un verre ; `tasted` faux : verre non goûté */
     public static function ratingRules(): array
     {
@@ -108,7 +115,7 @@ final class Participation
             'rating' => ['nullable', 'integer', Rule::in(array_keys(GuestTasting::RATINGS))],
             'comment' => ['nullable', 'string', 'max:1000'],
             'tasted' => ['sometimes', 'boolean'],
-        ] + Perceptions::rules();
+        ] + self::glassRules() + Perceptions::rules();
     }
 
     /** @param  array<string, mixed>  $data */
@@ -118,7 +125,7 @@ final class Participation
         if ($event->status !== 'en_cours') {
             throw ValidationException::withMessages(['rating' => $event->isFinished() ? 'Dégustation terminée : les appréciations sont closes.' : 'La dégustation n’a pas encore commencé.']);
         }
-        $item = $this->glass($event, $position);
+        $item = $this->glass($event, $position, $data['glass'] ?? null);
         $comment = trim((string) ($data['comment'] ?? ''));
         $values = ($data['tasted'] ?? true)
             ? ['rating' => $data['rating'] ?? null, 'comment' => $comment === '' ? null : $comment, 'kept_out' => false]
@@ -154,10 +161,13 @@ final class Participation
      * Rattachement explicite d'un verre dévoilé au carnet (CDC §5), daté du jour de l'événement. Répété, il ne crée
      * rien de plus.
      */
-    public function toNotebook(TastingEventParticipant $p, Guest $guest, int $position): void
+    public function toNotebook(TastingEventParticipant $p, Guest $guest, int $position, ?string $key = null): void
     {
-        $event = $p->event;
-        $item = $this->glass($event, $position);
+        $this->keep($p->event, $guest, $this->glass($p->event, $position, $key));
+    }
+
+    private function keep(TastingEvent $event, Guest $guest, TastingEventBottle $item): void
+    {
         if (! $event->isRevealed($item) || $item->bottle_id === null) {
             throw ValidationException::withMessages(['position' => 'Ce verre n’est pas encore dévoilé.']);
         }
@@ -172,7 +182,7 @@ final class Participation
     {
         foreach ($p->event->items()->with(['ratings' => fn ($q) => $q->where('guest_id', $guest->id)])->get() as $item) {
             if ($item->bottle_id !== null && $p->event->isRevealed($item) && self::counts($p->event, $item->ratings->first())) {
-                $this->toNotebook($p, $guest, $item->position);
+                $this->keep($p->event, $guest, $item);
             }
         }
     }
@@ -290,6 +300,24 @@ final class Participation
             ->where(fn ($q) => $q->whereHas('device', $admitted)->orWhereHas('participant', $admitted))->exists();
     }
 
+    /**
+     * Photo d'une bouteille vue par une dégustation (décision 0069) : seulement un verre dévoilé d'une participation
+     * encore ouverte de cet appareil, jamais par le seul identifiant de l'image.
+     */
+    public function shows(string $sessionHash, ?Guest $guest, Bottle $bottle): bool
+    {
+        $own = $this->ofDevice($sessionHash)->toBase();
+        if ($guest !== null) {
+            $own = $own->concat($guest->tastingParticipations()->with('event')->get());
+        }
+
+        return $own->contains(function (TastingEventParticipant|TastingEventDevice $p) use ($bottle) {
+            $item = $p->revoked_at === null && $p->event->access_closed_at === null ? $p->event->items()->where('bottle_id', $bottle->id)->first() : null;
+
+            return $item !== null && $p->event->isRevealed($item);
+        });
+    }
+
     /** @return Collection<int, TastingEventDevice> participations sans compte de cet appareil */
     public function ofDevice(string $sessionHash): Collection
     {
@@ -335,22 +363,28 @@ final class Participation
     public function present(TastingEventParticipant|TastingEventDevice $p, bool $card, ?Guest $guest = null): array
     {
         $e = $p->event;
-        $items = $e->items()->with(['bottle:id,uuid,status,published_at,draft_source', 'ratings', 'deviceRatings'])->get();
+        $items = $e->items()->with(['bottle', 'ratings', 'deviceRatings'])->get();
+        // Fiche lue pour les seuls verres dévoilés : rien d'un verre masqué ne passe par ici.
+        EloquentCollection::make($items->filter(fn (TastingEventBottle $i) => $e->isRevealed($i))->pluck('bottle')->filter())->load(TastingSheet::WITH);
+        $people = $e->participants()->joined()->count() + $e->devices()->count();
         $account = $p instanceof TastingEventParticipant;
         $keys = $items->map(fn (TastingEventBottle $i) => self::glassKey($e, $i));
         $kept = ($account ? $p->guest : $guest)?->tastings()->where(fn ($q) => $q->whereIn('event_glass', $keys)->orWhereIn('client_key', $keys))
             ->get(['event_glass', 'client_key'])->flatMap(fn (GuestTasting $t) => [$t->event_glass, $t->client_key])->all() ?? [];
 
         return self::summary($e) + [
-            'participants' => $e->participants()->joined()->count() + $e->devices()->count(),
+            'participants' => $people,
+            // Verre en cours choisi par l'hôte : un numéro, jamais une identité.
+            'current' => $e->currentGlass($items)?->position,
             'account' => $account,
             'name' => $account ? null : $p->display_name,
             'axes' => Perceptions::axes(),
-            'glasses' => $items->map(function (TastingEventBottle $i) use ($e, $p, $account, $kept, $card) {
+            'glasses' => $items->map(function (TastingEventBottle $i) use ($e, $p, $account, $kept, $card, $people) {
                 $mine = $account ? $i->ratings->firstWhere('guest_id', $p->guest_id) : $i->deviceRatings->firstWhere('device_id', $p->id);
                 $revealed = $e->isRevealed($i);
                 $glass = [
                     'position' => $i->position,
+                    'key' => self::glassKey($e, $i),
                     'revealed' => $revealed,
                     'rating' => $mine?->rating,
                     'comment' => $mine?->comment,
@@ -364,11 +398,11 @@ final class Participation
                     $glass['name'] = $i->bottle_name;
                     $glass['bottle'] = $card && $i->bottle?->isOnCard() ? $i->bottle->uuid : null;
                     $glass['can_add'] = $i->bottle_id !== null;
+                    $glass['sheet'] = $i->bottle?->isOnCard() ? TastingSheet::of($i->bottle) : null;
                 }
-                // Résultats du groupe : seulement une fois la dégustation terminée, pour ne pas orienter les avis.
-                if ($e->isFinished()) {
-                    $results = TastingEventController::results($i);
-                    $glass['results'] = ['count' => $results['count'], 'average' => $results['average'], 'favourites' => $results['favourites']];
+                // Résultats du groupe, quand l'hôte les montre. Pendant la dégustation, jamais avant son propre avis : « pas goûté » n'en est pas un.
+                if ($e->showsResults() && ($e->isFinished() || $mine?->hasOpinion())) {
+                    $glass['results'] = TastingResults::forGuests($i, $people, $e->isFinished());
                 }
 
                 return $glass;
@@ -376,10 +410,13 @@ final class Participation
         ];
     }
 
-    private function glass(TastingEvent $event, int $position): TastingEventBottle
+    private function glass(TastingEvent $event, int $position, ?string $key = null): TastingEventBottle
     {
         $item = $event->items()->where('position', $position)->first();
         abort_if($item === null, 404);
+        if ($key !== null && $key !== self::glassKey($event, $item)) {
+            throw ValidationException::withMessages(['glass' => 'L’ordre des verres vient de changer. Actualise avant d’enregistrer.']);
+        }
 
         return $item;
     }

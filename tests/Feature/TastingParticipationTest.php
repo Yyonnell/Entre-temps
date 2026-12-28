@@ -137,7 +137,7 @@ class TastingParticipationTest extends TestCase
 
         // Lionel voit les résultats du groupe, sans nom ; ses propres évaluations ne sont pas touchées.
         $admin = $this->admin()->getJson("/gestion/api/degustations/{$id}")->assertOk();
-        $this->assertSame(['count' => 2, 'average' => 4, 'favourites' => 1, 'comments' => ['Superbe']], $admin->json('event.items.0.results'));
+        $this->assertSame(['count' => 2, 'unrated' => 0, 'average' => 4, 'favourites' => 1, 'skipped' => 0, 'missing' => 0, 'aromas' => [], 'comments' => ['Superbe']], $admin->json('event.items.0.results'));
         $this->assertSame(2, $admin->json('event.participants'));
         $this->assertStringNotContainsString('ana@exemple.ch', $admin->getContent());
 
@@ -194,7 +194,11 @@ class TastingParticipationTest extends TestCase
         $this->admin()->postJson("/gestion/api/degustations/{$id}/revelation-suivante")->assertOk();
         $glen = Bottle::query()->where('name', 'Glen d’Or 18 ans')->value('uuid');
         $this->as($ana)->getJson('/api/card/bottles')->assertOk()->assertJsonPath('suggestion_exclusions', [$glen]);
-        $r = $this->as($ana)->postJson("{$this->base}/{$id}/verres/1/carnet")->assertOk()->assertJsonPath('event.glasses.0.in_notebook', true);
+        // Ordre changé depuis l'affichage : le repère d'un autre verre est refusé, rien n'entre dans le carnet.
+        $keys = array_column($this->as($ana)->getJson("{$this->base}/{$id}")->assertOk()->json('event.glasses'), 'key');
+        $this->as($ana)->postJson("{$this->base}/{$id}/verres/1/carnet", ['glass' => $keys[1]])->assertUnprocessable()->assertJsonValidationErrors('glass');
+        $this->assertSame(0, Guest::query()->where('email', 'ana@exemple.ch')->firstOrFail()->tastings()->count());
+        $r = $this->as($ana)->postJson("{$this->base}/{$id}/verres/1/carnet", ['glass' => $keys[0]])->assertOk()->assertJsonPath('event.glasses.0.in_notebook', true);
         $r->assertJsonPath('event.glasses.0.bottle', $glen);
         $this->as($ana)->postJson("{$this->base}/{$id}/verres/1/carnet")->assertOk();
         $tastings = Guest::query()->where('email', 'ana@exemple.ch')->firstOrFail()->tastings()->get();

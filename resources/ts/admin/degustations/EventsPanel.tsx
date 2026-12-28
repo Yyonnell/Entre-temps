@@ -67,13 +67,34 @@ export function EventsPanel() {
   };
 
   const event = open?.id === id ? open : null;
+  const wizard = isNew || (event !== null && preparing?.id === event.id);
+
+  // Soirée en cours : participants et progression relus toutes les quelques secondes, page visible et sans geste en vol.
+  const live = event?.status === 'en_cours' && !wizard && !busy ? event.id : null;
+  useEffect(() => {
+    if (live === null) return;
+    let current = true;
+    const read = () => {
+      if (document.visibilityState !== 'visible') return;
+      requestJson<{ event: HostedEvent }>('GET', `${base}/${live}`)
+        .then((r) => current && setOpen(r.event))
+        .catch(() => undefined);
+    };
+    const timer = window.setInterval(read, 6000);
+    document.addEventListener('visibilitychange', read);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', read);
+    };
+  }, [live]);
   const alert = error && (
     <p className="error" role="alert">
       {error}
     </p>
   );
   if (!list || (id !== '' && !isNew && !event)) return alert || <p>Chargement…</p>;
-  if (isNew || (event && preparing?.id === event.id)) {
+  if (wizard) {
     return <EventWizard event={event} list={list} initial={preparing?.step ?? INFOS} busy={busy} error={error} run={run} onDone={() => setPreparing(null)} />;
   }
   if (event) {
