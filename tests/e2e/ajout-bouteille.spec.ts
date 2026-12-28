@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ADMIN_STATE } from './support';
+import { ADMIN_STATE, editorAction } from './support';
 
 /** Lot 8a (mandat du 27.12) : formulaire Ajouter réorganisé, visibilité par défaut à la création seulement. */
 test.use({ storageState: ADMIN_STATE });
@@ -80,7 +80,7 @@ test('saisie en série : la provenance des valeurs déduites repart à zéro', a
   await editor.getByLabel(/Visible sur la carte/).uncheck();
   await editor.getByText('Détails techniques').click();
   await editor.getByLabel('Code pays (ISO, ex. FR)').fill('JP');
-  await editor.getByRole('button', { name: 'Enregistrer et ajouter la suivante' }).click();
+  await editorAction(editor, 'Enregistrer et ajouter la suivante');
   await expect(editor.getByLabel('Nom *')).toHaveValue('');
   if (!(await editor.getByLabel('Code pays (ISO, ex. FR)').isVisible())) await editor.getByText('Détails techniques').click();
   await editor.getByLabel('Pays', { exact: true }).fill('France');
@@ -124,7 +124,7 @@ test('nouvelle bouteille visible après enregistrement réussi ; fiche existante
   await expect(page.getByTestId('collection-row').filter({ hasText: name })).toHaveCount(0);
 });
 
-test('détourage automatique à l’ajout, sur cet appareil, à valider ensuite dans la fiche', async ({ page, baseURL, isMobile }, testInfo) => {
+test('détourage automatique à l’ajout, sur cet appareil, à valider ensuite dans « Modifier »', async ({ page, baseURL, isMobile }, testInfo) => {
   test.skip(isMobile, 'Calcul du modèle vérifié sur ordinateur (comme detourage-local.spec.ts)');
   test.setTimeout(120_000);
   const outside: string[] = [];
@@ -141,7 +141,8 @@ test('détourage automatique à l’ajout, sur cet appareil, à valider ensuite 
   await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(page.getByRole('status')).toContainText(`Détourage de « ${name} » prêt`, { timeout: 90_000 });
   await page.getByTestId('collection-row').filter({ hasText: name }).getByRole('button', { name: new RegExp(`^(?!Évaluer ).*${name}`) }).click();
-  await expect(page.getByTestId('private-panel').getByAltText('Détourage automatique à valider')).toBeVisible();
+  await page.getByTestId('fiche-actions').getByRole('button', { name: 'Modifier' }).click();
+  await expect(page.locator('.editor-backdrop').getByAltText('Détourage automatique à valider')).toBeVisible();
   expect(outside).toEqual([]);
   // Choix mémorisé sur cet appareil.
   expect(await page.evaluate(() => localStorage.getItem('et.gestion.detourage-auto'))).toBe('1');

@@ -13,6 +13,7 @@ import {
   type Filters,
   type SortKey,
 } from './filters';
+import { longestWord } from './names';
 import { photoLoaded } from './photo';
 import { loadRecent, loadView, saveView, type ViewMode } from './prefs';
 import { buildSynonyms, indexBottle, search } from './search';
@@ -309,7 +310,9 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
                   <Photo bottle={b} size={view === 'gallery' ? 'thumb' : 'list'} />
                   <span className="bottle-body">
                     {meta && <span className="bottle-meta">{meta}</span>}
-                    <span className="bottle-name">{b.name}</span>
+                    <span className="bottle-name fit-name" style={longestWord(b.name)}>
+                      {b.name}
+                    </span>
                     {view === 'gallery' && b.tags.length > 0 && (
                       <span className="tags">
                         {b.tags.slice(0, 3).map((t) => (

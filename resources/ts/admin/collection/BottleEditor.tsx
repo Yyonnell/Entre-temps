@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { HttpError } from '../../shared/http';
 import { FicheQuality } from '../qualite/FicheQuality';
+import { ActionMenu, type MenuAction } from './ActionMenu';
+import { ClassificationPanel } from './ClassificationPanel';
 import { ageConflicts, EXPLICIT, type Identity, type Provenance, withAge, withCode, withCountry, withStatement } from './identity';
 import { api, explain, uploadPhoto, type AdminBottle, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
+import { PhotoTools } from './PhotoTools';
 
 const CERTAINTY: Record<CertaintyLevel, string> = {
   unknown: 'Inconnue',
@@ -132,6 +135,10 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   const [createdId, setCreatedId] = useState<string | null>(null);
   // Fiche déjà sur la carte à l'ouverture : un remplacement de photo ne la retire jamais de la carte.
   const [loadedPublished, setLoadedPublished] = useState(false);
+  // Fiche existante telle qu'enregistrée : outils photo et classement (mandat du 28.12) agissent dessus tout de suite.
+  const [stored, setStored] = useState<AdminBottle | null>(null);
+  const [toolBusy, setToolBusy] = useState(false);
+  const [toolError, setToolError] = useState<string | null>(null);
   const [loadedStory, setLoadedStory] = useState<{ title: string | null; text: string | null } | null>(null);
   // Mandat ergonomie du 27.12 : quitter une saisie non enregistrée demande confirmation.
   const snap = (f: BottleForm | null, tags: string) => JSON.stringify([f, tags]);
@@ -153,6 +160,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
       .get(id)
       .then((d) => {
         if (cancelled) return;
+        setStored(d.bottle);
         const loadedForm = { ...emptyForm(), ...d.bottle.form, sources: d.bottle.form.sources ?? [] };
         setForm(loadedForm);
         setTagText(d.bottle.form.tags.join(', '));
@@ -215,6 +223,54 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
       />
     </div>
   );
+
+  /** Geste immédiat sur la fiche enregistrée (photo, classement) : la saisie en cours n'est jamais perdue. */
+  const runTool = async (fn: () => Promise<{ bottle: AdminBottle } | AdminBottle>) => {
+    setToolError(null);
+    setToolBusy(true);
+    try {
+      const r = await fn();
+      setStored('bottle' in r ? r.bottle : r);
+      setChanged(true);
+      return true;
+    } catch (e) {
+      setToolError(explain(e));
+      return false;
+    } finally {
+      setToolBusy(false);
+    }
+  };
+
+  /** Classement appliqué par le serveur : repris dans la saisie, sinon « Enregistrer » l'effacerait. */
+  const classificationApplied = async () => {
+    if (!id || !stored) return;
+    const before = stored.form;
+    let after: BottleForm | null = null;
+    if (!(await runTool(async () => {
+      const r = await api.get(id);
+      after = r.bottle.form;
+      return r;
+    }))) return;
+    const next = after as BottleForm | null;
+    if (!next) return;
+    const merge = (f: BottleForm): BottleForm => ({
+      ...f,
+      ...(next.category !== before.category ? { category: next.category } : {}),
+      ...(next.subcategory !== before.subcategory ? { subcategory: next.subcategory } : {}),
+    });
+    const added = next.tags.filter((t) => !before.tags.includes(t));
+    const withTags = (text: string) => {
+      const list = text.split(',').map((t) => t.trim()).filter(Boolean);
+      return [...list, ...added.filter((t) => !list.includes(t))].join(', ');
+    };
+    setForm((f) => (f ? merge(f) : f));
+    setTagText(withTags);
+    setBaseline((b) => {
+      if (b === null) return b;
+      const [f, tags] = JSON.parse(b) as [BottleForm, string];
+      return snap(merge(f), withTags(tags));
+    });
+  };
 
   async function checkDuplicates() {
     if (!form || !form.name.trim()) return;
@@ -292,6 +348,18 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     }
   }
 
+  const secondary: MenuAction[] = [
+    ...(id
+      ? []
+      : [
+          series
+            ? { label: 'Enregistrer et terminer', onClick: () => void save(false), disabled: busy || !form.name.trim() }
+            : { label: 'Enregistrer et ajouter la suivante', onClick: () => void save(true), disabled: busy || !form.name.trim() },
+          { label: 'Garder en brouillon', onClick: () => void save(false, false, true), disabled: busy || !form.name.trim() },
+        ]),
+    { label: 'Annuler', onClick: requestClose },
+  ];
+
   const setSource = (i: number, patch: Partial<SourceInput>) =>
     set(
       'sources',
@@ -304,7 +372,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         className="editor"
         onSubmit={(e) => {
           e.preventDefault();
-          void save(false);
+          void save(series && !id);
         }}
       >
         <div className="editor-head">
@@ -351,10 +419,17 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
             <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
           </label>
           <p className="muted small">L’original reste privé ; la carte affiche la bouteille entière, cadrée en 4:5 sans recadrage ni déformation.</p>
+          {photo && id && <p className="muted small">La nouvelle photo remplacera l’actuelle à l’enregistrement ; le cadrage et le détourage se règlent ensuite ici.</p>}
+          {stored && !photo && stored.photos.length > 0 && <PhotoTools bottle={stored} busy={busy || toolBusy} run={runTool} />}
+          {toolError && (
+            <p className="error" role="alert">
+              {toolError}
+            </p>
+          )}
           {photo && (
             <label className="check">
               <input type="checkbox" checked={autoCutout} onChange={(e) => chooseAutoCutout(e.target.checked)} />
-              Détourer automatiquement sur cet appareil après l’enregistrement (gratuit, sans envoi de la photo ; à valider ensuite dans la fiche)
+              Détourer automatiquement sur cet appareil après l’enregistrement (gratuit, sans envoi de la photo ; à valider ensuite dans « Modifier »)
             </label>
           )}
         </fieldset>
@@ -658,32 +733,22 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
             </button>
         </details>
 
-        <div className="editor-actions">
-          {series && !id ? (
-            <>
-              <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void save(true)}>
-                Enregistrer et ajouter la suivante
-              </button>
-              <button className="btn" type="submit" disabled={busy}>
-                Enregistrer et terminer
-              </button>
-            </>
-          ) : (
-            <>
-              <button className="btn btn-primary" type="submit" disabled={busy}>
-                Enregistrer
-              </button>
-              {!id && (
-                <button className="btn" type="button" disabled={busy} onClick={() => void save(true)}>
-                  Enregistrer et ajouter la suivante
-                </button>
-              )}
-            </>
-          )}
-          <button className="btn" type="button" onClick={requestClose}>
-            Annuler
-          </button>
-        </div>
+        {id && stored && (
+          <details className="editor-block editor-fold" data-testid="editeur-classement">
+            <summary>Classement et mots-clés proposés</summary>
+            <ClassificationPanel bottleId={id} onApplied={() => void classificationApplied()} title="Propositions" />
+          </details>
+        )}
+
+        {/* Mandat du 28.12 (option A) : une seule ligne opaque, l'action principale selon le mode, le reste dans « … ». */}
+        {!confirmLeave && (
+          <div className="editor-actions" data-testid="editeur-actions">
+            <button className="btn btn-primary" type="submit" disabled={busy}>
+              {series && !id ? 'Enregistrer et ajouter la suivante' : 'Enregistrer'}
+            </button>
+            <ActionMenu actions={secondary} />
+          </div>
+        )}
         {confirmLeave && (
           <div className="editor-leave" role="alertdialog" aria-labelledby="editor-leave-title" data-testid="quitter-sans-enregistrer">
             <p id="editor-leave-title">

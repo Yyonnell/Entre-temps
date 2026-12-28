@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { HttpError, requestJson } from '../shared/http';
+import { BarQr } from './BarQr';
 
 interface CardLink {
   id: string;
@@ -19,6 +20,7 @@ export function AccessPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [reloadKey, setReloadKey] = useState(0);
+  const [chosen, setChosen] = useState<string | null>(null);
   // URL complètes révélées après confirmation récente (jamais présentes dans la liste).
   const [urls, setUrls] = useState<Record<string, string>>({});
 
@@ -73,9 +75,14 @@ export function AccessPage() {
     void act(() => requestJson('POST', `/gestion/api/card-links/${link.id}/renew`));
   };
 
+  // QR montré d'emblée : celui du bar (nom proposé à la création), sinon le lien actif le plus récent.
+  const active = links.filter((l) => l.active);
+  const shown = active.find((l) => l.id === chosen) ?? active.find((l) => /\bbar\b/i.test(l.label)) ?? active[0];
+
   return (
     <section aria-labelledby="acces-titre">
-      <h1 id="acces-titre">Accès et QR de la carte</h1>
+      <h1 id="acces-titre">Carte invités</h1>
+      {shown && <BarQr key={shown.id} id={shown.id} label={shown.label} />}
       <p className="warning">
         Un lien reste valable tant que vous ne le révoquez pas : le QR imprimé peut rester au bar. Révoquer ou renouveler coupe
         immédiatement l’accès de tous ceux qui l’utilisent ; un QR renouvelé doit être réimprimé.
@@ -117,7 +124,18 @@ export function AccessPage() {
               ) : (
                 <button className="btn" type="button" onClick={() => void reveal(link)}>Afficher l’adresse</button>
               )}
-              <a className="btn" href={`/gestion/api/card-links/${link.id}/qr.svg`}>Télécharger le QR</a>
+              {link.id !== shown?.id && (
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={() => {
+                    setChosen(link.id);
+                    window.scrollTo({ top: 0 });
+                  }}
+                >
+                  Afficher le QR
+                </button>
+              )}
               <button className="btn" type="button" onClick={() => renew(link)}>Renouveler</button>
               <button className="btn btn-danger" type="button" onClick={() => revoke(link)}>Révoquer</button>
             </div>

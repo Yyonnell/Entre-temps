@@ -24,7 +24,28 @@ export function sectionOf(path: string): (typeof SECTIONS)[number] {
   return SECTIONS.find((s) => s.paths.some((p) => starts(path, p))) ?? SECTIONS[0];
 }
 
-/** Écran d'accueil d'une rubrique (pas de lien retour) ou écran secondaire (retour vers la rubrique). */
+/**
+ * Écrans ouverts depuis l'accueil de la gestion : leur lien de retour y ramène (mandat du 28.12), jamais à la
+ * Collection ni à une autre rubrique. Les écrans secondaires (comptes invités, sécurité…) reviennent à leur rubrique.
+ */
+const FROM_HOME = [
+  '/gestion/statistiques',
+  '/gestion/degustations',
+  '/gestion/mes-degustations',
+  '/gestion/avis',
+  '/gestion/acces',
+  '/gestion/qualite',
+  '/gestion/parametres',
+  '/gestion/plus',
+];
+
+export function backLink(path: string): { to: string; label: string } {
+  if (FROM_HOME.includes(path) || path === '/gestion/sommelier' || path === '/gestion/conseils') return { to: '/gestion', label: 'Espace de gestion' };
+  const section = sectionOf(path);
+  return { to: section.home, label: section.label };
+}
+
+/** Écran sans lien de retour : l'accueil de la gestion et la Collection. */
 export function isHome(path: string): boolean {
-  return ['/gestion', '/gestion/', '/gestion/accueil', '/gestion/plus', '/gestion/conseils', ...SECTIONS.map((s) => s.home)].includes(path);
+  return ['/gestion', '/gestion/', '/gestion/accueil', '/gestion/collection'].includes(path);
 }

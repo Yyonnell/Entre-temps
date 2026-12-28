@@ -282,13 +282,14 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         });
 
         Route::get('card-links', [CardLinkController::class, 'index']);
-        // Actions sensibles et révélation du jeton (URL, QR) : confirmation récente (mot de passe + TOTP) exigée.
+        // QR existant : session administrateur avec TOTP confirmé, sans confirmation récente (décision 0055, 28.12).
+        Route::get('card-links/{link}/qr.svg', [CardLinkController::class, 'qr']);
+        // Création, renouvellement, révocation et adresse en clair : confirmation récente (mot de passe + TOTP) exigée.
         Route::middleware('password.confirm')->group(function () {
             Route::post('card-links', [CardLinkController::class, 'store']);
             Route::post('card-links/{link}/revoke', [CardLinkController::class, 'revoke']);
             Route::post('card-links/{link}/renew', [CardLinkController::class, 'renew']);
             Route::get('card-links/{link}/url', [CardLinkController::class, 'url']);
-            Route::get('card-links/{link}/qr.svg', [CardLinkController::class, 'qr']);
             Route::delete('passkeys/{passkey}', [PasskeyController::class, 'destroy']);
             Route::post('sessions/close-others', [PasskeyController::class, 'closeOtherSessions']);
         });

@@ -97,7 +97,7 @@ export function GuestReviewsPage() {
 
   return (
     <section className="reviews-admin">
-      <h1>Avis invités</h1>
+      <h1>Avis des invités</h1>
       <p className="muted">
         Ce que les invités ont choisi d’enregistrer dans Mon carnet, et les profils gustatifs qu’ils ont activés. Lecture seule ; ces avis ne sont jamais
         montrés aux autres invités.

@@ -104,6 +104,8 @@ export function ClassificationPanel({ bottleId, onApplied, title = 'Classement e
     }
   };
 
+  const ready = (m: Match) => !busy && creating !== null && creating.why.trim().length >= 10 && (m.status !== 'associated' || creating.distinct);
+
   const row = (kind: Kind, m: Match) => {
     const key = `${kind}:${m.label}`;
     if (done.includes(key)) return null;
@@ -138,16 +140,20 @@ export function ClassificationPanel({ bottleId, onApplied, title = 'Classement e
           </button>
         </span>
         {open && (
-          <form
-            className="classif-create"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void apply(kind, m.label, 'create', creating.why, creating.distinct);
-            }}
-          >
+          <div className="classif-create">
             <label className="field">
               <span>Pourquoi cette notion nouvelle ? (obligatoire)</span>
-              <input value={creating.why} minLength={10} maxLength={300} required onChange={(e) => setCreating({ ...creating, why: e.target.value })} />
+              <input
+                value={creating.why}
+                maxLength={300}
+                onChange={(e) => setCreating({ ...creating, why: e.target.value })}
+                // Affiché aussi dans le formulaire « Modifier » : Entrée valide la création, jamais la fiche entière.
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return;
+                  e.preventDefault();
+                  if (ready(m)) void apply(kind, m.label, 'create', creating.why, creating.distinct);
+                }}
+              />
             </label>
             {m.status === 'associated' && (
               <label className="check">
@@ -155,13 +161,13 @@ export function ClassificationPanel({ bottleId, onApplied, title = 'Classement e
                 C’est une notion distincte de {m.candidates.map(nameOf).join(', ')} (pas un synonyme)
               </label>
             )}
-            <button className="btn btn-primary" type="submit" disabled={busy || creating.why.trim().length < 10 || (m.status === 'associated' && !creating.distinct)}>
+            <button className="btn btn-primary" type="button" disabled={!ready(m)} onClick={() => void apply(kind, m.label, 'create', creating.why, creating.distinct)}>
               Créer et appliquer
             </button>
             <button className="btn" type="button" onClick={() => setCreating(null)}>
               Annuler
             </button>
-          </form>
+          </div>
         )}
       </li>
     );

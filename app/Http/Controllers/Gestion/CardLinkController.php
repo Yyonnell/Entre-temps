@@ -53,7 +53,7 @@ class CardLinkController extends Controller
 
     /**
      * URL complète d'un lien actif (contient le jeton) : révélée seulement après
-     * une confirmation récente, comme le QR. La liste n'expose que les métadonnées.
+     * une confirmation récente (le QR, lui, s'affiche sans : décision 0055). La liste n'expose que les métadonnées.
      */
     public function url(CardAccessLink $link): JsonResponse
     {
@@ -63,15 +63,20 @@ class CardLinkController extends Controller
         return response()->json(['url' => $this->access->urlFor($link->token_encrypted)]);
     }
 
-    /** QR imprimable (SVG) d'un lien actif. */
+    /**
+     * QR (SVG) d'un lien actif existant, affiché en grand dans la gestion (décision 0055) : administrateur avec
+     * TOTP confirmé, sans confirmation récente. Aucun cache ; ni le jeton ni l'adresse ne vont au journal.
+     */
     public function qr(CardAccessLink $link): Response
     {
         abort_unless($link->isActive(), 404);
+        AuditLog::record('card_link.qr_displayed', $link);
 
         return response($this->qr->svg($this->access->urlFor($link->token_encrypted)), 200, [
             'Content-Type' => 'image/svg+xml',
             'Content-Disposition' => 'attachment; filename="carte-'.$link->uuid.'.svg"',
             'Cache-Control' => 'private, no-store, max-age=0',
+            'Cross-Origin-Resource-Policy' => 'same-origin',
         ]);
     }
 

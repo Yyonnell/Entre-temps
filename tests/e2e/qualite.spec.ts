@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN_STATE, openAddBottle, sectionLink } from './support';
+import { ADMIN_STATE, openAddBottle, sectionLink, editorAction } from './support';
 
 /** Lot 5b : contrôle qualité des fiches, sans IA, en lecture seule, accessible discrètement depuis Collection. */
 test.use({ storageState: ADMIN_STATE });
@@ -37,7 +37,7 @@ test('ajout réel : contrôle qualité affiché après « ajouter la suivante »
   await editor.getByLabel('Nom *').fill(name);
   // Hors carte : les autres tests comptent les références publiées (lot 8a : visible par défaut à la création).
   await editor.getByLabel(/Visible sur la carte/).uncheck();
-  await editor.getByRole('button', { name: 'Enregistrer et ajouter la suivante' }).click();
+  await editorAction(editor, 'Enregistrer et ajouter la suivante');
 
   // L'éditeur reste ouvert pour la suivante et montre le contrôle de la bouteille enregistrée.
   const inEditor = editor.getByTestId('fiche-quality');
@@ -65,9 +65,14 @@ test('gestion : quatre rubriques, anciennes adresses conservées (lot 6b)', asyn
   await expect(page.getByRole('heading', { name: 'Paramètres', level: 1 })).toBeVisible();
   // Réglages techniques repliés par défaut.
   await expect(page.getByRole('link', { name: /^Sauvegarde/ })).toBeHidden();
-  await page.getByRole('link', { name: /^Accès et QR/ }).click();
-  await page.getByRole('link', { name: '← Paramètres' }).click();
-  await expect(page).toHaveURL(/\/gestion\/parametres$/);
+  // Mandat du 28.12 : « Accès et QR » quitte les Paramètres (menu principal) ; les rubriques reviennent à l'accueil.
+  await expect(page.getByRole('link', { name: /^Accès et QR/ })).toHaveCount(0);
+  for (const path of ['statistiques', 'degustations', 'avis', 'acces', 'qualite', 'parametres']) {
+    await page.goto(`/gestion/${path}`);
+    await expect(page.locator('.admin-wrap a').filter({ hasText: /^← / })).toHaveText(['← Espace de gestion']);
+  }
+  await page.getByRole('link', { name: '← Espace de gestion' }).click();
+  await expect(page).toHaveURL(/\/gestion$/);
   // Anciennes adresses : toujours servies, dans la bonne rubrique.
   await page.goto('/gestion/plus');
   await expect(page.getByRole('heading', { name: 'Paramètres', level: 1 })).toBeVisible();
@@ -76,7 +81,7 @@ test('gestion : quatre rubriques, anciennes adresses conservées (lot 6b)', asyn
   await expect(page.getByRole('heading', { name: 'Mon sommelier', level: 1 })).toBeVisible();
   await page.goto('/gestion/qualite');
   await expect(await sectionLink(page, 'Collection')).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('link', { name: '← Collection' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '← Espace de gestion' })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
@@ -91,7 +96,7 @@ test('gestion : accueil en quatre tuiles et liens compacts, le logo y ramène, a
   await expect(main).toHaveCount(4);
   for (const [i, name] of ['Collection', 'Ajouter une bouteille', 'Mes dégustations', 'Mon sommelier'].entries()) await expect(main.nth(i)).toContainText(name);
   const links = home.getByRole('navigation', { name: 'Autres rubriques' }).getByRole('link');
-  await expect(links).toHaveText(['Statistiques', 'Dégustations organisées', 'Avis des invités', 'Carte invités', 'Contrôle qualité', 'Paramètres']);
+  await expect(links).toHaveText(['Statistiques', 'Dégustations invitées', 'Avis des invités', 'Carte invités', 'Contrôle qualité', 'Paramètres']);
   // Les fonctions techniques restent accessibles depuis Paramètres.
   await links.filter({ hasText: 'Paramètres' }).click();
   for (const href of ['/gestion/imports', '/gestion/sauvegarde', '/gestion/ia', '/gestion/invites', '/gestion/securite'])

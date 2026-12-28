@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Compare } from '../../guest/Compare';
 import { MAX_COMPARE } from '../../guest/compare';
+import { longestWord } from '../../guest/names';
 import { normalize } from '../../guest/search';
 import { HttpError } from '../../shared/http';
 import type { PublicBottle } from '../../guest/types';
@@ -251,9 +252,9 @@ export function CollectionPage() {
       const { computeMask, CUTOUT_MODEL } = await import('../detourage/cutout');
       const { mask, sha256 } = await computeMask(original.url, original.width, original.height);
       await uploadCutout(b.id, mask, original.id, sha256, CUTOUT_MODEL);
-      showToast({ message: `Détourage de « ${b.card.name} » prêt : à valider dans sa fiche.` });
+      showToast({ message: `Détourage de « ${b.card.name} » prêt : à valider dans « Modifier ».` });
     } catch {
-      showToast({ message: `Le détourage de « ${b.card.name} » n’a pas abouti : il reste possible depuis sa fiche.` });
+      showToast({ message: `Le détourage de « ${b.card.name} » n’a pas abouti : il reste possible dans « Modifier ».` });
     }
   };
 
@@ -365,7 +366,7 @@ export function CollectionPage() {
                   <span className="bottle-meta">
                     {[r.category, r.country, r.age ?? r.vintage].filter(Boolean).join(' · ')}
                   </span>
-                  <span className="bottle-name">
+                  <span className="bottle-name fit-name" style={longestWord(r.name)}>
                     {r.favorite && <span aria-label="Favori">★ </span>}
                     {r.name}
                   </span>

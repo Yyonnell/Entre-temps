@@ -1,8 +1,17 @@
 import { expect, test } from '@playwright/test';
 import { ADMIN_STATE, artisan } from './support';
+import type { Page } from '@playwright/test';
 
 /** Lot 9B (décision 0049) : classement contrôlé, propositions simulées, création justifiée, incohérences signalées. */
 test.use({ storageState: ADMIN_STATE });
+
+/** Mandat du 28.12 : le classement se fait dans « Modifier », plus dans la fiche consultée. */
+async function openClassement(page: Page, id: string) {
+  await page.goto(`/gestion/collection?fiche=${id}`);
+  await page.getByTestId('fiche-actions').getByRole('button', { name: 'Modifier' }).click();
+  await page.getByTestId('editeur-classement').locator('> summary').click();
+  return page.getByTestId('classement');
+}
 
 test('classement proposé : réutilisation exacte, notion voisine distincte justifiée, rien sans geste', async ({ page }) => {
   const name = `Classement e2e ${test.info().project.name} ${Date.now()}`;
@@ -17,8 +26,7 @@ test('classement proposé : réutilisation exacte, notion voisine distincte just
     });
     return ((await r.json()) as { bottle: { id: string } }).bottle.id;
   }, name);
-  await page.goto(`/gestion/collection?fiche=${id}`);
-  const panel = page.getByTestId('classement');
+  const panel = await openClassement(page, id);
   await panel.getByRole('button', { name: 'Proposer un classement' }).click();
   await expect(panel).toContainText('Moteur simulé');
   const items = panel.getByTestId('classement-proposition');
@@ -48,6 +56,13 @@ test('classement proposé : réutilisation exacte, notion voisine distincte just
   await expect(panel).toContainText('Moteur simulé');
   await expect(items.filter({ hasText: /^gourmand/i })).toHaveCount(0);
   await expect(items.filter({ hasText: /^Fumé/ })).toHaveCount(0);
+  // Repris dans la saisie en cours : enregistrer la fiche ensuite n'efface pas le classement appliqué.
+  const editor = page.locator('.editor-backdrop');
+  await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  const tags = artisan('tinker', `--execute=echo App\\Models\\Bottle::query()->where("uuid", "${id}")->first()->tags->pluck("label")->implode("|");`).split('\n').pop();
+  expect(tags).toMatch(/Fumé/);
+  expect(tags).toMatch(/gourmand/i);
 });
 
 test('contrôle qualité : incohérences du référentiel signalées sans correction automatique', async ({ page }) => {
@@ -65,8 +80,7 @@ test('ajout en cours : type seul proposé, puis sous-catégorie recalculée pour
   )
     .split('\n')
     .pop()!;
-  await page.goto(`/gestion/collection?fiche=${id}`);
-  const panel = page.getByTestId('classement');
+  const panel = await openClassement(page, id);
   await panel.getByRole('button', { name: 'Proposer un classement' }).click();
   const type = panel.locator('[data-kind="category"]');
   await expect(type).toContainText('Rhum');
@@ -101,8 +115,7 @@ test('recalcul en échec après un changement de type : aucune ancienne proposit
   )
     .split('\n')
     .pop()!;
-  await page.goto(`/gestion/collection?fiche=${id}`);
-  const panel = page.getByTestId('classement');
+  const panel = await openClassement(page, id);
   await panel.getByRole('button', { name: 'Proposer un classement' }).click();
   await expect(panel.locator('[data-testid="classement-proposition"]').first()).toBeVisible();
 

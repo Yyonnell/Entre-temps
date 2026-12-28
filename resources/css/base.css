@@ -121,7 +121,7 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
 .card-list .bottle-name { grid-column: 1; }
 .row-abv { grid-column: 2; grid-row: 1 / span 2; color: var(--muted); font-size: 14px; }
 .bottle-meta { font-size: 12px; letter-spacing: .07em; text-transform: uppercase; color: var(--gold); font-weight: 600; }
-.bottle-name { font-family: var(--serif); font-size: 19px; line-height: 1.2; overflow-wrap: anywhere; }
+.bottle-name { --name-size: 19px; font-family: var(--serif); font-size: 19px; line-height: 1.2; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 .tag { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--surface-2); color: var(--champagne); }
 .empty { padding: 32px 16px; text-align: center; border: 1px dashed var(--line); border-radius: 12px; display: grid; gap: 12px; justify-items: center; color: var(--muted); }
@@ -142,11 +142,11 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
 .round:disabled { opacity: .35; cursor: default; }
 .fiche-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 18px 18px 32px; }
 .fiche-hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-@media (max-width: 560px) { .fiche-hero { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 12px; } .fiche-identity h2 { font-size: 24px; } .facts { gap: 6px 14px; } .facts dd { font-size: 15px; } .fiche-description { font-size: 15px; } }
+@media (max-width: 560px) { .fiche-hero { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 12px; } .fiche-identity h2 { --name-size: 24px; } .facts { gap: 6px 14px; } .facts dd { font-size: 15px; } .fiche-description { font-size: 15px; } }
 .fiche-photo.empty { cursor: default; font-size: 48px; color: #ae8b57; }
 .fiche-photo.empty::before { display: none; }
 .kicker { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--gold); font-weight: 600; margin: 0 0 6px; }
-.fiche-identity h2 { font-size: clamp(26px, 6vw, 34px); line-height: 1.15; overflow-wrap: anywhere; }
+.fiche-identity h2 { --name-size: clamp(26px, 6vw, 34px); line-height: 1.15; }
 .facts { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 14px 0 0; }
 .facts dt { font-size: 13px; color: var(--muted); }
 .facts dd { margin: 0; font-size: 17px; }
@@ -254,7 +254,6 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
 .editor-block { margin: 0 0 14px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
 .editor-block legend, .editor-block > summary { color: var(--gold); padding: 0 4px; }
 .editor-block > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
-.editor-actions { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0 4px; background: var(--bg); }
 .dup-notice { margin: 0 0 14px; padding: 12px; border-radius: var(--radius); background: var(--surface-2); }
 .axes-grid { display: grid; gap: 8px; }
 .axis-row { display: grid; grid-template-columns: minmax(120px, 1fr) 140px 170px; gap: 8px; align-items: center; }
@@ -825,3 +824,63 @@ button.stats-tile:hover { border-color: var(--gold); }
 
 /* Lot 9F : parcours de dégustation proposé */
 .event-route { display: grid; gap: 8px; margin: 12px 0; }
+
+/* --- Retouches ergonomiques du 28.12 --- */
+/* Titres des bouteilles : le corps se réduit pour que le mot le plus long tienne dans la colonne ; retour à la
+   ligne aux espaces seulement. Un mot exceptionnellement long est coupé en dernier recours, sans débordement. */
+.fiche-title-row, .bottle-body, .admin-row-body, .compare-card { container-type: inline-size; }
+.admin-row-body { flex: 1; }
+.fit-name { hyphens: manual; word-break: normal; overflow-wrap: break-word; min-width: 0;
+  font-size: max(var(--name-min, 14px), min(var(--name-size, 1em), calc((100cqi - var(--name-taken, 0px)) / var(--longest, 1)))); }
+.bottle-name.fit-name, .fiche-identity h2.fit-name { font-size: max(var(--name-min, 14px), min(var(--name-size), calc((100cqi - var(--name-taken, 0px)) / var(--longest, 1)))); }
+.fiche-title-row:has(.fiche-favorite) { --name-taken: 52px; }
+.card-list .bottle-body { --name-taken: 60px; }
+.compare-open strong.fit-name { --name-size: 16px; --name-min: 10px; width: 100%; }
+@media (max-width: 560px) {
+  /* Favori sous le nom : le titre garde toute la largeur de la colonne. */
+  .fiche-title-row { display: block; }
+  .fiche-title-row:has(.fiche-favorite) { --name-taken: 0px; }
+  .fiche-title-row .fiche-favorite { margin-top: 8px; }
+}
+/* Très petit écran : « Évaluer » reste dans le menu de la ligne, le nom gagne sa place. */
+.admin-row-body { --name-min: 12px; }
+@media (max-width: 380px) { .row-rate { display: none; } }
+/* Fiche de gestion : Évaluer, Modifier, statut sur une seule ligne, téléphone compris. */
+.fiche-actions { margin-top: 14px; }
+.fiche-actions-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 520px; }
+.fiche-actions-row .btn { justify-content: center; padding-inline: 6px; white-space: nowrap; }
+.other-host { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.other-host h4 { margin: 0 0 4px; color: var(--champagne); }
+/* Saisie : titre et fermeture en haut, une seule ligne d'actions opaque en bas. */
+.editor-backdrop { padding-top: 0; padding-bottom: 0; scroll-padding-top: 72px; scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+.editor { padding-top: 0; padding-bottom: 0; }
+.editor-head { position: sticky; top: 0; z-index: 4; margin-inline: -18px; padding: calc(8px + env(safe-area-inset-top)) 18px 8px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.editor-head h2 { min-width: 0; overflow-wrap: break-word; }
+.editor-head .round { flex: none; }
+.rating-actions { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+.editor-actions { position: sticky; bottom: 0; z-index: 4; display: flex; align-items: center; gap: 8px; margin-inline: -18px; padding: 8px 18px calc(8px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
+.editor-actions .btn-primary { flex: 1; min-width: 0; justify-content: center; padding-inline: 10px; line-height: 1.2; }
+@media (min-width: 720px) { .editor-actions .btn-primary { flex: 0 1 auto; padding-inline: 22px; } }
+.editor-leave { bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 4; margin-bottom: 12px; }
+.action-menu { position: relative; flex: none; }
+.action-menu-trigger { width: 52px; justify-content: center; font-size: 20px; line-height: 1; }
+.action-menu-list { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 5; display: grid; width: max-content; max-width: calc(100vw - 32px); padding: 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: 0 8px 24px #0008; }
+.action-menu-list button { min-height: 44px; padding: 8px 14px; border: 0; border-radius: 8px; background: var(--surface); text-align: left; }
+.action-menu-list button:hover { background: var(--surface-2); }
+.action-menu-list button:disabled { opacity: .5; cursor: default; }
+@media (min-width: 720px) { .action-menu-list { right: auto; left: 0; } }
+.photo-tools { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+/* Conseils d'achat : les deux parcours côte à côte ; analyse synthétique. */
+.advice-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: 520px; margin: 0 0 12px; }
+.advice-paths .btn { justify-content: center; padding-inline: 8px; white-space: normal; line-height: 1.2; text-align: center; }
+.advice-summary { display: grid; gap: 10px; margin: 10px 0; }
+.advice-summary div { padding-left: 12px; border-left: 3px solid var(--line); }
+.advice-summary dt { color: var(--muted); font-size: 14px; }
+.advice-summary dd { margin: 0; }
+.advice-summary .advice-reco { border-left-color: var(--gold); }
+.advice-more > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--gold); }
+/* Carte invités : QR du bar en grand, sur fond blanc pour rester lisible par un téléphone. */
+.bar-qr { display: grid; justify-items: center; gap: 12px; margin: 12px 0 18px; padding: 16px; border: 1px solid var(--gold); border-radius: var(--radius); background: var(--surface); text-align: center; }
+.bar-qr h2 { font-size: 22px; color: var(--champagne); }
+.bar-qr img { display: block; width: min(100%, 420px); height: auto; aspect-ratio: 1; padding: 10px; border-radius: var(--radius); background: #fff; }
+.bar-qr .link-actions { justify-content: center; }

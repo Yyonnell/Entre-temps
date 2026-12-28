@@ -9,7 +9,6 @@ import { api, explain, type Meta, type SynonymKind } from './api';
 
 /** Navigation progressive : une ligne par écran, le détail s’ouvre sur sa propre page. */
 const LINKS: [string, string, string][] = [
-  ['/gestion/acces', 'Accès et QR', 'Liens privés de la carte, QR à imprimer, révocation.'],
   ['/gestion/invites', 'Comptes invités', 'Mon carnet : adresses confirmées par lien e-mail, mot de passe choisi ou non, effacement à la demande.'],
   ['/gestion/securite', 'Sécurité', 'Clés d’accès (passkeys), codes de secours.'],
   ['/gestion/ia', 'IA et budget', 'Saisie assistée, moteur utilisé, plafonds de coût. Coupée par défaut.'],

@@ -17,17 +17,27 @@ test('profil expliqué puis analyse critique sans prix inventé', async ({ page 
   await expect(page).toHaveURL(/\/gestion\/sommelier\/conseils$/);
   await expect(page.getByRole('button', { name: 'Analyser une offre' })).toHaveAttribute('aria-pressed', 'true');
 
-  await page.getByLabel('Nom (expression exacte si possible)').fill('Bouteille envisagée');
+  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('Bouteille envisagée');
   await page.getByRole('button', { name: 'Analyser', exact: true }).click();
   const result = page.getByRole('status');
   await expect(result).toContainText('Informations insuffisantes');
   await expect(result).toContainText('Aucun prix : pas de verdict financier.');
+  // Mandat du 28.12 : résultat en cinq points, ce qui n'est pas connu est dit.
+  await expect(result.getByTestId('analyse-synthese').locator('dt')).toHaveText([
+    'Adéquation à vos goûts',
+    'Intérêt de la bouteille',
+    'Complémentarité avec la collection',
+    'Rapport qualité-prix',
+    'Recommandation',
+  ]);
+  await expect(result.getByTestId('analyse-synthese')).toContainText('Inconnu');
 
+  await page.getByTestId('offre-avancee').locator('> summary').click();
   await page.getByLabel('Catégorie').selectOption({ label: 'Whisky' });
   await page.getByRole('combobox', { name: 'Fruité' }).selectOption('4');
   await page.getByRole('combobox', { name: 'Boisé' }).selectOption('4');
   await page.getByRole('combobox', { name: 'Fumé' }).selectOption('0');
-  await page.getByLabel('Prix vu (CHF, facultatif, non vérifié)').fill('89');
+  await page.getByLabel('Prix proposé (CHF, facultatif)').fill('89');
   await page.getByRole('button', { name: 'Analyser', exact: true }).click();
   await expect(result).not.toContainText('Informations insuffisantes');
   await expect(result).toContainText('pas de conclusion sur le rapport qualité-prix');
@@ -35,14 +45,14 @@ test('profil expliqué puis analyse critique sans prix inventé', async ({ page 
 
   // Liste d'envies (lot 4b) : l'analyse est conservée, datée, réanalysable, puis retirée.
   const name = `Envie ${test.info().project.name}`;
-  await page.getByLabel('Nom (expression exacte si possible)').fill(name);
+  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill(name);
   await page.getByRole('button', { name: 'Analyser', exact: true }).click();
   await expect(result).toContainText(name);
   // Modifier un critère après l'analyse l'invalide : on ne peut pas garder A sous le nom de B.
-  await page.getByLabel('Nom (expression exacte si possible)').fill(`${name} B`);
+  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill(`${name} B`);
   await expect(page.locator('.advice-result')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Garder dans ma liste d’envies' })).toHaveCount(0);
-  await page.getByLabel('Nom (expression exacte si possible)').fill(name);
+  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill(name);
   await page.getByRole('button', { name: 'Analyser', exact: true }).click();
   await expect(result).toContainText(name);
   await page.getByLabel('Note pour la liste d’envies (facultatif)').fill('Vue chez le caviste');
@@ -71,10 +81,32 @@ test('profil expliqué puis analyse critique sans prix inventé', async ({ page 
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
+test('offre par adresse : jamais consultée, limite annoncée, nom saisi à la main, lien gardé (mandat du 28.12)', async ({ page }) => {
+  const outside: string[] = [];
+  page.on('request', (r) => {
+    if (/^https?:/.test(r.url()) && !['localhost', '127.0.0.1'].includes(new URL(r.url()).hostname)) outside.push(r.url());
+  });
+  await page.goto('/gestion/sommelier/conseils');
+  // Les deux parcours sont côte à côte, téléphone compris.
+  await expect(page.getByRole('button', { name: 'Demander une suggestion' })).toBeVisible();
+  const tops = await page.getByRole('group', { name: 'Parcours' }).getByRole('button').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  expect(tops).toHaveLength(2);
+  expect(tops[0]).toBe(tops[1]);
+  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('https://caviste.exemple.invalid/bouteille-fictive');
+  await expect(page.getByTestId('offre-adresse')).toContainText('cette adresse n’a pas été consultée');
+  await expect(page.getByRole('button', { name: 'Analyser', exact: true })).toBeDisabled();
+  await page.getByLabel('Nom de la bouteille, tel qu’affiché sur la page').fill('Bouteille fictive du caviste');
+  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await expect(page.locator('.advice-result').getByRole('heading', { level: 3 })).toHaveText('Bouteille fictive du caviste');
+  await expect(page.getByLabel(/Lien de référence/)).toHaveValue('https://caviste.exemple.invalid/bouteille-fictive');
+  expect(outside).toEqual([]);
+});
+
 test('une envie avec son lien devient une fiche de collection non publiée (lot 4c)', async ({ page }) => {
   const name = `Envie fiche ${test.info().project.name} ${Date.now()}`;
   await page.goto('/gestion/sommelier/conseils');
-  await page.getByLabel('Nom (expression exacte si possible)').fill(name);
+  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill(name);
+  await page.getByTestId('offre-avancee').locator('> summary').click();
   await page.getByRole('combobox', { name: 'Fruité' }).selectOption('3');
   await page.getByRole('button', { name: 'Analyser', exact: true }).click();
   await expect(page.locator('.advice-result')).toContainText(name);
@@ -197,10 +229,11 @@ test('lecture du sommelier liée au profil affiché, même si la réponse arrive
 test('prix suisses relevés, datés et sourcés, recherche simulée sans prix inventé (lot 9E)', async ({ page }) => {
   const name = `Envie prix ${test.info().project.name} ${Date.now()}`;
   await page.goto('/gestion/sommelier/conseils');
-  await page.getByLabel('Nom (expression exacte si possible)').fill(name);
+  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill(name);
+  await page.getByTestId('offre-avancee').locator('> summary').click();
   await page.getByLabel('Catégorie').selectOption({ label: 'Whisky' });
   await page.getByRole('combobox', { name: 'Fruité' }).selectOption('3');
-  await page.getByLabel('Prix vu (CHF, facultatif, non vérifié)').fill('80');
+  await page.getByLabel('Prix proposé (CHF, facultatif)').fill('80');
   await page.getByLabel('Format de ce prix (cl, facultatif)').fill('70');
   await page.getByRole('button', { name: 'Analyser', exact: true }).click();
   await expect(page.locator('.advice-result')).toContainText('Diversification');

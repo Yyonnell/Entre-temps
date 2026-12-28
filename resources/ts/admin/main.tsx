@@ -22,7 +22,7 @@ import { MyTastingsPage } from './mes-degustations/MyTastingsPage';
 import { captureInstallPrompt } from './install';
 import { forgetLegacyRecent } from './recent';
 import { navigate, usePath } from './router';
-import { isHome, SECTIONS, sectionOf } from './sections';
+import { backLink, isHome, SECTIONS, sectionOf } from './sections';
 
 const UUID = /^\/gestion\/imports\/([0-9a-f-]{36})$/i;
 const importLot = (path: string) => UUID.exec(path)?.[1] ?? null;
@@ -91,6 +91,8 @@ function App({ logoutUrl }: { logoutUrl: string }) {
     <CollectionPage />
   );
 
+  const back = backLink(path);
+
   return (
     <>
       <header className="admin-top">
@@ -122,10 +124,10 @@ function App({ logoutUrl }: { logoutUrl: string }) {
         })}
       </nav>
       <main className="admin-wrap">
-        {!isHome(path) && !at('/gestion/collection') && !at('/gestion/imports') && (
+        {!isHome(path) && !home && !at('/gestion/collection') && !at('/gestion/imports') && (
           <p>
-            <a href={section.home} onClick={go(section.home)}>
-              ← {section.label}
+            <a href={back.to} onClick={go(back.to)}>
+              ← {back.label}
             </a>
           </p>
         )}

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN_STATE } from './support';
+import { ADMIN_STATE, editorAction } from './support';
 
 /** Mandat ergonomie du 27.12 : actions sous l'identification, favori près du nom, saisie protégée, vue retrouvée. */
 test.use({ storageState: ADMIN_STATE });
@@ -10,7 +10,7 @@ test('fiche de gestion : Évaluer, Modifier et statut sous l’identification ; 
   await page.getByRole('button', { name: /Glen d’Or 18 ans/ }).first().click();
   const fiche = page.getByRole('dialog');
   const actions = fiche.getByTestId('fiche-actions');
-  await expect(actions.getByRole('button')).toHaveText(['★ Évaluer', 'Modifier', 'Marquer terminée']);
+  await expect(actions.getByRole('button')).toHaveText(['★ Évaluer', 'Modifier', 'Terminé']);
 
   // Le favori se règle d'un geste à côté du nom ; la synthèse le reprend, sans case à cocher en double.
   const heart = fiche.locator('.fiche-title-row').getByRole('button');
@@ -22,6 +22,23 @@ test('fiche de gestion : Évaluer, Modifier et statut sous l’identification ; 
   await expect(heart).toHaveAttribute('aria-pressed', before ?? 'false');
   await expect(fiche.getByRole('checkbox', { name: 'Favori' })).toHaveCount(0);
   await expect(fiche.getByRole('combobox', { name: 'Racheter ?' })).toHaveCount(0);
+
+  // Mandat du 28.12 : les trois actions tiennent sur une seule ligne, zones tactiles suffisantes, libellés entiers.
+  const boxes = await actions.getByRole('button').evaluateAll((els) =>
+    els.map((el) => ({ top: el.getBoundingClientRect().top, h: el.getBoundingClientRect().height, cut: el.scrollWidth > el.clientWidth + 1 })),
+  );
+  expect(new Set(boxes.map((b) => Math.round(b.top))).size).toBe(1);
+  for (const b of boxes) expect(b).toMatchObject({ cut: false });
+  for (const b of boxes) expect(b.h).toBeGreaterThanOrEqual(44);
+
+  // Ordre des sections, sans bloc photo, classement ni prix du marché dans la fiche consultée.
+  const panel = fiche.getByTestId('private-panel');
+  await expect(panel.getByTestId('fiche-quality')).toBeVisible();
+  const titles = (await panel.locator('.fiche-section h3').allTextContents()).map((t) => t.trim());
+  expect(titles).toEqual(['En bref', 'Mes évaluations', 'Achats', 'Notes générales (facultatives)', 'Contrôle qualité', 'Suppression définitive']);
+  await expect(panel.locator('input[type="file"]')).toHaveCount(0);
+  await expect(panel.getByTestId('classement')).toHaveCount(0);
+  await expect(panel.getByText(/Prix du marché/)).toHaveCount(0);
 
   // Notes générales repliées ; contrôle qualité après les achats.
   await expect(fiche.getByTestId('notes-generales')).not.toHaveAttribute('open', '');
@@ -42,12 +59,12 @@ test('modification non enregistrée : confirmation avant de quitter, vue de la C
   await expect(editor).toBeVisible();
 
   // Sans changement : fermeture directe.
-  await editor.getByRole('button', { name: 'Annuler' }).click();
+  await editorAction(editor, 'Annuler');
   await expect(editor).toHaveCount(0);
 
   await page.getByTestId('fiche-actions').getByRole('button', { name: 'Modifier' }).click();
   await editor.getByLabel('Nom *').fill('Glen d’Or 18 ans (essai non enregistré)');
-  await editor.getByRole('button', { name: 'Annuler' }).click();
+  await editorAction(editor, 'Annuler');
   const leave = editor.getByTestId('quitter-sans-enregistrer');
   await expect(leave).toBeVisible();
   await leave.getByRole('button', { name: 'Continuer la saisie' }).click();

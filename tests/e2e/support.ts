@@ -97,9 +97,29 @@ export async function openAddBottle(page: Page): Promise<void> {
   await expect(page.getByRole('dialog', { name: 'Ajouter une bouteille' })).toBeVisible();
 }
 
+/** Mandat du 28.12 : actions secondaires de la saisie, dans le menu « … » de la barre compacte. */
+export async function editorAction(editor: Locator, label: string): Promise<void> {
+  await editor.getByRole('button', { name: 'Autres actions' }).click();
+  await editor.getByRole('group', { name: 'Autres actions' }).getByRole('button', { name: label, exact: true }).click();
+}
+
 /** Mandat ergonomie du 27.12 : une saisie non enregistrée demande confirmation avant de quitter. */
 export async function leaveEditor(editor: Locator, button: 'Annuler' | 'Fermer'): Promise<void> {
-  await editor.getByRole('button', { name: button }).click();
+  if (button === 'Annuler') await editorAction(editor, 'Annuler');
+  else await editor.getByRole('button', { name: button }).click();
   await editor.getByTestId('quitter-sans-enregistrer').getByRole('button', { name: 'Quitter sans enregistrer' }).click();
   await expect(editor).toHaveCount(0);
+}
+
+/** Mandat du 28.12 : la photo se gère dans « Modifier ». Ajoute une photo fictive, enregistre, puis rouvre la saisie. */
+export async function addPhotoThenEdit(page: Page, id: string): Promise<void> {
+  const editor = page.locator('.editor-backdrop');
+  const open = () => page.getByTestId('fiche-actions').getByRole('button', { name: 'Modifier' }).click();
+  await page.goto(`/gestion/collection?fiche=${id}`);
+  await open();
+  await editor.locator('input[type="file"]').setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
+  await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await open();
+  await expect(editor.getByTestId('photo-outils')).toBeVisible();
 }

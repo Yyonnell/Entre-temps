@@ -20,7 +20,7 @@ test('barre fixe du smartphone : cinq onglets, états actifs, rien de masqué, e
 
   for (const [tab, heading] of [
     ['Collection', 'Collection'],
-    ['Dégustations', 'Dégustations'],
+    ['Dégustations', 'Dégustations invitées'],
     ['Sommelier', 'Mon sommelier'],
     ['Plus', 'Paramètres'],
   ] as const) {

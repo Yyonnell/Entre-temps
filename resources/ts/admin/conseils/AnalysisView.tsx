@@ -10,6 +10,59 @@ export interface Analysis {
   missing: string[];
 }
 
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * Résultat synthétique (mandat du 28.12) : cinq points, sans rien inventer. Ce que l'analyse locale ne sait
+ * pas (qualité documentée, prix suisses comparables) est dit « inconnu ».
+ */
+export function AnalysisSummary({ analysis: a }: { analysis: Analysis }) {
+  const d = a.dimensions;
+  const why = [...a.reasons.slice(0, 2), ...a.counter.slice(0, 2)];
+  return (
+    <dl className="advice-summary" data-testid="analyse-synthese">
+      <div>
+        <dt>Adéquation à vos goûts</dt>
+        <dd>
+          <strong>{cap(d.affinite.level)}</strong> <span className="muted small">(confiance du profil : {d.affinite.confidence})</span>
+        </dd>
+      </div>
+      <div>
+        <dt>Intérêt de la bouteille</dt>
+        <dd>{d.qualite}</dd>
+      </div>
+      <div>
+        <dt>Complémentarité avec la collection</dt>
+        <dd>
+          {cap(d.complementarite)}
+          {d.diversification && <span className="muted small"> · {d.diversification}</span>}
+        </dd>
+      </div>
+      <div>
+        <dt>Rapport qualité-prix</dt>
+        <dd>
+          <strong>Inconnu</strong> <span className="muted small">{d.prix}</span>
+        </dd>
+      </div>
+      <div className="advice-reco">
+        <dt>Recommandation</dt>
+        <dd>
+          <strong>{a.verdict}</strong>
+          {why.length > 0 ? (
+            <ul>
+              {why.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          ) : (
+            a.missing.length > 0 && <span className="muted small"> Pour trancher, il manque : {a.missing.join(', ')}.</span>
+          )}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
 /** Détail d'une analyse (immédiate ou conservée dans la liste d'envies) : pour, contre, dimensions, proches, manques. */
 export function AnalysisDetails({ analysis }: { analysis: Analysis }) {
   return (

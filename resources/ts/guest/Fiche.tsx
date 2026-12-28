@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from 're
 import { AROMA_ICONS } from './aromas';
 import { position, swipeDirection } from './navigation';
 import { photoLoaded } from './photo';
+import { longestWord } from './names';
 import type { Certainty, PublicBottle, RefItem } from './types';
 
 const LEVELS = ['Absent', 'Très léger', 'Léger', 'Moyen', 'Marqué', 'Intense'];
@@ -190,7 +191,9 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
             <div className="fiche-identity">
               {meta && <p className="kicker">{meta}</p>}
               <div className="fiche-title-row">
-                <h2 id="fiche-titre">{b.name}</h2>
+                <h2 id="fiche-titre" className="fit-name" style={longestWord(b.name)}>
+                  {b.name}
+                </h2>
                 {titleAction}
               </div>
               {facts.length > 0 && (
@@ -210,7 +213,6 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
                   {b.description} <Estimated certainty={b.certainty.description} />
                 </p>
               )}
-              {identityActions}
               {compare && (
                 <button type="button" className="btn btn-pill fiche-compare" onClick={compare.onClick}>
                   {compare.label}
@@ -218,6 +220,7 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
               )}
             </div>
           </div>
+          {identityActions}
 
           {/* 2. Signature aromatique */}
           {b.signature.length > 0 && (

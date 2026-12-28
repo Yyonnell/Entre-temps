@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { axisRows, hostLines, MAX_COMPARE, sameTags, sameValues, suggestions, summary } from './compare';
+import { longestWord } from './names';
 import { normalize } from './search';
 import type { PublicBottle, RefItem } from './types';
 
@@ -149,7 +150,9 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
                   <div className="compare-card" key={b.id}>
                     <button type="button" className="compare-open" onClick={() => onOpenFiche(b.id)} aria-label={`Voir la fiche de ${b.name}`}>
                       <Thumb bottle={b} />
-                      <strong>{b.name}</strong>
+                      <strong className="fit-name" style={longestWord(b.name)}>
+                        {b.name}
+                      </strong>
                       <span className="compare-meta">{[b.category, b.country].filter(Boolean).join(' · ')}</span>
                     </button>
                     <span className="compare-actions">

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN_STATE } from './support';
+import { ADMIN_STATE, addPhotoThenEdit } from './support';
 
 /**
  * Décision 0029 : détourage automatique local. Le modèle libre (u2netp) tourne dans le navigateur ;
@@ -28,9 +28,8 @@ test('détourer automatiquement une photo fictive, puis valider le visuel', asyn
     });
     return ((await r.json()) as { bottle: { id: string } }).bottle.id;
   });
-  await page.goto(`/gestion/collection?fiche=${id}`);
-  const panel = page.getByTestId('private-panel');
-  await panel.getByText('Ajouter une photo').locator('input[type=file]').setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
+  await addPhotoThenEdit(page, id);
+  const panel = page.locator('.editor-backdrop');
   await expect(panel.getByRole('button', { name: 'Détourer automatiquement' })).toBeVisible();
 
   await panel.getByRole('button', { name: 'Détourer automatiquement' }).click();
