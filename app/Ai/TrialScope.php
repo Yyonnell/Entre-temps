@@ -3,19 +3,15 @@
 namespace App\Ai;
 
 use App\Hosts\CurrentHost;
-use App\Models\Bottle;
-use App\Models\OwnerRating;
 use App\Models\User;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * Périmètre de recette du moteur réel (décision 0065) : fermé par défaut, ouvert pour quelques heures par un hôte qui
- * atteste n'utiliser que des données fictives. Pendant ce temps, seuls partent les éléments marqués « démonstration »
- * ou créés depuis l'ouverture, et seulement à la demande d'un hôte connecté. Partout ailleurs, réponse locale.
+ * Recette du moteur réel (décision 0065) : fermée par défaut, ouverte pour quelques heures par un hôte qui accepte que
+ * SES données utiles partent chez le fournisseur. Elle ne vaut que pour ses propres demandes : ni un invité, ni l'autre
+ * hôte ne peut déclencher un appel. Les données des invités ne partent jamais.
  */
 final class TrialScope
 {
@@ -24,9 +20,9 @@ final class TrialScope
     /** En cache et non dans les réglages : expire seul, n'entre dans aucune sauvegarde, un cache vidé le referme. */
     private const KEY = 'ia-recette';
 
-    public static function open(): void
+    public static function open(User $user): void
     {
-        Cache::put(self::KEY, now()->getTimestamp(), now()->addHours(self::HOURS));
+        Cache::put(self::KEY, ['user' => $user->id, 'until' => now()->addHours(self::HOURS)->getTimestamp()], now()->addHours(self::HOURS));
     }
 
     public static function close(): void
@@ -34,41 +30,20 @@ final class TrialScope
         Cache::forget(self::KEY);
     }
 
-    public static function since(): ?Carbon
-    {
-        $at = Cache::get(self::KEY);
-        $since = is_numeric($at) ? Carbon::createFromTimestamp((int) $at, config('app.timezone')) : null;
-
-        return $since !== null && $since->copy()->addHours(self::HOURS)->isFuture() ? $since : null;
-    }
-
     public static function until(): ?Carbon
     {
-        return self::since()?->addHours(self::HOURS);
+        $until = Cache::get(self::KEY)['until'] ?? null;
+        $at = is_int($until) ? Carbon::createFromTimestamp($until, config('app.timezone')) : null;
+
+        return $at?->isFuture() ? $at : null;
     }
 
-    /** La personne qui demande est un hôte actif, avec double authentification, même depuis la carte des invités. */
-    public static function byHost(): bool
+    /** La demande vient de l'hôte qui a ouvert la recette, connecté avec double authentification, même depuis la carte. */
+    public static function allows(): bool
     {
         $user = Auth::guard('web')->user();
 
-        return $user instanceof User && $user->hasConfirmedTwoFactor() && CurrentHost::allows($user);
-    }
-
-    /** Élément fictif : marqué « démonstration », ou créé depuis l'ouverture de la recette. */
-    public static function accepts(Model $item): bool
-    {
-        $since = self::since();
-
-        return $since !== null && ($item->getAttribute('is_demo') || $item->getAttribute('created_at')?->gte($since));
-    }
-
-    /** Toute la collection et toutes les évaluations sont fictives : leurs résumés peuvent alors partir. */
-    public static function collectionIsFictive(): bool
-    {
-        $since = self::since();
-        $real = fn (Builder $q) => $q->where('is_demo', false)->where(fn ($w) => $w->whereNull('created_at')->orWhere('created_at', '<', $since));
-
-        return $since !== null && ! $real(Bottle::query())->exists() && ! $real(OwnerRating::query())->exists();
+        return self::until() !== null && $user instanceof User && $user->id === (Cache::get(self::KEY)['user'] ?? null)
+            && $user->hasConfirmedTwoFactor() && CurrentHost::allows($user);
     }
 }

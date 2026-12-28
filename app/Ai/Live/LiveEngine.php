@@ -10,7 +10,6 @@ use App\Ai\DispatchRefused;
 use App\Ai\Gemini\GeminiClient;
 use App\Ai\Gemini\GeminiLabelRequest;
 use App\Ai\GeminiApiProvider;
-use App\Ai\TrialScope;
 use App\Models\AiJob;
 use App\Support\WriteLock;
 use Illuminate\Contracts\Container\Container;
@@ -25,7 +24,7 @@ use Illuminate\Support\Str;
  */
 final class LiveEngine
 {
-    /** Corps envoyé au plus (octets). Un jeton couvre au moins un octet : la borne d'entrée est donc sûre. */
+    /** Corps envoyé au plus (octets) : évite un envoi anormal ; la borne de coût n'en dépend pas. */
     public const MAX_BODY_BYTES = 60_000;
 
     public const MAX_OUTPUT_TOKENS = 1500;
@@ -34,12 +33,12 @@ final class LiveEngine
 
     public function __construct(private Container $app, private GeminiApiProvider $gemini) {}
 
-    /** Moteur réel choisi et activé, recette ouverte, demande venant d'un hôte connecté. */
+    /** Moteur réel choisi et activé, demande venant de l'hôte qui a ouvert la recette. */
     public function active(): bool
     {
         $s = AiSettings::all();
 
-        return $s['enabled'] && $s['provider'] === GeminiApiProvider::NAME && $this->gemini->unavailableReason() === null && TrialScope::byHost();
+        return $s['enabled'] && $s['provider'] === GeminiApiProvider::NAME && $this->gemini->unavailableReason() === null;
     }
 
     /**
@@ -66,7 +65,7 @@ final class LiveEngine
         if ($bytes > self::MAX_BODY_BYTES) {
             return new LiveReply(null, 'Demande trop volumineuse pour le moteur.');
         }
-        $bound = GeminiApiProvider::bound($bytes);
+        $bound = GeminiApiProvider::bound();
         // Jamais enregistré comme demande : seul le registre des coûts en garde la trace, sans contenu.
         $job = new AiJob(['uuid' => (string) Str::uuid7(), 'kind' => $kind, 'provider' => GeminiApiProvider::NAME]);
         if ($why = $this->reserve($job, $bound)) {

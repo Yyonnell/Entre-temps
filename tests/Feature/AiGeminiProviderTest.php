@@ -96,7 +96,7 @@ class AiGeminiProviderTest extends TestCase
     private function unlock(): void
     {
         Config::set('entretemps.ai.gemini_environments', ['testing']);
-        TrialScope::open();
+        TrialScope::open($this->admin);
         Config::set('entretemps.ai.gemini_api_key', 'cle-fictive-de-test');
     }
 
@@ -126,7 +126,7 @@ class AiGeminiProviderTest extends TestCase
         $this->assertStringContainsString('TEST seulement', (string) $this->app->make(GeminiApiProvider::class)->unavailableReason());
         $this->app->detectEnvironment(fn () => 'test');
         $this->assertStringContainsString('Aucune recette ouverte', (string) $this->app->make(GeminiApiProvider::class)->unavailableReason());
-        TrialScope::open();
+        TrialScope::open($this->admin);
         $this->assertNull($this->app->make(GeminiApiProvider::class)->unavailableReason());
         $this->app->detectEnvironment(fn () => 'testing');
         $this->assertSame([], $this->calls);
@@ -185,7 +185,7 @@ class AiGeminiProviderTest extends TestCase
     public function test_refusal_truncation_and_unexpected_stops_close_the_job_without_proposals(): void
     {
         $this->unlock();
-        AiSettings::put(['enabled' => true, 'provider' => 'api_gemini', 'monthly_cap_chf' => 5, 'job_cap_chf' => 0.5, 'daily_jobs' => 10]);
+        AiSettings::put(['enabled' => true, 'provider' => 'api_gemini', 'monthly_cap_chf' => 5, 'job_cap_chf' => 0.6, 'daily_jobs' => 10]);
         foreach ([['refusal', 'refusée'], ['max_tokens', 'tronquée'], ['other', 'inattendue'], ['end_turn', 'illisible']] as [$stop, $expected]) {
             $job = $this->photoJob();
             $this->reply = fn () => $this->answer(['readable' => false, 'note' => '', 'fields' => []], $stop);
@@ -200,13 +200,13 @@ class AiGeminiProviderTest extends TestCase
     public function test_estimate_is_an_upper_bound_with_margin_and_unknown_models_cost_the_most(): void
     {
         $provider = $this->app->make(GeminiApiProvider::class);
-        // (25 480 × 0,25 + 65 536 × 1,50) / 1e6 USD × change 1 × marge 1,25 = 0,1308 → 0,131 CHF.
-        $this->assertSame(0.131, $provider->estimate(new AiJob));
-        $this->assertGreaterThanOrEqual(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, 6000, GeminiApiProvider::MODEL_OUTPUT_LIMIT), $provider->estimate(new AiJob));
+        // Limites absolues du modèle : (1 048 576 × 0,25 + 65 536 × 1,50) / 1e6 USD × change 1 × marge 1,25 → 0,451 CHF.
+        $this->assertSame(0.451, $provider->estimate(new AiJob));
+        $this->assertGreaterThanOrEqual(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, GeminiApiProvider::MODEL_INPUT_LIMIT, GeminiApiProvider::MODEL_OUTPUT_LIMIT), $provider->estimate(new AiJob));
         $this->assertGreaterThan(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, 1000, 1000), GeminiApiProvider::cost('modele-inconnu', 1000, 1000));
         // Une marge configurée sous 1,2 n'est jamais appliquée.
         Config::set('entretemps.ai.cost_margin', 0.5);
-        $this->assertSame(0.126, $provider->estimate(new AiJob));
+        $this->assertSame(0.433, $provider->estimate(new AiJob));
     }
 
     public function test_http_client_refuses_without_a_key_or_with_an_invalid_model(): void

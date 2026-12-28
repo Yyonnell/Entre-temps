@@ -14,11 +14,8 @@ final readonly class GroupTaste
     /** Proximité à partir de laquelle une référence est dite proche des goûts du groupe. */
     public const CLOSE = 0.8;
 
-    /**
-     * @param  array<string, float>  $levels  niveau moyen (1 à 5) par axe
-     * @param  array<string, int>  $contributors  profils renseignés par axe
-     */
-    private function __construct(private array $levels, private array $contributors, public int $used, private int $invited) {}
+    /** @param  array<string, float>  $levels  niveau moyen (1 à 5) par axe */
+    private function __construct(private array $levels, public int $used, private int $invited) {}
 
     public static function of(TastingEvent $event): self
     {
@@ -39,18 +36,7 @@ final readonly class GroupTaste
             }
         }
 
-        return new self(array_map(fn (array $v) => array_sum($v) / count($v), $axes), array_map('count', $axes), $used, $guests->count());
-    }
-
-    /**
-     * Moyennes du groupe pour un moteur extérieur : seulement les axes renseignés par deux profils au moins, car la
-     * moyenne d'un seul serait sa valeur.
-     *
-     * @return array<string, float>
-     */
-    public function levels(): array
-    {
-        return array_map(fn (float|int $v) => round($v, 1), array_filter($this->levels, fn (string $axis) => ($this->contributors[$axis] ?? 0) >= 2, ARRAY_FILTER_USE_KEY));
+        return new self(array_map(fn (array $v) => array_sum($v) / count($v), $axes), $used, $guests->count());
     }
 
     /**

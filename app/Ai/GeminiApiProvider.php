@@ -37,16 +37,12 @@ final class GeminiApiProvider implements AiProvider
         'gemini-3.8-flash' => [1.50, 7.50],
     ];
 
-    /** Texte envoyé au plus par demande en file (octets), consignes et schéma compris ; vérifié avant l'appel. */
+    /** Texte envoyé au plus par demande en file (octets), image exclue ; vérifié avant l'appel. */
     public const TEXT_BYTES_BOUND = 20_000;
 
-    /** Une image coûte au plus 2 240 jetons au plus haut niveau documenté, 1 120 au niveau utilisé : le double du plus haut. */
-    public const IMAGE_TOKENS_BOUND = 4480;
+    /** Limites absolues du modèle, en jetons : aucun appel accepté ne peut les dépasser, image et réflexion comprises. */
+    public const MODEL_INPUT_LIMIT = 1_048_576;
 
-    /** Jetons de structure ajoutés par le fournisseur (rôles, séparateurs). */
-    public const OVERHEAD_TOKENS = 1000;
-
-    /** Limite absolue de sortie du modèle, réflexion comprise : aucun appel ne peut en produire davantage. */
     public const MODEL_OUTPUT_LIMIT = 65_536;
 
     /** Une seule tentative facturable par demande (pas de repli automatique). */
@@ -64,12 +60,10 @@ final class GeminiApiProvider implements AiProvider
         return true;
     }
 
-    /** Borne haute en CHF d'une demande en file : texte au plus long, une image pour l'étiquette, sortie maximale du modèle. */
+    /** Borne haute en CHF : la même pour toute demande, voir bound(). */
     public function estimate(AiJob $job): float
     {
-        $image = in_array($job->kind, QualityActions::KINDS, true) ? 0 : self::IMAGE_TOKENS_BOUND;
-
-        return self::ATTEMPTS_BOUND * self::bound(self::TEXT_BYTES_BOUND, $image);
+        return self::ATTEMPTS_BOUND * self::bound();
     }
 
     public function unavailableReason(): ?string
@@ -83,8 +77,8 @@ final class GeminiApiProvider implements AiProvider
         if ((string) config('entretemps.ai.gemini_api_key') === '') {
             return 'Clé de l’API Gemini absente de l’hébergement (AI_GEMINI_API_KEY).';
         }
-        if (TrialScope::since() === null) {
-            return 'Aucune recette ouverte : le moteur réel ne reçoit rien.';
+        if (! TrialScope::allows()) {
+            return 'Aucune recette ouverte par vous : le moteur réel ne reçoit rien.';
         }
 
         return null;
@@ -98,13 +92,8 @@ final class GeminiApiProvider implements AiProvider
         $client = $this->app->make(GeminiClient::class);
         foreach ($jobs as $job) {
             // Une réponse a pu dépasser sa borne (IA coupée) ou la recette se refermer pendant l'envoi groupé.
-            $why = match (true) {
-                ! AiSettings::all()['enabled'] || TrialScope::since() === null => 'Envoi arrêté avant cette demande.',
-                ! TrialScope::accepts($job->bottle) => 'Fiche hors recette : ni démonstration, ni créée depuis son ouverture.',
-                default => null,
-            };
-            if ($why !== null) {
-                $this->abandon($job, $why);
+            if (! AiSettings::all()['enabled'] || ! TrialScope::allows()) {
+                $this->abandon($job, 'Envoi arrêté avant cette demande.');
 
                 continue;
             }
@@ -212,16 +201,14 @@ final class GeminiApiProvider implements AiProvider
     }
 
     /**
-     * Borne d'un appel, au tarif du modèle demandé. Entrée : un jeton couvre au moins un octet de texte, plus l'image et
-     * la structure. Sortie : la limite absolue du modèle, et non `maxOutputTokens`, dont des dépassements par la
-     * réflexion ont été signalés. Aucun multiplicateur empirique.
+     * Coût maximal d'un appel : les limites absolues d'entrée et de sortie du modèle, à son tarif, avec change et marge.
+     * Aucune estimation de jetons (texte, image, structure, réflexion) n'entre dans ce calcul (décision 0065).
      */
-    public static function bound(int $textBytes, int $imageTokens = 0): float
+    public static function bound(): float
     {
         [$in, $out] = self::PRICES_USD[GeminiLabelRequest::MODEL];
-        $usd = (($textBytes + $imageTokens + self::OVERHEAD_TOKENS) * $in + self::MODEL_OUTPUT_LIMIT * $out) / 1_000_000;
 
-        return ceil(round(self::chf($usd) * 1000, 6)) / 1000;
+        return ceil(round(self::chf((self::MODEL_INPUT_LIMIT * $in + self::MODEL_OUTPUT_LIMIT * $out) / 1_000_000) * 1000, 6)) / 1000;
     }
 
     /** Un coût mesuré au-dessus de la borne contredit le calcul du plafond : registre relevé et IA coupée aussitôt. */

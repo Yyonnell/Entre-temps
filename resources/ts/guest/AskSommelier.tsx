@@ -10,7 +10,7 @@ interface Answer {
 
 /**
  * Lot 9D (décision 0051) : envie en langage naturel, suggestions limitées à la carte de ce soir.
- * Rien n'est conservé dans l'application ; le serveur retire adresses, numéros et liens avant tout traitement.
+ * Rien n'est conservé ; le serveur retire adresses, numéros et liens avant tout traitement.
  */
 export function AskSommelier({ onOpen }: { onOpen: (id: string, ids: string[]) => void }) {
   const [text, setText] = useState('');
@@ -45,7 +45,7 @@ export function AskSommelier({ onOpen }: { onOpen: (id: string, ids: string[]) =
           <span>Décris ce qui te ferait plaisir</span>
           <textarea value={text} maxLength={300} rows={2} placeholder="Par exemple : un rhum doux pour finir la soirée" onChange={(e) => setText(e.target.value)} />
         </label>
-        <p className="muted small">N’indique ni nom, ni adresse, ni numéro. Ta demande peut être lue par une IA (Google Gemini), sans ton identité ; elle n’est pas gardée ici.</p>
+        <p className="muted small">N’indique ni nom, ni adresse, ni numéro : rien n’est conservé.</p>
         <button className="btn" type="submit" disabled={busy || text.trim().length < 3}>
           Demander
         </button>

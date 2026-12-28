@@ -6,8 +6,6 @@ use App\Ai\AiUsage;
 use App\Ai\Live\LiveEngine;
 use App\Ai\Live\LiveReply;
 use App\Ai\Live\LiveText;
-use App\Ai\TrialScope;
-use App\Models\Bottle;
 use App\Models\PurchaseIdea;
 
 /**
@@ -18,8 +16,6 @@ final class LiveAdvice
 {
     public const SOURCE = 'Sommelier IA (Gemini) : suggestions à prendre comme telles';
 
-    private const OUTSIDE = 'données hors de la recette ouverte (ni démonstration, ni créées depuis son ouverture).';
-
     public function __construct(private LiveEngine $engine) {}
 
     /**
@@ -28,9 +24,6 @@ final class LiveAdvice
      */
     public function forGuest(string $text, array $candidates): ?array
     {
-        // Recette (décision 0065) : seules les fiches fictives partent, à la demande d'un hôte connecté.
-        $fictive = Bottle::query()->whereIn('uuid', array_column($candidates, 'id'))->get(['uuid', 'is_demo', 'created_at'])->filter(TrialScope::accepts(...))->pluck('uuid')->all();
-        $candidates = array_values(array_filter($candidates, fn (array $c) => in_array($c['id'], $fictive, true)));
         if ($candidates === []) {
             return null;
         }
@@ -68,8 +61,7 @@ final class LiveAdvice
     public static function offerPayload(PurchaseIdea $idea): array
     {
         $c = $idea->criteria;
-        // Le verdict résume la collection et les évaluations : il ne part que si tout y est fictif.
-        $a = TrialScope::collectionIsFictive() ? ($idea->analysis ?? []) : [];
+        $a = $idea->analysis ?? [];
         $prices = PriceEvidence::summarize($idea->price_observations ?? [], isset($c['price_chf']) ? (float) $c['price_chf'] : null, $c['price_volume_cl'] ?? null);
 
         return array_filter([
@@ -82,7 +74,7 @@ final class LiveAdvice
     /** @return array{source: string, summary: ?string, for: list<string>, against: list<string>, unknown: list<string>, message: ?string} */
     public function onOffer(PurchaseIdea $idea): array
     {
-        $reply = ! TrialScope::accepts($idea) ? new LiveReply(null, self::OUTSIDE) : $this->engine->ask(AiUsage::OFFER,
+        $reply = $this->engine->ask(AiUsage::OFFER,
             "Tu aides un collectionneur à juger une bouteille envisagée, et tu le vouvoies. À partir de l'analyse locale, donne un avis nuancé : résumé en deux phrases, points pour, points contre, et ce qu'il reste à vérifier. Ne conclus jamais à une bonne affaire sans relevés de prix. La décision lui appartient.\n".LiveText::RULES,
             self::offerPayload($idea),
             LiveText::object(['summary' => ['type' => 'string'], 'for' => LiveText::list(4), 'against' => LiveText::list(4), 'unknown' => LiveText::list(4)]));
@@ -110,7 +102,7 @@ final class LiveAdvice
         if (! $context['enough']) {
             return $local;
         }
-        $reply = ! TrialScope::collectionIsFictive() ? new LiveReply(null, self::OUTSIDE) : $this->engine->ask(AiUsage::PROFILE,
+        $reply = $this->engine->ask(AiUsage::PROFILE,
             "Tu rédiges la lecture d'un profil de goûts en spiritueux, en vouvoyant son propriétaire : cinq phrases au plus. Reprends la prudence de chaque conclusion (« nettement », « plutôt », « peut-être »). N'affirme rien qui ne figure pas dans le contexte et ne reprends jamais une conclusion corrigée.\n".LiveText::RULES,
             array_diff_key($context, ['scope' => 1]),
             LiveText::object(['sentences' => LiveText::list(5)]));

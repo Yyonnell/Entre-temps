@@ -47,14 +47,14 @@ final class AiPayload
             'photo' => 'Une photo de la bouteille, pour lire l’étiquette : l’original privé de préférence, sinon le visuel validé. Les photos sont réencodées dès leur téléversement, sans métadonnées (ni position GPS, ni appareil).',
             // Appels directs du moteur réel (décision 0065) : seulement si l'API Gemini est choisie et activée.
             'direct' => [
-                'Seulement pendant une recette ouverte par un hôte, à la demande d’un hôte connecté, et pour des éléments fictifs : démonstration ou créés depuis l’ouverture',
-                'Demander au sommelier : l’envie écrite par l’invité, sans adresse, numéro ni lien, et les fiches visibles de la carte',
+                'Seulement pendant une recette que vous avez ouverte, et à votre demande : un invité ou l’autre hôte ne déclenche aucun envoi',
+                'Demander au sommelier : l’envie que vous écrivez depuis la carte, sans adresse, numéro ni lien, et les fiches visibles de la carte',
                 'Avis sur une envie : référence, prix vu, critères saisis et verdict de l’analyse locale, sans vos notes ni vos bouteilles',
                 'Lecture de votre profil : les tendances et les totaux affichés à l’écran, jamais vos commentaires ni vos bouteilles',
-                'Parcours : thème, références disponibles et, pour chaque axe renseigné par deux profils partagés au moins, la moyenne anonyme du groupe',
+                'Parcours : thème et références disponibles, jamais les goûts des invités',
             ],
             'never' => [
-                'Identité des invités, leurs carnets, avis et adresses e-mail',
+                'Identité des invités, leurs carnets, goûts, avis et adresses e-mail',
                 'Prix d’achat, fournisseurs, dates et commentaires d’acquisition',
                 'Vos notes et commentaires tels que vous les avez écrits, le détail de vos favoris et intentions de rachat',
                 'Valeur de la collection et prix de marché de vos fiches',

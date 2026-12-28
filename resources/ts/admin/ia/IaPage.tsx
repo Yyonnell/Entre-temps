@@ -66,7 +66,7 @@ interface State {
     daily_jobs: number;
     usages: { key: string; label: string; cap_chf: number | null; spent_chf: number }[];
   };
-  trial: { until: string | null; hours: number };
+  trial: { until: string | null; mine: boolean; hours: number };
   payload: { sent: string[]; photo: string; direct: string[]; never: string[] };
   tokens: { id: number; name: string; last_used_at: string | null; created_at: string }[];
   jobs: Job[];
@@ -101,7 +101,7 @@ export function IaPage() {
   const [category, setCategory] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [open, setOpen] = useState<string | null>(null);
-  const [fictive, setFictive] = useState(false);
+  const [agreed, setAgreed] = useState(false);
 
   const load = useCallback(async () => {
     const s = await requestJson<State>('GET', base);
@@ -261,8 +261,7 @@ export function IaPage() {
         {state.trial.until ? (
           <>
             <p>
-              Ouverte jusqu’à <strong>{new Date(state.trial.until).toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' })}</strong>. Seuls partent les
-              éléments de démonstration et ceux créés depuis l’ouverture, à la demande d’un hôte connecté.
+              Ouverte jusqu’à <strong>{new Date(state.trial.until).toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' })}</strong>. {state.trial.mine ? 'Vos données utiles partent à chacune de vos demandes, jamais celles des invités.' : 'Ouverte par l’autre hôte : vos demandes restent locales.'}
             </p>
             <button
               type="button"
@@ -277,17 +276,16 @@ export function IaPage() {
           <>
             <p className="muted">Fermée : le moteur « API Gemini » ne reçoit rien. Elle se referme seule après {state.trial.hours} heures.</p>
             <label className="check">
-              <input type="checkbox" checked={fictive} onChange={(e) => setFictive(e.target.checked)} /> Je n’utiliserai que des données fictives : photos, textes, fiches
-              et invités
+              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> J’accepte que mes données utiles (fiches, photos, envies, tendances de goût) soient envoyées à Google, sans aucune donnée d’invité
             </label>
             <button
               type="button"
               className="btn"
-              disabled={busy || !fictive}
+              disabled={busy || !agreed}
               onClick={() =>
                 void run(async () => {
-                  await requestJson('POST', `${base}/recette`, { fictif: true });
-                  setFictive(false);
+                  await requestJson('POST', `${base}/recette`, { accord: true });
+                  setAgreed(false);
                   return 'Recette ouverte.';
                 })
               }
@@ -326,7 +324,7 @@ export function IaPage() {
           ))}
         </ul>
         {num('monthly_cap_chf', 'Plafond mensuel facturable (CHF)', '0.5', 'Arrêt avant tout envoi qui le dépasserait. 0 = aucune dépense possible.')}
-        {num('job_cap_chf', 'Plafond par demande (CHF)', '0.05', 'L’API Gemini réserve environ 0.15 CHF par demande avant l’envoi : 0.20 convient.')}
+        {num('job_cap_chf', 'Plafond par demande (CHF)', '0.05', 'L’API Gemini réserve 0.45 CHF par demande avant l’envoi, son coût maximal : 0.50 convient.')}
         <fieldset className="ia-usage-caps">
           <legend>Plafonds mensuels par usage (facultatifs)</legend>
           <small>Vide : seul le plafond global s’applique. Le plafond global reste toujours vérifié : un plafond par usage ne peut que restreindre davantage.</small>
