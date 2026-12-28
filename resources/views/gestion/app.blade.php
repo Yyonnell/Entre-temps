@@ -17,6 +17,6 @@
     @vite(['resources/css/base.css', 'resources/ts/admin/main.tsx'])
 </head>
 <body>
-    <div id="gestion" data-logout="{{ route('logout') }}"></div>
+    <div id="gestion" data-logout="{{ route('logout') }}"@unless (app()->isProduction()) data-apercus-emails="{{ route('gestion.apercus-emails') }}"@endunless></div>
 </body>
 </html>

@@ -1,4 +1,5 @@
 import { requestJson } from '../shared/http';
+import { hashOfLink } from './access';
 
 /**
  * Dégustations organisées côté invité (lot 6e-2, décision 0038). Le jeton du lien dédié arrive dans
@@ -13,6 +14,9 @@ export function extractEventToken(hash: string): string | null {
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   return token;
 }
+
+/** Jeton d'une dégustation dans un lien de ce site ; null sinon. */
+export const eventTokenFromLink = (link: string, origin?: string): string | null => extractEventToken(hashOfLink(link, origin) ?? '');
 
 export type EventStatus = 'brouillon' | 'en_cours' | 'terminee';
 

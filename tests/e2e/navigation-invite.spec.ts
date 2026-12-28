@@ -143,7 +143,7 @@ test('application installée sans accès : le lien reçu, collé, ouvre la carte
   const page = await context.newPage();
   await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
   await page.goto('/');
-  const field = page.getByLabel('Colle ici le lien reçu de ton hôte');
+  const field = page.getByLabel('Ou colle ici le lien reçu de ton hôte');
   await field.fill(`https://ailleurs.invalid${url}`);
   await page.getByRole('button', { name: 'Ouvrir la carte' }).click();
   await expect(page.getByText('Ce texte n’est pas un lien de la carte.')).toBeVisible();

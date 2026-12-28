@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { HttpError } from '../shared/http';
 import { Icon, type IconName } from '../shared/Icon';
 import { Favorites } from './CarnetFavorites';
@@ -6,13 +7,14 @@ import { CarnetSettings, LocalSettings } from './CarnetSettings';
 import { Tastings } from './CarnetTastings';
 import type { CarnetNavigation, CarnetView } from './carnetView';
 import { draftsAsNotebook, useDrafts } from './drafts';
-import { eventsApi } from './events';
+import { eventsApi, eventTokenFromLink } from './events';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
 import { localOps, remoteOps } from './notebookOps';
 import { OrganisedTastings } from './OrganisedTastings';
 import { PasswordChoice } from './PasswordLogin';
 import { ProfileSection } from './ProfileSection';
 import { AccountAccess, type AccessMode } from './SaveDrafts';
+import { Scanner } from './Scanner';
 import { ShareReview } from './ShareReview';
 import type { PublicBottle, RefItem } from './types';
 
@@ -82,6 +84,7 @@ export function Carnet({
   onNotice,
   onProfileChange,
   joinToken = null,
+  onScanned,
   onJoined = () => {},
   onAttach,
   attachFailed,
@@ -93,6 +96,8 @@ export function Carnet({
   /** Dernier rattachement des souvenirs de l'appareil en échec : un nouvel essai est proposé. */
   attachFailed: boolean;
   joinToken?: string | null;
+  /** QR d'une dégustation lu par la caméra : même suite que par le lien. */
+  onScanned: (token: string) => void;
   onJoined?: () => void;
   onStale: () => void;
   /** Confirmation discrète, visible où que l'on soit dans la page. */
@@ -127,6 +132,7 @@ export function Carnet({
 
   // Participations : compteur de l'accueil, relu à chaque retour ; absent s'il n'a pas pu être lu.
   const [events, setEvents] = useState<{ owner: string; count: number } | null>(null);
+  const [scanning, setScanning] = useState(false);
   const atHome = view === 'accueil';
   useEffect(() => {
     if (ref === null || !atHome) return;
@@ -148,6 +154,28 @@ export function Carnet({
     );
   }
 
+  const join = (
+    <>
+      <button type="button" className="btn carnet-join" onClick={() => setScanning(true)}>
+        <Icon name="qr" className="tabbar-icon" />
+        Rejoindre une dégustation
+      </button>
+      {scanning &&
+        createPortal(
+          <Scanner
+            title="Rejoindre une dégustation"
+            wrong="Ce QR code n’est pas celui d’une dégustation."
+            read={eventTokenFromLink}
+            onToken={(token) => {
+              setScanning(false);
+              onScanned(token);
+            }}
+            onClose={() => setScanning(false)}
+          />,
+          document.body,
+        )}
+    </>
+  );
   const shared = { bottles, onStale, onNotice };
   const gear = (
     <button type="button" className="round carnet-gear" aria-label="Réglages" onClick={() => open('reglages')}>
@@ -210,6 +238,7 @@ export function Carnet({
         <h2 id="carnet-sauvegarder">{hasDrafts ? 'Sauvegarder mes dégustations' : 'Créer ou retrouver mon carnet'}</h2>
         <p>Retrouve tes dégustations sur tous tes appareils. C’est facultatif.</p>
         <AccountAccess key={access.at} initial={access.mode} idPrefix="carnet" linkMinutes={LINK_MINUTES} onIdentity={onIdentity} />
+        {join}
         <p className="muted carnet-note">Ton adresse sert uniquement à retrouver ton carnet. Aucune publicité, aucun partage.</p>
       </section>
     );
@@ -229,6 +258,7 @@ export function Carnet({
             onOpen={onOpen}
             onStale={onStale}
             onNotebookChange={() => void notebookData.load(identity.ref).then(onData, () => undefined)}
+            join={join}
           />
         )}
         {(view === 'degustations' || view === 'favoris') &&
@@ -277,6 +307,7 @@ export function Carnet({
           onClick={() => open('organisees')}
         />
       </ul>
+      {join}
     </section>
   );
 }
