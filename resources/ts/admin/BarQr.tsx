@@ -19,8 +19,8 @@ async function qrPng(src: string): Promise<Blob> {
 }
 
 /**
- * QR existant d'un lien actif, affiché en grand sans confirmation récente (décision de Lionel du 28.12, écart
- * 0055). Télécharger ou partager reste un geste volontaire ; l'adresse en clair garde sa confirmation.
+ * QR d'un lien actif, affiché en grand. Celui du bar s'affiche sans confirmation récente (décision de Lionel du
+ * 28.12, écart 0055) ; tout autre QR la demande. Télécharger ou partager reste un geste volontaire ; l'adresse en clair garde sa confirmation.
  */
 export function BarQr({ id, label }: { id: string; label: string }) {
   const src = `/gestion/api/card-links/${id}/qr.svg`;

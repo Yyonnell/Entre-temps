@@ -138,6 +138,8 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   // Fiche existante telle qu'enregistrée : outils photo et classement (mandat du 28.12) agissent dessus tout de suite.
   const [stored, setStored] = useState<AdminBottle | null>(null);
   const [toolBusy, setToolBusy] = useState(false);
+  // Classement en cours d'application, ou appliqué sans relecture : enregistrer renverrait l'ancien classement.
+  const [classif, setClassif] = useState<'synced' | 'pending' | 'stale'>('synced');
   const [toolError, setToolError] = useState<string | null>(null);
   const [loadedStory, setLoadedStory] = useState<{ title: string | null; text: string | null } | null>(null);
   // Mandat ergonomie du 27.12 : quitter une saisie non enregistrée demande confirmation.
@@ -244,15 +246,16 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   /** Classement appliqué par le serveur : repris dans la saisie, sinon « Enregistrer » l'effacerait. */
   const classificationApplied = async () => {
     if (!id || !stored) return;
+    setClassif('pending');
     const before = stored.form;
     let after: BottleForm | null = null;
     if (!(await runTool(async () => {
       const r = await api.get(id);
       after = r.bottle.form;
       return r;
-    }))) return;
+    }))) return setClassif('stale');
     const next = after as BottleForm | null;
-    if (!next) return;
+    if (!next) return setClassif('stale');
     const merge = (f: BottleForm): BottleForm => ({
       ...f,
       ...(next.category !== before.category ? { category: next.category } : {}),
@@ -270,6 +273,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
       const [f, tags] = JSON.parse(b) as [BottleForm, string];
       return snap(merge(f), withTags(tags));
     });
+    setClassif('synced');
   };
 
   async function checkDuplicates() {
@@ -283,7 +287,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   }
 
   async function save(next: boolean, confirmDuplicate = false, asDraft = false) {
-    if (!form) return;
+    if (!form || classif !== 'synced') return;
     setConfirmLeave(false);
     setPending({ next, asDraft });
     setBusy(true);
@@ -420,7 +424,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           </label>
           <p className="muted small">L’original reste privé ; la carte affiche la bouteille entière, cadrée en 4:5 sans recadrage ni déformation.</p>
           {photo && id && <p className="muted small">La nouvelle photo remplacera l’actuelle à l’enregistrement ; le cadrage et le détourage se règlent ensuite ici.</p>}
-          {stored && !photo && stored.photos.length > 0 && <PhotoTools bottle={stored} busy={busy || toolBusy} run={runTool} />}
+          {stored && !photo && stored.photos.length > 0 && <PhotoTools bottle={stored} busy={busy || toolBusy || classif !== 'synced'} run={runTool} />}
           {toolError && (
             <p className="error" role="alert">
               {toolError}
@@ -541,7 +545,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
               </p>
             )}
             {mustConfirm && (
-              <button className="btn" type="button" disabled={busy} onClick={() => void save(pending.next, true, pending.asDraft)}>
+              <button className="btn" type="button" disabled={busy || classif !== 'synced'} onClick={() => void save(pending.next, true, pending.asDraft)}>
                 {pending.asDraft ? 'Garder quand même en brouillon' : 'Enregistrer quand même'}
               </button>
             )}
@@ -736,14 +740,23 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         {id && stored && (
           <details className="editor-block editor-fold" data-testid="editeur-classement">
             <summary>Classement et mots-clés proposés</summary>
-            <ClassificationPanel bottleId={id} onApplied={() => void classificationApplied()} title="Propositions" />
+            <ClassificationPanel bottleId={id} disabled={busy || toolBusy || classif !== 'synced'} onStart={() => setClassif('pending')} onRefused={() => setClassif('synced')} onApplied={classificationApplied} title="Propositions" />
           </details>
+        )}
+
+        {classif === 'stale' && (
+          <div className="warning" role="alert" data-testid="classement-a-relire">
+            <p>La fiche n’a pas pu être relue après le classement. Vos saisies sont conservées ; l’enregistrement attend cette relecture.</p>
+            <button className="btn" type="button" disabled={toolBusy} onClick={() => void classificationApplied()}>
+              Relire la fiche
+            </button>
+          </div>
         )}
 
         {/* Mandat du 28.12 (option A) : une seule ligne opaque, l'action principale selon le mode, le reste dans « … ». */}
         {!confirmLeave && (
           <div className="editor-actions" data-testid="editeur-actions">
-            <button className="btn btn-primary" type="submit" disabled={busy}>
+            <button className="btn btn-primary" type="submit" disabled={busy || classif !== 'synced'}>
               {series && !id ? 'Enregistrer et ajouter la suivante' : 'Enregistrer'}
             </button>
             <ActionMenu actions={secondary} />

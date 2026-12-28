@@ -40,9 +40,27 @@ const STATUS: Record<Match['status'], string> = {
  * notion existante seulement si elle correspond exactement, création explicite et justifiée sinon. Le serveur
  * refait la correspondance ; rien n'est appliqué sans geste de l'hôte.
  */
-export function ClassificationPanel({ bottleId, onApplied, title = 'Classement et mots-clés' }: { bottleId: string; onApplied: () => void; title?: string }) {
+export function ClassificationPanel({
+  bottleId,
+  disabled = false,
+  onStart,
+  onRefused,
+  onApplied,
+  title = 'Classement et mots-clés',
+}: {
+  bottleId: string;
+  /** Fiche en cours d'enregistrement ou de relecture : aucun autre classement en même temps. */
+  disabled?: boolean;
+  onStart?: () => void;
+  /** Refus net du serveur : rien n'a changé. */
+  onRefused?: () => void;
+  /** Appliqué, ou réponse perdue : la fiche est relue avant tout enregistrement. */
+  onApplied: () => Promise<void> | void;
+  title?: string;
+}) {
   const [data, setData] = useState<Suggestions | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const busy = working || disabled;
   const [message, setMessage] = useState<string | null>(null);
   const [creating, setCreating] = useState<{ kind: Kind; label: string; why: string; distinct: boolean } | null>(null);
   const [done, setDone] = useState<string[]>([]);
@@ -71,6 +89,7 @@ export function ClassificationPanel({ bottleId, onApplied, title = 'Classement e
     setBusy(true);
     setMessage(null);
     setReplace(null);
+    onStart?.();
     try {
       const r = await requestJson<{ applied: { name?: string; label?: string } }>('POST', `/gestion/api/collection/bottles/${bottleId}/classement`, {
         kind,
@@ -81,7 +100,7 @@ export function ClassificationPanel({ bottleId, onApplied, title = 'Classement e
         replace: replaceIt,
       });
       setCreating(null);
-      onApplied();
+      await onApplied();
       const appliedText = `${action === 'create' ? 'Créé et appliqué' : 'Appliqué'} : ${nameOf(r.applied)}.`;
       if (kind === 'category') {
         // Le type a changé : les sous-catégories proposées pour l'ancien type sont obsolètes, tout est recalculé.
@@ -93,6 +112,8 @@ export function ClassificationPanel({ bottleId, onApplied, title = 'Classement e
         setMessage(appliedText);
       }
     } catch (e) {
+      if (e instanceof HttpError && e.status < 500) onRefused?.();
+      else await onApplied();
       // Une valeur déjà présente n'est remplacée que sur choix explicite.
       if (e instanceof HttpError && e.status === 409 && e.body.code === 'replace_required') {
         setReplace({ kind, label, action, justification, distinct, current: String(e.body.current ?? '') });
