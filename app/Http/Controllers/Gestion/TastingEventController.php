@@ -5,11 +5,15 @@ namespace App\Http\Controllers\Gestion;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Bottle;
+use App\Models\Guest;
 use App\Models\TastingEvent;
 use App\Models\TastingEventBottle;
+use App\Models\TastingEventParticipant;
 use App\Services\CardAccess;
 use App\Services\QrCode;
+use App\Tasting\GroupTaste;
 use App\Tasting\RouteSuggester;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -39,16 +43,24 @@ class TastingEventController extends Controller
             'modes' => TastingEvent::MODES,
             'levels' => TastingEvent::LEVELS,
             'max_bottles' => TastingEvent::MAX_BOTTLES,
+            // Invités ayant Mon carnet, à choisir ou non ; « profil » : actif et partagé avec les hôtes.
+            'guests' => Guest::query()->with('profile')->orderBy('first_name')->orderBy('email')->get()
+                ->map(fn (Guest $g) => ['id' => $g->uuid, 'name' => $g->hostName(), 'profile' => (bool) ($g->profile?->enabled && $g->profile->shared)])->values(),
         ]);
     }
 
     public function store(Request $request): JsonResponse
     {
-        $event = TastingEvent::query()->create(['uuid' => (string) Str::uuid()] + $this->validated($request));
-        $event->refresh();
-        AuditLog::record('tasting_event.created', $event);
+        $data = $this->validated($request);
+        $guests = $this->chosenGuests($request);
 
-        return response()->json(['event' => $this->present($event)], 201);
+        return DB::transaction(function () use ($data, $guests) {
+            $event = TastingEvent::query()->create(['uuid' => (string) Str::uuid()] + $data);
+            $this->inviteAll($event, $guests);
+            AuditLog::record('tasting_event.created', $event);
+
+            return response()->json(['event' => $this->present($event->refresh())], 201);
+        });
     }
 
     public function show(TastingEvent $event): JsonResponse
@@ -122,9 +134,12 @@ class TastingEventController extends Controller
         $data = $request->validate([
             'nombre' => ['nullable', 'integer', 'between:'.RouteSuggester::MIN.','.RouteSuggester::MAX],
             'categorie' => ['nullable', 'string', Rule::exists('categories', 'slug')],
+            // Tenir compte ou non des profils partagés des invités choisis (décision 0063).
+            'profils' => ['nullable', 'boolean'],
         ]);
+        $tastes = ($data['profils'] ?? false) ? GroupTaste::of($event) : null;
 
-        return response()->json(RouteSuggester::suggest($event, (int) ($data['nombre'] ?? 5), $data['categorie'] ?? null));
+        return response()->json(RouteSuggester::suggest($event, (int) ($data['nombre'] ?? 5), $data['categorie'] ?? null, $tastes));
     }
 
     /**
@@ -229,6 +244,9 @@ class TastingEventController extends Controller
     public function createLink(TastingEvent $event, QrCode $qr): JsonResponse
     {
         $this->editable($event);
+        if ($event->access_closed_at !== null) {
+            throw ValidationException::withMessages(['event' => 'Accès coupé : rétablissez-le avant de créer un QR.']);
+        }
         $token = CardAccess::newRandomToken();
         $event->links()->active()->update(['revoked_at' => now()]);
         $event->links()->create(['token_hash' => CardAccess::hash($token)]);
@@ -236,6 +254,77 @@ class TastingEventController extends Controller
         $url = rtrim((string) config('app.url'), '/').'/#degustation='.$token;
 
         return response()->json(['url' => $url, 'qr' => $qr->svg($url), 'event' => $this->present($event)], 201);
+    }
+
+    /** Ajoute des invités ayant Mon carnet : ils retrouvent la dégustation dans leur carnet, sans e-mail ni QR. */
+    public function invite(Request $request, TastingEvent $event): JsonResponse
+    {
+        $guests = $this->chosenGuests($request, true);
+
+        return DB::transaction(function () use ($event, $guests) {
+            $event = TastingEvent::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+            $this->editable($event);
+            $this->inviteAll($event, $guests);
+
+            return response()->json(['event' => $this->present($event)], 201);
+        });
+    }
+
+    /** Coupe ou rétablit l'accès d'une personne ; une invitation jamais ouverte est simplement retirée. */
+    public function participantAccess(Request $request, TastingEvent $event, int $participant): JsonResponse
+    {
+        $data = $request->validate(['open' => ['required', 'boolean']]);
+        $model = $event->participants()->whereKey($participant)->firstOrFail();
+        if (! $data['open'] && $model->joined_at === null) {
+            $model->delete();
+        } else {
+            $model->forceFill(['revoked_at' => $data['open'] ? null : ($model->revoked_at ?? now())])->save();
+        }
+        AuditLog::record($data['open'] ? 'tasting_event.participant_restored' : 'tasting_event.participant_revoked', $event);
+
+        return response()->json(['event' => $this->present($event)]);
+    }
+
+    /** Coupe ou rétablit l'accès de tous. La coupure révoque aussi le QR : en rouvrir l'accès en demande un nouveau. */
+    public function access(Request $request, TastingEvent $event): JsonResponse
+    {
+        $data = $request->validate(['open' => ['required', 'boolean']]);
+
+        return DB::transaction(function () use ($event, $data) {
+            $event = TastingEvent::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+            $event->forceFill(['access_closed_at' => $data['open'] ? null : ($event->access_closed_at ?? now())])->save();
+            if (! $data['open']) {
+                $event->links()->active()->update(['revoked_at' => now()]);
+            }
+            AuditLog::record($data['open'] ? 'tasting_event.access_opened' : 'tasting_event.access_closed', $event);
+
+            return response()->json(['event' => $this->present($event)]);
+        });
+    }
+
+    /** @return Collection<int, Guest> */
+    private function chosenGuests(Request $request, bool $required = false): Collection
+    {
+        $data = $request->validate([
+            'guests' => [$required ? 'required' : 'sometimes', 'array', 'max:60'],
+            'guests.*' => ['required', 'uuid', 'distinct'],
+        ]);
+        $wanted = $data['guests'] ?? [];
+        $guests = $wanted === [] ? new Collection : Guest::query()->whereIn('uuid', $wanted)->get();
+        if ($guests->count() !== count($wanted)) {
+            throw ValidationException::withMessages(['guests' => 'Un de ces invités n’a plus de carnet : actualisez la page.']);
+        }
+
+        return $guests;
+    }
+
+    /** @param  Collection<int, Guest>  $guests */
+    private function inviteAll(TastingEvent $event, Collection $guests): void
+    {
+        foreach ($guests as $guest) {
+            // Déjà participant : rien ne change, un accès coupé le reste.
+            $event->participants()->firstOrCreate(['guest_id' => $guest->id], ['invited_at' => now()]);
+        }
     }
 
     public function revokeLink(TastingEvent $event): JsonResponse
@@ -300,7 +389,9 @@ class TastingEventController extends Controller
         $items = $e->items()->with('bottle:id,uuid,status,category_id', 'bottle.category:id,name', 'ratings')->get();
 
         return $this->summary($e) + [
-            'participants' => $e->participants()->count(),
+            'participants' => $e->participants()->joined()->count(),
+            'access_open' => $e->access_closed_at === null,
+            'people' => $this->people($e),
             'link_active' => $e->links()->active()->exists(),
             'items' => $items->map(fn (TastingEventBottle $i) => [
                 'item' => $i->id, 'position' => $i->position, 'name' => $i->bottle_name,
@@ -311,6 +402,29 @@ class TastingEventController extends Controller
                 'results' => self::results($i),
             ])->values(),
         ];
+    }
+
+    /**
+     * Personnes admises ou invitées, sans leurs appréciations : celles-ci restent groupées et sans nom.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function people(TastingEvent $e): array
+    {
+        $n = 0;
+
+        return $e->participants()->with('guest')->orderBy('id')->get()->map(function (TastingEventParticipant $p) use (&$n) {
+            $n += $p->guest_id === null ? 1 : 0;
+
+            return [
+                'id' => $p->id,
+                'name' => $p->guest?->hostName() ?? $p->display_name ?? "Invité {$n}",
+                'account' => $p->guest_id !== null,
+                'guest' => $p->guest?->uuid,
+                'joined' => $p->joined_at !== null,
+                'open' => $p->revoked_at === null,
+            ];
+        })->all();
     }
 
     /** @return array{count: int, average: ?float, favourites: int, comments: list<string>} */

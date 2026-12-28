@@ -4,8 +4,10 @@ use App\Http\Controllers\CronProbeController;
 use App\Http\Controllers\Ia\TaskApiController;
 use App\Http\Middleware\NoStore;
 use App\Http\Middleware\RequireAiToken;
+use App\Http\Middleware\RequireCardOrEvent;
 use App\Http\Middleware\RequireCardSession;
 use App\Http\Middleware\RequireConfirmedTwoFactor;
+use App\Http\Middleware\RequireEventSession;
 use App\Http\Middleware\RequireGuestIdentity;
 use App\Http\Middleware\RequireGuestNotebook;
 use App\Http\Middleware\RequireStrongConfirmation;
@@ -47,6 +49,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->encryptCookies(except: ['et_carte', 'et_carnet']);
         $middleware->alias([
             'card' => RequireCardSession::class,
+            'card.or.event' => RequireCardOrEvent::class,
+            'event.session' => RequireEventSession::class,
             'guest.identity' => RequireGuestIdentity::class,
             'guest.notebook' => RequireGuestNotebook::class,
             'two-factor-confirmed' => RequireConfirmedTwoFactor::class,

@@ -38,26 +38,21 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
 
   const email = `aveugle-${testInfo.project.name}@exemple.invalid`;
   const cardUrl = path(artisan('card:link', `E2E aveugle ${testInfo.project.name}`));
-  // QR de la dégustation sur un appareil sans accès à la carte : explication, aucun détail.
-  const bare = await browser.newContext({ baseURL });
-  const lost = await bare.newPage();
-  await lost.goto(`/#degustation=${token}`);
-  await expect(lost.getByTestId('rejoindre-sans-carte')).toBeVisible();
-  await bare.close();
-
   const guest = await browser.newContext({ baseURL });
   const page = await guest.newPage();
   await page.goto(cardUrl);
   await expect(page.locator('article.bottle').first()).toBeVisible();
 
-  // Lien de la dégustation sans identification (QR scanné : nouvel onglet) : invitation à s'identifier.
+  // QR scanné (nouvel onglet), carte ouverte mais sans carnet : la dégustation s'ouvre directement, puis il s'identifie.
   const scan = async () => {
     const tab = await guest.newPage();
     await tab.goto(`/#degustation=${token}`);
     return tab;
   };
   let tab = await scan();
-  await expect(tab.getByTestId('rejoindre-identification')).toBeVisible();
+  await expect(tab.getByTestId('evenement').getByRole('heading', { name: title })).toBeVisible();
+  await tab.getByRole('button', { name: '← Retour' }).click();
+  await expect(tab.getByRole('button', { name: /Mes dégustations organisées/ })).toBeVisible();
   await tab.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
   await tab.getByRole('button', { name: 'Mot de passe oublié ?' }).click();
   await tab.getByLabel('Ton adresse e-mail').fill(email);

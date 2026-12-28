@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { eventsApi, glassLabel, type EventDetail, type EventSummary, type Glass } from './events';
-import { isGuestChanged, notebookError, RATING_LABELS } from './notebook';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { HttpError } from '../shared/http';
+import { eventError, eventsApi, glassLabel, openEvent, type EventDetail, type EventsAccess, type EventSummary, type Glass } from './events';
+import { isGuestChanged, RATING_LABELS, type Identity } from './notebook';
+import { AccountAccess } from './SaveDrafts';
 import { unfinished } from './unfinished';
 
 const STATUS: Record<EventSummary['status'], string> = { brouillon: 'Bientôt', en_cours: 'En cours', terminee: 'Terminée' };
@@ -13,7 +15,8 @@ function GlassRow({ draftKey, glass, open, busy, onRate, onAdd, onOpen }: {
   open: boolean;
   busy: boolean;
   onRate: (rating: number | null, comment: string) => void;
-  onAdd: () => void;
+  /** Absent sans compte : l'enregistrement est proposé une fois, à la fin. */
+  onAdd: (() => void) | null;
   onOpen: (id: string) => void;
 }) {
   const [initial] = useState(() => unfinished.get<{ rating: number | null; comment: string }>(draftKey) ?? { rating: glass.rating, comment: glass.comment ?? '' });
@@ -66,7 +69,7 @@ function GlassRow({ draftKey, glass, open, busy, onRate, onAdd, onOpen }: {
           {glass.results.favourites ? `, ${glass.results.favourites} coup(s) de cœur` : ''}
         </p>
       )}
-      {glass.revealed && glass.can_add && (
+      {onAdd && glass.revealed && glass.can_add && (
         glass.in_notebook ? (
           <p className="muted small">Dans ton carnet.</p>
         ) : (
@@ -79,25 +82,58 @@ function GlassRow({ draftKey, glass, open, busy, onRate, onAdd, onOpen }: {
   );
 }
 
+/** Prénom facultatif d'un participant sans compte, pour que l'hôte le reconnaisse. */
+function NameForm({ event }: { event: EventDetail }) {
+  const [name, setName] = useState(event.name ?? '');
+  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    eventsApi.device
+      .rename(event.id, name.trim())
+      .then(() => setMessage({ text: 'Prénom enregistré.', error: false }))
+      .catch((err: unknown) => setMessage({ text: eventError(err), error: true }));
+  };
+  return (
+    <form className="event-name" onSubmit={submit}>
+      <label className="field">
+        <span>Ton prénom pour ton hôte (facultatif)</span>
+        <input autoComplete="given-name" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <button type="submit" className="btn">
+        Valider
+      </button>
+      {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
+    </form>
+  );
+}
+
 /**
- * « Dégustations organisées » dans Mon carnet (lot 6e-2) : rejoindre par le lien dédié, apprécier
+ * Dégustations organisées (lot 6e-2, décision 0062), dans Mon carnet ou ouvertes par le seul QR : rejoindre, apprécier
  * chaque verre, retrouver les résultats du groupe. Rien n'entre dans le carnet sans action explicite.
  */
-export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onStale, onNotebookChange, join }: {
-  ownerRef: string;
+export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onStale, onNotebookChange, onIdentity, saving, onSaving, join }: {
+  /** Invité identifié ; null : participations de ce seul appareil. */
+  ownerRef: string | null;
   joinToken: string | null;
   onJoined: () => void;
   onOpen: (id: string) => void;
   onStale: () => void;
   onNotebookChange: () => void;
+  onIdentity: (i: Identity) => void;
+  /** Dégustation à enregistrer dans le carnet dès que l'invité est identifié. */
+  saving: string | null;
+  onSaving: (id: string | null) => void;
   /** Bouton « Rejoindre une dégustation ». */
   join: ReactNode;
 }) {
   const [events, setEvents] = useState<EventSummary[] | null>(null);
-  const [current, setCurrent] = useState<EventDetail | null>(null);
+  const [current, setCurrentState] = useState<EventDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
   const joined = useRef<string | null>(null);
+  const account = useMemo(() => (ownerRef === null ? null : eventsApi.account(ownerRef)), [ownerRef]);
+  const api: EventsAccess = account ?? eventsApi.device;
   // Réponses d'un précédent invité ignorées : le composant est aussi recréé à chaque changement d'identité.
   const alive = useRef(true);
   useEffect(() => {
@@ -106,9 +142,11 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
       alive.current = false;
     };
   }, []);
-  const keep = <T,>(set: (v: T) => void) => (v: T) => {
-    if (alive.current) set(v);
-  };
+  const setCurrent = useCallback((event: EventDetail | null) => {
+    if (!alive.current) return;
+    openEvent.set(event && event.status !== 'terminee' ? event.id : null);
+    setCurrentState(event);
+  }, []);
 
   const run = useCallback(
     async (action: () => Promise<void>) => {
@@ -117,30 +155,69 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
       try {
         await action();
       } catch (e) {
-        setMessage(notebookError(e));
+        if (!alive.current) return;
+        setMessage(eventError(e));
+        if (e instanceof HttpError && e.status === 403) setCurrent(null);
         if (isGuestChanged(e)) onStale();
       } finally {
         setBusy(false);
       }
     },
-    [onStale],
+    [onStale, setCurrent],
   );
 
+  const change = useRef(onNotebookChange);
   useEffect(() => {
+    change.current = onNotebookChange;
+  });
+  const save = useCallback(
+    async (id: string) => {
+      if (!account) return;
+      setCurrent((await account.allToNotebook(id)).event);
+      if (alive.current) setSaved(true);
+      change.current();
+    },
+    [account, setCurrent],
+  );
+
+  // Reprise au premier affichage : QR lu, dégustation à enregistrer après identification, ou dernière ouverte.
+  const start = useRef<string | null>(saving ?? openEvent.get());
+  const pending = useRef(saving);
+  useEffect(() => {
+    if (joined.current !== null) {
+      // Jeton consommé par la page parente : la liste vient d'être lue, un éventuel refus reste affiché.
+      if (joinToken === null) joined.current = null;
+      if (joinToken === null || joinToken === joined.current) return;
+    }
     void run(async () => {
-      if (joinToken && joined.current !== joinToken) {
+      let refused: unknown = null;
+      if (joinToken) {
         joined.current = joinToken;
         try {
-          keep(setCurrent)((await eventsApi.join(ownerRef, joinToken)).event);
-        } finally {
-          onJoined();
+          setCurrent((await api.join(joinToken)).event);
+          start.current = null;
+        } catch (e) {
+          refused = e;
         }
+        onJoined();
       }
-      keep(setEvents)((await eventsApi.list(ownerRef)).events);
+      const list = (await api.list()).events;
+      if (!alive.current) return;
+      setEvents(list);
+      if (refused) throw refused;
+      const again = start.current;
+      start.current = null;
+      if (!again || !list.some((e) => e.id === again)) return;
+      if (account && pending.current === again) {
+        pending.current = null;
+        onSaving(null);
+        await save(again);
+      } else setCurrent((await api.show(again)).event);
     });
-  }, [ownerRef, joinToken, onJoined, run]);
+  }, [api, account, joinToken, onJoined, onSaving, run, save, setCurrent]);
 
   if (events === null && !message) return null;
+  const rated = current?.glasses.some((g) => g.revealed && g.can_add && !g.in_notebook && (g.rating !== null || g.comment !== null));
   return (
     <div className="carnet-events" data-testid="degustations-organisees">
       {message && (
@@ -151,7 +228,15 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
       {current ? (
         <div data-testid="evenement">
           <p>
-            <button type="button" className="link" onClick={() => setCurrent(null)}>
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                onSaving(null);
+                setSaved(false);
+                setCurrent(null);
+              }}
+            >
               ← Toutes les dégustations
             </button>
           </p>
@@ -160,6 +245,26 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
             {STATUS[current.status]} · {current.participants} participant(s)
             {current.status === 'brouillon' ? ' · les appréciations s’ouvriront au début de la dégustation' : ''}
           </p>
+          {current.status === 'terminee' && rated && (
+            <div className="event-save" data-testid="enregistrer-degustation">
+              {account || saving !== current.id ? (
+                <button type="button" className="btn btn-primary" disabled={busy} onClick={() => (account ? void run(() => save(current.id)) : onSaving(current.id))}>
+                  Enregistrer cette dégustation dans Mon carnet
+                </button>
+              ) : (
+                <>
+                  <h3>Enregistrer dans Mon carnet</h3>
+                  <AccountAccess initial="register" idPrefix="degustation" linkMinutes={15} onIdentity={onIdentity} />
+                </>
+              )}
+            </div>
+          )}
+          {saved && !rated && (
+            <p className="notice" role="status">
+              Cette dégustation est dans ton carnet.
+            </p>
+          )}
+          {!current.account && current.status !== 'terminee' && <NameForm key={current.id} event={current} />}
           <ol className="event-glasses">
             {current.glasses.map((g) => (
               <GlassRow
@@ -169,17 +274,20 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
                 open={current.status === 'en_cours'}
                 busy={busy}
                 onOpen={onOpen}
-                onRate={(rating, comment) => void run(async () => setCurrent((await eventsApi.rate(ownerRef, current.id, g.position, rating, comment)).event))}
-                onAdd={() =>
-                  void run(async () => {
-                    setCurrent((await eventsApi.toNotebook(ownerRef, current.id, g.position)).event);
-                    onNotebookChange();
-                  })
+                onRate={(rating, comment) => void run(async () => setCurrent((await api.rate(current.id, g.position, rating, comment)).event))}
+                onAdd={
+                  account
+                    ? () =>
+                        void run(async () => {
+                          setCurrent((await account.toNotebook(current.id, g.position)).event);
+                          onNotebookChange();
+                        })
+                    : null
                 }
               />
             ))}
           </ol>
-          <button type="button" className="link" disabled={busy} onClick={() => void run(async () => setCurrent((await eventsApi.show(ownerRef, current.id)).event))}>
+          <button type="button" className="link" disabled={busy} onClick={() => void run(async () => setCurrent((await api.show(current.id)).event))}>
             Actualiser
           </button>
         </div>
@@ -187,10 +295,14 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
         <ul className="event-list">
           {events.map((e) => (
             <li key={e.id}>
-              <button type="button" className="link" onClick={() => void run(async () => setCurrent((await eventsApi.show(ownerRef, e.id)).event))}>
+              <button type="button" className="link" onClick={() => void run(async () => setCurrent((await api.show(e.id)).event))}>
                 {e.title}
               </button>
-              <span className="muted"> · {STATUS[e.status]}</span>
+              <span className="muted">
+                {' '}
+                · {STATUS[e.status]}
+                {e.invited ? ' · invitation' : ''}
+              </span>
             </li>
           ))}
         </ul>

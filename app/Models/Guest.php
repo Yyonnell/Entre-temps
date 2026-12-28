@@ -88,6 +88,12 @@ class Guest extends Model implements PasskeyUser
         return substr(hash_hmac('sha256', 'carnet|'.$this->uuid, (string) config('app.key')), 0, 16);
     }
 
+    /** Nom montré aux hôtes : prénom, complété par l'adresse masquée (plusieurs invités peuvent partager un prénom). */
+    public function hostName(): string
+    {
+        return $this->first_name === null ? $this->maskedEmail() : "{$this->first_name} ({$this->maskedEmail()})";
+    }
+
     /** Adresse masquée pour l'affichage (« l•••@exemple.ch »). */
     public function maskedEmail(): string
     {

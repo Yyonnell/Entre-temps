@@ -691,6 +691,18 @@ button.stats-tile:hover { border-color: var(--gold); }
 .event-glass > p { margin: 0 0 6px; }
 .event-rate { display: grid; gap: 6px; }
 .event-list { padding-left: 18px; }
+/* Dégustation ouverte par son seul QR, invités choisis et accès (décision 0062). */
+.event-name { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 0 0 12px; }
+.event-name .field { flex: 1 1 180px; margin: 0; }
+.event-name p { flex-basis: 100%; margin: 0; }
+.event-save { margin: 12px 0; }
+.event-people { margin: 8px 0; padding: 0; list-style: none; }
+.event-people li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.event-people .link-button { min-height: 44px; }
+.event-guests { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.event-guests ul { max-height: 260px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.event-guests .check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.event-guests .check input { flex: 0 0 22px; }
 
 /* Accueil de la gestion en tuiles (mandat du 27.12, lot 7b) : Pierre & Ambre, deux colonnes sur smartphone. */
 .home { display: grid; gap: 22px; padding-top: 6px; }

@@ -113,8 +113,10 @@ class GuestIdentityController extends Controller
         ]);
 
         $card = $request->attributes->get('card_session');
-        abort_unless($card instanceof CardSession, 401);
-        $opened = $this->identity->register($data['email'], trim($data['first_name']), $data['password'], $card->session_hash);
+        // Sans accès à la carte, l'inscription passe par une dégustation rejointe (décision 0062).
+        $access = $card instanceof CardSession ? $card->session_hash : $request->attributes->get('event_session');
+        abort_unless(is_string($access), 401);
+        $opened = $this->identity->register($data['email'], trim($data['first_name']), $data['password'], $access);
         if ($opened === false) {
             return response()->json(['error' => 'too_many_attempts'], 429);
         }

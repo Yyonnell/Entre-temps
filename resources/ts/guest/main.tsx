@@ -5,7 +5,9 @@ import { HttpError, requestJson } from '../shared/http';
 import { Icon, type IconName } from '../shared/Icon';
 import { captureInstallPrompt } from '../shared/install';
 import { extractAccessToken, extractNotebookToken } from './access';
-import { extractEventToken } from './events';
+import { eventsApi, extractEventToken, openEvent } from './events';
+import { JoinTasting } from './JoinTasting';
+import { OrganisedTastings } from './OrganisedTastings';
 import { arbitrate } from './gate';
 import { Carnet } from './Carnet';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
@@ -214,8 +216,15 @@ function App() {
   // Lien d'une dégustation organisée (lot 6e-2) : en mémoire jusqu'à l'inscription, jamais sur l'appareil.
   const [joinToken, setJoinToken] = useState<string | null>(null);
   const clearJoin = useCallback(() => setJoinToken(null), []);
-  // QR de dégustation scanné sans accès à la carte sur cet appareil : on explique quoi faire.
-  const [joinWithoutCard, setJoinWithoutCard] = useState(false);
+  // Dégustation ouverte par son seul QR, sans accès à la carte (décision 0062) : écran limité à l'événement.
+  const [eventOnly, setEventOnly] = useState(false);
+  const joinedAlone = useCallback(() => {
+    setJoinToken(null);
+    // Carnet déjà ouvert dans ce navigateur : reconnu après l'admission.
+    refreshIdentity();
+  }, [refreshIdentity]);
+  /** Dégustation à enregistrer dans le carnet dès que l'invité est identifié. */
+  const [savingEvent, setSavingEvent] = useState<string | null>(null);
   const [linkOutcome, setLinkOutcome] = useState<'ok' | 'invalid' | 'host' | null>(null);
   const [advice, setAdvice] = useState<AdvisorPrefs>(EMPTY_PREFS);
   /** Monté à la première ouverture seulement (aucune image chargée tant qu'on reste sur la carte). */
@@ -253,6 +262,17 @@ function App() {
         setNavIds([]);
         setOpenId(null);
         setState({ kind: initial ? 'denied' : 'expired' });
+        // Dégustations déjà rejointes sur cet appareil : retrouvées, avec le carnet ouvert s'il y en a un.
+        if (NOTEBOOK_ENABLED) {
+          eventsApi.device
+            .list()
+            .then((r) => {
+              if (r.events.length === 0) return;
+              setEventOnly(true);
+              refreshIdentity();
+            })
+            .catch(() => undefined);
+        }
         return;
       }
       if (result.kind === 'error') {
@@ -283,7 +303,7 @@ function App() {
         setNotice('Cette référence n’est plus à la carte.');
       }
     },
-    [markRecent, setIdentity, setTab],
+    [markRecent, setIdentity, setTab, refreshIdentity],
   );
 
   useEffect(() => {
@@ -301,7 +321,13 @@ function App() {
         setTab('carnet');
         openCarnetView('organisees');
       } else if (join) {
-        setJoinWithoutCard(true);
+        setJoinToken(join);
+        setEventOnly(true);
+      } else if (r.kind === 'ready' && NOTEBOOK_ENABLED && openEvent.get()) {
+        // Rechargement pendant une dégustation : on y revient.
+        setCarnetMounted(true);
+        setTab('carnet');
+        openCarnetView('organisees');
       }
       if (link === 'invalid' || link === 'host') setLinkOutcome(link);
       else if (link) {
@@ -621,14 +647,38 @@ function App() {
             Chargement de la carte…
           </p>
         )}
-        {state.kind === 'denied' && (
-          <div className="notice" role="alert">
-            <h1>Accès à la carte</h1>
-            {joinWithoutCard && (
-              <p data-testid="rejoindre-sans-carte">
-                Pour rejoindre la dégustation, ouvre d’abord la carte avec le QR code de ton hôte, puis scanne de nouveau le QR de la dégustation.
+        {eventOnly && (state.kind === 'denied' || state.kind === 'expired') && (
+          <section className="carnet" aria-labelledby="degustation-seule" data-testid="degustation-seule">
+            <h1 id="degustation-seule" className="card-title">
+              Ma <span>dégustation</span>
+            </h1>
+            <OrganisedTastings
+              key={identity?.identified ? identity.ref : 'appareil'}
+              ownerRef={identity?.identified ? identity.ref : null}
+              joinToken={joinToken}
+              onJoined={joinedAlone}
+              onOpen={() => undefined}
+              onStale={refreshIdentity}
+              onNotebookChange={() => undefined}
+              onIdentity={setIdentity}
+              saving={savingEvent}
+              onSaving={setSavingEvent}
+              join={<JoinTasting onScanned={setJoinToken} />}
+            />
+            {identity?.identified && (
+              <p className="muted small">
+                Carnet de {identity.firstName ?? identity.email}{' '}
+                <button type="button" className="link" onClick={() => void notebookApi.leave().then(() => setIdentity({ identified: false }), refreshIdentity)}>
+                  Quitter mon carnet
+                </button>
               </p>
             )}
+            <ResumeAccess onOpened={reopen} />
+          </section>
+        )}
+        {state.kind === 'denied' && !eventOnly && (
+          <div className="notice" role="alert">
+            <h1>Accès à la carte</h1>
             {linkOutcome === 'ok' ? (
               <p>
                 Ton carnet est reconnu sur cet appareil. Ouvre maintenant la carte avec le lien ou le QR code de ton hôte pour le
@@ -642,7 +692,7 @@ function App() {
             <ResumeAccess onOpened={reopen} />
           </div>
         )}
-        {state.kind === 'expired' && (
+        {state.kind === 'expired' && !eventOnly && (
           <div className="notice" role="alert">
             <h1>Accès expiré</h1>
             <p>Ton accès à la carte a expiré ou a été retiré. Demande un nouveau lien ou le QR code à ton hôte.</p>
@@ -741,8 +791,10 @@ function App() {
                   onJoined={clearJoin}
                   onScanned={(token) => {
                     setJoinToken(token);
-                    if (identity?.identified) openCarnetView('organisees');
+                    openCarnetView('organisees');
                   }}
+                  savingEvent={savingEvent}
+                  onSavingEvent={setSavingEvent}
                   attachFailed={attachFailed}
                   onAttach={() => identity?.identified && attach(identity.ref)}
                 />

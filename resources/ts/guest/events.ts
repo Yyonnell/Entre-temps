@@ -1,5 +1,6 @@
-import { requestJson } from '../shared/http';
+import { HttpError, requestJson } from '../shared/http';
 import { hashOfLink } from './access';
+import { notebookError } from './notebook';
 
 /**
  * Dégustations organisées côté invité (lot 6e-2, décision 0038). Le jeton du lien dédié arrive dans
@@ -27,6 +28,8 @@ export interface EventSummary {
   theme: string | null;
   mode: 'classique' | 'aveugle' | 'progressive';
   status: EventStatus;
+  /** Invitation de l'hôte pas encore ouverte. */
+  invited?: boolean;
 }
 
 export interface Glass {
@@ -45,19 +48,75 @@ export interface Glass {
 
 export interface EventDetail extends EventSummary {
   participants: number;
+  /** Participation d'un compte ; sinon, de ce seul appareil (décision 0062). */
+  account: boolean;
+  /** Prénom facultatif donné sans compte, vu des hôtes. */
+  name: string | null;
   glasses: Glass[];
 }
 
 const base = '/api/card/moi/degustations-organisees';
 const scoped = (ref: string) => ({ 'X-Carnet-Ref': ref });
 
+type One = { event: EventDetail };
+
+/** Mêmes gestes avec Mon carnet ou par le seul QR de l'événement (décision 0062). */
+export interface EventsAccess {
+  list: () => Promise<{ events: EventSummary[] }>;
+  join: (token: string) => Promise<One>;
+  show: (id: string) => Promise<One>;
+  rate: (id: string, position: number, rating: number | null, comment: string) => Promise<One>;
+}
+
+const access = (at: string, headers: Record<string, string>): EventsAccess => ({
+  list: () => requestJson('GET', at, undefined, headers),
+  join: (token) => requestJson('POST', `${at}/rejoindre`, { token }, headers),
+  show: (id) => requestJson('GET', `${at}/${id}`, undefined, headers),
+  rate: (id, position, rating, comment) => requestJson('PUT', `${at}/${id}/verres/${position}`, { rating, comment }, headers),
+});
+
+const deviceBase = '/api/card/degustation';
+
 export const eventsApi = {
-  list: (ref: string) => requestJson<{ events: EventSummary[] }>('GET', base, undefined, scoped(ref)),
-  join: (ref: string, token: string) => requestJson<{ event: EventDetail }>('POST', `${base}/rejoindre`, { token }, scoped(ref)),
-  show: (ref: string, id: string) => requestJson<{ event: EventDetail }>('GET', `${base}/${id}`, undefined, scoped(ref)),
-  rate: (ref: string, id: string, position: number, rating: number | null, comment: string) =>
-    requestJson<{ event: EventDetail }>('PUT', `${base}/${id}/verres/${position}`, { rating, comment }, scoped(ref)),
-  toNotebook: (ref: string, id: string, position: number) => requestJson<{ event: EventDetail }>('POST', `${base}/${id}/verres/${position}/carnet`, undefined, scoped(ref)),
+  /** Sans compte : seulement les dégustations rejointes sur cet appareil. */
+  device: {
+    ...access(deviceBase, {}),
+    rename: (id: string, name: string) => requestJson<{ ok: true }>('PUT', `${deviceBase}/${id}/prenom`, { name: name || null }),
+  },
+  /** Avec Mon carnet : la liste rattache d'abord les participations commencées sans compte sur cet appareil. */
+  account: (ref: string) => ({
+    ...access(base, scoped(ref)),
+    list: () => requestJson<{ events: EventSummary[] }>('POST', `${base}/rattacher`, undefined, scoped(ref)),
+    toNotebook: (id: string, position: number) => requestJson<One>('POST', `${base}/${id}/verres/${position}/carnet`, undefined, scoped(ref)),
+    allToNotebook: (id: string) => requestJson<One>('POST', `${base}/${id}/carnet`, undefined, scoped(ref)),
+  }),
+};
+
+export const eventError = (e: unknown): string =>
+  e instanceof HttpError && e.status === 403
+    ? 'Ton hôte a fermé ton accès à cette dégustation.'
+    : e instanceof HttpError && e.status === 429
+      ? 'Trop d’essais. Réessaie dans une minute.'
+      : notebookError(e);
+
+/** Dégustation ouverte dans cet onglet, retrouvée après un rechargement ; un simple identifiant, sans aucun accès. */
+const OPEN_KEY = 'et-degustation-ouverte';
+export const openEvent = {
+  get: (): string | null => {
+    try {
+      return sessionStorage.getItem(OPEN_KEY);
+    } catch {
+      return null;
+    }
+  },
+  set: (id: string | null): void => {
+    try {
+      if (id) sessionStorage.setItem(OPEN_KEY, id);
+      else sessionStorage.removeItem(OPEN_KEY);
+    } catch {
+      // Stockage refusé : la dégustation reste dans la liste.
+    }
+  },
 };
 
 /** Libellé d'un verre : numéro tant qu'il est masqué, nom une fois dévoilé. */

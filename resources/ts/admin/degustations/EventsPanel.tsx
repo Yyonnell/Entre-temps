@@ -28,12 +28,27 @@ interface Item {
   /** Appréciations des invités (lot 6e-2), sans nom ; distinctes des évaluations de Lionel. */
   results: { count: number; average: number | null; favourites: number; comments: string[] };
 }
-type Event = Summary & { items: Item[]; participants: number; link_active: boolean };
+interface Person {
+  id: number;
+  name: string;
+  account: boolean;
+  guest: string | null;
+  joined: boolean;
+  open: boolean;
+}
+interface GuestChoice {
+  id: string;
+  name: string;
+  /** Profil gustatif actif et partagé avec les hôtes. */
+  profile: boolean;
+}
+type Event = Summary & { items: Item[]; participants: number; link_active: boolean; access_open: boolean; people: Person[] };
 interface ListState {
   events: Summary[];
   available: { id: string; name: string; category: string | null }[];
   levels: string[];
   max_bottles: number;
+  guests: GuestChoice[];
 }
 
 const base = '/gestion/api/degustations';
@@ -41,7 +56,10 @@ export const MODE_LABELS: Record<Mode, string> = { classique: 'Classique', aveug
 const STATUS_LABELS: Record<Status, string> = { brouillon: 'Brouillon', en_cours: 'En cours', terminee: 'Terminée' };
 const LEVEL_LABELS: Record<string, string> = { initiation: 'Initiation', amateur: 'Amateur', connaisseur: 'Connaisseur', expert: 'Expert' };
 const date = (d: string | null) => (d ? new Date(d).toLocaleDateString('fr-CH') : 'sans date');
-const explain = (e: unknown) => (e instanceof HttpError ? e.message : 'Action impossible.');
+const explain = (e: unknown) => {
+  const errors = e instanceof HttpError ? (e.body.errors as Record<string, string[]> | undefined) : undefined;
+  return Object.values(errors ?? {})[0]?.[0] ?? 'Action impossible.';
+};
 
 /**
  * Dégustations invitées, auparavant « organisées » (lot 6e-1, CDC v0.17 §6) : création, sélection ordonnée, modes classique,
@@ -90,7 +108,7 @@ export function EventsPanel() {
           event={open} list={list} busy={busy} run={run} onClose={() => setOpen(null)} />
       ) : (
         <>
-          <CreateForm busy={busy} levels={list.levels} onCreate={(body) => run(() => requestJson('POST', base, body))} />
+          <CreateForm busy={busy} levels={list.levels} guests={list.guests} onCreate={(body) => run(() => requestJson('POST', base, body))} />
           <h3>Historique</h3>
           {list.events.length === 0 ? (
             <p className="muted">Aucune dégustation pour l’instant.</p>
@@ -114,14 +132,38 @@ export function EventsPanel() {
   );
 }
 
-function CreateForm({ busy, levels, onCreate }: { busy: boolean; levels: string[]; onCreate: (body: Record<string, unknown>) => Promise<void> }) {
+/** Invités ayant Mon carnet, à cocher : toujours facultatif. */
+function GuestPicker({ guests, chosen, onChange, legend }: { guests: GuestChoice[]; chosen: string[]; onChange: (ids: string[]) => void; legend: string }) {
+  if (guests.length === 0) return null;
+  return (
+    <fieldset className="event-guests" data-testid="choix-invites">
+      <legend>{legend}</legend>
+      <ul>
+        {guests.map((g) => (
+          <li key={g.id}>
+            <label className="check">
+              <input type="checkbox" checked={chosen.includes(g.id)} onChange={(e) => onChange(e.target.checked ? [...chosen, g.id] : chosen.filter((x) => x !== g.id))} />
+              <span>
+                {g.name}
+                {g.profile && <span className="muted small"> · profil partagé</span>}
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </fieldset>
+  );
+}
+
+function CreateForm({ busy, levels, guests, onCreate }: { busy: boolean; levels: string[]; guests: GuestChoice[]; onCreate: (body: Record<string, unknown>) => Promise<void> }) {
   const [title, setTitle] = useState('');
   const [heldOn, setHeldOn] = useState('');
   const [mode, setMode] = useState<Mode>('classique');
   const [level, setLevel] = useState('');
+  const [chosen, setChosen] = useState<string[]>([]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void onCreate({ title, held_on: heldOn || null, mode, level: level || null }).then(() => setTitle(''));
+    void onCreate({ title, held_on: heldOn || null, mode, level: level || null, guests: chosen }).then(() => setTitle(''));
   };
   return (
     <form onSubmit={submit} className="events-create">
@@ -155,6 +197,7 @@ function CreateForm({ busy, levels, onCreate }: { busy: boolean; levels: string[
           ))}
         </select>
       </label>
+      <GuestPicker guests={guests} chosen={chosen} onChange={setChosen} legend="Invités (facultatif)" />
       <button className="btn btn-primary" type="submit" disabled={busy || title.trim() === ''}>
         Créer
       </button>
@@ -205,6 +248,9 @@ function EventEditor({
   const [filter, setFilter] = useState('');
   const [pick, setPick] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const already = new Set(event.people.map((p) => p.guest));
+  const others = list.guests.filter((g) => !already.has(g.id));
 
   const frozen = event.status === 'terminee';
   const masked = event.mode !== 'classique';
@@ -295,10 +341,10 @@ function EventEditor({
       <div className="event-invite" data-testid="degustation-participation">
         <h4>Participation des invités</h4>
         <p className="muted small">
-          {event.participants} participant(s) inscrit(s) avec Mon carnet. Le lien et son QR ne sont montrés qu’une fois ; en créer un nouveau révoque
-          l’ancien. Les invités doivent avoir ouvert la carte.
+          {event.participants} participant(s). Un scan du QR suffit, sans compte ni accès à la carte. Le QR n’est montré qu’une fois ; en créer un nouveau
+          révoque l’ancien.
         </p>
-        {!frozen && (
+        {!frozen && event.access_open && (
           <p>
             <button type="button" className="btn" disabled={busy} onClick={() => void createLink()}>
               {event.link_active ? 'Nouveau lien et QR' : 'Créer le lien et le QR'}
@@ -318,6 +364,59 @@ function EventEditor({
             </p>
             <img alt="QR de participation" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(invite.qr)}`} width={220} height={220} />
           </div>
+        )}
+        {event.people.length > 0 && (
+          <ul className="event-people" aria-label="Participants">
+            {event.people.map((p) => (
+              <li key={p.id} data-testid="participant">
+                <span>
+                  {p.name}
+                  <span className="muted small">
+                    {p.account ? '' : ' · sans compte'}
+                    {p.joined ? '' : ' · pas encore venu'}
+                    {p.open ? '' : ' · accès coupé'}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="link-button"
+                  aria-label={`${p.open ? (p.joined ? 'Couper l’accès' : 'Retirer') : 'Rétablir l’accès'} : ${p.name}`}
+                  disabled={busy}
+                  onClick={() => void run(() => requestJson('PUT', `${url}/participants/${p.id}`, { open: !p.open }))}
+                >
+                  {p.open ? (p.joined ? 'Couper l’accès' : 'Retirer') : 'Rétablir l’accès'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!frozen && others.length > 0 && (
+          <details>
+            <summary>Ajouter des invités</summary>
+            <GuestPicker guests={others} chosen={chosen} onChange={setChosen} legend="Invités ayant Mon carnet" />
+            <button
+              type="button"
+              className="btn"
+              disabled={busy || chosen.length === 0}
+              onClick={() => void run(() => requestJson('POST', `${url}/participants`, { guests: chosen })).then(() => setChosen([]))}
+            >
+              Ajouter
+            </button>
+          </details>
+        )}
+        {event.access_open ? (
+          (event.people.length > 0 || event.link_active) && (
+            <button type="button" className="link-button" disabled={busy} onClick={() => void run(() => requestJson('PUT', `${url}/acces`, { open: false })).then(() => setInvite(null))}>
+              Couper l’accès de tous
+            </button>
+          )
+        ) : (
+          <p role="status">
+            Accès coupé pour tous les participants.{' '}
+            <button type="button" className="link-button" disabled={busy} onClick={() => void run(() => requestJson('PUT', `${url}/acces`, { open: true }))}>
+              Rétablir l’accès
+            </button>
+          </p>
         )}
       </div>
 
@@ -390,7 +489,7 @@ function EventEditor({
         </button>
       )}
 
-      {!frozen && <RouteProposal url={url} empty={event.items.length === 0} onApplied={(ev) => void run(async () => ({ event: ev as Event }))} />}
+      {!frozen && <RouteProposal url={url} guests={event.people.filter((p) => p.account && p.open).length} empty={event.items.length === 0} onApplied={(ev) => void run(async () => ({ event: ev as Event }))} />}
 
       {!frozen && (
         <div className="event-add">

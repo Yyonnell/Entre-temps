@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { HttpError } from '../shared/http';
 import { Icon, type IconName } from '../shared/Icon';
 import { Favorites } from './CarnetFavorites';
@@ -7,7 +6,8 @@ import { CarnetSettings, LocalSettings } from './CarnetSettings';
 import { Tastings } from './CarnetTastings';
 import type { CarnetNavigation, CarnetView } from './carnetView';
 import { draftsAsNotebook, useDrafts } from './drafts';
-import { eventsApi, eventTokenFromLink } from './events';
+import { eventsApi } from './events';
+import { JoinTasting } from './JoinTasting';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
 import { localOps, remoteOps } from './notebookOps';
 import { OrganisedTastings } from './OrganisedTastings';
@@ -15,7 +15,6 @@ import { PasswordChoice } from './PasswordLogin';
 import { ProfileSection } from './ProfileSection';
 import { ConfirmEmail } from './ConfirmEmail';
 import { AccountAccess, type AccessMode } from './SaveDrafts';
-import { Scanner } from './Scanner';
 import { ShareReview } from './ShareReview';
 import type { PublicBottle, RefItem } from './types';
 
@@ -29,8 +28,8 @@ const TITLES: Record<Exclude<CarnetView, 'accueil'>, [string, string]> = {
   reglages: ['', 'Réglages'],
 };
 
-/** Pages accessibles sans compte : les souvenirs de l'appareil et l'installation. */
-const LOCAL_VIEWS: CarnetView[] = ['degustations', 'favoris', 'reglages'];
+/** Pages accessibles sans compte : les souvenirs de l'appareil, les dégustations qu'il a rejointes et l'installation. */
+const LOCAL_VIEWS: CarnetView[] = ['degustations', 'favoris', 'organisees', 'reglages'];
 
 function Tile({ icon, label, hint, onClick }: { icon: IconName; label: string; hint?: string; onClick: () => void }) {
   return (
@@ -86,7 +85,9 @@ export function Carnet({
   onProfileChange,
   joinToken = null,
   onScanned,
-  onJoined = () => {},
+  onJoined,
+  savingEvent,
+  onSavingEvent,
   onAttach,
   attachFailed,
 }: {
@@ -99,7 +100,10 @@ export function Carnet({
   joinToken?: string | null;
   /** QR d'une dégustation lu par la caméra : même suite que par le lien. */
   onScanned: (token: string) => void;
-  onJoined?: () => void;
+  onJoined: () => void;
+  /** Dégustation organisée à enregistrer dès que l'invité est identifié. */
+  savingEvent: string | null;
+  onSavingEvent: (id: string | null) => void;
   onStale: () => void;
   /** Confirmation discrète, visible où que l'on soit dans la page. */
   onNotice: (text: string) => void;
@@ -127,25 +131,25 @@ export function Carnet({
 
   const drafts = useDrafts();
   const hasDrafts = drafts.tastings.length > 0 || drafts.favorites.length > 0;
+  const known = identity !== null;
   const ref = identity?.identified ? identity.ref : null;
   const { view, open } = nav;
   const home = () => open('accueil');
 
   // Participations : compteur de l'accueil, relu à chaque retour ; absent s'il n'a pas pu être lu.
-  const [events, setEvents] = useState<{ owner: string; count: number } | null>(null);
-  const [scanning, setScanning] = useState(false);
+  const [events, setEvents] = useState<{ owner: string | null; count: number } | null>(null);
   const atHome = view === 'accueil';
   useEffect(() => {
-    if (ref === null || !atHome) return;
+    if (!known || !atHome) return;
     let alive = true;
-    eventsApi
-      .list(ref)
+    (ref === null ? eventsApi.device : eventsApi.account(ref))
+      .list()
       .then((r) => alive && setEvents({ owner: ref, count: r.events.length }))
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [ref, atHome]);
+  }, [known, ref, atHome]);
 
   if (identity === null) {
     return (
@@ -155,27 +159,21 @@ export function Carnet({
     );
   }
 
-  const join = (
-    <>
-      <button type="button" className="btn carnet-join" onClick={() => setScanning(true)}>
-        <Icon name="qr" className="tabbar-icon" />
-        Rejoindre une dégustation
-      </button>
-      {scanning &&
-        createPortal(
-          <Scanner
-            title="Rejoindre une dégustation"
-            wrong="Ce QR code n’est pas celui d’une dégustation."
-            read={eventTokenFromLink}
-            onToken={(token) => {
-              setScanning(false);
-              onScanned(token);
-            }}
-            onClose={() => setScanning(false)}
-          />,
-          document.body,
-        )}
-    </>
+  const join = <JoinTasting onScanned={onScanned} />;
+  const organised = (ownerRef: string | null) => (
+    <OrganisedTastings
+      key={ownerRef ?? 'appareil'}
+      ownerRef={ownerRef}
+      joinToken={joinToken}
+      onJoined={onJoined}
+      onOpen={onOpen}
+      onStale={onStale}
+      onNotebookChange={() => ownerRef && void notebookData.load(ownerRef).then(onData, () => undefined)}
+      onIdentity={onIdentity}
+      saving={savingEvent}
+      onSaving={onSavingEvent}
+      join={join}
+    />
   );
   const shared = { bottles, onStale, onNotice };
   const gear = (
@@ -194,11 +192,14 @@ export function Carnet({
 
   if (!identity.identified) {
     const local = draftsAsNotebook(drafts, bottles);
+    const joinedHere = events?.owner === null ? events.count : 0;
     if (LOCAL_VIEWS.includes(view) && view !== 'accueil') {
       return (
         <Page key={view} view={view} onBack={home}>
           {view === 'reglages' ? (
             <LocalSettings />
+          ) : view === 'organisees' ? (
+            organised(null)
           ) : (
             <div data-testid="carnet-local">
               <p className="muted">Gardé dans ce navigateur seulement : effacer ses données supprime ces souvenirs.</p>
@@ -225,15 +226,15 @@ export function Carnet({
     return (
       <section className="carnet" aria-labelledby="carnet-titre">
         {heading}
-        {joinToken && (
-          <p className="notice" role="status" data-testid="rejoindre-identification">
-            Identifie-toi pour rejoindre la dégustation : tes appréciations seront gardées dans ton carnet.
-          </p>
-        )}
-        {hasDrafts && (
+        {(hasDrafts || joinedHere > 0) && (
           <ul className="tiles tiles-main" aria-label="Mon carnet">
-            <Tile icon="glass" label="Mes dégustations" hint={count(drafts.tastings.length, 'dégustation')} onClick={() => open('degustations')} />
-            <Tile icon="heart" label="Mes favoris" hint={count(drafts.favorites.length, 'favori')} onClick={() => open('favoris')} />
+            {hasDrafts && (
+              <>
+                <Tile icon="glass" label="Mes dégustations" hint={count(drafts.tastings.length, 'dégustation')} onClick={() => open('degustations')} />
+                <Tile icon="heart" label="Mes favoris" hint={count(drafts.favorites.length, 'favori')} onClick={() => open('favoris')} />
+              </>
+            )}
+            {joinedHere > 0 && <Tile icon="event" label="Mes dégustations organisées" hint={count(joinedHere, 'participation')} onClick={() => open('organisees')} />}
           </ul>
         )}
         <h2 id="carnet-sauvegarder">{hasDrafts ? 'Sauvegarder mes dégustations' : 'Créer ou retrouver mon carnet'}</h2>
@@ -250,18 +251,7 @@ export function Carnet({
       <Page key={view} view={view} onBack={home}>
         {view === 'reglages' && <CarnetSettings identity={identity} onIdentity={onIdentity} onStale={onStale} onNotice={onNotice} />}
         {view === 'profil' && <ProfileSection ownerRef={identity.ref} revision={data} onStale={onStale} onChange={onProfileChange} />}
-        {view === 'organisees' && (
-          <OrganisedTastings
-            key={identity.ref}
-            ownerRef={identity.ref}
-            joinToken={joinToken}
-            onJoined={onJoined}
-            onOpen={onOpen}
-            onStale={onStale}
-            onNotebookChange={() => void notebookData.load(identity.ref).then(onData, () => undefined)}
-            join={join}
-          />
-        )}
+        {view === 'organisees' && organised(identity.ref)}
         {(view === 'degustations' || view === 'favoris') &&
           (data === null ? (
             <p className="muted" role="status">
