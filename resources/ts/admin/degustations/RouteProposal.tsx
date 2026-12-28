@@ -19,8 +19,9 @@ interface Proposal {
  * Parcours proposé (lot 9F) : suite ordonnée tirée des références autorisées, expliquée étape par étape.
  * Rien n'est écrit sans « Utiliser ce parcours », et jamais par-dessus une sélection existante.
  */
-export function RouteProposal({ url, empty, onApplied }: { url: string; empty: boolean; onApplied: (event: unknown) => void }) {
+export function RouteProposal({ url, guests, empty, onApplied }: { url: string; /** Invités ayant Mon carnet, ajoutés à la dégustation. */ guests: number; empty: boolean; onApplied: (event: unknown) => void }) {
   const [count, setCount] = useState(5);
+  const [profiles, setProfiles] = useState(false);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,7 +30,7 @@ export function RouteProposal({ url, empty, onApplied }: { url: string; empty: b
     setBusy(true);
     setMessage(null);
     try {
-      setProposal(await requestJson<Proposal>('GET', `${url}/parcours?nombre=${count}`));
+      setProposal(await requestJson<Proposal>('GET', `${url}/parcours?nombre=${count}${profiles && guests > 0 ? '&profils=1' : ''}`));
     } catch {
       setMessage('Proposition indisponible.');
     } finally {
@@ -54,8 +55,8 @@ export function RouteProposal({ url, empty, onApplied }: { url: string; empty: b
 
   return (
     <div className="event-route" data-testid="parcours-propose">
-      <h4>Proposer un parcours</h4>
-      <p className="muted small">Tiré de vos références disponibles et validées, de la plus douce à la plus intense, le fumé en fin de parcours.</p>
+      <h4>Composer avec une proposition</h4>
+      <p className="muted small">Ou composez vous-même ci-dessous. Tiré de vos références disponibles et validées, de la plus douce à la plus intense, le fumé en fin de parcours.</p>
       <label className="field">
         <span>Étapes du parcours</span>
         <select value={count} onChange={(e) => setCount(Number(e.target.value))}>
@@ -66,6 +67,19 @@ export function RouteProposal({ url, empty, onApplied }: { url: string; empty: b
           ))}
         </select>
       </label>
+      {guests > 0 && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={profiles}
+            onChange={(e) => {
+              setProfiles(e.target.checked);
+              setProposal(null);
+            }}
+          />{' '}
+          Tenir compte des profils partagés par mes invités
+        </label>
+      )}
       <button type="button" className="btn" disabled={busy} onClick={() => void propose()}>
         Proposer un parcours
       </button>

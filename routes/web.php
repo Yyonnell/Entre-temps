@@ -4,6 +4,7 @@ use App\Http\Controllers\Card\AnonymousReviewController;
 use App\Http\Controllers\Card\CardCatalogController;
 use App\Http\Controllers\Card\CardPageController;
 use App\Http\Controllers\Card\CardSessionController;
+use App\Http\Controllers\Card\EventAccessController;
 use App\Http\Controllers\Card\GuestIdentityController;
 use App\Http\Controllers\Card\NotebookController;
 use App\Http\Controllers\Card\TastingParticipationController;
@@ -51,20 +52,51 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
         Route::post('conseil/sommelier', [CardCatalogController::class, 'askSommelier'])->middleware('throttle:6,1,conseil-sommelier');
     });
 
+    // Dégustation ouverte par son seul QR (décision 0062) : ni compte, ni accès à la carte ; limité aux événements rejoints.
+    Route::prefix('degustation')->middleware(['guest.notebook', 'serialize.writes'])->group(function () {
+        // Un groupe partage souvent la même adresse IP : limite adaptée, complétée par un plafond par événement.
+        Route::post('rejoindre', [EventAccessController::class, 'join'])->middleware('throttle:'.config('entretemps.event_joins_per_minute').',1,degustation-acces');
+        // Sans cookie valable, liste vide : la carte peut la demander sans provoquer d'erreur.
+        Route::get('/', [EventAccessController::class, 'index']);
+        Route::middleware('event.session')->group(function () {
+            Route::get('{event}', [EventAccessController::class, 'show'])->whereUuid('event');
+            Route::put('{event}/prenom', [EventAccessController::class, 'rename'])->whereUuid('event')->middleware('throttle:20,1,degustation-prenom');
+            Route::put('{event}/verres/{position}', [EventAccessController::class, 'rate'])->whereUuid('event')->whereNumber('position')->middleware('throttle:120,1,degustation-verres');
+        });
+    });
+
     // Mon carnet : identité invitée (lot 3b, décision 0020), distincte de l'accès à la carte.
     Route::prefix('moi')->middleware('guest.notebook')->group(function () {
         // Ouverture du lien reçu par e-mail : possible sans session de carte (nouvel appareil).
         Route::post('connexion', [GuestIdentityController::class, 'consume'])->middleware(['serialize.writes', 'throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-connexion']);
         Route::delete('session', [GuestIdentityController::class, 'logout']);
 
-        Route::middleware('card')->group(function () {
+        // Identité et participation : accès à la carte ou à une dégustation (décision 0062).
+        Route::middleware('card.or.event')->group(function () {
             Route::get('/', [GuestIdentityController::class, 'show']);
             Route::post('lien', [GuestIdentityController::class, 'requestLink'])->middleware('throttle:'.config('entretemps.guest.links_per_minute').',1,carnet-lien');
             // Connexion par e-mail et mot de passe (lot 3f, décision 0025) : pas de passkey pour les invités.
             Route::post('connexion-mot-de-passe', [GuestIdentityController::class, 'loginWithPassword'])->middleware(['serialize.writes', 'throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-mdp']);
-
-            // Invités sans compte (décision 0056) : inscription confirmée par e-mail, avis transmis anonymement.
+            // Inscription immédiate (décision 0061).
             Route::post('inscription', [GuestIdentityController::class, 'register'])->middleware(['serialize.writes', 'throttle:'.config('entretemps.guest.links_per_minute').',1,carnet-inscription']);
+
+            Route::middleware('guest.identity')->group(function () {
+                // Dégustations organisées (lot 6e-2) : participation par lien dédié, appréciations, résultats.
+                Route::prefix('degustations-organisees')->middleware('serialize.writes')->group(function () {
+                    Route::get('/', [TastingParticipationController::class, 'index']);
+                    Route::post('rejoindre', [TastingParticipationController::class, 'join'])->middleware('throttle:10,1,degustation-rejoindre');
+                    Route::get('{event}', [TastingParticipationController::class, 'show'])->whereUuid('event');
+                    Route::put('{event}/verres/{position}', [TastingParticipationController::class, 'rate'])->whereUuid('event')->whereNumber('position')->middleware('throttle:60,1,carnet-ecritures');
+                    Route::post('{event}/verres/{position}/carnet', [TastingParticipationController::class, 'toNotebook'])->whereUuid('event')->whereNumber('position')->middleware('throttle:60,1,carnet-ecritures');
+                    // Copie privée des verres appréciés sans compte sur cet appareil, sur demande seulement (décision 0062).
+                    Route::post('{event}/appareil/carnet', [TastingParticipationController::class, 'deviceToNotebook'])->whereUuid('event')->middleware('throttle:60,1,carnet-ecritures');
+                    Route::post('{event}/carnet', [TastingParticipationController::class, 'allToNotebook'])->whereUuid('event')->middleware('throttle:60,1,carnet-ecritures');
+                });
+            });
+        });
+
+        Route::middleware('card')->group(function () {
+            // Avis transmis anonymement, sans compte (décision 0056).
             Route::prefix('avis-anonymes')->middleware(['serialize.writes', 'throttle:30,1,carnet-avis-anonymes'])->group(function () {
                 Route::post('/', [AnonymousReviewController::class, 'store']);
                 Route::put('{key}', [AnonymousReviewController::class, 'update'])->whereUuid('key');
@@ -73,7 +105,6 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
 
             Route::middleware('guest.identity')->group(function () {
                 Route::put('mot-de-passe', [GuestIdentityController::class, 'setPassword'])->middleware(['serialize.writes', 'throttle:10,1,carnet-mdp-choix']);
-                Route::post('adresse', [GuestIdentityController::class, 'confirmEmail'])->middleware('throttle:'.config('entretemps.guest.links_per_minute').',1,carnet-adresse');
                 Route::post('sessions/fermeture', [GuestIdentityController::class, 'closeOthers']);
                 Route::delete('/', [GuestIdentityController::class, 'destroy']);
 
@@ -91,15 +122,6 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
                     Route::put('favoris/{bottle}', [NotebookController::class, 'favorite'])->whereUuid('bottle');
                     Route::delete('favoris/{bottle}', [NotebookController::class, 'unfavorite'])->whereUuid('bottle');
                     Route::delete('favoris-enregistres/{favorite}', [NotebookController::class, 'destroyFavorite'])->whereUuid('favorite');
-                });
-
-                // Dégustations organisées (lot 6e-2) : participation par lien dédié, appréciations, résultats.
-                Route::prefix('degustations-organisees')->middleware('serialize.writes')->group(function () {
-                    Route::get('/', [TastingParticipationController::class, 'index']);
-                    Route::post('rejoindre', [TastingParticipationController::class, 'join'])->middleware('throttle:10,1,degustation-rejoindre');
-                    Route::get('{event}', [TastingParticipationController::class, 'show'])->whereUuid('event');
-                    Route::put('{event}/verres/{position}', [TastingParticipationController::class, 'rate'])->whereUuid('event')->whereNumber('position')->middleware('throttle:60,1,carnet-ecritures');
-                    Route::post('{event}/verres/{position}/carnet', [TastingParticipationController::class, 'toNotebook'])->whereUuid('event')->whereNumber('position')->middleware('throttle:60,1,carnet-ecritures');
                 });
             });
         });
@@ -248,6 +270,11 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::put('{event}/bouteilles/{item}/revelation', [TastingEventController::class, 'reveal'])->whereUuid('event')->whereNumber('item');
             Route::post('{event}/revelation-suivante', [TastingEventController::class, 'revealNext'])->whereUuid('event');
             // Lien de participation des invités (lot 6e-2) : révélé une fois, sous confirmation récente comme les QR de la carte.
+            // Invités choisis et accès (décision 0062).
+            Route::post('{event}/participants', [TastingEventController::class, 'invite'])->whereUuid('event')->middleware('throttle:30,1,degustations-invites');
+            Route::put('{event}/appareils/{device}', [TastingEventController::class, 'deviceAccess'])->whereUuid('event')->whereNumber('device');
+            Route::put('{event}/participants/{participant}', [TastingEventController::class, 'participantAccess'])->whereUuid('event')->whereNumber('participant');
+            Route::put('{event}/acces', [TastingEventController::class, 'access'])->whereUuid('event');
             Route::post('{event}/lien', [TastingEventController::class, 'createLink'])->whereUuid('event')->middleware('password.confirm');
             Route::delete('{event}/lien', [TastingEventController::class, 'revokeLink'])->whereUuid('event');
         });

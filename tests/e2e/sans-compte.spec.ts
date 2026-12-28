@@ -231,29 +231,31 @@ test('adresse jamais confirmée : le lien ne l’ouvre que là où il l’est d�
     await page.goto(url);
   };
 
-  // 1. Dans le carnet ouvert : tout est gardé, le rappel disparaît.
+  /** « Mot de passe oublié ? » demandé depuis un appareil inconnu. */
+  const forgot = async (email: string) => {
+    const other = await (await browser.newContext({ baseURL })).newPage();
+    await other.goto(card);
+    await other.getByRole('button', { name: 'Mon carnet' }).click();
+    await other.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
+    await other.getByRole('button', { name: 'Mot de passe oublié ?' }).click();
+    await other.getByLabel('Ton adresse e-mail').fill(email);
+    await other.getByRole('button', { name: 'Recevoir mon lien' }).click();
+    await expect(other.getByText('Si l’adresse est valide')).toBeVisible();
+    return other;
+  };
+
+  // 1. Dans le carnet ouvert : tout est gardé.
   const kept = `confirme-${testInfo.project.name}-${Date.now()}@exemple.invalid`;
   const page = await register(kept);
-  await page.getByTestId('confirmer-adresse').getByRole('button', { name: 'Recevoir le lien' }).click();
-  await expect(page.getByTestId('confirmer-adresse')).toContainText('Lien envoyé');
-  await page.screenshot({ path: `storage/e2e-results/carnet-confirmer-${testInfo.project.name}.png` });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  const elsewhere = await forgot(kept);
   await openLink(page, await link(kept));
   await expect(page.locator('.carnet-who')).toContainText('Bonjour Camille');
   await expect(page.locator('.tile').first()).toContainText('1 dégustation');
-  await expect(page.getByTestId('confirmer-adresse')).toHaveCount(0);
 
   // 2. Ailleurs, par « Mot de passe oublié ? » : rien n'est ouvert ni effacé, l'invité est renvoyé vers ses hôtes.
   const taken = `ailleurs-${testInfo.project.name}-${Date.now()}@exemple.invalid`;
   const old = await register(taken);
-  const mine = await (await browser.newContext({ baseURL })).newPage();
-  await mine.goto(card);
-  await mine.getByRole('button', { name: 'Mon carnet' }).click();
-  await mine.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
-  await mine.getByRole('button', { name: 'Mot de passe oublié ?' }).click();
-  await mine.getByLabel('Ton adresse e-mail').fill(taken);
-  await mine.getByRole('button', { name: 'Recevoir mon lien' }).click();
-  await expect(mine.getByText('Si l’adresse est valide')).toBeVisible();
+  const mine = await forgot(taken);
   await openLink(mine, await link(taken));
   await expect(mine.getByTestId('lien-hote')).toContainText('Demande à tes hôtes');
   await mine.screenshot({ path: `storage/e2e-results/carnet-lien-hote-${testInfo.project.name}.png` });
@@ -285,5 +287,5 @@ test('adresse jamais confirmée : le lien ne l’ouvre que là où il l’est d�
   await lost.reload();
   await lost.getByRole('button', { name: 'Mon carnet' }).click();
   await expect(lost.getByRole('form', { name: 'Créer mon carnet' })).toBeVisible();
-  await Promise.all([page, old, mine, lost, desk, fresh].map((p) => p.context().close()));
+  await Promise.all([page, elsewhere, old, mine, lost, desk, fresh].map((p) => p.context().close()));
 });

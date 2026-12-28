@@ -23,6 +23,12 @@ class TastingEventBottle extends Model
         return $this->hasMany(TastingEventRating::class);
     }
 
+    /** Appréciations données sans compte, tenues à part. */
+    public function deviceRatings(): HasMany
+    {
+        return $this->hasMany(TastingEventDeviceRating::class);
+    }
+
     public function bottle(): BelongsTo
     {
         return $this->belongsTo(Bottle::class);

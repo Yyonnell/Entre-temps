@@ -1,0 +1,171 @@
+import { expect, test, type Page } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
+import { ADMIN_STATE, artisan, carnetPage } from './support';
+
+/** Décisions 0062 et 0063 : un seul scan, sans carte ni compte ; accès coupé par l'hôte ; invités et parcours au choix. */
+const path = (url: string) => url.replace(/^https?:\/\/[^/]+/, '');
+const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+
+function createEvent(title: string, token: string) {
+  artisan(
+    'tinker',
+    `--execute=$e = App\\Models\\TastingEvent::create(['uuid' => (string) Illuminate\\Support\\Str::uuid(), 'title' => '${title}', 'mode' => 'progressive', 'status' => 'en_cours']);` +
+      ` foreach (['Glen d’Or 18 ans', 'Kumo Harmony'] as $i => $n) { $b = App\\Models\\Bottle::where('name', $n)->first(); $e->items()->create(['bottle_id' => $b->id, 'bottle_name' => $b->name, 'position' => $i + 1]); }` +
+      ` $e->links()->create(['token_hash' => App\\Services\\CardAccess::hash('${token}')]);`,
+  );
+}
+const finish = (title: string) => 
+  artisan('tinker', `--execute=$e = App\\Models\\TastingEvent::where('title', '${title}')->first(); $e->update(['status' => 'terminee']); $e->items()->update(['revealed_at' => now()]);`);
+
+test.setTimeout(120_000);
+
+test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregistrer dans Mon carnet', async ({ browser, baseURL }, testInfo) => {
+  const title = `Scan ${testInfo.project.name} ${Date.now() % 100000}`;
+  const token = randomBytes(32).toString('base64url');
+  createEvent(title, token);
+  const context = await browser.newContext({ baseURL });
+  const page = await context.newPage();
+  await page.goto(`/#degustation=${token}`);
+  const event = page.getByTestId('evenement');
+  await expect(event.getByRole('heading', { name: title })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Rubriques' })).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('Glen d’Or');
+  expect(page.url()).not.toContain(token);
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(token);
+  await event.getByLabel('Ton prénom pour ton hôte').fill('Camille');
+  await event.getByRole('button', { name: 'Valider' }).click();
+  await expect(event.getByRole('status')).toHaveText('Prénom enregistré.');
+  const glass = event.getByTestId('verre').first();
+  await glass.getByLabel('Ton appréciation').selectOption('5');
+  await glass.getByLabel('Commentaire').fill('Miel et fumée');
+  await glass.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(event.getByRole('button', { name: 'Actualiser' })).toBeEnabled();
+  await noOverflow(page);
+  await page.screenshot({ path: `storage/e2e-results/degustation-seule-${testInfo.project.name}.png`, fullPage: true });
+
+  await page.reload();
+  await expect(event.getByRole('heading', { name: title })).toBeVisible();
+  await expect(glass.getByLabel('Ton appréciation')).toHaveValue('5');
+  await expect(page.getByTestId('enregistrer-degustation')).toHaveCount(0);
+
+  finish(title);
+  await event.getByRole('button', { name: 'Actualiser' }).click();
+  await expect(glass).toContainText('Glen d’Or');
+  await expect(glass.getByTestId('resultats')).toContainText('1 appréciation(s)');
+  await page.getByRole('button', { name: 'Enregistrer cette dégustation dans Mon carnet' }).click();
+  await page.screenshot({ path: `storage/e2e-results/degustation-enregistrer-${testInfo.project.name}.png`, fullPage: true });
+  const email = `scan-${testInfo.project.name}-${Date.now()}@exemple.invalid`;
+  const form = page.getByRole('form', { name: 'Créer mon carnet' });
+  await form.getByLabel('Prénom').fill('Camille');
+  await form.getByLabel('E-mail').fill(email);
+  await form.getByLabel('Mot de passe (10').fill('souvenirs-de-cave');
+  await form.getByLabel('Confirmation').fill('souvenirs-de-cave');
+  await form.getByRole('button', { name: 'Créer mon carnet' }).click();
+  await expect(event.getByRole('status')).toHaveText('Cette dégustation est dans ton carnet.');
+  await expect(page.getByText('Carnet de Camille')).toBeVisible();
+
+  // La carte s'ouvre ensuite avec son propre lien ; le souvenir est unique et privé.
+  await page.goto('about:blank');
+  await page.goto(path(artisan('card:link', `E2E scan ${testInfo.project.name}`)));
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+  await carnetPage(page, 'Mes dégustations');
+  await expect(page.getByTestId('carnet-tasting')).toHaveCount(1);
+  await expect(page.getByTestId('carnet-tasting')).toContainText('Miel et fumée');
+  await expect(page.getByTestId('carnet-tasting')).toContainText('Privé', { ignoreCase: true });
+
+  // Autre dégustation suivie sans compte, puis carnet ouvert : elle reste celle de l'appareil jusqu'à ce qu'on l'enregistre.
+  const second = `Partagée ${testInfo.project.name} ${Date.now() % 100000}`;
+  const secondToken = randomBytes(32).toString('base64url');
+  createEvent(second, secondToken);
+  const tablet = await browser.newContext({ baseURL });
+  const shared = await tablet.newPage();
+  await shared.goto(`/#degustation=${secondToken}`);
+  const local = shared.getByTestId('evenement');
+  await local.getByTestId('verre').first().getByLabel('Ton appréciation').selectOption('4');
+  await local.getByTestId('verre').first().getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(local.getByRole('button', { name: 'Actualiser' })).toBeEnabled();
+  await shared.goto('about:blank');
+  await shared.goto(path(artisan('card:link', `E2E partage ${testInfo.project.name}`)));
+  await expect(local.getByRole('heading', { name: second })).toBeVisible();
+  await shared.getByRole('button', { name: '← Retour' }).click();
+  await shared.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
+  await shared.getByLabel('Ton adresse e-mail').fill(email);
+  await shared.getByLabel('Mot de passe', { exact: true }).fill('souvenirs-de-cave');
+  await shared.locator('.carnet').getByRole('button', { name: 'Me connecter' }).click();
+  await carnetPage(shared, 'Mes dégustations organisées');
+  finish(second);
+  await expect(local.getByRole('heading', { name: second })).toBeVisible();
+  await local.getByRole('button', { name: 'Actualiser' }).click();
+  await expect(local.getByTestId('sans-compte')).toBeVisible();
+  await noOverflow(shared);
+  await shared.screenshot({ path: `storage/e2e-results/degustation-appareil-partage-${testInfo.project.name}.png`, fullPage: true });
+  await local.getByRole('button', { name: 'Enregistrer cette dégustation dans Mon carnet' }).click();
+  await expect(local.getByRole('status')).toHaveText('Cette dégustation est dans ton carnet.');
+  await expect(local.getByTestId('sans-compte')).toBeVisible();
+  await tablet.close();
+  await context.close();
+});
+
+test('l’hôte choisit ses invités, compose avec leurs profils, puis coupe l’accès d’une personne ou de tous', async ({ browser, baseURL }, testInfo) => {
+  const mark = `${testInfo.project.name}${Date.now() % 100000}`;
+  const title = `Invitation ${mark}`;
+  const email = `invitee-${mark}@exemple.invalid`;
+  artisan(
+    'tinker',
+    `--execute=$g = App\\Models\\Guest::create(['uuid' => (string) Illuminate\\Support\\Str::uuid(), 'email' => '${email}', 'first_name' => 'Zoé${testInfo.project.name}']);` +
+      ` $g->profile()->create(['enabled' => true, 'shared' => true]); $g->credential()->create(['password' => Illuminate\\Support\\Facades\\Hash::make('secret-de-test-e2e')]);`,
+  );
+  const admin = await browser.newContext({ baseURL, storageState: ADMIN_STATE });
+  const desk = await admin.newPage();
+  await desk.goto('/gestion/degustations');
+  const create = desk.locator('.events-create');
+  await create.getByLabel('Titre').fill(title);
+  await create.getByRole('checkbox', { name: new RegExp(`Zoé${testInfo.project.name} .*profil partagé`) }).last().check();
+  await noOverflow(desk);
+  await create.getByRole('button', { name: 'Créer' }).click();
+  const editor = desk.getByTestId('degustation-editeur');
+  await expect(editor.getByTestId('participant')).toContainText('pas encore venu');
+  const route = editor.getByTestId('parcours-propose');
+  await route.getByLabel('Tenir compte des profils partagés').check();
+  await route.getByRole('button', { name: 'Proposer un parcours' }).click();
+  await expect(route).toContainText('profil');
+  await expect(route.getByTestId('parcours-etape').first()).toBeVisible();
+  await desk.screenshot({ path: `storage/e2e-results/degustation-invites-gestion-${testInfo.project.name}.png`, fullPage: true });
+
+  // Invitée : la dégustation est dans son carnet, sans QR.
+  const phone = await browser.newContext({ baseURL });
+  const page = await phone.newPage();
+  await page.goto(path(artisan('card:link', `E2E invitée ${testInfo.project.name}`)));
+  await page.getByTestId('bandeau-compte').getByRole('button', { name: 'Me connecter' }).click();
+  await page.getByLabel('Ton adresse e-mail').fill(email);
+  await page.getByLabel('Mot de passe', { exact: true }).fill('secret-de-test-e2e');
+  await page.locator('.carnet').getByRole('button', { name: 'Me connecter' }).click();
+  await carnetPage(page, 'Mes dégustations organisées');
+  await expect(page.getByTestId('degustations-organisees')).toContainText('invitation');
+  await page.getByRole('button', { name: title }).click();
+  await expect(page.getByTestId('evenement')).toBeVisible();
+
+  // Accès coupé puis rétabli pour elle seule, puis coupé pour tous.
+  await editor.getByRole('button', { name: '← Toutes les dégustations' }).click();
+  await desk.getByRole('button', { name: title }).click();
+  await editor.getByRole('button', { name: /^Couper l’accès : Zoé/ }).click();
+  await expect(editor.getByTestId('participant')).toContainText('accès coupé');
+  await page.getByRole('button', { name: 'Actualiser' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Ton hôte a fermé ton accès à cette dégustation.');
+  await expect(page.getByTestId('evenement')).toHaveCount(0);
+  await editor.getByRole('button', { name: /^Rétablir l’accès : Zoé/ }).click();
+  await expect(editor.getByTestId('participant')).not.toContainText('accès coupé');
+  await editor.getByRole('button', { name: 'Couper l’accès de tous' }).click();
+  await expect(editor).toContainText('Accès coupé pour tous les participants.');
+  await expect(editor.getByRole('button', { name: 'Créer le lien et le QR' })).toHaveCount(0);
+  await editor.getByRole('button', { name: 'Rétablir l’accès', exact: true }).click();
+  await expect(editor.getByRole('button', { name: 'Créer le lien et le QR' })).toBeVisible();
+  await phone.close();
+  await admin.close();
+});
+
+test('QR révoqué ou inconnu sans accès à la carte : message clair, rien d’autre', async ({ page }) => {
+  await page.goto(`/#degustation=${randomBytes(32).toString('base64url')}`);
+  await expect(page.getByRole('alert')).toContainText('Ce QR de dégustation n’est plus valable');
+  await expect(page.getByTestId('evenement')).toHaveCount(0);
+});

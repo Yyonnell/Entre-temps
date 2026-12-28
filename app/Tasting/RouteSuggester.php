@@ -26,7 +26,7 @@ final class RouteSuggester
     /**
      * @return array<string, mixed>
      */
-    public static function suggest(TastingEvent $event, int $count, ?string $category): array
+    public static function suggest(TastingEvent $event, int $count, ?string $category, ?GroupTaste $tastes = null): array
     {
         $count = max(self::MIN, min(self::MAX, $count));
         $axisKeys = Axis::query()->pluck('key', 'id');
@@ -36,7 +36,7 @@ final class RouteSuggester
             ->map(function (Bottle $b) use ($axisKeys) {
                 $axes = $b->axisValues->whereNotNull('value')->mapWithKeys(fn ($v) => [$axisKeys[$v->axis_id] => (int) $v->value])->all();
 
-                return ['bottle' => $b, 'intensity' => $axes['intensite'] ?? null, 'smoke' => $axes['fume'] ?? null, 'abv' => $b->abv !== null ? (float) $b->abv : null];
+                return ['bottle' => $b, 'axes' => $axes, 'intensity' => $axes['intensite'] ?? null, 'smoke' => $axes['fume'] ?? null, 'abv' => $b->abv !== null ? (float) $b->abv : null];
             });
 
         // Thème libre de l'événement : les références dont le nom, le type ou la sous-catégorie le citent passent devant.
@@ -49,6 +49,12 @@ final class RouteSuggester
         });
 
         $known = $pool->filter(fn ($r) => $r['intensity'] !== null)->values();
+        // Décision 0063 : les profils partagés resserrent le choix avant la progression, sans en changer les règles.
+        if ($tastes !== null && $tastes->used > 0) {
+            $known = $known->map(fn (array $r) => ['fit' => $tastes->fit($r['axes'])] + $r)
+                ->sortBy([fn ($a, $b) => [$b['fit'] ?? 0.4, $a['bottle']->name] <=> [$a['fit'] ?? 0.4, $b['bottle']->name]])
+                ->take(max($count + 2, (int) ceil($known->count() / 2)))->values();
+        }
         // Revue 1/2 : progression ET fumé en fin. Les fumés (3/5 ou plus) ferment le parcours ; avant eux, seules
         // les références pas plus intenses que le premier fumé, pour que l'intensité ne redescende jamais.
         $smoky = $known->filter(fn ($r) => ($r['smoke'] ?? 0) >= 3)->values();
@@ -87,11 +93,14 @@ final class RouteSuggester
             if ($r['theme']) {
                 $why[] = 'correspond au thème';
             }
+            if (($r['fit'] ?? 0) >= GroupTaste::CLOSE) {
+                $why[] = 'proche des goûts de vos invités';
+            }
             $steps[] = ['position' => $i + 1, 'bottle' => $r['bottle']->uuid, 'name' => $r['bottle']->name, 'category' => $r['bottle']->category?->name, 'reason' => implode(' ; ', $why).'.'];
         }
 
-        $notes = [];
-        $unknown = $pool->count() - $known->count();
+        $notes = $tastes === null ? [] : [$tastes->note()];
+        $unknown = $pool->whereNull('intensity')->count();
         if ($unknown > 0) {
             $notes[] = "{$unknown} référence".($unknown > 1 ? 's' : '').' sans intensité renseignée : non placée'.($unknown > 1 ? 's' : '').' (rien n’est supposé).';
         }

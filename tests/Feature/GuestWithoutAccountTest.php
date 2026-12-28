@@ -152,11 +152,6 @@ class GuestWithoutAccountTest extends TestCase
     {
         $this->device()->postJson('/api/card/moi/lien', ['email' => $email])->assertOk();
 
-        return $this->lastLink();
-    }
-
-    private function lastLink(): string
-    {
         $url = '';
         Mail::assertSent(GuestLoginLinkMail::class, function (GuestLoginLinkMail $m) use (&$url) {
             $url = $m->url;
@@ -219,28 +214,22 @@ class GuestWithoutAccountTest extends TestCase
         $this->device($mine)->getJson('/api/card/moi')->assertJson(['identified' => true]);
     }
 
-    public function test_confirming_the_address_where_the_notebook_is_open_keeps_everything(): void
+    public function test_a_forgotten_password_link_opened_where_the_notebook_is_open_keeps_everything(): void
     {
-        $me = $this->device()->postJson('/api/card/moi/inscription', $this->registration())->assertCreated()->assertJson(['emailVerified' => false])
+        $me = $this->device()->postJson('/api/card/moi/inscription', $this->registration())->assertCreated()
             ->getCookie(config('entretemps.guest.cookie'), false)->getValue();
         $elsewhere = $this->device()->postJson('/api/card/moi/connexion-mot-de-passe', ['email' => 'invite@exemple.test', 'password' => self::PASSWORD])->assertOk()
             ->getCookie(config('entretemps.guest.cookie'), false)->getValue();
         $this->device($me)->postJson('/api/card/moi/carnet/rattachement', ['tastings' => [$this->draft(['comment' => 'À garder'])], 'favorites' => []])->assertOk();
 
-        // Le lien part à l'adresse du carnet, quoi que contienne la requête.
-        $this->device()->postJson('/api/card/moi/adresse')->assertUnauthorized();
-        $this->device($me)->postJson('/api/card/moi/adresse', ['email' => 'autre@exemple.test'])->assertOk()->assertExactJson(['ok' => true]);
-        Mail::assertSent(GuestLoginLinkMail::class, fn (GuestLoginLinkMail $m) => $m->hasTo('invite@exemple.test') && ! $m->hasTo('autre@exemple.test'));
-
-        $r = $this->device($me)->postJson('/api/card/moi/connexion', ['token' => $this->lastLink()])->assertOk()
-            ->assertJson(['firstName' => 'Camille', 'emailVerified' => true, 'hasPassword' => true]);
+        $token = $this->forgottenLink('invite@exemple.test');
+        $r = $this->device($me)->postJson('/api/card/moi/connexion', ['token' => $token])->assertOk()
+            ->assertJson(['firstName' => 'Camille', 'hasPassword' => true]);
         $now = $r->getCookie(config('entretemps.guest.cookie'), false)->getValue();
         $this->device($now)->getJson('/api/card/moi/carnet')->assertOk()->assertJsonPath('tastings.0.comment', 'À garder');
         $this->device($elsewhere)->getJson('/api/card/moi')->assertExactJson(['identified' => false]);
 
-        // Déjà confirmée : aucun nouvel envoi.
-        $this->device($now)->postJson('/api/card/moi/adresse')->assertOk();
-        Mail::assertSent(GuestLoginLinkMail::class, 1);
+        $this->assertNotNull(Guest::query()->sole()->email_verified_at);
     }
 
     public function test_a_session_of_another_notebook_or_an_expired_one_never_opens_an_unverified_notebook(): void
@@ -306,7 +295,7 @@ class GuestWithoutAccountTest extends TestCase
         // Ouvert sur un appareil inconnu, sans carnet ouvert : tout est là, à la nouvelle adresse.
         $token = $this->hostLink('juste@exemple.test');
         $r = $this->device()->postJson('/api/card/moi/connexion', ['token' => $token])->assertOk()
-            ->assertJson(['firstName' => 'Camille', 'email' => 'j•••@exemple.test', 'emailVerified' => true, 'hasPassword' => false, 'canSetPassword' => true]);
+            ->assertJson(['firstName' => 'Camille', 'email' => 'j•••@exemple.test', 'hasPassword' => false, 'canSetPassword' => true]);
         $now = $r->getCookie(config('entretemps.guest.cookie'), false)->getValue();
         $this->assertSame([$guest->uuid, 'juste@exemple.test'], [Guest::query()->sole()->uuid, Guest::query()->sole()->email]);
         $this->device($now)->getJson('/api/card/moi/carnet')->assertOk()->assertJsonPath('tastings.0.comment', 'À garder');

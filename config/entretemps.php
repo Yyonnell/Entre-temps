@@ -6,6 +6,10 @@ return [
 
     // Nom du cookie de session de la carte (distinct du cookie admin).
     'card_cookie' => 'et_carte',
+    // Cookie d'un appareil admis à une dégustation par son QR (décision 0062) : n'ouvre jamais la carte.
+    'event_cookie' => 'et_degustation',
+    // Admissions par minute et par adresse IP : un groupe partage souvent le même réseau.
+    'event_joins_per_minute' => (int) env('EVENT_JOINS_PER_MINUTE', 30),
 
     // Ouvertures de session de carte par minute et par adresse IP (protection contre l'essai de jetons).
     // Seuls les tests de bout en bout relèvent cette limite ; ne pas la modifier ailleurs.

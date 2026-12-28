@@ -14,7 +14,7 @@ use Tests\TestCase;
  */
 class RouteGuardsTest extends TestCase
 {
-    private const GUARDS = ['auth', 'auth:web', 'guest:web', 'two-factor-confirmed', 'password.confirm', 'card', 'guest.notebook', 'guest.identity', RequireAiToken::class];
+    private const GUARDS = ['auth', 'auth:web', 'guest:web', 'two-factor-confirmed', 'password.confirm', 'card', 'card.or.event', 'event.session', 'guest.notebook', 'guest.identity', RequireAiToken::class];
 
     /** Couples méthode/route sans aucun garde, chacun protégé autrement. */
     private const PUBLIC = [
@@ -30,15 +30,19 @@ class RouteGuardsTest extends TestCase
     private const SPECIAL = [
         'POST api/card/moi/connexion' => ['guest.notebook'],
         'DELETE api/card/moi/session' => ['guest.notebook'],
-        'GET api/card/moi' => ['card', 'guest.notebook'],
-        'POST api/card/moi/connexion-mot-de-passe' => ['card', 'guest.notebook'],
-        'POST api/card/moi/lien' => ['card', 'guest.notebook'],
+        'GET api/card/moi' => ['card.or.event', 'guest.notebook'],
+        'POST api/card/moi/connexion-mot-de-passe' => ['card.or.event', 'guest.notebook'],
+        'POST api/card/moi/lien' => ['card.or.event', 'guest.notebook'],
+        // Dégustation ouverte par son QR (décision 0062) : jeton vérifié par le contrôleur, plafonné.
+        'POST api/card/degustation/rejoindre' => ['guest.notebook'],
+        // Événements rejoints par cet appareil, vide sinon.
+        'GET api/card/degustation' => ['guest.notebook'],
         'GET gestion/login' => ['guest:web'],
         'POST gestion/login' => ['guest:web'],
         'POST gestion/passkeys/login' => ['guest:web'],
         'GET gestion/passkeys/login/options' => ['guest:web'],
         // Invités sans compte (décision 0056) : session de carte seule, secret de l'appareil vérifié par le contrôleur.
-        'POST api/card/moi/inscription' => ['card', 'guest.notebook'],
+        'POST api/card/moi/inscription' => ['card.or.event', 'guest.notebook'],
         'POST api/card/moi/avis-anonymes' => ['card', 'guest.notebook'],
         'PUT api/card/moi/avis-anonymes/{key}' => ['card', 'guest.notebook'],
         'DELETE api/card/moi/avis-anonymes/{key}' => ['card', 'guest.notebook'],
@@ -57,6 +61,9 @@ class RouteGuardsTest extends TestCase
         return match (true) {
             str_starts_with($uri, 'gestion') => ['auth|two-factor-confirmed', 'auth|password.confirm|two-factor-confirmed'],
             // Carnet personnel, export, dégustations organisées, mot de passe, effacement : identité invitée en plus.
+            // Participation d'un invité identifié : accès à la carte ou à un événement ; jamais le contenu du carnet.
+            str_starts_with($uri, 'api/card/moi/degustations-organisees') => ['card.or.event|guest.identity|guest.notebook'],
+            str_starts_with($uri, 'api/card/degustation') => ['event.session|guest.notebook'],
             str_starts_with($uri, 'api/card/moi') => ['card|guest.identity|guest.notebook'],
             str_starts_with($uri, 'api/card') => ['card'],
             str_starts_with($uri, 'api/ia') => [RequireAiToken::class],
@@ -95,7 +102,7 @@ class RouteGuardsTest extends TestCase
 
     public function test_notebook_export_and_organised_tastings_require_the_guest_identity(): void
     {
-        foreach (['GET api/card/moi/carnet', 'GET api/card/moi/carnet/export', 'GET api/card/moi/degustations-organisees', 'PUT api/card/moi/mot-de-passe', 'POST api/card/moi/adresse', 'DELETE api/card/moi'] as $key) {
+        foreach (['GET api/card/moi/carnet', 'GET api/card/moi/carnet/export', 'GET api/card/moi/degustations-organisees', 'PUT api/card/moi/mot-de-passe', 'DELETE api/card/moi'] as $key) {
             [$method, $uri] = explode(' ', $key);
             $route = Route::getRoutes()->match(Request::create('/'.$uri, $method));
             $this->assertContains('guest.identity', $route->gatherMiddleware(), $key);

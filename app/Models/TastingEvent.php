@@ -31,7 +31,7 @@ class TastingEvent extends Model
 
     protected function casts(): array
     {
-        return ['held_on' => 'date', 'exclude_from_suggestions' => 'boolean'];
+        return ['held_on' => 'date', 'exclude_from_suggestions' => 'boolean', 'access_closed_at' => 'datetime'];
     }
 
     public function getRouteKeyName(): string
@@ -52,6 +52,12 @@ class TastingEvent extends Model
     public function participants(): HasMany
     {
         return $this->hasMany(TastingEventParticipant::class);
+    }
+
+    /** Appareils admis sans compte (décision 0062). */
+    public function devices(): HasMany
+    {
+        return $this->hasMany(TastingEventDevice::class);
     }
 
     public function isFinished(): bool

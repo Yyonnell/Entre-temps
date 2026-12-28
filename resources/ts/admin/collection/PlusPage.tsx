@@ -9,7 +9,7 @@ import { api, explain, type Meta, type SynonymKind } from './api';
 
 /** Navigation progressive : une ligne par écran, le détail s’ouvre sur sa propre page. */
 const LINKS: [string, string, string][] = [
-  ['/gestion/invites', 'Comptes invités', 'Mon carnet : adresses confirmées par lien e-mail, mot de passe choisi ou non, effacement à la demande.'],
+  ['/gestion/invites', 'Comptes invités', 'Mon carnet : adresse e-mail, envoi d’un lien pour choisir le mot de passe, effacement à la demande.'],
   ['/gestion/securite', 'Sécurité', 'Clés d’accès (passkeys), codes de secours.'],
   ['/gestion/ia', 'IA et budget', 'Saisie assistée, moteur utilisé, plafonds de coût. Coupée par défaut.'],
 ];

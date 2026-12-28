@@ -98,8 +98,8 @@ export function PasswordLogin({ idPrefix, linkMinutes, onIdentity }: { idPrefix:
           }
         >
           <p className="muted">
-            Reçois un lien par e-mail pour ouvrir ton carnet, puis choisis ton mot de passe. Si tu n’as jamais confirmé ton adresse, ouvre-le là où ton
-            carnet est encore ouvert ; sinon, demande un lien à tes hôtes.
+            Reçois un lien par e-mail pour ouvrir ton carnet, puis choisis ton mot de passe. Ouvre-le de préférence là où ton
+            carnet est encore ouvert ; si le lien ne l’ouvre pas, demande-en un à tes hôtes.
           </p>
           {emailField}
           <button className="btn btn-primary" type="submit" disabled={busy}>
