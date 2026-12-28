@@ -86,7 +86,9 @@ function AxisPicker({
 }
 
 const LEVELS: Level[] = [1, 2, 3, 4, 5];
-const NONE: ReadonlySet<string> = new Set();
+/** Réglages faits pendant l'usage du profil ; `null` = « Peu importe ». */
+type Adjusted = Readonly<Record<string, Level | null>>;
+const NONE: Adjusted = {};
 
 function AdviceList({ list, ids, onOpen }: { list: Advice[]; ids: string[]; onOpen: (id: string, ids: string[]) => void }) {
   return (
@@ -131,13 +133,23 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
     use.at.profile === notebook.profileEpoch
       ? use.profile
       : null;
-  // Niveaux du profil mis sur « Peu importe » pour cette recherche : le profil enregistré n'est pas modifié.
-  const [skipped, setSkipped] = useState<ReadonlySet<string>>(NONE);
+  // Réglages de cette recherche avec le profil, gardés à part : ni le profil enregistré ni les préférences d'avant
+  // ne sont modifiés, et celles-ci reviennent telles quelles quand le profil n'est plus utilisé.
+  const [adjusted, setAdjusted] = useState<Adjusted>(NONE);
   const applied = useMemo<AdvisorProfile | null>(
-    () => (active ? { ...active, axes: Object.fromEntries(Object.entries(active.axes).filter(([key]) => !skipped.has(key))) } : null),
-    [active, skipped],
+    () => (active ? { ...active, axes: Object.fromEntries(Object.entries(active.axes).filter(([key]) => adjusted[key] === undefined)) } : null),
+    [active, adjusted],
   );
-  const deferred = useDeferredValue(prefs);
+  const wanted = useMemo<AdvisorPrefs>(() => {
+    if (!active) return prefs;
+    const axes = { ...prefs.axes };
+    for (const [key, level] of Object.entries(adjusted)) {
+      if (level === null) delete axes[key];
+      else axes[key] = level;
+    }
+    return { ...prefs, axes };
+  }, [active, adjusted, prefs]);
+  const deferred = useDeferredValue(wanted);
   const synonyms = useMemo(() => buildSynonyms(catalog.synonyms), [catalog.synonyms]);
   // Lot 6e-2 : les références d'une dégustation en cours ne sont pas suggérées (liste du serveur).
   const suggestable = useMemo(() => {
@@ -171,7 +183,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
     const id = ++latest.current;
     if (!silent) {
       setUse({ status: 'loading' });
-      setSkipped(NONE);
+      setAdjusted(NONE);
     }
     // Si l'identité ou le consentement change pendant la lecture (par ex. activation encore en cours),
     // la réponse est écartée et la lecture recommence ; une demande plus récente l'emporte toujours.
@@ -229,25 +241,21 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [using, loadProfile]);
   const setAxis = (key: string, v: Level | undefined) => {
+    if (active) return setAdjusted({ ...adjusted, [key]: v ?? null });
     const axes = { ...prefs.axes };
     if (v === undefined) delete axes[key];
     else axes[key] = v;
     onChange({ ...prefs, axes });
-    if (active?.axes[key] === undefined) return;
-    const next = new Set(skipped);
-    if (v === undefined) next.add(key);
-    else next.delete(key);
-    setSkipped(next);
   };
   const sourceOf = (key: string): 'profile' | 'manual' | undefined => {
     if (!active) return undefined;
-    if (prefs.axes[key] !== undefined || (skipped.has(key) && active.axes[key] !== undefined)) return 'manual';
+    if (wanted.axes[key] !== undefined || (adjusted[key] === null && active.axes[key] !== undefined)) return 'manual';
     return active.axes[key] !== undefined ? 'profile' : undefined;
   };
   // Tous les axes visibles d'office (mandat du 27.12), les principaux en tête.
   const ordered = [...catalog.axes.filter((a) => MAIN_AXES.includes(a.key)), ...catalog.axes.filter((a) => !MAIN_AXES.includes(a.key))];
   const ids = result.results.map((r) => r.bottle.id);
-  const touched = prefs.text !== '' || prefs.category !== null || Object.keys(prefs.axes).length > 0 || (active !== null && skipped.size > 0);
+  const touched = prefs.text !== '' || prefs.category !== null || Object.keys(prefs.axes).length > 0 || (active !== null && Object.keys(adjusted).length > 0);
 
   // Dégustation à l'aveugle en cours (lot 6e-2) : aucune suggestion, pour ne rien dévoiler ni gâcher la surprise.
   if (catalog.advisor_paused) {
@@ -355,7 +363,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
             <legend>Préférences aromatiques</legend>
             <div className="axis-grid">
               {ordered.map((a) => (
-                <AxisPicker key={a.key} id={`axe-${a.key}`} label={a.label} value={prefs.axes[a.key] ?? applied?.axes[a.key]} source={sourceOf(a.key)} onChange={(v) => setAxis(a.key, v)} />
+                <AxisPicker key={a.key} id={`axe-${a.key}`} label={a.label} value={wanted.axes[a.key] ?? applied?.axes[a.key]} source={sourceOf(a.key)} onChange={(v) => setAxis(a.key, v)} />
               ))}
             </div>
           </fieldset>
@@ -365,7 +373,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
               className="btn"
               onClick={() => {
                 onChange(EMPTY_PREFS);
-                setSkipped(NONE);
+                setAdjusted(NONE);
               }}
             >
               Réinitialiser

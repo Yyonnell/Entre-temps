@@ -80,6 +80,18 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   // Me conseiller : le profil n'est utilisé qu'à la demande ; repères « déjà dégustée » et découvertes.
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
+  // Tous les axes réglés à la main avant l'usage du profil : ils devront revenir inchangés.
+  const picks = advisor.locator('.axis-pick');
+  const total = await picks.count();
+  for (let i = 0; i < total; i++) await picks.nth(i).getByLabel('Faible', { exact: true }).check({ force: true });
+  await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
+  await expect(picks.first()).toContainText('Faible · ajusté');
+  await picks.nth(0).getByLabel('Marqué', { exact: true }).check({ force: true });
+  await picks.nth(1).getByLabel('Peu importe').check({ force: true });
+  await expect(advisor.locator('.axis-pick-level').getByText('Faible · ajusté', { exact: true })).toHaveCount(total - 2);
+  await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
+  await expect(advisor.locator('.axis-pick-level').getByText('Faible', { exact: true })).toHaveCount(total);
+  await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
   await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
   await expect(advisor.getByTestId('advisor-profile')).toContainText('Les niveaux de ton profil gustatif sont repris ici');
 
@@ -104,13 +116,12 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await advisor.getByLabel('Ton envie').fill('Glen');
   await expect(advisor.locator('.advisor-item').filter({ hasText: 'Glen d’Or' }).getByTestId('advisor-kind')).toHaveText('Déjà dans ton carnet');
   await advisor.getByLabel('Ton envie').fill('');
-  // Profil retiré : seules les préférences réglées à la main restent.
+  // Profil retiré : les réglages faits pendant son usage partent avec lui.
   const manual = advisor.locator('.axis-pick:not(.from-profile)').first();
   await manual.getByLabel('Marqué', { exact: true }).check({ force: true });
   await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
   await expect(fromProfile).toHaveCount(0);
-  await expect(advisor.locator('.axis-pick-level').getByText('Marqué', { exact: true })).toHaveCount(1);
-  await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
+  await expect(advisor.locator('.axis-pick-level').getByText('Marqué')).toHaveCount(0);
   await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
 
   // Consentement retiré dans Mon carnet : de retour sur le conseil, le profil n'est plus utilisé.

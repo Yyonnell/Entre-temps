@@ -93,3 +93,29 @@ test('caméra refusée ou absente : explication et autre solution, sans blocage'
   await page.getByRole('button', { name: 'Rejoindre une dégustation' }).click();
   await expect(scanner.getByRole('alert')).toContainText('La caméra n’est pas disponible ici.');
 });
+
+for (const cas of ['lecteur non chargé', 'fermeture'] as const) {
+  test(`caméra accordée trop tard (${cas}) : éteinte aussitôt`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { grant: () => void; stopped: number };
+      w.stopped = 0;
+      const stream = { getTracks: () => [{ stop: () => w.stopped++ }] };
+      Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: () => new Promise((ok) => (w.grant = () => ok(stream))) } });
+    });
+    if (cas === 'lecteur non chargé') await page.route(/jsqr/i, (r) => r.abort());
+    await page.goto(path(artisan('card:link', `E2E caméra tardive ${test.info().project.name}`)));
+    await page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'Mon carnet' }).click();
+    await page.getByRole('button', { name: 'Rejoindre une dégustation' }).click();
+    const scanner = page.getByRole('dialog');
+    if (cas === 'fermeture') {
+      await expect(scanner).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(scanner).toHaveCount(0);
+    } else {
+      await expect(scanner.getByRole('alert')).toContainText('La caméra ne répond pas');
+    }
+    expect(await page.evaluate(() => (window as unknown as { stopped: number }).stopped)).toBe(0);
+    await page.evaluate(() => (window as unknown as { grant: () => void }).grant());
+    await expect.poll(() => page.evaluate(() => (window as unknown as { stopped: number }).stopped)).toBeGreaterThan(0);
+  });
+}

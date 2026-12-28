@@ -52,16 +52,23 @@ export function Scanner({ title, wrong, read, onToken, onClose }: { title: strin
   useEffect(() => {
     if (!hasCamera()) return;
     let alive = true;
+    let ended = false;
     let stream: MediaStream | null = null;
     let timer = 0;
     const stop = () => {
+      ended = true;
       window.clearTimeout(timer);
       stream?.getTracks().forEach((t) => t.stop());
     };
     const start = async () => {
       try {
         const [media, { default: jsQR }] = await Promise.all([
-          navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).then((m) => (stream = m)),
+          navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).then((m) => {
+            stream = m;
+            // Caméra accordée après une fermeture ou un échec de chargement : éteinte aussitôt.
+            if (ended) stop();
+            return m;
+          }),
           import('jsqr'),
         ]);
         const el = video.current;
