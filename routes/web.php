@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Card\AnonymousReviewController;
 use App\Http\Controllers\Card\CardCatalogController;
 use App\Http\Controllers\Card\CardPageController;
 use App\Http\Controllers\Card\CardSessionController;
@@ -61,6 +62,14 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
             // Connexion par e-mail et mot de passe (lot 3f, décision 0025) : pas de passkey pour les invités.
             Route::post('connexion-mot-de-passe', [GuestIdentityController::class, 'loginWithPassword'])->middleware(['serialize.writes', 'throttle:'.config('entretemps.guest.logins_per_minute').',1,carnet-mdp']);
 
+            // Invités sans compte (décision 0056) : inscription confirmée par e-mail, avis transmis anonymement.
+            Route::post('inscription', [GuestIdentityController::class, 'register'])->middleware(['serialize.writes', 'throttle:'.config('entretemps.guest.links_per_minute').',1,carnet-inscription']);
+            Route::prefix('avis-anonymes')->middleware(['serialize.writes', 'throttle:30,1,carnet-avis-anonymes'])->group(function () {
+                Route::post('/', [AnonymousReviewController::class, 'store']);
+                Route::put('{key}', [AnonymousReviewController::class, 'update'])->whereUuid('key');
+                Route::delete('{key}', [AnonymousReviewController::class, 'destroy'])->whereUuid('key');
+            });
+
             Route::middleware('guest.identity')->group(function () {
                 Route::put('mot-de-passe', [GuestIdentityController::class, 'setPassword'])->middleware(['serialize.writes', 'throttle:10,1,carnet-mdp-choix']);
                 Route::post('sessions/fermeture', [GuestIdentityController::class, 'closeOthers']);
@@ -73,6 +82,7 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
                     Route::get('profil', [NotebookController::class, 'profile']);
                     Route::put('profil', [NotebookController::class, 'updateProfile'])->middleware('throttle:60,1,carnet-ecritures');
                     Route::get('export', [NotebookController::class, 'export']);
+                    Route::post('rattachement', [NotebookController::class, 'attach'])->middleware('throttle:20,1,carnet-rattachement');
                     Route::post('degustations', [NotebookController::class, 'store'])->middleware('throttle:60,1,carnet-ecritures');
                     Route::put('degustations/{tasting}', [NotebookController::class, 'update'])->whereUuid('tasting');
                     Route::delete('degustations/{tasting}', [NotebookController::class, 'destroy'])->whereUuid('tasting');
@@ -212,6 +222,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
 
         // Avis invités (lot 3e, CDC §5) : lecture seule des carnets et des profils activés.
         Route::get('avis', [GuestReviewController::class, 'index']);
+        Route::delete('avis/anonymes/{review}', [GuestReviewController::class, 'destroyAnonymous'])->whereUuid('review')->middleware('throttle:30,1,avis-anonymes');
 
         // Dégustations organisées (lot 6e-1, décision 0036) : gestion seulement, aucune route invitée.
         Route::prefix('degustations')->group(function () {

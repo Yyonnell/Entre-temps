@@ -25,6 +25,9 @@ return [
         'links_per_minute' => (int) env('GUEST_LINKS_PER_MINUTE', 5),
         // Ouvertures de lien et connexions par appareil, par minute et par adresse IP (seuls les e2e la relèvent).
         'logins_per_minute' => (int) env('GUEST_LOGINS_PER_MINUTE', 10),
+        // Avis transmis sans compte (décision 0056) : plafonds par session de carte et pour toute la carte, par jour.
+        'anonymous_per_session_per_day' => max(1, (int) env('GUEST_ANONYMOUS_PER_SESSION_PER_DAY', 40)),
+        'anonymous_per_day' => max(1, (int) env('GUEST_ANONYMOUS_PER_DAY', 400)),
         'cookie' => 'et_carnet',
     ],
 

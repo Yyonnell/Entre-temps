@@ -1,0 +1,195 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { ADMIN_STATE, artisan } from './support';
+
+/** Invités sans compte (mandat du 28.12, décision 0056) : souvenirs locaux, avis anonyme, inscription, rattachement. */
+const path = (url: string) => url.replace(/^https?:\/\/[^/]+/, '');
+const KEY = 'et.carte.souvenirs';
+const drafts = (page: Page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '{"tastings":[],"favorites":[]}') as { tastings: unknown[]; favorites: unknown[] }, KEY);
+
+async function welcomeLink(email: string): Promise<string> {
+  let found: string | null = null;
+  await expect
+    .poll(() => {
+      const log = readFileSync('storage/logs/e2e-mail.log', { encoding: 'utf8', flag: 'a+' });
+      const block = log.split(/\[\d{4}-\d{2}-\d{2}[^\]]*\]/).filter((b) => b.includes(`To: ${email}`)).at(-1);
+      found = block?.match(/\/#acces=[A-Za-z0-9_-]{43}&carnet=[A-Za-z0-9_-]{43}/)?.[0] ?? null;
+      return found;
+    })
+    .not.toBeNull();
+  return found!;
+}
+
+async function openBottle(page: Page, name: string) {
+  await page.getByRole('button', { name: 'La carte' }).click();
+  await page.locator('article.bottle').filter({ hasText: name }).getByRole('button').first().click();
+  const zone = page.getByRole('dialog').locator('.notebook-zone');
+  await expect(zone).toBeVisible();
+  return zone;
+}
+
+async function taste(page: Page, name: string, rating: string, date: string, comment = '') {
+  const zone = await openBottle(page, name);
+  await zone.getByRole('button', { name: 'J’ai dégusté' }).click();
+  await zone.getByLabel('Date de la dégustation').fill(date);
+  await zone.getByText(rating).click();
+  if (comment) await zone.getByLabel('Commentaire (facultatif)').fill(comment);
+  await zone.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(zone.getByRole('status')).toContainText('gardée sur cet appareil');
+  return zone;
+}
+
+const closeFiche = (page: Page) => page.getByRole('dialog').getByRole('button', { name: 'Fermer la fiche' }).click();
+
+test.setTimeout(90_000);
+
+test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription, rattachement sans doublon, suppression', async ({ browser, baseURL }, testInfo) => {
+  const tag = `${testInfo.project.name}-${Date.now()}`;
+  const email = `sans-compte-${tag}@exemple.invalid`;
+  const context = await browser.newContext({ baseURL });
+  const page = await context.newPage();
+  const sentToServer: string[] = [];
+  page.on('request', (r) => r.method() !== 'GET' && sentToServer.push(new URL(r.url()).pathname));
+  await page.goto(path(artisan('card:link', `E2E sans compte ${tag}`)));
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+  await expect(page.getByTestId('proposer-sauvegarde')).toHaveCount(0);
+
+  // 1. Deux avis datés sur la même bouteille et un favori : aucun écran d'identification, rien n'est envoyé.
+  await taste(page, 'Glen d’Or', 'Très apprécié', '2026-12-01');
+  await closeFiche(page);
+  let zone = await taste(page, 'Glen d’Or', 'Peu apprécié', '2026-12-20', `Avis ${tag}`);
+  await expect(zone.locator('.notebook-mine li')).toHaveCount(2);
+  await zone.getByRole('button', { name: '♡ Ajouter aux favoris' }).click();
+  await expect(zone.getByRole('button', { name: '♥ Favori' })).toBeVisible();
+  await expect(zone.getByText('effacer ses données les supprime')).toBeVisible();
+  expect(sentToServer.filter((p) => p.includes('/moi'))).toEqual([]);
+
+  // 2. Envoi volontaire, première réponse perdue : nouvel essai sans doublon.
+  let lost = false;
+  await page.route('**/api/card/moi/avis-anonymes', async (route) => {
+    if (lost) return route.continue();
+    lost = true;
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  const share = zone.getByTestId('partage-avis');
+  await expect(share).toContainText('tes hôtes ne le voient pas');
+  await share.getByRole('button', { name: 'Envoyer cet avis anonymement' }).click();
+  await share.getByRole('button', { name: 'Réessayer l’envoi' }).click();
+  await expect(share).toContainText('Avis envoyé à tes hôtes, sans ton nom');
+  await closeFiche(page);
+
+  // 3. Proposition compacte, reportable ; elle revient dans Mon carnet.
+  const banner = page.getByTestId('proposer-sauvegarde');
+  await expect(banner).toContainText('2 dégustations gardées');
+  await page.screenshot({ path: `storage/e2e-results/sans-compte-carte-${testInfo.project.name}.png` });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  await banner.getByRole('button', { name: 'Plus tard' }).click();
+  await expect(banner).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+  await expect(banner).toHaveCount(0);
+  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  const local = page.getByTestId('carnet-local');
+  await expect(local.getByTestId('carnet-tasting')).toHaveCount(2);
+  await page.screenshot({ path: `storage/e2e-results/sans-compte-carnet-${testInfo.project.name}.png`, fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+
+  // 4. En gestion : un seul avis, marqué anonyme ; celui qui n'a pas été partagé n'y est pas.
+  const admin = await browser.newContext({ baseURL, storageState: ADMIN_STATE });
+  const desk = await admin.newPage();
+  await desk.goto('/gestion/avis');
+  const anonymous = desk.getByTestId('review-anonymous').filter({ hasText: `Avis ${tag}` });
+  await expect(anonymous).toHaveCount(1);
+  await expect(anonymous).toContainText('Anonyme');
+
+  // 5. Inscription minimale : un seul e-mail, ouvert dans ce navigateur.
+  const form = page.getByRole('form', { name: 'Créer mon carnet' });
+  await form.getByLabel('Prénom').fill('Camille');
+  await form.getByLabel('E-mail').fill(email);
+  await form.getByLabel(/^Mot de passe/).fill('souvenirs-de-cave');
+  await form.getByLabel('Confirmation').fill('souvenirs-de-cave');
+  await form.getByRole('button', { name: 'Créer mon carnet' }).click();
+  await expect(page.getByText('Un e-mail de bienvenue part à')).toBeVisible();
+  expect((await drafts(page)).tastings).toHaveLength(2);
+  const link = await welcomeLink(email);
+
+  // Le premier rattachement échoue après l'enregistrement : les souvenirs restent, puis un seul exemplaire.
+  let cut = false;
+  await context.route('**/carnet/rattachement', async (route) => {
+    if (cut) return route.continue();
+    cut = true;
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  await page.goto('about:blank');
+  await page.goto(link);
+  await expect(page.locator('.carnet-who')).toContainText('Camille');
+  await expect(page.getByText('attendent encore de rejoindre ton carnet')).toBeVisible();
+  expect((await drafts(page)).tastings).toHaveLength(2);
+  await page.getByRole('button', { name: 'Réessayer' }).click();
+  await expect(page.getByTestId('carnet-tasting')).toHaveCount(2);
+  await expect(page.locator('.carnet-day')).toHaveCount(2);
+  await expect(page.getByTestId('carnet-favorite')).toHaveCount(1);
+  await expect.poll(async () => (await drafts(page)).tastings.length).toBe(0);
+  await expect(page.getByTestId('carnet-tasting').filter({ hasText: 'Avis envoyé anonymement' })).toHaveCount(1);
+
+  // 6. En gestion, l'avis envoyé reste anonyme et unique ; l'autre porte le prénom.
+  await desk.reload();
+  await expect(anonymous).toHaveCount(1);
+  await expect(desk.getByTestId('review-tasting').filter({ hasText: email })).toHaveCount(1);
+  await expect(desk.getByTestId('review-tasting').filter({ hasText: `Avis ${tag}` })).toHaveCount(0);
+
+  // 7. Suppression par l'invité : l'avis anonyme disparaît aussi.
+  page.once('dialog', (d) => void d.accept());
+  await page.getByTestId('carnet-tasting').filter({ hasText: `Avis ${tag}` }).getByRole('button', { name: 'Supprimer' }).click();
+  await expect(page.getByTestId('carnet-tasting')).toHaveCount(1);
+  await desk.reload();
+  await expect(desk.getByRole('heading', { name: /^Avis anonymes/ })).toBeVisible();
+  await expect(anonymous).toHaveCount(0);
+
+  // 8. Déconnexion, nouvelle dégustation sans compte, connexion par mot de passe : elle rejoint le carnet.
+  await page.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
+  await expect(page.getByTestId('carnet-tasting')).toHaveCount(0);
+  zone = await taste(page, 'Kumo', 'Agréable', '2026-12-22');
+  await zone.getByRole('button', { name: 'Sauvegarder mes dégustations' }).click();
+  await page.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
+  await page.getByLabel('Ton adresse e-mail').fill(email);
+  await page.getByLabel('Mot de passe', { exact: true }).fill('souvenirs-de-cave');
+  await page.getByRole('button', { name: 'Me connecter' }).click();
+  await expect(page.getByTestId('carnet-tasting')).toHaveCount(2);
+  await context.close();
+  await admin.close();
+});
+
+test('sans compte : hors réseau tout reste sur l’appareil, un avis se retire, un autre appareil ne voit rien', async ({ browser, baseURL }, testInfo) => {
+  const card = path(artisan('card:link', `E2E hors réseau ${testInfo.project.name}`));
+  const context = await browser.newContext({ baseURL });
+  const page = await context.newPage();
+  await page.goto(card);
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+
+  await page.route('**/api/card/**', (route) => route.abort('internetdisconnected'));
+  const zone = await taste(page, 'Kumo', 'Coup de cœur', '2026-12-24');
+  const share = zone.getByTestId('partage-avis');
+  await share.getByRole('button', { name: 'Envoyer cet avis anonymement' }).click();
+  await expect(share.getByRole('alert')).toBeVisible();
+  await page.unroute('**/api/card/**');
+  await share.getByRole('button', { name: 'Réessayer l’envoi' }).click();
+  await share.getByRole('button', { name: 'Retirer l’envoi' }).click();
+  await expect(share).toContainText('tes hôtes ne le voient pas');
+  await closeFiche(page);
+
+  // Suppression locale.
+  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  page.once('dialog', (d) => void d.accept());
+  await page.getByTestId('carnet-tasting').getByRole('button', { name: 'Supprimer' }).click();
+  await expect(page.getByTestId('carnet-local')).toHaveCount(0);
+
+  const other = await (await browser.newContext({ baseURL })).newPage();
+  await other.goto(card);
+  await expect(other.locator('article.bottle').first()).toBeVisible();
+  await other.getByRole('button', { name: 'Mon carnet' }).click();
+  await expect(other.getByTestId('carnet-tasting')).toHaveCount(0);
+  await context.close();
+});

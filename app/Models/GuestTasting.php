@@ -10,14 +10,20 @@ class GuestTasting extends Model
 {
     protected $guarded = ['id'];
 
-    protected $hidden = ['id', 'guest_id', 'bottle_id'];
+    protected $hidden = ['id', 'guest_id', 'bottle_id', 'anonymous_review_id'];
 
     /** Échelle à 5 niveaux (CDC §5). */
     public const RATINGS = [1 => 'Pas mon goût', 2 => 'Peu apprécié', 3 => 'Agréable', 4 => 'Très apprécié', 5 => 'Coup de cœur'];
 
     protected function casts(): array
     {
-        return ['tasted_on' => 'date:Y-m-d', 'flavors' => 'array', 'rating' => 'integer'];
+        return ['tasted_on' => 'date:Y-m-d', 'flavors' => 'array', 'rating' => 'integer', 'shared_anonymously' => 'boolean'];
+    }
+
+    /** Avis transmis anonymement avant l'inscription : modifié et supprimé avec la dégustation. */
+    public function anonymousReview(): BelongsTo
+    {
+        return $this->belongsTo(AnonymousReview::class);
     }
 
     public function guest(): BelongsTo

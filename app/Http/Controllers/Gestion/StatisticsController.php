@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Gestion;
 use App\Advice\TastingSignals;
 use App\Hosts\CurrentHost;
 use App\Http\Controllers\Controller;
+use App\Models\AnonymousReview;
 use App\Models\Bottle;
 use App\Models\GuestFavorite;
 use App\Models\GuestTasting;
@@ -262,7 +263,9 @@ class StatisticsController extends Controller
     private function guests(Collection $bottles): array
     {
         $byId = $bottles->keyBy('id');
-        $tastings = GuestTasting::query()->whereIn('bottle_id', $byId->keys())->get(['id', 'guest_id', 'bottle_id', 'rating', 'tasted_on']);
+        $tastings = GuestTasting::query()->whereIn('bottle_id', $byId->keys())->where('shared_anonymously', false)->get(['id', 'guest_id', 'bottle_id', 'rating', 'tasted_on'])
+            // Avis transmis sans compte : comptés une fois, sans invité.
+            ->concat(AnonymousReview::query()->whereIn('bottle_id', $byId->keys())->get(['id', 'bottle_id', 'rating', 'tasted_on']));
         $rated = $tastings->whereNotNull('rating');
         $per = $tastings->groupBy('bottle_id');
 
@@ -285,7 +288,7 @@ class StatisticsController extends Controller
             'notebookEnabled' => (bool) config('entretemps.guest.notebook'),
             'kpis' => [
                 'tastings' => ['count' => $tastings->count(), 'ids' => $per->keys()->map(fn ($id) => $byId[$id]->uuid)->values()->all()],
-                'guests' => ['count' => $tastings->pluck('guest_id')->unique()->count()],
+                'guests' => ['count' => $tastings->pluck('guest_id')->filter()->unique()->count()],
                 'favorites' => ['count' => GuestFavorite::query()->whereIn('bottle_id', $byId->keys())->count()],
                 'events' => ['count' => TastingEvent::query()->where('status', 'terminee')->count()],
             ],

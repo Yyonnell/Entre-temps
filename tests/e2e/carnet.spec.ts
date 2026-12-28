@@ -48,7 +48,8 @@ test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et e
   await page.goto(cardUrl);
   await expect(page.locator('article.bottle')).toHaveCount(8);
   let carnet = await openCarnet(page);
-  await carnet.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
+  await carnet.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
+  await carnet.getByRole('button', { name: 'Mot de passe oublié ?' }).click();
   await carnet.getByLabel('Ton adresse e-mail').fill(email);
   await carnet.getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(carnet.getByRole('status')).toContainText('Si l’adresse est valide');
@@ -87,6 +88,7 @@ test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et e
 
   await expect(carnet.getByTestId('carnet-visible-hotes')).toContainText('ce que tu consultes sur la carte n’est pas suivi');
   await carnet.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
+  await carnet.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
   await carnet.getByLabel('Ton adresse e-mail').fill(email);
   await carnet.getByLabel('Mot de passe', { exact: true }).fill('mauvais-secret');
   await carnet.getByRole('button', { name: 'Me connecter' }).click();
@@ -98,7 +100,7 @@ test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et e
   // 5. Effacement : adresse et mot de passe supprimés, la carte reste ouverte.
   phone.once('dialog', (d) => void d.accept());
   await carnet.getByRole('button', { name: 'Effacer mon carnet et mon adresse' }).click();
-  await expect(carnet.getByRole('button', { name: 'Me connecter' })).toBeVisible();
+  await expect(carnet.getByRole('form', { name: 'Créer mon carnet' })).toBeVisible();
   await expect(carnet.getByRole('alert')).toContainText('effacés');
   await phone.getByRole('button', { name: 'La carte' }).click();
   await expect(phone.locator('article.bottle')).toHaveCount(8);

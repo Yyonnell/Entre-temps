@@ -7,7 +7,9 @@ import { extractEventToken } from './events';
 import { arbitrate } from './gate';
 import { Carnet } from './Carnet';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
+import { attachDrafts, useDrafts } from './drafts';
 import { NotebookZone } from './NotebookZone';
+import { SaveBanner } from './SaveDrafts';
 import { Advisor, type AdvisorGate } from './Advisor';
 import { EMPTY_PREFS, type AdvisorPrefs } from './advisor';
 import { CardView } from './CardView';
@@ -292,6 +294,43 @@ function App() {
       alive = false;
     };
   }, [owner, refreshIdentity]);
+
+  // Souvenirs gardés sans compte (décision 0056) : rattachés dès que l'invité est identifié, effacés de l'appareil
+  // seulement après l'accord du serveur. Un échec laisse tout en place ; nouvel essai au retour ou à la demande.
+  const drafts = useDrafts();
+  const waiting = drafts.tastings.length + drafts.favorites.length;
+  const attaching = useRef(false);
+  const [attachFailed, setAttachFailed] = useState(false);
+  const attach = useCallback(
+    (ref: string) => {
+      if (attaching.current) return;
+      attaching.current = true;
+      setAttachFailed(false);
+      attachDrafts(ref)
+        .then(async (n) => {
+          if (n > 0) setNotice('Tes dégustations gardées sur cet appareil sont dans ton carnet.');
+          setCarnetState({ owner: ref, data: await notebookData.load(ref) });
+        })
+        .catch(() => {
+          setAttachFailed(true);
+          setNotice('Tes dégustations restent sur cet appareil : l’enregistrement dans ton carnet n’a pas abouti.');
+        })
+        .finally(() => {
+          attaching.current = false;
+        });
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!NOTEBOOK_ENABLED || !ready || waiting === 0) return;
+    if (identity === null) refreshIdentity();
+    else if (identity.identified) attach(identity.ref);
+  }, [ready, waiting, identity, attach, refreshIdentity]);
+  const openCarnet = useCallback(() => {
+    setSelecting(false);
+    setCarnetMounted(true);
+    setTab('carnet');
+  }, []);
 
   // « Me conseiller » : pause et exclusions revérifiées à l'ouverture de l'onglet, au retour au premier plan, puis
   // chaque minute tant qu'il est affiché (revues ChatGPT des PR 59 et 60). Aucune suggestion tant que la
@@ -580,6 +619,7 @@ function App() {
             )}
             {/* Les deux vues restent montées : recherche, filtres et préférences sont conservés au retour. */}
             <div hidden={tab !== 'carte'}>
+              {NOTEBOOK_ENABLED && identity?.identified !== true && <SaveBanner drafts={drafts} onSave={openCarnet} />}
               <CardView
                 catalog={state.catalog}
                 onOpen={openFiche}
@@ -631,6 +671,8 @@ function App() {
                   onOpen={(id) => openFiche(id, state.catalog.bottles.map((b) => b.id))}
                   joinToken={joinToken}
                   onJoined={clearJoin}
+                  attachFailed={attachFailed}
+                  onAttach={() => identity?.identified && attach(identity.ref)}
                 />
               </div>
             )}
@@ -711,6 +753,11 @@ function App() {
               <NotebookZone
                 key={`${open.id}:${carnetEpoch}`}
                 onStale={refreshIdentity}
+                onSave={() => {
+                  closeFiche();
+                  setComparing(null);
+                  openCarnet();
+                }}
                 bottle={open}
                 families={state.catalog.families}
                 identity={identity}
