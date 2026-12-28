@@ -63,8 +63,7 @@ export function RouteProposal({ url, event, guests, empty, onApplied }: { url: s
 
   return (
     <div className="event-route" data-testid="parcours-propose">
-      <h4>Composer avec une proposition</h4>
-      <p className="muted small">Ou composez vous-même ci-dessous. Tiré de vos références disponibles et validées, de la plus douce à la plus intense, le fumé en fin de parcours.</p>
+      <p className="muted small">Tiré de vos références disponibles et validées, de la plus douce à la plus intense, le fumé en fin de parcours.</p>
       <label className="field">
         <span>Étapes du parcours</span>
         <select value={count} onChange={(e) => setCount(Number(e.target.value))}>

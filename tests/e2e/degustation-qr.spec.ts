@@ -139,19 +139,25 @@ test('l’hôte choisit ses invités, compose avec leurs profils, puis coupe l�
   );
   const admin = await browser.newContext({ baseURL, storageState: ADMIN_STATE });
   const desk = await admin.newPage();
-  await desk.goto('/gestion/degustations');
-  const create = desk.locator('.events-create');
-  await create.getByLabel('Titre').fill(title);
-  await create.getByRole('checkbox', { name: new RegExp(`Zoé${testInfo.project.name} .*profil partagé`) }).last().check();
+  await desk.goto('/gestion/degustations/nouvelle');
+  const wizard = desk.getByTestId('preparation');
+  await wizard.getByLabel('Nom', { exact: true }).fill(title);
+  await wizard.getByRole('button', { name: 'Suivant' }).click();
+  await wizard.getByLabel('Rechercher un invité').fill(`zoe${testInfo.project.name}`);
+  await wizard.getByRole('checkbox', { name: new RegExp(`Zoé${testInfo.project.name} .*profil partagé`) }).last().check();
   await noOverflow(desk);
-  await create.getByRole('button', { name: 'Créer' }).click();
-  const editor = desk.getByTestId('degustation-editeur');
-  await expect(editor.getByTestId('participant')).toContainText('pas encore venu');
-  const route = editor.getByTestId('parcours-propose');
+  await desk.screenshot({ path: `storage/e2e-results/preparation-2-${testInfo.project.name}.png` });
+  await wizard.getByRole('button', { name: 'Suivant' }).click();
+  await wizard.getByText('Composition assistée').click();
+  const route = wizard.getByTestId('parcours-propose');
   await route.getByLabel('Tenir compte des profils partagés').check();
   await route.getByRole('button', { name: 'Proposer un parcours' }).click();
   await expect(route).toContainText('profil');
   await expect(route.getByTestId('parcours-etape').first()).toBeVisible();
+  await wizard.getByRole('button', { name: 'Suivant' }).click();
+  await wizard.getByRole('button', { name: 'Enregistrer' }).click();
+  const editor = desk.getByTestId('degustation-editeur');
+  await expect(editor.getByTestId('participant')).toContainText('pas encore venu');
   await desk.screenshot({ path: `storage/e2e-results/degustation-invites-gestion-${testInfo.project.name}.png`, fullPage: true });
 
   // Invitée : la dégustation est dans son carnet, sans QR.
@@ -168,7 +174,7 @@ test('l’hôte choisit ses invités, compose avec leurs profils, puis coupe l�
   await expect(page.getByTestId('evenement')).toBeVisible();
 
   // Accès coupé puis rétabli pour elle seule, puis coupé pour tous.
-  await editor.getByRole('button', { name: '← Toutes les dégustations' }).click();
+  await desk.goto('/gestion/degustations');
   await desk.getByRole('button', { name: title }).click();
   await editor.getByRole('button', { name: /^Couper l’accès : Zoé/ }).click();
   await expect(editor.getByTestId('participant')).toContainText('accès coupé');
@@ -179,9 +185,9 @@ test('l’hôte choisit ses invités, compose avec leurs profils, puis coupe l�
   await expect(editor.getByTestId('participant')).not.toContainText('accès coupé');
   await editor.getByRole('button', { name: 'Couper l’accès de tous' }).click();
   await expect(editor).toContainText('Accès coupé pour tous les participants.');
-  await expect(editor.getByRole('button', { name: 'Créer le lien et le QR' })).toHaveCount(0);
+  await expect(editor.getByRole('button', { name: 'Créer le QR' })).toHaveCount(0);
   await editor.getByRole('button', { name: 'Rétablir l’accès', exact: true }).click();
-  await expect(editor.getByRole('button', { name: 'Créer le lien et le QR' })).toBeVisible();
+  await expect(editor.getByRole('button', { name: 'Créer le QR' })).toBeVisible();
   await phone.close();
   await admin.close();
 });

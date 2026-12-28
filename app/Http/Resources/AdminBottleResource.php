@@ -29,13 +29,20 @@ class AdminBottleResource extends JsonResource
         'sources', 'externalRatings.source', 'ownerRatings', 'acquisitions', 'ownerNote', 'hostNotes',
     ];
 
+    /** Vignette de gestion, publiée ou non ; `media` chargé au préalable pour une liste. */
+    public static function thumb(Bottle $b): ?string
+    {
+        $thumb = $b->media->where('kind', 'harmonized')->where('variant', 'thumb')->sortByDesc('is_primary')->first();
+
+        return $thumb ? route('media.show', $thumb) : null;
+    }
+
     /** Ligne de liste : léger, sans les textes longs. */
     public static function row(Bottle $b): array
     {
         // Lot 8b : note et favori de l'hôte connecté.
         $host = CurrentHost::get();
         $rating = $b->ownerRatings->filter(fn (OwnerRating $r) => $host->owns($r))->sortByDesc('rated_on')->first();
-        $thumb = $b->media->where('kind', 'harmonized')->where('variant', 'thumb')->sortByDesc('is_primary')->first();
 
         return [
             'id' => $b->uuid,
@@ -53,7 +60,7 @@ class AdminBottleResource extends JsonResource
             'published' => $b->published_at !== null,
             'archivedAt' => $b->archived_at?->toIso8601String(),
             'updatedAt' => $b->updated_at?->toIso8601String(),
-            'thumb' => $thumb ? route('media.show', $thumb) : null,
+            'thumb' => self::thumb($b),
             'score' => $rating?->score_100,
             'favorite' => (bool) $host->noteFor($b)?->favorite,
         ];
