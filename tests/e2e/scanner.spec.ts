@@ -73,6 +73,8 @@ test('rejoindre une dégustation avec la caméra : mauvais QR signalé, bon QR s
   await carnetPage(page, 'Mes dégustations organisées');
   await expect(page.getByTestId('degustations-organisees')).toContainText(title);
   await context.close();
+  // Fin de la dégustation : ses références redeviennent proposées aux autres essais de « Me conseiller ».
+  artisan('tinker', `--execute=App\\Models\\TastingEvent::where('title', '${title}')->update(['status' => 'terminee']);`);
 });
 
 test('caméra refusée ou absente : explication et autre solution, sans blocage', async ({ page }) => {
