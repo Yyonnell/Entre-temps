@@ -60,6 +60,9 @@ test('rejoindre une dégustation avec la caméra : mauvais QR signalé, bon QR s
   await page.locator('.carnet').getByRole('button', { name: 'Me connecter' }).click();
   await expect(page.locator('.carnet-who')).toContainText('Bonjour Camille');
 
+  // Accueil du carnet sans doublon : le scan est dans « Mes dégustations organisées » (décision 0066).
+  await expect(page.getByRole('button', { name: 'Rejoindre une dégustation' })).toHaveCount(0);
+  await page.locator('.carnet').getByRole('button', { name: /^Mes dégustations organisées/ }).click();
   await page.getByRole('button', { name: 'Rejoindre une dégustation' }).click();
   const scanner = page.getByRole('dialog', { name: 'Rejoindre une dégustation' });
   await expect(scanner.getByRole('status')).toHaveText('Ce QR code n’est pas celui d’une dégustation.');
@@ -83,6 +86,7 @@ test('caméra refusée ou absente : explication et autre solution, sans blocage'
   });
   await page.goto(path(artisan('card:link', `E2E caméra refusée ${test.info().project.name}`)));
   await page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'Mon carnet' }).click();
+  await page.locator('.carnet').getByRole('button', { name: /^Mes dégustations organisées/ }).click();
   await page.getByRole('button', { name: 'Rejoindre une dégustation' }).click();
   const scanner = page.getByRole('dialog');
   await expect(scanner.getByRole('alert')).toContainText('La caméra n’est pas autorisée.');
@@ -107,6 +111,7 @@ for (const cas of ['lecteur non chargé', 'fermeture'] as const) {
     if (cas === 'lecteur non chargé') await page.route(/jsqr/i, (r) => r.abort());
     await page.goto(path(artisan('card:link', `E2E caméra tardive ${test.info().project.name}`)));
     await page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'Mon carnet' }).click();
+    await page.locator('.carnet').getByRole('button', { name: /^Mes dégustations organisées/ }).click();
     await page.getByRole('button', { name: 'Rejoindre une dégustation' }).click();
     const scanner = page.getByRole('dialog');
     if (cas === 'fermeture') {

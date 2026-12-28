@@ -295,13 +295,14 @@ class GuestIdentityTest extends TestCase
 
         // Connexion sur un autre appareil : e-mail (casse indifférente) et mot de passe ; la carte reste exigée.
         $this->bare()->postJson('/api/card/moi/connexion-mot-de-passe', ['email' => 'invite@exemple.ch', 'password' => 'un-long-secret'])->assertUnauthorized();
-        $response = $this->login('INVITE@exemple.ch', 'un-long-secret')->assertOk()->assertJson(['identified' => true, 'hasPassword' => true, 'canSetPassword' => false]);
+        $response = $this->login('INVITE@exemple.ch', 'un-long-secret')->assertOk()->assertJson(['identified' => true, 'hasPassword' => true, 'canSetPassword' => true]);
         $cookie = collect($response->headers->getCookies())->first(fn ($c) => $c->getName() === config('entretemps.guest.cookie'));
         $this->assertTrue($cookie->isHttpOnly());
         $this->assertSame(1, AuditLog::query()->where('action', 'guest.login_password')->count());
 
         // Hors de la fenêtre du lien, changer exige l'ancien mot de passe ; le changement ferme les autres connexions.
         $second = (string) $cookie->getValue();
+        $this->travel(GuestIdentity::PASSWORD_WINDOW_MINUTES + 1)->minutes();
         $this->asCard($second)->putJson('/api/card/moi/mot-de-passe', ['password' => 'nouveau-secret', 'password_confirmation' => 'nouveau-secret'])
             ->assertUnprocessable()->assertJsonValidationErrors('current_password');
         $this->asCard($second)->putJson('/api/card/moi/mot-de-passe', ['password' => 'nouveau-secret', 'password_confirmation' => 'nouveau-secret', 'current_password' => 'faux-secret-0'])
@@ -311,6 +312,26 @@ class GuestIdentityTest extends TestCase
         $this->asCard($first)->getJson('/api/card/moi')->assertJson(['identified' => false]);
         $this->login('invite@exemple.ch', 'un-long-secret')->assertUnprocessable();
         $this->login('invite@exemple.ch', 'nouveau-secret')->assertOk();
+    }
+
+    public function test_a_recent_password_proof_spares_the_old_password_once(): void
+    {
+        $first = $this->consume($this->requestToken('invite@exemple.ch'));
+        $this->asCard($first)->putJson('/api/card/moi/mot-de-passe', ['password' => 'premier-secret', 'password_confirmation' => 'premier-secret'])->assertOk();
+        $cookie = fn (TestResponse $r) => (string) collect($r->headers->getCookies())->first(fn ($c) => $c->getName() === config('entretemps.guest.cookie'))->getValue();
+
+        // Connecté à l'instant avec son mot de passe : rien à ressaisir, une seule fois.
+        $recent = $cookie($this->login('invite@exemple.ch', 'premier-secret'));
+        $this->asCard($recent)->putJson('/api/card/moi/mot-de-passe', ['password' => 'second-secret', 'password_confirmation' => 'second-secret'])
+            ->assertOk()->assertJson(['canSetPassword' => false]);
+        $this->asCard($recent)->putJson('/api/card/moi/mot-de-passe', ['password' => 'troisieme-secret', 'password_confirmation' => 'troisieme-secret'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['current_password' => 'plus récente']);
+
+        // Une connexion plus ancienne, même encore utilisée, exige l'ancien mot de passe.
+        $old = $cookie($this->login('invite@exemple.ch', 'second-secret'));
+        $this->travel(GuestIdentity::PASSWORD_WINDOW_MINUTES + 1)->minutes();
+        $this->asCard($old)->getJson('/api/card/moi')->assertJson(['identified' => true, 'canSetPassword' => false]);
+        $this->asCard($old)->putJson('/api/card/moi/mot-de-passe', ['password' => 'troisieme-secret', 'password_confirmation' => 'troisieme-secret'])->assertUnprocessable();
     }
 
     public function test_the_link_window_closes_and_a_forgotten_password_is_replaced_by_a_new_link(): void

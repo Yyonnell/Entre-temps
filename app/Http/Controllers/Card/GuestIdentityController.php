@@ -158,7 +158,9 @@ class GuestIdentityController extends Controller
         ]);
 
         if (! $this->identity->setPassword($guest, $session, $data['password'], $data['current_password'] ?? null)) {
-            throw ValidationException::withMessages(['current_password' => 'Mot de passe actuel incorrect. Sinon, demande un lien par e-mail.']);
+            throw ValidationException::withMessages(['current_password' => isset($data['current_password'])
+                ? 'Mot de passe actuel incorrect. Sinon, demande un lien par e-mail.'
+                : 'Ta connexion n’est plus récente : saisis aussi ton mot de passe actuel.']);
         }
 
         return response()->json(['identified' => true] + $this->present($guest->refresh(), $session->refresh()));
@@ -197,8 +199,8 @@ class GuestIdentityController extends Controller
             'firstName' => $guest->first_name,
             'email' => $guest->maskedEmail(),
             'hasPassword' => $guest->credential()->exists(),
-            // Lien e-mail ouvert il y a peu : mot de passe à choisir sans l'ancien.
-            'canSetPassword' => $session->password_until !== null && $session->password_until->isFuture(),
+            // Lien e-mail ouvert ou mot de passe prouvé il y a peu : nouveau mot de passe sans l'ancien.
+            'canSetPassword' => $session->mayChoosePassword(),
         ];
     }
 

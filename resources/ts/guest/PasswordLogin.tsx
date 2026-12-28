@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { HttpError } from '../shared/http';
 import { isGuestChanged, notebookApi, notebookError, type Identity } from './notebook';
 
 /**
@@ -119,7 +120,7 @@ export function PasswordLogin({ idPrefix, linkMinutes, onIdentity }: { idPrefix:
   );
 }
 
-/** Choix (après un lien e-mail) ou changement (avec l'ancien) du mot de passe. */
+/** Choix ou changement du mot de passe. L'ancien n'est demandé que si la dernière connexion n'est plus récente (décision 0066). */
 export function PasswordChoice({
   identity,
   onIdentity,
@@ -134,7 +135,7 @@ export function PasswordChoice({
 }) {
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmation, setConfirmation] = useState('');
+  const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const free = identity.canSetPassword;
@@ -144,14 +145,15 @@ export function PasswordChoice({
     setBusy(true);
     setMessage(null);
     try {
-      const me = await notebookApi.setPassword(identity.ref, password, confirmation, free ? null : current);
+      const me = await notebookApi.setPassword(identity.ref, password, password, free ? null : current);
       setCurrent('');
       setPassword('');
-      setConfirmation('');
+      setShown(false);
       onSaved('Mot de passe enregistré. Tes autres connexions ont été fermées.');
       onIdentity(me);
     } catch (err) {
-      if (isGuestChanged(err)) onStale();
+      // Connexion devenue ancienne entre-temps : l'état est relu, et l'ancien mot de passe demandé.
+      if (isGuestChanged(err) || (free && err instanceof HttpError && err.status === 422)) onStale();
       setMessage(notebookError(err));
     } finally {
       setBusy(false);
@@ -168,21 +170,12 @@ export function PasswordChoice({
       )}
       <div className="field">
         <label htmlFor="carnet-new">Nouveau mot de passe (10 caractères au moins)</label>
-        <input id="carnet-new" type="password" autoComplete="new-password" required minLength={10} maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} />
+        <input id="carnet-new" type={shown ? 'text' : 'password'} autoComplete="new-password" required minLength={10} maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} />
       </div>
-      <div className="field">
-        <label htmlFor="carnet-confirm">Confirmer le mot de passe</label>
-        <input
-          id="carnet-confirm"
-          type="password"
-          autoComplete="new-password"
-          required
-          minLength={10}
-          maxLength={200}
-          value={confirmation}
-          onChange={(e) => setConfirmation(e.target.value)}
-        />
-      </div>
+      <label className="check">
+        <input type="checkbox" checked={shown} onChange={(e) => setShown(e.target.checked)} />
+        Afficher le mot de passe
+      </label>
       <button className="btn btn-primary" type="submit" disabled={busy}>
         Enregistrer le mot de passe
       </button>

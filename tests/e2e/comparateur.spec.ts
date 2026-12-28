@@ -39,6 +39,7 @@ test('sélection sur la carte, 2 à 4 références, différences seulement, reto
   await card(page, 'Glen d’Or').click();
   await card(page, 'Kumo Harmony').click();
   await expect(tray).toContainText('Glen d’Or 18 ans');
+  await expect(page.locator('article.bottle.selected .compare-check')).toHaveText(['1', '2']);
   await card(page, 'Port Royal').click();
   await card(page, 'Sylve Botanique').click();
   // Cinquième : refusée, avec explication.
@@ -148,8 +149,8 @@ test('référence retirée de la carte : purgée de la sélection gardée', asyn
 
 test('cinquième référence depuis une fiche : jamais de remplacement silencieux', async ({ page }) => {
   await openCard(page);
-  const tray = await select(page, ['Glen d’Or', 'Kumo Harmony', 'Port Royal', 'Sylve Botanique']);
-  await tray.getByRole('button', { name: 'Terminer' }).click();
+  await select(page, ['Glen d’Or', 'Kumo Harmony', 'Port Royal', 'Sylve Botanique']);
+  await page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'La carte' }).click();
   await card(page, 'Canne des Îles').click();
   await page.getByRole('button', { name: '⇄ Comparer' }).click();
 

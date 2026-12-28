@@ -85,6 +85,11 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
   };
 
   const style = { '--cols': bottles.length } as React.CSSProperties;
+  const nothingDiffers =
+    diffOnly &&
+    !rows.some((r) => r.differs) &&
+    sameTags(bottles.map((b) => b.tags)) &&
+    [bottles.map((b) => b.nose), bottles.map((b) => b.palate), bottles.map((b) => b.finish)].every(sameValues);
   const line = (label: string, cells: ReactNode[], key = label) => (
     <section className="compare-line" key={key}>
       <h4>{label}</h4>
@@ -146,7 +151,7 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
             )}
             <div className="compare-table">
               <div className="compare-row compare-head">
-                {bottles.map((b, i) => (
+                {bottles.map((b) => (
                   <div className="compare-card" key={b.id}>
                     <button type="button" className="compare-open" onClick={() => onOpenFiche(b.id)} aria-label={`Voir la fiche de ${b.name}`}>
                       <Thumb bottle={b} />
@@ -155,14 +160,19 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
                       </strong>
                       <span className="compare-meta">{[b.category, b.country].filter(Boolean).join(' · ')}</span>
                     </button>
-                    <span className="compare-actions">
-                      <button type="button" className="chip-action" onClick={() => setPicking({ mode: 'replace', index: i })} aria-label={`Remplacer ${b.name}`}>
-                        Remplacer
-                      </button>
-                      <button type="button" className="chip-action" onClick={() => onRemove(b.id)} aria-label={`Retirer ${b.name}`}>
-                        Retirer
-                      </button>
-                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="compare-row">
+                {bottles.map((b, i) => (
+                  <div className="compare-actions" key={b.id}>
+                    <button type="button" className="chip-action" onClick={() => setPicking({ mode: 'replace', index: i })} aria-label={`Remplacer ${b.name}`}>
+                      Remplacer
+                    </button>
+                    <button type="button" className="chip-action" onClick={() => onRemove(b.id)} aria-label={`Retirer ${b.name}`}>
+                      Retirer
+                    </button>
                   </div>
                 ))}
               </div>
@@ -202,7 +212,13 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
                 )}
               </section>
 
-              {rows.length > 0 && (
+              {nothingDiffers && (
+                <p className="muted" role="status">
+                  Aucune différence connue sur le goût entre ces références.
+                </p>
+              )}
+
+              {rows.some((r) => !diffOnly || r.differs) && (
                 <section aria-labelledby="cmp-profil">
                   <h3 id="cmp-profil">Profil gustatif</h3>
                   {rows
@@ -215,6 +231,7 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
                 </section>
               )}
 
+              {!nothingDiffers && (
               <section aria-labelledby="cmp-degustation">
                 <h3 id="cmp-degustation">Arômes et dégustation</h3>
                 {(!diffOnly || !sameTags(bottles.map((b) => b.tags))) &&
@@ -238,6 +255,7 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
                 {keep(bottles.map((b) => b.palate)) && line('Bouche', bottles.map((b) => text(b.palate)))}
                 {keep(bottles.map((b) => b.finish)) && line('Finale', bottles.map((b) => text(b.finish)))}
               </section>
+              )}
 
               <section aria-labelledby="cmp-details">
                 <h3 id="cmp-details">Détails</h3>

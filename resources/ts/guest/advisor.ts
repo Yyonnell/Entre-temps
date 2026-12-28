@@ -61,7 +61,12 @@ const NEIGHBOUR_GAP = 1.75;
 export interface AdvisorProfile {
   axes: Partial<Record<string, Level>>;
   tasted: ReadonlySet<string>;
+  /** « Découvrir d'autres horizons » (décision 0066) : ce qui s'écarte du profil, jamais ce qui est déjà au carnet. */
+  explore?: boolean;
 }
+
+/** Écart (0 à 1) avec le profil à partir duquel une référence dépayse pleinement : au-delà, rien à gagner. */
+const EXPLORE_FULL = 0.5;
 
 /** Poids d'un axe venu du profil (moindre qu'un curseur réglé à la main). */
 const PROFILE_WEIGHT = 0.5;
@@ -133,7 +138,9 @@ export function recommend(
   profile: AdvisorProfile | null = null,
   associations: SynonymTable = new Map(),
 ): AdviceResult {
-  const pool = prefs.category ? bottles.filter((b) => b.categoryKey === prefs.category) : bottles;
+  const explore = profile?.explore === true;
+  const inCategory = prefs.category ? bottles.filter((b) => b.categoryKey === prefs.category) : bottles;
+  const pool = explore ? inCategory.filter((b) => !profile.tasted.has(b.id)) : inCategory;
   const index = pool.map((b) => indexBottle(b, familyLabels));
   const parsed = parseQuery(prefs.text);
   const axisPrefs = Object.entries(prefs.axes).filter((e): e is [string, Level] => typeof e[1] === 'number');
@@ -141,7 +148,7 @@ export function recommend(
   const negatives = parsed.terms.filter((t) => t.negated);
 
   // Un mot qui ne correspond à rien dans toute la carte n'est pas exploitable localement : on le dit.
-  const allIndex = prefs.category ? bottles.map((b) => indexBottle(b, familyLabels)) : index;
+  const allIndex = prefs.category || explore ? bottles.map((b) => indexBottle(b, familyLabels)) : index;
   // Rapprochement par association (lot 6d) : vaut aussi pour une notion structurée (« tourbé » pour « fumé »).
   const associated = (entry: IndexedBottle, term: string) => (associations.get(term) ?? []).find((alt) => termMatches(entry, alt, synonyms, false));
   const ignoredWords = positives
@@ -220,19 +227,31 @@ export function recommend(
     for (const [key, level] of profileAxes) {
       const label = axisLabel(axes, key);
       const v = b.axes[key]?.value;
-      s.weight += PROFILE_WEIGHT;
+      if (!explore) s.weight += PROFILE_WEIGHT;
       if (v === undefined || v === null) {
-        s.total += UNKNOWN_CREDIT * PROFILE_WEIGHT;
+        if (!explore) s.total += UNKNOWN_CREDIT * PROFILE_WEIGHT;
         continue;
       }
       const d = v - TARGET[level];
       const fit = Math.max(0, 1 - Math.abs(d) / 3);
-      s.total += fit * PROFILE_WEIGHT;
       near += fit;
       nearWeight += 1;
+      if (explore) {
+        if (Math.abs(d) > NEIGHBOUR_GAP) s.matches.push(`${d > 0 ? 'plus' : 'moins'} marqué que tes habitudes : ${label}`);
+        continue;
+      }
+      s.total += fit * PROFILE_WEIGHT;
       if (Math.abs(d) <= 1) s.matches.push(`${label} ${describe(v)} (ton profil)`);
     }
     s.near = nearWeight ? near / nearWeight : null;
+    if (explore && profileAxes.length > 0) {
+      // Dépaysement jugé sur l'ensemble des axes connus ; sans donnée commune, on ne promet rien.
+      s.weight += 1;
+      if (s.near === null) {
+        s.total += UNKNOWN_CREDIT;
+        s.unknown.push('écart avec ton profil inconnu');
+      } else s.total += Math.min(1, (1 - s.near) / EXPLORE_FULL);
+    }
 
     for (const { term } of usable) {
       s.weight += 1;

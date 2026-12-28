@@ -251,3 +251,28 @@ describe('Me conseiller : tolérance élargie (mandat du 27.12)', () => {
     expect(recommend(card, { ...EMPTY_PREFS, text: 'tourbé', axes: { fruite: 2 } }, AXES).nearby).toEqual([]);
   });
 });
+
+describe('Me conseiller : rester dans son profil ou découvrir (décision 0066)', () => {
+  const card = [
+    bottle({ name: 'Habituel', axes: { fruite: sourced(4), fume: sourced(0) } }),
+    bottle({ name: 'Dépaysant', typeDetails: peat('heavy'), axes: { fruite: sourced(1), fume: sourced(5) } }),
+    bottle({ name: 'Connu', axes: { fruite: sourced(0), fume: sourced(5) } }),
+    bottle({ name: 'Muet' }),
+  ];
+  const tasted = new Set([card[2].id]);
+  const profile = { axes: { fruite: 4, fume: 1 }, tasted } as const;
+
+  it('dans son profil : l’habituel d’abord ; ailleurs : ce qui s’en écarte, sans le déjà dégusté ni l’inconnu', () => {
+    expect(names(recommend(card, EMPTY_PREFS, AXES, undefined, {}, profile))[0]).toBe('Habituel');
+    const far = recommend(card, EMPTY_PREFS, AXES, undefined, {}, { ...profile, explore: true });
+    expect(names(far)).toEqual(['Dépaysant']);
+    expect(far.results[0].kind).toBe('discovery');
+    expect(far.results[0].matches.join(' ')).toContain('plus marqué que tes habitudes : Fumé');
+  });
+
+  it('une exclusion ou une envie explicite reste prioritaire en découverte', () => {
+    const far = { ...profile, explore: true };
+    expect(names(recommend(card, { ...EMPTY_PREFS, axes: { fume: 1 } }, AXES, undefined, {}, far))).not.toContain('Dépaysant');
+    expect(names(recommend(card, { ...EMPTY_PREFS, text: 'sans tourbe' }, AXES, undefined, {}, far))).not.toContain('Dépaysant');
+  });
+});

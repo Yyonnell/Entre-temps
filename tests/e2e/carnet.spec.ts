@@ -80,7 +80,8 @@ test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et e
   carnet = await openCarnet(phone);
   await expect(carnet.getByRole('heading', { name: 'Choisis ton mot de passe' })).toBeVisible();
   await carnet.getByLabel('Nouveau mot de passe (10 caractères au moins)').fill('secret-de-test-e2e');
-  await carnet.getByLabel('Confirmer le mot de passe').fill('secret-de-test-e2e');
+  await carnet.getByLabel('Afficher le mot de passe').check();
+  await expect(carnet.getByLabel('Nouveau mot de passe (10 caractères au moins)')).toHaveAttribute('type', 'text');
   await carnet.getByRole('button', { name: 'Enregistrer le mot de passe' }).click();
   await expect(phone.locator('.toast')).toContainText('Mot de passe enregistré');
   await carnetPage(phone, 'Réglages');
@@ -97,6 +98,11 @@ test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et e
   await carnet.getByLabel('Mot de passe', { exact: true }).fill('secret-de-test-e2e');
   await carnet.getByRole('button', { name: 'Me connecter' }).click();
   await expect(carnet.locator('.carnet-who')).toContainText('Carnet de i•••@exemple.invalid');
+
+  // Connexion récente avec le mot de passe : un seul champ pour en changer (décision 0066).
+  await carnetPage(phone, 'Réglages');
+  await expect(carnet.getByLabel('Nouveau mot de passe (10 caractères au moins)')).toBeVisible();
+  await expect(carnet.getByLabel('Mot de passe actuel')).toHaveCount(0);
 
   // 5. Effacement : adresse et mot de passe supprimés, la carte reste ouverte.
   await carnetPage(phone, 'Réglages');

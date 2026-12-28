@@ -115,7 +115,7 @@ class GuestWithoutAccountTest extends TestCase
     {
         $this->postJson('/api/card/moi/inscription', $this->registration())->assertUnauthorized();
         $opened = $this->device()->postJson('/api/card/moi/inscription', $this->registration(' Invite@Exemple.test '))->assertCreated()
-            ->assertJson(['identified' => true, 'firstName' => 'Camille', 'email' => 'i•••@exemple.test', 'hasPassword' => true, 'canSetPassword' => false]);
+            ->assertJson(['identified' => true, 'firstName' => 'Camille', 'email' => 'i•••@exemple.test', 'hasPassword' => true, 'canSetPassword' => true]);
         $me = $opened->getCookie(config('entretemps.guest.cookie'), false)->getValue();
         $this->device($me)->getJson('/api/card/moi/carnet')->assertOk();
 

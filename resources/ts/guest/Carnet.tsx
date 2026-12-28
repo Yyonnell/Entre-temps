@@ -225,21 +225,19 @@ export function Carnet({
     return (
       <section className="carnet" aria-labelledby="carnet-titre">
         {heading}
-        {(hasDrafts || joinedHere > 0) && (
-          <ul className="tiles tiles-main" aria-label="Mon carnet">
-            {hasDrafts && (
-              <>
-                <Tile icon="glass" label="Mes dégustations" hint={count(drafts.tastings.length, 'dégustation')} onClick={() => open('degustations')} />
-                <Tile icon="heart" label="Mes favoris" hint={count(drafts.favorites.length, 'favori')} onClick={() => open('favoris')} />
-              </>
-            )}
-            {joinedHere > 0 && <Tile icon="event" label="Mes dégustations organisées" hint={count(joinedHere, 'participation')} onClick={() => open('organisees')} />}
-          </ul>
-        )}
+        <ul className="tiles tiles-main" aria-label="Mon carnet">
+          {hasDrafts && (
+            <>
+              <Tile icon="glass" label="Mes dégustations" hint={count(drafts.tastings.length, 'dégustation')} onClick={() => open('degustations')} />
+              <Tile icon="heart" label="Mes favoris" hint={count(drafts.favorites.length, 'favori')} onClick={() => open('favoris')} />
+            </>
+          )}
+          {/* Toujours là : c'est ici qu'on scanne le QR d'une dégustation. */}
+          <Tile icon="event" label="Mes dégustations organisées" hint={joinedHere > 0 ? count(joinedHere, 'participation') : 'Rejoindre avec un QR'} onClick={() => open('organisees')} />
+        </ul>
         <h2 id="carnet-sauvegarder">{hasDrafts ? 'Sauvegarder mes dégustations' : 'Créer ou retrouver mon carnet'}</h2>
         <p>Retrouve tes dégustations sur tous tes appareils. C’est facultatif.</p>
         <AccountAccess key={access.at} initial={access.mode} idPrefix="carnet" linkMinutes={LINK_MINUTES} onIdentity={onIdentity} />
-        {join}
         <p className="muted carnet-note">Ton adresse sert uniquement à retrouver ton carnet. Elle n’est ni transmise ni utilisée pour de la publicité.</p>
       </section>
     );
@@ -297,7 +295,6 @@ export function Carnet({
           onClick={() => open('organisees')}
         />
       </ul>
-      {join}
     </section>
   );
 }

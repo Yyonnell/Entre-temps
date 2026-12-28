@@ -113,8 +113,7 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   await page.unroute('**/api/card/moi/carnet/degustations');
   await expect(fiche.locator('.notebook-mine li')).toHaveCount(2);
   await fiche.getByRole('button', { name: 'Fermer la fiche' }).click();
-  await page.getByRole('button', { name: 'Mon carnet' }).click();
-  // La rubrique rouvre la page quittée.
+  await carnetPage(page, 'Mes dégustations');
   await expect(carnet.getByTestId('carnet-tasting')).toHaveCount(2);
   await carnet.getByRole('button', { name: 'Coups de cœur' }).click();
   await expect(carnet.getByTestId('carnet-tasting')).toHaveCount(2); // favori + coup de cœur

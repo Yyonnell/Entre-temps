@@ -148,7 +148,7 @@ class GuestIdentity
                 $guest->profile()->create(['enabled' => true, 'shared' => true]);
                 AuditLog::record('guest.registered', $guest);
 
-                return $this->openSession($guest);
+                return $this->openSession($guest, proven: true);
             });
         } catch (UniqueConstraintViolationException) {
             return null;
@@ -306,7 +306,7 @@ class GuestIdentity
             }
             AuditLog::record('guest.login_password', $guest);
 
-            return $this->openSession($guest);
+            return $this->openSession($guest, proven: true);
         });
 
         if ($opened !== null) {
@@ -317,8 +317,8 @@ class GuestIdentity
     }
 
     /**
-     * Choix ou remplacement du mot de passe : dans la fenêtre ouverte par un lien e-mail, ou avec
-     * l'ancien mot de passe. Sous le verrou de l'invité, l'état (session encore valide, fenêtre,
+     * Choix ou remplacement du mot de passe : dans la fenêtre ouverte par un lien e-mail ou par une connexion récente
+     * avec le mot de passe (décision 0066), sinon avec l'ancien. Sous le verrou de l'invité, l'état (session encore valide, fenêtre,
      * empreinte actuelle) est relu avant d'écrire ; les autres connexions sont fermées dans la même
      * transaction et la fenêtre est refermée.
      */
@@ -332,13 +332,12 @@ class GuestIdentity
                 return false;
             }
             $credential = GuestCredential::query()->where('guest_id', $locked->getKey())->lockForUpdate()->first();
-            $inWindow = $live->password_until !== null && $live->password_until->isFuture();
-            if (! $inWindow && ($credential === null || $current === null || ! Hash::check($current, $credential->password))) {
+            if (! $live->mayChoosePassword() && ($credential === null || $current === null || ! Hash::check($current, $credential->password))) {
                 return false;
             }
 
             GuestCredential::query()->updateOrCreate(['guest_id' => $locked->getKey()], ['password' => Hash::make($password)]);
-            $live->forceFill(['password_until' => null])->save();
+            $live->forceFill(['password_until' => null, 'authenticated_at' => null])->save();
             $closed = $this->closeOtherSessions($locked, $live);
             AuditLog::record('guest.password_set', $locked, ['closed_sessions' => $closed]);
 
@@ -355,8 +354,11 @@ class GuestIdentity
         return Cache::rememberForever('guest-password-dummy:'.$driver.':'.hash('sha256', (string) $cost), fn () => Hash::make(Str::random(40)));
     }
 
-    /** @return array{0: string, 1: GuestSession} */
-    public function openSession(Guest $guest): array
+    /**
+     * @param  bool  $proven  mot de passe saisi à l'instant : pas redemandé pour en changer pendant quelques minutes
+     * @return array{0: string, 1: GuestSession}
+     */
+    public function openSession(Guest $guest, bool $proven = false): array
     {
         $sessionId = Str::random(64);
         $guest->forceFill(['last_login_at' => now()])->save();
@@ -364,6 +366,7 @@ class GuestIdentity
         $session = $guest->sessions()->create([
             'session_hash' => CardAccess::hash($sessionId),
             'last_seen_at' => now(),
+            'authenticated_at' => $proven ? now() : null,
             'expires_at' => now()->addDays(config('entretemps.guest.session_days')),
         ]);
 
