@@ -136,19 +136,21 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   // Réglages de cette recherche avec le profil, gardés à part : ni le profil enregistré ni les préférences d'avant
   // ne sont modifiés, et celles-ci reviennent telles quelles quand le profil n'est plus utilisé.
   const [adjusted, setAdjusted] = useState<Adjusted>(NONE);
+  /** « Réinitialiser » avec le profil : ses niveaux seuls sont repris, les préférences d'avant attendent son retrait. */
+  const [profileOnly, setProfileOnly] = useState(false);
   const applied = useMemo<AdvisorProfile | null>(
     () => (active ? { ...active, axes: Object.fromEntries(Object.entries(active.axes).filter(([key]) => adjusted[key] === undefined)) } : null),
     [active, adjusted],
   );
   const wanted = useMemo<AdvisorPrefs>(() => {
     if (!active) return prefs;
-    const axes = { ...prefs.axes };
+    const axes = profileOnly ? {} : { ...prefs.axes };
     for (const [key, level] of Object.entries(adjusted)) {
       if (level === null) delete axes[key];
       else axes[key] = level;
     }
     return { ...prefs, axes };
-  }, [active, adjusted, prefs]);
+  }, [active, adjusted, profileOnly, prefs]);
   const deferred = useDeferredValue(wanted);
   const synonyms = useMemo(() => buildSynonyms(catalog.synonyms), [catalog.synonyms]);
   // Lot 6e-2 : les références d'une dégustation en cours ne sont pas suggérées (liste du serveur).
@@ -184,6 +186,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
     if (!silent) {
       setUse({ status: 'loading' });
       setAdjusted(NONE);
+      setProfileOnly(false);
     }
     // Si l'identité ou le consentement change pendant la lecture (par ex. activation encore en cours),
     // la réponse est écartée et la lecture recommence ; une demande plus récente l'emporte toujours.
@@ -255,7 +258,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   // Tous les axes visibles d'office (mandat du 27.12), les principaux en tête.
   const ordered = [...catalog.axes.filter((a) => MAIN_AXES.includes(a.key)), ...catalog.axes.filter((a) => !MAIN_AXES.includes(a.key))];
   const ids = result.results.map((r) => r.bottle.id);
-  const touched = prefs.text !== '' || prefs.category !== null || Object.keys(prefs.axes).length > 0 || (active !== null && Object.keys(adjusted).length > 0);
+  const touched = prefs.text !== '' || prefs.category !== null || Object.keys(wanted.axes).length > 0 || (active !== null && Object.keys(adjusted).length > 0);
 
   // Dégustation à l'aveugle en cours (lot 6e-2) : aucune suggestion, pour ne rien dévoiler ni gâcher la surprise.
   if (catalog.advisor_paused) {
@@ -372,8 +375,9 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
               type="button"
               className="btn"
               onClick={() => {
-                onChange(EMPTY_PREFS);
+                onChange(active ? { ...EMPTY_PREFS, axes: prefs.axes } : EMPTY_PREFS);
                 setAdjusted(NONE);
+                setProfileOnly(active !== null);
               }}
             >
               Réinitialiser

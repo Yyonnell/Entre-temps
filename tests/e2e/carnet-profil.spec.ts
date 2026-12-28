@@ -91,7 +91,18 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await expect(advisor.locator('.axis-pick-level').getByText('Faible · ajusté', { exact: true })).toHaveCount(total - 2);
   await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
   await expect(advisor.locator('.axis-pick-level').getByText('Faible', { exact: true })).toHaveCount(total);
+  // « Réinitialiser » pendant l'usage du profil : ses niveaux seuls, puis les préférences d'avant à son retrait.
+  await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
+  await expect(picks.first()).toContainText('Faible · ajusté');
+  await picks.nth(0).getByLabel('Marqué', { exact: true }).check({ force: true });
   await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
+  await expect(advisor.locator('.axis-pick-level').getByText('ajusté')).toHaveCount(0);
+  await expect(advisor.locator('.axis-pick.from-profile').first()).toBeVisible();
+  await expect(advisor.getByRole('button', { name: 'Réinitialiser' })).toHaveCount(0);
+  await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
+  await expect(advisor.locator('.axis-pick-level').getByText('Faible', { exact: true })).toHaveCount(total);
+  await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
+  await expect(advisor.locator('.axis-pick-level').getByText('Sans préférence', { exact: true })).toHaveCount(total);
   await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
   await expect(advisor.getByTestId('advisor-profile')).toContainText('Les niveaux de ton profil gustatif sont repris ici');
 
