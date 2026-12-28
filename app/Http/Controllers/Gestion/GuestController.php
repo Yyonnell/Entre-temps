@@ -24,6 +24,7 @@ class GuestController extends Controller
             'guests' => $guests->map(fn (Guest $g) => [
                 'id' => $g->uuid,
                 'email' => $g->email,
+                'emailVerified' => $g->email_verified_at !== null,
                 'firstName' => $g->first_name,
                 'createdAt' => $g->created_at?->toIso8601String(),
                 'lastLoginAt' => $g->last_login_at?->toIso8601String(),

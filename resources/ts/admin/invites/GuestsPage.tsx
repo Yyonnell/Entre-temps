@@ -5,6 +5,8 @@ import { explain } from '../collection/api';
 interface GuestRow {
   id: string;
   email: string;
+  /** Adresse prouvée par un lien reçu ; sinon, seulement saisie à l'inscription. */
+  emailVerified: boolean;
   firstName: string | null;
   createdAt: string | null;
   lastLoginAt: string | null;
@@ -14,7 +16,7 @@ interface GuestRow {
 
 const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('fr-CH') : '—');
 
-/** Plus › Invités de Mon carnet : adresses confirmées par lien e-mail, effacement à la demande. */
+/** Plus › Invités de Mon carnet : adresse prouvée ou non, effacement à la demande. */
 export function GuestsPage() {
   const [guests, setGuests] = useState<GuestRow[] | null>(null);
   const [enabled, setEnabled] = useState(false);
@@ -46,7 +48,7 @@ export function GuestsPage() {
     <section className="guests-admin">
       <h1>Invités de Mon carnet</h1>
       <p className="muted">
-        Un invité n’apparaît ici qu’après avoir ouvert le lien reçu par e-mail. La carte reste accessible sans identification.
+        La carte reste accessible sans identification. Une adresse « non vérifiée » a seulement été saisie à l’inscription.
         {enabled ? '' : ' Mon carnet est actuellement masqué pour les invités (réglage GUEST_NOTEBOOK).'}
       </p>
       {message && <p role="status">{message}</p>}
@@ -60,7 +62,7 @@ export function GuestsPage() {
             <li key={g.id} data-testid="guest">
               <strong>{g.firstName ? `${g.firstName} (${g.email})` : g.email}</strong>
               <span className="muted">
-                Depuis le {date(g.createdAt)} · dernière connexion {date(g.lastLoginAt)} · {g.hasPassword ? 'mot de passe choisi' : 'sans mot de passe'} · {g.sessions} connexion(s) ouverte(s)
+                {g.emailVerified ? 'Adresse vérifiée' : 'Adresse non vérifiée'} · depuis le {date(g.createdAt)} · dernière connexion {date(g.lastLoginAt)} · {g.hasPassword ? 'mot de passe choisi' : 'sans mot de passe'} · {g.sessions} connexion(s) ouverte(s)
               </span>
               <button className="btn" type="button" onClick={() => void erase(g)}>
                 Effacer cet invité

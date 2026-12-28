@@ -13,6 +13,6 @@ class GuestProfile extends Model
 
     protected function casts(): array
     {
-        return ['enabled' => 'boolean', 'corrections' => 'array'];
+        return ['enabled' => 'boolean', 'shared' => 'boolean', 'corrections' => 'array'];
     }
 }

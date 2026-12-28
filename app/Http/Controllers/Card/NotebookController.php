@@ -205,8 +205,7 @@ class NotebookController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    /** Export personnel (CDC §5 : export et suppression par utilisateur). */
-    /** Profil gustatif facultatif : rien n'est calculé ni montré tant que l'invité ne l'a pas activé. */
+    /** Profil gustatif (décision 0061) : actif par défaut, désactivable ; une désactivation est toujours respectée. */
     public function profile(Request $request): JsonResponse
     {
         return response()->json($this->presentProfile($this->guest($request)));
@@ -218,6 +217,8 @@ class NotebookController extends Controller
         $axes = Axis::query()->pluck('key')->all();
         $data = $request->validate([
             'enabled' => ['required', 'boolean'],
+            // Absent : partage inchangé.
+            'shared' => ['sometimes', 'boolean'],
             'corrections' => ['nullable', 'array', 'max:'.count($axes)],
             'corrections.*' => [Rule::in(GuestTasteProfile::CORRECTIONS)],
         ]);
@@ -229,9 +230,11 @@ class NotebookController extends Controller
         $corrections = array_map(fn ($v) => $v === 'ignore' ? 'ignore' : (int) $v, $corrections);
 
         // Désactiver efface aussi les corrections : aucune donnée de profil n'est gardée sans usage.
-        $guest->profile()->updateOrCreate([], $data['enabled']
-            ? ['enabled' => true, 'corrections' => $corrections ?: null]
-            : ['enabled' => false, 'corrections' => null]);
+        $guest->profile()->updateOrCreate([], [
+            'enabled' => $data['enabled'],
+            'corrections' => $data['enabled'] && $corrections ? $corrections : null,
+            'shared' => (bool) ($data['shared'] ?? $guest->profile?->shared ?? false),
+        ]);
 
         return response()->json($this->presentProfile($guest->refresh()));
     }
@@ -240,13 +243,16 @@ class NotebookController extends Controller
     private function presentProfile(Guest $guest): array
     {
         $settings = $guest->profile;
-        if (! $settings?->enabled) {
+        // Sans réglage enregistré (carnet antérieur à la décision 0061) : actif pour l'invité, mais pas montré aux
+        // hôtes, car il n'en a pas été informé à l'inscription.
+        if ($settings !== null && ! $settings->enabled) {
             return ['enabled' => false];
         }
 
-        return ['enabled' => true] + GuestTasteProfile::build($guest, $settings->corrections ?? []);
+        return ['enabled' => true, 'shared' => (bool) $settings?->shared] + GuestTasteProfile::build($guest, $settings->corrections ?? []);
     }
 
+    /** Export personnel (CDC §5 : export et suppression par utilisateur). */
     public function export(Request $request): Response
     {
         $guest = $this->guest($request);
@@ -256,7 +262,7 @@ class NotebookController extends Controller
             'exported_at' => now()->toIso8601String(),
             'email' => $guest->email,
         ] + $this->snapshot($guest) + [
-            'profile' => ['enabled' => (bool) $guest->profile?->enabled, 'corrections' => $guest->profile?->corrections ?? []],
+            'profile' => ['enabled' => (bool) ($guest->profile?->enabled ?? true), 'shared' => (bool) $guest->profile?->shared, 'corrections' => $guest->profile?->corrections ?? []],
         ];
 
         return response()->json($payload, 200, [

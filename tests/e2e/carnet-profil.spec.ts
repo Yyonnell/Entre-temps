@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { artisan, carnetPage } from './support';
 
 /**
- * Lot 3d : profil gustatif facultatif. Désactivé par défaut ; activé dans Mon carnet, il est déduit des
+ * Lot 3d, décision 0061 : profil gustatif actif par défaut, désactivable. Dans Mon carnet, il est déduit des
  * appréciations, corrigeable, puis utilisé par « Me conseiller » seulement à la demande de l'invité.
  */
 const path = (url: string) => url.replace(/^https?:\/\/[^/]+/, '');
@@ -61,17 +61,21 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await expect(zone.getByRole('status')).toContainText('Dégustation ajoutée');
   await fiche.getByRole('button', { name: 'Fermer la fiche' }).click();
 
-  // Profil désactivé par défaut, puis activé : déduction justifiée par la référence.
+  // Profil actif par défaut (décision 0061) : déduction justifiée par la référence, partage au choix.
   await carnetPage(page, 'Mon profil gustatif');
   const profile = carnet.locator('.carnet-profile');
-  await profile.getByRole('button', { name: 'Activer mon profil gustatif' }).click();
   await expect(profile).toContainText('Une suggestion, pas une vérité');
+  const share = profile.getByLabel('Partager mon profil avec mes hôtes');
+  await share.click();
+  await expect(share).toBeChecked();
   const axis = profile.getByTestId('profile-axis').first();
   await expect(axis).toContainText('Glen d’Or');
   // Correction : la déduction n'est plus utilisée, la note d'origine reste.
   await axis.getByRole('combobox').selectOption('ignore');
   await expect(axis.getByRole('combobox')).toHaveValue('ignore');
   await expect(axis.getByRole('meter')).toHaveCount(0);
+  await expect(share).toBeChecked();
+  await expect(profile.getByRole('button', { name: 'Réinitialiser mes corrections' })).toBeVisible();
   await expect(profile.getByTestId('profil-radar')).toBeVisible();
   await page.screenshot({ path: `storage/e2e-results/carnet-profil-${testInfo.project.name}.png`, fullPage: true });
   await carnetPage(page, 'Mes dégustations');

@@ -13,7 +13,7 @@ async function welcomeLink(email: string): Promise<string> {
     .poll(() => {
       const log = readFileSync('storage/logs/e2e-mail.log', { encoding: 'utf8', flag: 'a+' });
       const block = log.split(/\[\d{4}-\d{2}-\d{2}[^\]]*\]/).filter((b) => b.includes(`To: ${email}`)).at(-1);
-      found = block?.match(/\/#acces=[A-Za-z0-9_-]{43}&carnet=[A-Za-z0-9_-]{43}/)?.[0] ?? null;
+      found = block?.match(/\/#acces=[A-Za-z0-9_-]{43}(?!&)/)?.[0] ?? null;
       return found;
     })
     .not.toBeNull();
@@ -103,19 +103,8 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
   await expect(anonymous).toHaveCount(1);
   await expect(anonymous).toContainText('Anonyme');
 
-  // 5. Inscription minimale : un seul e-mail, ouvert dans ce navigateur.
-  await page.locator('.carnet-back').click();
-  const form = page.getByRole('form', { name: 'Créer mon carnet' });
-  await form.getByLabel('Prénom').fill('Camille');
-  await form.getByLabel('E-mail').fill(email);
-  await form.getByLabel(/^Mot de passe/).fill('souvenirs-de-cave');
-  await form.getByLabel('Confirmation').fill('souvenirs-de-cave');
-  await form.getByRole('button', { name: 'Créer mon carnet' }).click();
-  await expect(page.getByText('Un e-mail de bienvenue part à')).toBeVisible();
-  expect((await drafts(page)).tastings).toHaveLength(2);
-  const link = await welcomeLink(email);
-
-  // Le premier rattachement échoue après l'enregistrement : les souvenirs restent, puis un seul exemplaire.
+  // 5. Inscription immédiate : carnet ouvert aussitôt. Le premier rattachement échoue après l'enregistrement :
+  // les souvenirs restent, puis un seul exemplaire.
   let cut = false;
   await context.route('**/carnet/rattachement', async (route) => {
     if (cut) return route.continue();
@@ -123,9 +112,18 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
     await route.fetch();
     await route.abort('connectionreset');
   });
-  await page.goto('about:blank');
-  await page.goto(link);
-  await expect(page.locator('.carnet-who')).toContainText('Camille');
+  await page.locator('.carnet-back').click();
+  const form = page.getByRole('form', { name: 'Créer mon carnet' });
+  await form.getByLabel('Prénom').fill('Camille');
+  await form.getByLabel('E-mail').fill(email);
+  await form.getByLabel(/^Mot de passe/).fill('souvenirs-de-cave');
+  await form.getByLabel('Confirmation').fill('souvenirs-de-cave');
+  await expect(form.getByTestId('inscription-information')).toContainText('visible de tes hôtes');
+  await form.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `storage/e2e-results/inscription-${testInfo.project.name}.png`, fullPage: true });
+  await form.getByRole('button', { name: 'Créer mon carnet' }).click();
+  await expect(page.locator('.carnet-who')).toContainText('Bonjour Camille');
+  await welcomeLink(email);
   await expect(page.getByText('attendent encore de rejoindre ton carnet')).toBeVisible();
   expect((await drafts(page)).tastings).toHaveLength(2);
   await page.getByRole('button', { name: 'Réessayer' }).click();
