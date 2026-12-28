@@ -87,18 +87,24 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   // Tous les axes réglés à la main avant l'usage du profil : ils devront revenir inchangés.
   const picks = advisor.locator('.axis-pick');
   const total = await picks.count();
-  for (let i = 0; i < total; i++) await picks.nth(i).getByLabel('Faible', { exact: true }).check({ force: true });
+  // Clic sur la pastille elle-même, sans forcer : la page change de hauteur quand les suggestions se recalculent, et un
+  // clic forcé peut alors tomber à côté.
+  const choose = async (i: number, level: string) => {
+    await picks.nth(i).getByTitle(level, { exact: true }).click();
+    await expect(picks.nth(i).getByTitle(level, { exact: true }).getByRole('radio')).toBeChecked();
+  };
+  for (let i = 0; i < total; i++) await choose(i, 'Faible');
   await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
   await expect(picks.first()).toContainText('Faible · ajusté');
-  await picks.nth(0).getByLabel('Marqué', { exact: true }).check({ force: true });
-  await picks.nth(1).getByLabel('Peu importe').check({ force: true });
+  await choose(0, 'Marqué');
+  await choose(1, 'Peu importe');
   await expect(advisor.locator('.axis-pick-level').getByText('Faible · ajusté', { exact: true })).toHaveCount(total - 2);
   await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
   await expect(advisor.locator('.axis-pick-level').getByText('Faible', { exact: true })).toHaveCount(total);
   // « Réinitialiser » pendant l'usage du profil : ses niveaux seuls, puis les préférences d'avant à son retrait.
   await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
   await expect(picks.first()).toContainText('Faible · ajusté');
-  await picks.nth(0).getByLabel('Marqué', { exact: true }).check({ force: true });
+  await choose(0, 'Marqué');
   await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
   await expect(advisor.locator('.axis-pick-level').getByText('ajusté')).toHaveCount(0);
   await expect(advisor.locator('.axis-pick.from-profile').first()).toBeVisible();
@@ -120,9 +126,9 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   // Un changement ne vaut que pour cette recherche : « Peu importe », puis un autre niveau, puis retour au profil.
   const key = await fromProfile.first().getAttribute('data-axis');
   const pick = advisor.locator(`.axis-pick[data-axis="${key}"]`);
-  await pick.getByLabel('Peu importe').check({ force: true });
+  await pick.getByTitle('Peu importe', { exact: true }).click();
   await expect(pick).toContainText('Sans préférence · ajusté');
-  await pick.getByLabel('Très faible ou absent').check({ force: true });
+  await pick.getByTitle('Très faible ou absent', { exact: true }).click();
   await expect(pick).toContainText('Très faible ou absent · ajusté');
   await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
   await expect(pick).toContainText('ton profil');
@@ -133,7 +139,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await advisor.getByLabel('Ton envie').fill('');
   // Profil retiré : les réglages faits pendant son usage partent avec lui.
   const manual = advisor.locator('.axis-pick:not(.from-profile)').first();
-  await manual.getByLabel('Marqué', { exact: true }).check({ force: true });
+  await manual.getByTitle('Marqué', { exact: true }).click();
   await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
   await expect(fromProfile).toHaveCount(0);
   await expect(advisor.locator('.axis-pick-level').getByText('Marqué')).toHaveCount(0);
