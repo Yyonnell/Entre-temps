@@ -38,7 +38,8 @@ Statut : référentiel fonctionnel en cours de développement. Évolution v0.16 
 **Évolutions v0.22 (mandat groupé du 28.12.2026, après retour sur TEST) :**
 - barre fixe des invités (La carte, Comparer, Me conseiller, Mon carnet), Mon carnet en tuiles avec réglages à part, bandeau de compte facultatif, installation de la carte sur l'écran d'accueil (décision 0057) ;
 - style commun de tous les e-mails et aperçus sur TEST (décision 0058) ;
-- lecteur de QR intégré pour rejoindre une dégustation (décision 0059).
+- lecteur de QR intégré pour rejoindre une dégustation (décision 0059) ;
+- niveaux du profil gustatif visibles et modifiables le temps d'une recherche dans « Me conseiller » (décision 0060).
 
 **Évolutions v0.21 (mandats du 28.12.2026 confirmés par Lionel : retouches ergonomiques) :**
 - fiche de gestion : trois actions sur une ligne ; ordre En bref, Mes évaluations (avis de l'autre hôte inclus), Achats, Notes générales, Contrôle qualité, Suppression définitive ; photo et classement réglés dans « Modifier » ; estimation de prix de marché ni affichée ni saisie (données conservées) ;
@@ -324,6 +325,8 @@ Identité validée : L’Entre-Temps, slogan « L’harmonie des sens », logo F
 **(v0.20) Référentiel contrôlé** (décision 0049) : catégorie = type de spiritueux, sous-catégorie = classification dans ce type, mots-clés et synonymes déclarés distincts. Toute proposition de classement (aujourd'hui simulée, demain du moteur IA) passe par une correspondance serveur : une notion existante n'est réutilisée que si elle correspond exactement (ou par synonyme déclaré) ; une notion voisine (fumé / tourbé, gourmand / sucré) n'est jamais fusionnée ; une création demande une justification et une confirmation explicite ; rien n'est appliqué sans geste de l'hôte. Les incohérences du référentiel sont signalées dans le Contrôle qualité, sans correction automatique.
 
 **(v0.20) Lecture du sommelier** (décision 0050) : dans Mes goûts, une lecture à la demande du profil affiché, propre à l'hôte connecté (jamais un profil commun). Elle s'appuie sur les évaluations, les impressions, les mots-clés, les mots récurrents des commentaires, les favoris, les intentions de racheter et les retours « juste / à corriger » (une conclusion à corriger est écartée). Aucune conclusion sur trop peu de données ; chaque phrase dit sa fiabilité. Les données minimisées que recevrait le moteur (sans nom, prix, invité ni texte libre) sont consultables. Moteur simulé tant que l'IA n'est pas activée.
+
+**(v0.22) Profil dans « Me conseiller »** (décision 0060) : à la demande, les niveaux retenus s'affichent sur les échelles, distingués des réglages de l'invité. Un changement ne vaut que pour la recherche en cours et ne modifie pas le profil ; un axe inconnu reste sur « Peu importe ».
 
 **(v0.20) Demander au sommelier (invités)** (décision 0051) : dans « Me conseiller », une envie en langage naturel reçoit au plus trois suggestions expliquées, tirées de la seule carte disponible et autorisée, sans aucune donnée privée des hôtes. Suspendu pendant une dégustation à l'aveugle ; références d'une dégustation en cours écartées. Le texte n'est pas conservé ; adresses, numéros et liens en sont retirés. Quotas par session et par jour. Désactivé par défaut ; moteur simulé tant que l'IA n'est pas activée.
 

@@ -542,7 +542,7 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .advisor-hint { font-size: 0.85em; }
 @media (max-width: 899px) {
   .advisor-prefs { grid-template-columns: 1fr 1fr; column-gap: 14px; }
-  .advisor-prefs > .field, .advisor-prefs > .btn, .advisor-prefs > .advisor-hint, .advisor-prefs > .advisor-aromas { grid-column: 1 / -1; }
+  .advisor-prefs > .field, .advisor-prefs > .btn, .advisor-prefs > .advisor-hint, .advisor-prefs > .advisor-aromas, .advisor-prefs > .advisor-profile { grid-column: 1 / -1; }
   .advisor-prefs > .advisor-hint { display: none; }
 }
 .advisor-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
@@ -554,7 +554,7 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .advisor-tradeoff { color: #e6c58a; }
 .advisor-kind { display: inline-block; font-size: 0.85em; border: 1px solid #4a4347; border-radius: 999px; padding: 2px 10px; }
 .advisor-kind-close { border-color: var(--gold); color: var(--gold); }
-.advisor-profile { display: grid; gap: 6px; }
+.advisor-profile { display: grid; gap: 6px; margin: 4px 0; }
 .advisor-profile p { margin: 0; }
 
 /* Mon carnet (lot 3b) : identité invitée, une colonne sur mobile. */
@@ -748,6 +748,8 @@ button.stats-tile:hover { border-color: var(--gold); }
 .axis-pick-options input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .axis-pip::before { content: ''; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--champagne); background: transparent; transition: background 0.15s, transform 0.15s; }
 .axis-pip.on::before { background: var(--champagne); }
+/* Niveau venu du profil gustatif : même échelle, remplissage plus léger ; un réglage de l'invité reprend le plein. */
+.from-profile .axis-pip.on::before { background: color-mix(in srgb, var(--champagne) 45%, transparent); }
 .axis-pick-none span[aria-hidden] { color: var(--muted); font-size: 1.1em; }
 .axis-pick-options label:has(input:checked)::before { transform: scale(1.15); }
 .axis-pick-none:has(input:checked) span[aria-hidden] { color: var(--champagne); font-weight: 700; }

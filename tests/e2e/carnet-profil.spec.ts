@@ -81,11 +81,36 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
   await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
-  await expect(advisor.getByTestId('advisor-profile')).toContainText('Ton profil gustatif est pris en compte');
+  await expect(advisor.getByTestId('advisor-profile')).toContainText('Les niveaux de ton profil gustatif sont repris ici');
+
+  // Les niveaux retenus s'affichent sur les échelles ; les autres restent sur « Peu importe ».
+  const fromProfile = advisor.locator('.axis-pick.from-profile');
+  await expect(fromProfile.first()).toContainText('ton profil');
+  const count = await fromProfile.count();
+  expect(await advisor.locator('.axis-pick').count()).toBeGreaterThan(count);
+  await expect(advisor.locator('.axis-pick:not(.from-profile)').first().getByLabel('Peu importe')).toBeChecked();
+  await page.screenshot({ path: `storage/e2e-results/conseil-profil-${testInfo.project.name}.png`, fullPage: true });
+  // Un changement ne vaut que pour cette recherche : « Peu importe », puis un autre niveau, puis retour au profil.
+  const key = await fromProfile.first().getAttribute('data-axis');
+  const pick = advisor.locator(`.axis-pick[data-axis="${key}"]`);
+  await pick.getByLabel('Peu importe').check({ force: true });
+  await expect(pick).toContainText('Sans préférence · ajusté');
+  await pick.getByLabel('Très faible ou absent').check({ force: true });
+  await expect(pick).toContainText('Très faible ou absent · ajusté');
+  await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
+  await expect(pick).toContainText('ton profil');
+  await expect(fromProfile).toHaveCount(count);
+
   await advisor.getByLabel('Ton envie').fill('Glen');
   await expect(advisor.locator('.advisor-item').filter({ hasText: 'Glen d’Or' }).getByTestId('advisor-kind')).toHaveText('Déjà dans ton carnet');
   await advisor.getByLabel('Ton envie').fill('');
+  // Profil retiré : seules les préférences réglées à la main restent.
+  const manual = advisor.locator('.axis-pick:not(.from-profile)').first();
+  await manual.getByLabel('Marqué', { exact: true }).check({ force: true });
   await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
+  await expect(fromProfile).toHaveCount(0);
+  await expect(advisor.locator('.axis-pick-level').getByText('Marqué', { exact: true })).toHaveCount(1);
+  await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
   await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
 
   // Consentement retiré dans Mon carnet : de retour sur le conseil, le profil n'est plus utilisé.
