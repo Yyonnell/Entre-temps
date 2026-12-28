@@ -37,6 +37,11 @@ class RouteGuardsTest extends TestCase
         'POST gestion/login' => ['guest:web'],
         'POST gestion/passkeys/login' => ['guest:web'],
         'GET gestion/passkeys/login/options' => ['guest:web'],
+        // Invités sans compte (décision 0056) : session de carte seule, secret de l'appareil vérifié par le contrôleur.
+        'POST api/card/moi/inscription' => ['card', 'guest.notebook'],
+        'POST api/card/moi/avis-anonymes' => ['card', 'guest.notebook'],
+        'PUT api/card/moi/avis-anonymes/{key}' => ['card', 'guest.notebook'],
+        'DELETE api/card/moi/avis-anonymes/{key}' => ['card', 'guest.notebook'],
         'GET gestion/two-factor-challenge' => ['guest:web'],
         'POST gestion/two-factor-challenge' => ['guest:web'],
         'POST gestion/logout' => ['auth:web'],

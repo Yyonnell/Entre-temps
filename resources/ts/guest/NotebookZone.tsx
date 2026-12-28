@@ -1,17 +1,15 @@
 import { useMemo, useState } from 'react';
 import { isGuestChanged, notebookApi, notebookData, notebookError, RATING_LABELS, type Identity, type NotebookData, type TastingInput } from './notebook';
-import { PasswordLogin } from './PasswordLogin';
+import { putDraft, setDraftFavorite, useDrafts } from './drafts';
+import { ShareReview } from './ShareReview';
 import { TastingForm } from './TastingForm';
 import type { PublicBottle, RefItem } from './types';
-
-type Pending = { kind: 'tasting'; input: TastingInput; key: string } | { kind: 'favorite' };
 
 const formatDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-CH', { day: 'numeric', month: 'long', year: 'numeric' });
 
 /**
- * Zone « Mon carnet » en bas de la fiche (CDC §3.2) : favori et « J'ai dégusté ».
- * L'identification n'est proposée qu'à l'enregistrement ; la saisie est gardée pendant ce temps
- * (en mémoire seulement, jamais sur l'appareil).
+ * Zone « Mon carnet » en bas de la fiche (CDC §3.2) : favori et « J'ai dégusté ». Sans compte, tout est gardé sur
+ * l'appareil, sans écran d'identification (décision 0056) ; identifié, tout va dans le carnet.
  */
 export function NotebookZone({
   bottle,
@@ -21,8 +19,11 @@ export function NotebookZone({
   onIdentity,
   onData,
   onStale,
+  onSave,
 }: {
   onStale: () => void;
+  /** Ouvre Mon carnet pour s'inscrire ou se connecter. */
+  onSave: () => void;
   bottle: PublicBottle;
   families: RefItem[];
   identity: Identity | null;
@@ -34,55 +35,53 @@ export function NotebookZone({
   // Clé d'appareil de la saisie en cours : la même pour toutes les relances (réponse perdue,
   // identification), jusqu'au succès confirmé ou à l'annulation. Aucun doublon possible.
   const [attemptKey, setAttemptKey] = useState<string | null>(null);
-  const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [lastKey, setLastKey] = useState<string | null>(null);
+  const drafts = useDrafts();
+  const signedIn = identity?.identified === true;
 
-  const mine = useMemo(() => (data?.tastings ?? []).filter((t) => t.bottle.id === bottle.id), [data, bottle.id]);
-  const favorite = (data?.favorites ?? []).some((f) => f.bottle.id === bottle.id);
+  const mine = useMemo(
+    () => [
+      ...drafts.tastings.filter((t) => t.bottle === bottle.id).map((t) => ({ id: t.key, tastedOn: t.tasted_on, rating: t.rating })),
+      ...(data?.tastings ?? []).filter((t) => t.bottle.id === bottle.id),
+    ],
+    [drafts, data, bottle.id],
+  );
+  const favorite = drafts.favorites.some((f) => f.id === bottle.id) || (data?.favorites ?? []).some((f) => f.bottle.id === bottle.id);
+  const last = drafts.tastings.find((t) => t.key === lastKey);
 
-  const perform = async (p: Pending, ref: string) => {
-    if (p.kind === 'tasting') {
-      await notebookData.add(ref, bottle.id, p.input, p.key);
-      setEditing(false);
-      setAttemptKey(null);
-      setMessage('Dégustation ajoutée à ton carnet.');
-    } else {
-      await notebookData.favorite(ref, bottle.id, !favorite);
-      setMessage(favorite ? 'Retiré de tes favoris.' : 'Ajouté à tes favoris.');
-    }
-    setPending(null);
-    onData(await notebookData.load(ref));
-  };
+  const keepHere = (kept: boolean, done: string) =>
+    setMessage(kept ? done : 'Ton navigateur ne permet pas de garder tes dégustations. Crée ton carnet pour les enregistrer.');
 
   const fail = (e: unknown) => {
     if (isGuestChanged(e)) {
       // Un autre carnet a été ouvert ailleurs dans ce navigateur : rien n'a été écrit ; saisie abandonnée.
       setEditing(false);
-      setPending(null);
       setAttemptKey(null);
       onStale();
     }
     setMessage(notebookError(e));
   };
 
-  const attempt = async (p: Pending) => {
+  /** Repère du carnet identifié ; null sans compte (ou sans réseau : l'appareil garde, le rattachement suivra). */
+  const currentRef = async (): Promise<string | null> => {
+    if (identity?.identified) return identity.ref;
+    if (identity) return null;
+    try {
+      const me = await notebookApi.me();
+      if (me) onIdentity(me);
+      return me?.identified ? me.ref : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setMessage(null);
     try {
-      let ref = identity?.identified ? identity.ref : null;
-      if (!ref) {
-        // Le lien a peut-être été ouvert dans un autre onglet de ce navigateur : on revérifie.
-        const me = await notebookApi.me();
-        if (!me) return; // réponse dépassée par un changement d'invité : ignorée
-        onIdentity(me);
-        if (!me.identified) {
-          setPending(p);
-          return;
-        }
-        ref = me.ref;
-      }
-      await perform(p, ref);
+      await action();
     } catch (e) {
       fail(e);
     } finally {
@@ -90,19 +89,33 @@ export function NotebookZone({
     }
   };
 
-  // Connecté depuis la fiche : la saisie gardée en mémoire est enregistrée aussitôt.
-  const identified = async (me: Identity) => {
-    onIdentity(me);
-    if (!pending || !me.identified) return;
-    setBusy(true);
-    try {
-      await perform(pending, me.ref);
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const toggleFavorite = () =>
+    run(async () => {
+      const ref = await currentRef();
+      if (ref === null) {
+        keepHere(setDraftFavorite(bottle.id, bottle.name, !favorite), favorite ? 'Retiré de tes favoris.' : 'Favori gardé sur cet appareil.');
+        return;
+      }
+      await notebookData.favorite(ref, bottle.id, !favorite);
+      setMessage(favorite ? 'Retiré de tes favoris.' : 'Ajouté à tes favoris.');
+      onData(await notebookData.load(ref));
+    });
+
+  const saveTasting = (input: TastingInput, key: string) =>
+    run(async () => {
+      const ref = await currentRef();
+      if (ref === null) {
+        if (!putDraft({ ...input, key, bottle: bottle.id, name: bottle.name })) return keepHere(false, '');
+        setLastKey(key);
+        setMessage('Dégustation gardée sur cet appareil.');
+      } else {
+        await notebookData.add(ref, bottle.id, input, key);
+        setMessage('Dégustation ajoutée à ton carnet.');
+      }
+      setEditing(false);
+      setAttemptKey(null);
+      if (ref !== null) onData(await notebookData.load(ref));
+    });
 
   return (
     <section className="fiche-section notebook-zone" aria-labelledby="carnet-fiche" data-section="carnet">
@@ -116,9 +129,9 @@ export function NotebookZone({
           ))}
         </ul>
       )}
-      {!editing && !pending && (
+      {!editing && (
         <div className="notebook-actions">
-          <button className="btn" type="button" aria-pressed={favorite} disabled={busy} onClick={() => void attempt({ kind: 'favorite' })}>
+          <button className="btn" type="button" aria-pressed={favorite} disabled={busy} onClick={() => void toggleFavorite()}>
             {favorite ? '♥ Favori' : '♡ Ajouter aux favoris'}
           </button>
           <button
@@ -134,45 +147,30 @@ export function NotebookZone({
           </button>
         </div>
       )}
-      {editing && !pending && (
+      {editing && (
         <TastingForm
           families={families}
-          submitLabel="Enregistrer dans mon carnet"
+          submitLabel={signedIn ? 'Enregistrer dans mon carnet' : 'Enregistrer'}
           busy={busy}
           onCancel={() => {
             setEditing(false);
             setAttemptKey(null);
           }}
-          onSubmit={(input) => attemptKey && void attempt({ kind: 'tasting', input, key: attemptKey })}
+          onSubmit={(input) => attemptKey && void saveTasting(input, attemptKey)}
         />
-      )}
-      {pending && (
-        <div className="notebook-identify" role="group" aria-label="Retrouver mon carnet">
-          <p>Pour enregistrer, retrouve ton carnet. {pending.kind === 'tasting' ? 'Ta saisie est conservée.' : ''}</p>
-          <PasswordLogin idPrefix="zone" linkMinutes={15} onIdentity={(me) => void identified(me)} />
-          <p className="muted">Lien reçu par e-mail ? Ouvre-le dans ce navigateur, puis reviens ici et touche « Enregistrer maintenant ».</p>
-          <div className="notebook-actions">
-            <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void attempt(pending)}>
-              Enregistrer maintenant
-            </button>
-            <button
-              className="btn"
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setPending(null);
-                setEditing(false);
-                setAttemptKey(null);
-              }}
-            >
-              Annuler
-            </button>
-          </div>
-        </div>
       )}
       {message && (
         <p className="notebook-message" role="status">
           {message}
+        </p>
+      )}
+      {!signedIn && last && <ShareReview key={last.key} draft={last} />}
+      {!signedIn && (drafts.tastings.length > 0 || drafts.favorites.length > 0) && (
+        <p className="muted notebook-local">
+          Tes dégustations restent dans ce navigateur : effacer ses données les supprime.{' '}
+          <button type="button" className="link" onClick={onSave}>
+            Sauvegarder mes dégustations
+          </button>
         </p>
       )}
     </section>

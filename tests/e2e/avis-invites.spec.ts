@@ -23,8 +23,8 @@ test('avis invités : accès depuis l’accueil, filtres, lecture seule, sans d�
   await page.getByLabel('Du', { exact: true }).fill('');
   await expect(page.getByRole('heading', { name: /^Dégustations/ })).toBeVisible();
 
-  // Aucune action d'écriture sur cette page.
-  await expect(page.locator('.reviews-admin').getByRole('button')).toHaveCount(0);
+  // Seule écriture possible : retirer un avis anonyme abusif (décision 0056).
+  await expect(page.locator('.reviews-admin').getByRole('button').filter({ hasNotText: 'Retirer cet avis' })).toHaveCount(0);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });

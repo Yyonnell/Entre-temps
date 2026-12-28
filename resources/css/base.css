@@ -884,3 +884,19 @@ button.stats-tile:hover { border-color: var(--gold); }
 .bar-qr h2 { font-size: 22px; color: var(--champagne); }
 .bar-qr img { display: block; width: min(100%, 420px); height: auto; aspect-ratio: 1; padding: 10px; border-radius: var(--radius); background: #fff; }
 .bar-qr .link-actions { justify-content: center; }
+
+/* Invités sans compte (décision 0056) : proposition compacte sous l'en-tête, jamais bloquante. */
+.save-banner { position: sticky; top: calc(env(safe-area-inset-top) + 68px); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 0 0 14px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.save-banner p { flex: 1 1 100%; margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.save-banner .btn-link { min-height: 44px; font-size: 14px; }
+.save-banner .btn-save { flex: 1; text-align: left; color: var(--gold); font-weight: 600; }
+.save-banner .btn-later { text-decoration: none; }
+@media (min-width: 700px) { .save-banner p { flex: 1; margin: 0; } .save-banner .btn-save { flex: none; } }
+.carnet .link, .notebook-zone .link { padding: 4px 0; border: 0; background: none; color: var(--gold); font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+.carnet .carnet-name.link { color: inherit; font-weight: 600; }
+.share-review p { margin: 4px 0; font-size: 14px; }
+.share-review .link, .notebook-local .link { min-height: 36px; }
+.notebook-local { font-size: 13px; }
+.carnet-filter-buttons .btn[aria-pressed='true'] { border-color: var(--gold); color: var(--gold); font-weight: 600; }
+.account-access { display: grid; gap: 14px; }
+.carnet-form > .btn-primary { justify-content: center; text-align: center; }

@@ -20,5 +20,6 @@ Arbitrage de Lionel du 27.12 : préparer Gemini en premier, facturé à l'usage,
 
 ## Avant une activation (hors de ce lot, accord distinct de Lionel)
 
+- Recette détaillée : `docs/recette-activation-gemini.md`.
 - Clé d'un projet Google **facturé** : l'offre gratuite autorise Google à utiliser les contenus pour améliorer ses produits.
 - Saisie de la clé hors dépôt par Lionel ; levée du verrou par une PR dédiée ; essai sur TEST avec des photos fictives ; arrêt immédiat possible en remettant le moteur simulé.

@@ -58,7 +58,8 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   };
   let tab = await scan();
   await expect(tab.getByTestId('rejoindre-identification')).toBeVisible();
-  await tab.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
+  await tab.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
+  await tab.getByRole('button', { name: 'Mot de passe oublié ?' }).click();
   await tab.getByLabel('Ton adresse e-mail').fill(email);
   await tab.getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(tab.getByRole('status').filter({ hasText: 'Si l’adresse est valide' })).toBeVisible();
@@ -96,7 +97,8 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   const ask = await elsewhere.newPage();
   await ask.goto(cardUrl);
   await ask.getByRole('button', { name: 'Mon carnet' }).click();
-  await ask.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
+  await ask.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
+  await ask.getByRole('button', { name: 'Mot de passe oublié ?' }).click();
   await ask.getByLabel('Ton adresse e-mail').fill(other);
   await ask.getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(ask.getByRole('status').filter({ hasText: 'Si l’adresse est valide' })).toBeVisible();

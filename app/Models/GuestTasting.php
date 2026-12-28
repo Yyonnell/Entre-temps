@@ -2,22 +2,35 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** Dégustation d'un invité (Mon carnet) : privée, visible de lui seul et de Lionel. */
+/** Dégustation d'un invité (Mon carnet) : visible de lui et des hôtes, ou de lui seul si elle est privée. */
 class GuestTasting extends Model
 {
     protected $guarded = ['id'];
 
-    protected $hidden = ['id', 'guest_id', 'bottle_id'];
+    protected $hidden = ['id', 'guest_id', 'bottle_id', 'anonymous_review_id'];
 
     /** Échelle à 5 niveaux (CDC §5). */
     public const RATINGS = [1 => 'Pas mon goût', 2 => 'Peu apprécié', 3 => 'Agréable', 4 => 'Très apprécié', 5 => 'Coup de cœur'];
 
     protected function casts(): array
     {
-        return ['tasted_on' => 'date:Y-m-d', 'flavors' => 'array', 'rating' => 'integer'];
+        return ['tasted_on' => 'date:Y-m-d', 'flavors' => 'array', 'rating' => 'integer', 'shared_anonymously' => 'boolean', 'is_private' => 'boolean'];
+    }
+
+    /** Seules dégustations que les hôtes voient avec l'identité de l'invité (décision 0056). */
+    public function scopeVisibleToHosts(Builder $query): void
+    {
+        $query->where('is_private', false)->where('shared_anonymously', false);
+    }
+
+    /** Avis transmis anonymement avant l'inscription : modifié et supprimé avec la dégustation. */
+    public function anonymousReview(): BelongsTo
+    {
+        return $this->belongsTo(AnonymousReview::class);
     }
 
     public function guest(): BelongsTo

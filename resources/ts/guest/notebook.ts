@@ -1,10 +1,10 @@
 import { HttpError, requestJson } from '../shared/http';
 
 /**
- * Identité invitée de Mon carnet (lot 3b ; mot de passe : lot 3f, décision 0025). Aucune donnée n'est gardée
- * sur l'appareil. `canSetPassword` : un lien e-mail vient d'être ouvert, le mot de passe peut être choisi sans l'ancien.
+ * Identité invitée de Mon carnet (lot 3b ; mot de passe : lot 3f, décision 0025). Aucune donnée d'un
+ * carnet identifié n'est gardée sur l'appareil (sans compte : voir drafts.ts). `canSetPassword` : un lien e-mail vient d'être ouvert, le mot de passe peut être choisi sans l'ancien.
  */
-export type Identity = { identified: false } | { identified: true; ref: string; email: string; hasPassword: boolean; canSetPassword: boolean };
+export type Identity = { identified: false } | { identified: true; ref: string; firstName: string | null; email: string; hasPassword: boolean; canSetPassword: boolean };
 
 const base = '/api/card/moi';
 const scoped = (ref: string) => ({ 'X-Carnet-Ref': ref });
@@ -35,6 +35,9 @@ export const notebookApi = {
     }
   },
   requestLink: (email: string) => requestJson<{ ok: true }>('POST', `${base}/lien`, { email }),
+  /** Inscription : rien n'est créé avant l'ouverture de l'e-mail de bienvenue. */
+  register: (firstName: string, email: string, password: string, confirmation: string) =>
+    requestJson<{ ok: true }>('POST', `${base}/inscription`, { first_name: firstName, email, password, password_confirmation: confirmation }),
   consume: (token: string) => changing(() => requestJson<Identity>('POST', `${base}/connexion`, { token })),
   leave: () => changing(() => requestJson('DELETE', `${base}/session`)),
   // Actions sensibles : liées au carnet affiché (409 guest_changed si un autre invité est connecté entre-temps).
@@ -53,6 +56,7 @@ export function notebookError(e: unknown): string {
       const errors = e.body.errors as Record<string, string[]> | undefined;
       return errors ? (Object.values(errors)[0]?.[0] ?? 'Valeur invalide.') : 'Valeur invalide.';
     }
+    if (e.status === 429 && e.code === 'too_many_reviews') return 'Trop d’avis envoyés aujourd’hui. Ta dégustation reste gardée ici.';
     if (e.status === 429) return 'Trop d’essais. Réessaie dans quelques minutes, ou demande un lien par e-mail.';
     if (e.status === 503) return 'L’envoi d’e-mails est momentanément indisponible. Réessaie plus tard.';
     if (e.status === 401) return 'Ton identification a expiré. Reconnecte-toi.';
@@ -79,11 +83,16 @@ export interface Tasting {
   rating: number | null;
   comment: string | null;
   flavors: string[];
+  /** Transmise anonymement avant l'inscription : les hôtes ne la voient jamais avec ton identité. */
+  sharedAnonymously?: boolean;
+  /** Gardée sur l'appareil avant la connexion : les hôtes ne la voient pas. */
+  isPrivate?: boolean;
 }
 
 export interface NotebookFavorite {
   /** Identifiant propre au favori (retrait possible même hors carte). */
   id: string;
+  isPrivate?: boolean;
   bottle: NotebookBottle;
 }
 
@@ -136,6 +145,21 @@ export function filterTastings(tastings: Tasting[], query: string, onlyFavorites
 
 const carnet = `${base}/carnet`;
 
+/** Avis transmis volontairement sans compte (décision 0056) : seul le secret gardé ici permet de le modifier ou de le retirer. */
+export const anonymousApi = {
+  send: (key: string, secret: string, bottle: string, input: TastingInput) =>
+    requestJson<{ ok: true }>('POST', `${base}/avis-anonymes`, { key, secret, bottle, ...input }),
+  update: (key: string, secret: string, input: TastingInput) => requestJson<{ ok: true }>('PUT', `${base}/avis-anonymes/${key}`, { secret, ...input }),
+  withdraw: (key: string, secret: string) => requestJson<{ ok: true }>('DELETE', `${base}/avis-anonymes/${key}`, { secret }),
+};
+
+export interface AttachedTasting extends TastingInput {
+  key: string;
+  bottle: string;
+  name: string;
+  secret?: string;
+}
+
 /**
  * Chaque lecture ou écriture annonce le carnet affiché (repère opaque `ref`) : si le cookie désigne
  * entre-temps un autre invité (autre onglet), le serveur refuse (409 guest_changed) sans rien lire ni écrire.
@@ -149,6 +173,8 @@ export const notebookData = {
   load: (ref: string) => requestJson<NotebookData>('GET', carnet, undefined, scoped(ref)),
   add: (ref: string, bottle: string, input: TastingInput, clientKey: string) =>
     requestJson<{ tasting: Tasting }>('POST', `${carnet}/degustations`, { bottle, client_key: clientKey, ...input }, scoped(ref)),
+  attach: (ref: string, tastings: AttachedTasting[], favorites: { id: string; name: string }[]) =>
+    requestJson<{ ok: true }>('POST', `${carnet}/rattachement`, { tastings, favorites }, scoped(ref)),
   update: (ref: string, id: string, input: TastingInput) => requestJson<{ tasting: Tasting }>('PUT', `${carnet}/degustations/${id}`, input, scoped(ref)),
   remove: (ref: string, id: string) => requestJson('DELETE', `${carnet}/degustations/${id}`, undefined, scoped(ref)),
   favorite: (ref: string, bottle: string, on: boolean) => requestJson(on ? 'PUT' : 'DELETE', `${carnet}/favoris/${bottle}`, undefined, scoped(ref)),

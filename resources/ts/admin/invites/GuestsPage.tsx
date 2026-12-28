@@ -5,6 +5,7 @@ import { explain } from '../collection/api';
 interface GuestRow {
   id: string;
   email: string;
+  firstName: string | null;
   createdAt: string | null;
   lastLoginAt: string | null;
   hasPassword: boolean;
@@ -57,7 +58,7 @@ export function GuestsPage() {
         <ul className="guests-list">
           {guests.map((g) => (
             <li key={g.id} data-testid="guest">
-              <strong>{g.email}</strong>
+              <strong>{g.firstName ? `${g.firstName} (${g.email})` : g.email}</strong>
               <span className="muted">
                 Depuis le {date(g.createdAt)} · dernière connexion {date(g.lastLoginAt)} · {g.hasPassword ? 'mot de passe choisi' : 'sans mot de passe'} · {g.sessions} connexion(s) ouverte(s)
               </span>

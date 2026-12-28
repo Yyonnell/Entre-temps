@@ -3,7 +3,10 @@
 namespace App\Services;
 
 use App\Mail\GuestLoginLinkMail;
+use App\Mail\GuestWelcomeMail;
+use App\Models\AnonymousReview;
 use App\Models\AuditLog;
+use App\Models\CardSession;
 use App\Models\Guest;
 use App\Models\GuestCredential;
 use App\Models\GuestLoginLink;
@@ -50,6 +53,27 @@ class GuestIdentity
      */
     public function sendLink(string $email): bool
     {
+        return $this->deliver($email, []);
+    }
+
+    /**
+     * Inscription (décision 0056) : rien n'est créé avant l'ouverture de l'unique e-mail de bienvenue. Une adresse
+     * qui a déjà un mot de passe reçoit le lien de connexion habituel, sans rien changer à son carnet ; la réponse au
+     * demandeur est la même. Le mot de passe choisi ne s'applique que si le lien est ouvert dans la session de carte
+     * qui l'a demandé : personne ne peut préparer un carnet au nom d'autrui avec son propre mot de passe.
+     */
+    public function register(string $email, string $firstName, string $password, CardSession $card): bool
+    {
+        return $this->deliver($email, [
+            'first_name' => $firstName,
+            'password' => Hash::make($password),
+            'card_session_hash' => $card->session_hash,
+        ], $card);
+    }
+
+    /** @param  array<string, string>  $registration */
+    private function deliver(string $email, array $registration, ?CardSession $card = null): bool
+    {
         if (! app()->environment('local', 'testing', 'e2e') && in_array(config('mail.default'), self::NON_DELIVERING_MAILERS, true)) {
             throw new RuntimeException('Aucun envoi d’e-mail réel configuré (MAIL_MAILER).');
         }
@@ -67,9 +91,13 @@ class GuestIdentity
             'email' => $email,
             'token_hash' => CardAccess::hash($token),
             'expires_at' => now()->addMinutes(config('entretemps.guest.link_minutes')),
-        ]);
+        ] + $registration);
 
-        Mail::to($email)->send(new GuestLoginLinkMail($this->urlFor($token), (int) config('entretemps.guest.link_minutes')));
+        $minutes = (int) config('entretemps.guest.link_minutes');
+        $known = GuestCredential::query()->whereHas('guest', fn ($q) => $q->where('email', $email))->exists();
+        Mail::to($email)->send($card === null || $known
+            ? new GuestLoginLinkMail($this->urlFor($token), $minutes)
+            : new GuestWelcomeMail($this->urlFor($token, $card->link?->token_encrypted), $minutes));
 
         return true;
     }
@@ -79,13 +107,13 @@ class GuestIdentity
      *
      * @return array{0: string, 1: GuestSession}|null
      */
-    public function consume(string $token): ?array
+    public function consume(string $token, ?CardSession $card = null): ?array
     {
         if (! CardAccess::isWellFormedToken($token)) {
             return null;
         }
 
-        return DB::transaction(function () use ($token) {
+        return DB::transaction(function () use ($token, $card) {
             $link = GuestLoginLink::query()
                 ->where('token_hash', CardAccess::hash($token))
                 ->whereNull('used_at')
@@ -102,10 +130,32 @@ class GuestIdentity
             AuditLog::record('guest.login_link', $guest);
 
             [$sessionId, $session] = $this->openSession($guest);
-            $session->forceFill(['password_until' => now()->addMinutes(self::PASSWORD_WINDOW_MINUTES)])->save();
+            if (! $this->completeRegistration($link, $guest, $card)) {
+                $session->forceFill(['password_until' => now()->addMinutes(self::PASSWORD_WINDOW_MINUTES)])->save();
+            }
+            $link->forceFill(['first_name' => null, 'password' => null, 'card_session_hash' => null])->save();
 
             return [$sessionId, $session];
         });
+    }
+
+    /** Applique une inscription en attente ; vrai si le mot de passe choisi est désormais celui du carnet. */
+    private function completeRegistration(GuestLoginLink $link, Guest $guest, ?CardSession $card): bool
+    {
+        if ($link->password === null || GuestCredential::query()->where('guest_id', $guest->getKey())->exists()) {
+            return false;
+        }
+        if ($card === null || $link->card_session_hash === null || ! hash_equals($link->card_session_hash, $card->session_hash)) {
+            // Lien ouvert ailleurs : l'adresse est confirmée, le mot de passe (et le prénom) se choisissent ici.
+            return false;
+        }
+        if ($guest->first_name === null) {
+            $guest->forceFill(['first_name' => $link->first_name])->save();
+        }
+        GuestCredential::query()->create(['guest_id' => $guest->getKey(), 'password' => $link->password]);
+        AuditLog::record('guest.registered', $guest);
+
+        return true;
     }
 
     /** Durée pendant laquelle un lien ouvert permet de choisir un mot de passe sans l'ancien. */
@@ -260,7 +310,11 @@ class GuestIdentity
         DB::transaction(function () use ($email) {
             GuestLoginLink::query()->where('email', $email)->lockForUpdate()->get();
             GuestLoginLink::query()->where('email', $email)->delete();
-            Guest::query()->where('email', $email)->get()->each->delete();
+            foreach (Guest::query()->where('email', $email)->get() as $guest) {
+                // Les avis transmis anonymement et rattachés à ce carnet partent avec lui.
+                AnonymousReview::query()->whereIn('id', $guest->tastings()->whereNotNull('anonymous_review_id')->select('anonymous_review_id'))->delete();
+                $guest->delete();
+            }
         });
     }
 
@@ -273,9 +327,12 @@ class GuestIdentity
         return $links + $sessions;
     }
 
-    public function urlFor(string $token): string
+    /** Lien Mon carnet ; avec le jeton de la carte (e-mail de bienvenue), le même lien ouvre aussi la carte. */
+    public function urlFor(string $token, ?string $cardToken = null): string
     {
-        return rtrim((string) config('app.url'), '/').'/#'.self::FRAGMENT_KEY.'='.$token;
+        $card = $cardToken === null ? '' : CardAccess::FRAGMENT_KEY.'='.$cardToken.'&';
+
+        return rtrim((string) config('app.url'), '/').'/#'.$card.self::FRAGMENT_KEY.'='.$token;
     }
 
     public function cookieFor(string $sessionId, GuestSession $session): HttpCookie

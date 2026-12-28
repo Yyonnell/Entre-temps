@@ -8,7 +8,7 @@ class GuestLoginLink extends Model
 {
     protected $guarded = ['id'];
 
-    protected $hidden = ['token_hash'];
+    protected $hidden = ['token_hash', 'password', 'card_session_hash'];
 
     protected function casts(): array
     {

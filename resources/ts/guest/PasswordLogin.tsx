@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { isGuestChanged, notebookApi, notebookError, type Identity } from './notebook';
 
 /**
- * Connexion à Mon carnet (lot 3f, décision 0025) : e-mail et mot de passe. Première visite ou mot de passe
- * oublié : un lien par e-mail, qui permet ensuite de choisir le mot de passe. Pas de passkey pour les invités.
+ * Connexion à Mon carnet (lot 3f, décision 0025) : e-mail et mot de passe. Mot de passe oublié
+ * ou jamais choisi : un lien par e-mail, qui permet ensuite de choisir le mot de passe. Pas de passkey pour les invités.
  */
 export function PasswordLogin({ idPrefix, linkMinutes, onIdentity }: { idPrefix: string; linkMinutes: number; onIdentity: (i: Identity) => void }) {
   const [mode, setMode] = useState<'password' | 'link'>('password');
@@ -79,7 +79,7 @@ export function PasswordLogin({ idPrefix, linkMinutes, onIdentity }: { idPrefix:
               setMessage(null);
             }}
           >
-            Première visite ou mot de passe oublié ?
+            Mot de passe oublié ?
           </button>
         </form>
       ) : sent ? (

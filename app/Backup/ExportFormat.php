@@ -35,6 +35,8 @@ final class ExportFormat
         'hosts', 'host_bottle_notes',
         // Retours sur le profil de goûts (mandat du 27.12) : vidés si l'archive est antérieure.
         'taste_feedback',
+        // Avis transmis sans compte (décision 0056) : vidés si l'archive est antérieure.
+        'anonymous_reviews',
     ];
 
     /** Tables jamais exportées : secrets, sessions, files techniques, schéma. */
@@ -70,7 +72,7 @@ final class ExportFormat
      * un identifiant d'invité réutilisé par l'archive. Liste d'envies : remplacer la collection la remplace aussi.
      * Une archive qui les contient les remplace comme les autres tables.
      */
-    public const CLEARED_WHEN_ABSENT = ['guest_profiles', 'guest_favorites', 'guest_tastings', 'guests', 'purchase_ideas', 'tasting_event_bottles', 'tasting_events', 'tasting_event_participants', 'tasting_event_ratings', 'host_bottle_notes', 'hosts', 'taste_feedback'];
+    public const CLEARED_WHEN_ABSENT = ['guest_profiles', 'guest_favorites', 'guest_tastings', 'guests', 'purchase_ideas', 'tasting_event_bottles', 'tasting_events', 'tasting_event_participants', 'tasting_event_ratings', 'host_bottle_notes', 'hosts', 'taste_feedback', 'anonymous_reviews'];
 
     public const PURGED_ON_RESTORE = ['ai_proposals', 'ai_jobs', 'guest_passkeys', 'guest_sessions', 'guest_login_links', 'guest_credentials', 'tasting_event_links'];
 

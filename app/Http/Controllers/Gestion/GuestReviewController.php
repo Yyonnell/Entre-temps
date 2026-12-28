@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Gestion;
 
 use App\Advice\GuestTasteProfile;
 use App\Http\Controllers\Controller;
+use App\Models\AnonymousReview;
+use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\Guest;
 use App\Models\GuestFavorite;
@@ -15,7 +17,8 @@ use Illuminate\Http\Request;
 
 /**
  * Plus › Avis invités (lot 3e, CDC §5) : lecture seule, réservée à l'administrateur, des dégustations,
- * favoris et appréciations que les invités ont explicitement enregistrés, et des seuls profils gustatifs
+ * favoris et appréciations que les invités ont explicitement enregistrés dans leur carnet (jamais ceux gardés
+ * sur leur appareil avant l'inscription, décision 0056), et des seuls profils gustatifs
  * qu'ils ont activés. Filtrable par bouteille, invité et date. Aucune statistique publique, rien n'est
  * modifié ni exposé à la carte.
  */
@@ -44,13 +47,20 @@ class GuestReviewController extends Controller
             }
         };
 
-        $tastings = GuestTasting::query()->with(['guest:id,uuid,email', 'bottle:id,uuid,name'])->where($scope)
+        $tastings = GuestTasting::query()->with(['guest:id,uuid,email,first_name', 'bottle:id,uuid,name'])->where($scope)->visibleToHosts()
             ->when($data['du'] ?? null, fn ($q, $d) => $q->where('tasted_on', '>=', $d))
             ->when($data['au'] ?? null, fn ($q, $d) => $q->where('tasted_on', '<=', $d))
             ->orderByDesc('tasted_on')->orderByDesc('id')->limit(self::LIMIT + 1)->get();
         $truncated = $tastings->count() > self::LIMIT;
 
-        $favorites = GuestFavorite::query()->with(['guest:id,uuid,email', 'bottle:id,uuid,name'])->where($scope)
+        // Avis transmis sans compte (décision 0056) : jamais rapprochés d'un invité ; hors sujet quand on en filtre un.
+        $anonymous = $guest ? collect() : AnonymousReview::query()->with('bottle:id,uuid,name')
+            ->when($bottle, fn ($q) => $q->where('bottle_id', $bottle->id))
+            ->when($data['du'] ?? null, fn ($q, $d) => $q->where('tasted_on', '>=', $d))
+            ->when($data['au'] ?? null, fn ($q, $d) => $q->where('tasted_on', '<=', $d))
+            ->orderByDesc('tasted_on')->orderByDesc('id')->limit(self::LIMIT)->get();
+
+        $favorites = GuestFavorite::query()->with(['guest:id,uuid,email,first_name', 'bottle:id,uuid,name'])->where($scope)->visibleToHosts()
             ->when($data['du'] ?? null, fn ($q, $d) => $q->whereDate('created_at', '>=', $d))
             ->when($data['au'] ?? null, fn ($q, $d) => $q->whereDate('created_at', '<=', $d))
             ->orderByDesc('created_at')->orderByDesc('id')->get();
@@ -65,7 +75,7 @@ class GuestReviewController extends Controller
             ->get()->map(function (GuestProfile $p) {
                 $g = Guest::query()->find($p->guest_id);
 
-                return $g ? ['guest' => $this->guest($g)] + GuestTasteProfile::build($g, $p->corrections ?? []) : null;
+                return $g ? ['guest' => $this->guest($g)] + GuestTasteProfile::build($g, $p->corrections ?? [], forHosts: true) : null;
             })->filter()->values();
 
         return response()->json([
@@ -80,6 +90,15 @@ class GuestReviewController extends Controller
                 'comment' => $t->comment,
                 'flavors' => $t->flavors ?? [],
             ])->values()->all(),
+            'anonymous' => $anonymous->map(fn (AnonymousReview $a) => [
+                'id' => $a->uuid,
+                'bottle' => $this->bottle($a->bottle, $a->bottle_name),
+                'tastedOn' => $a->tasted_on->toDateString(),
+                'rating' => $a->rating,
+                'ratingLabel' => $a->rating ? GuestTasting::RATINGS[$a->rating] : null,
+                'comment' => $a->comment,
+                'flavors' => $a->flavors ?? [],
+            ])->values()->all(),
             'truncated' => $truncated,
             'favorites' => $favorites->map(fn (GuestFavorite $f) => [
                 'id' => $f->uuid,
@@ -89,18 +108,29 @@ class GuestReviewController extends Controller
             ])->values()->all(),
             'profiles' => $profiles->all(),
             'filters' => [
-                'guests' => Guest::query()->orderBy('email')->get(['uuid', 'email'])->map(fn ($g) => ['id' => $g->uuid, 'email' => $g->email])->all(),
-                'bottles' => Bottle::query()->whereIn('id', GuestTasting::query()->whereNotNull('bottle_id')->select('bottle_id'))
-                    ->orWhereIn('id', GuestFavorite::query()->whereNotNull('bottle_id')->select('bottle_id'))
+                'guests' => Guest::query()->orderBy('email')->get(['uuid', 'email', 'first_name'])->map(fn ($g) => $this->guest($g))->all(),
+                'bottles' => Bottle::query()->whereIn('id', GuestTasting::query()->whereNotNull('bottle_id')->visibleToHosts()->select('bottle_id'))
+                    ->orWhereIn('id', AnonymousReview::query()->whereNotNull('bottle_id')->select('bottle_id'))
+                    ->orWhereIn('id', GuestFavorite::query()->whereNotNull('bottle_id')->visibleToHosts()->select('bottle_id'))
                     ->orderBy('name')->get(['uuid', 'name'])->map(fn ($b) => ['id' => $b->uuid, 'name' => $b->name])->all(),
             ],
         ]);
     }
 
-    /** @return array{id: string, email: string} */
+    /** Retrait par un hôte d'un avis anonyme abusif ; l'éventuelle dégustation du carnet reste à l'invité. */
+    public function destroyAnonymous(string $review): JsonResponse
+    {
+        $model = AnonymousReview::query()->where('uuid', $review)->firstOrFail();
+        AuditLog::record('guest.anonymous_review_removed', $model);
+        $model->delete();
+
+        return response()->json(['ok' => true]);
+    }
+
+    /** @return array{id: string, email: string, firstName: string|null} */
     private function guest(Guest $g): array
     {
-        return ['id' => $g->uuid, 'email' => $g->email];
+        return ['id' => $g->uuid, 'email' => $g->email, 'firstName' => $g->first_name];
     }
 
     /** @return array{id: string|null, name: string} */

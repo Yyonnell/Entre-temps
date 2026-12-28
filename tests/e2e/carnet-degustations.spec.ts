@@ -41,27 +41,34 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   await page.goto(cardUrl);
   await expect(page.locator('article.bottle')).toHaveCount(8);
 
-  // 1. Non identifié : la saisie est gardée pendant l'identification par lien e-mail.
+  // 1. Sans compte : la dégustation est gardée sur l'appareil, sans écran d'identification.
   let fiche = await openGlen(page);
-  const zone = fiche.locator('.notebook-zone');
+  let zone = fiche.locator('.notebook-zone');
   await zone.getByRole('button', { name: 'J’ai dégusté' }).click();
   await zone.getByLabel('Commentaire (facultatif)').fill('Belle découverte au coin du feu');
-  await zone.getByRole('button', { name: 'Enregistrer dans mon carnet' }).click();
-  await expect(zone.getByText('Ta saisie est conservée.')).toBeVisible();
-  await zone.getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
-  await zone.getByLabel('Ton adresse e-mail').fill(email);
-  await zone.getByRole('button', { name: 'Recevoir mon lien' }).click();
-  await expect(zone.getByRole('status')).toContainText('Si l’adresse est valide');
+  await zone.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(zone.getByRole('status')).toContainText('gardée sur cet appareil');
+  await expect(zone.locator('.notebook-mine')).toContainText('Dégusté · Sans évaluation');
+  await fiche.getByRole('button', { name: 'Fermer la fiche' }).click();
+  await page.getByTestId('proposer-sauvegarde').getByRole('button', { name: 'Sauvegarder mes dégustations' }).click();
+  await page.locator('.carnet').getByRole('button', { name: 'J’ai déjà un carnet' }).click();
+  await page.locator('.carnet').getByRole('button', { name: 'Mot de passe oublié ?' }).click();
+  await page.locator('.carnet').getByLabel('Ton adresse e-mail').fill(email);
+  await page.locator('.carnet').getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(page.locator('.carnet').getByRole('status')).toContainText('Si l’adresse est valide');
 
-  // Le lien est ouvert dans un autre onglet du même navigateur, puis l'invité revient sur la fiche.
+  // Le lien est ouvert dans un autre onglet du même navigateur : la dégustation rejoint le carnet.
   const tab = await context.newPage();
   await tab.goto(await lastLink(email));
-  // Même navigateur, carte déjà ouverte : le carnet s'affiche directement.
   await expect(tab.locator('.carnet-who')).toContainText('d•••@exemple.invalid');
+  await expect(tab.getByTestId('carnet-tasting')).toHaveCount(1);
   await tab.close();
-  await zone.getByRole('button', { name: 'Enregistrer maintenant' }).click();
-  await expect(zone.getByRole('status')).toContainText('Dégustation ajoutée');
-  await expect(zone.locator('.notebook-mine')).toContainText('Dégusté · Sans évaluation');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  await expect(page.locator('.carnet-who')).toBeVisible();
+  await expect(page.getByTestId('carnet-local')).toHaveCount(0);
+  fiche = await openGlen(page);
+  zone = fiche.locator('.notebook-zone');
 
   // 2. Favori.
   await zone.getByRole('button', { name: '♡ Ajouter aux favoris' }).click();
@@ -116,7 +123,8 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   await second.getByRole('button', { name: 'Mon carnet' }).click();
   await second.locator('.carnet').getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
   const other = `autre-${testInfo.project.name}@exemple.invalid`;
-  await second.locator('.carnet').getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
+  await second.locator('.carnet').getByRole('button', { name: 'J’ai déjà un carnet' }).click();
+  await second.locator('.carnet').getByRole('button', { name: 'Mot de passe oublié ?' }).click();
   await second.locator('.carnet').getByLabel('Ton adresse e-mail').fill(other);
   await second.locator('.carnet').getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(second.locator('.carnet').getByRole('status')).toContainText('Si l’adresse est valide');
@@ -135,7 +143,8 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   // 6. Effacement depuis un onglet périmé : le second onglet rouvre le premier carnet ; le premier
   //    onglet, qui affiche encore « autre », demande l'effacement : refusé, rien n'est effacé.
   await second.locator('.carnet').getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
-  await second.locator('.carnet').getByRole('button', { name: 'Première visite ou mot de passe oublié ?' }).click();
+  await second.locator('.carnet').getByRole('button', { name: 'J’ai déjà un carnet' }).click();
+  await second.locator('.carnet').getByRole('button', { name: 'Mot de passe oublié ?' }).click();
   await second.locator('.carnet').getByLabel('Ton adresse e-mail').fill(email);
   await second.locator('.carnet').getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(second.locator('.carnet').getByRole('status')).toContainText('Si l’adresse est valide');

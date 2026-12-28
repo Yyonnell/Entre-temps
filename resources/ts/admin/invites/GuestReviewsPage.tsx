@@ -9,6 +9,7 @@ interface Ref {
 interface Who {
   id: string;
   email: string;
+  firstName: string | null;
 }
 interface Tasting {
   id: string;
@@ -43,6 +44,8 @@ interface Profile {
 interface Reviews {
   enabled: boolean;
   tastings: Tasting[];
+  /** Avis envoyés sans compte : aucun invité n'y est associé. */
+  anonymous: Omit<Tasting, 'guest'>[];
   truncated: boolean;
   favorites: Favorite[];
   profiles: Profile[];
@@ -55,6 +58,7 @@ interface Filters {
   au: string;
 }
 
+const who = (g: Who) => (g.firstName ? `${g.firstName} (${g.email})` : g.email);
 const LEVELS = ['', 'très faible', 'faible', 'moyen', 'marqué', 'très marqué'];
 const fmt = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('fr-CH') : '—');
 
@@ -99,7 +103,7 @@ export function GuestReviewsPage() {
     <section className="reviews-admin">
       <h1>Avis des invités</h1>
       <p className="muted">
-        Ce que les invités ont choisi d’enregistrer dans Mon carnet, et les profils gustatifs qu’ils ont activés. Lecture seule ; ces avis ne sont jamais
+        Ce que les invités ont choisi d’enregistrer dans Mon carnet, et les profils gustatifs qu’ils ont activés. Lecture seule, sauf le retrait d’un avis anonyme abusif ; ces avis ne sont jamais
         montrés aux autres invités.
         {data && !data.reviews.enabled ? ' Mon carnet est actuellement masqué pour les invités (réglage GUEST_NOTEBOOK).' : ''}
       </p>
@@ -110,7 +114,7 @@ export function GuestReviewsPage() {
             <option value="">Tous</option>
             {filters0?.guests.map((g) => (
               <option key={g.id} value={g.id}>
-                {g.email}
+                {who(g)}
               </option>
             ))}
           </select>
@@ -150,9 +154,38 @@ export function GuestReviewsPage() {
                 <li key={t.id} data-testid="review-tasting">
                   <strong>{t.bottle.name}</strong>
                   <span className="muted">
-                    {fmt(t.tastedOn)} · {t.guest.email} · {t.ratingLabel ?? 'Sans avis'}
+                    {fmt(t.tastedOn)} · {who(t.guest)} · {t.ratingLabel ?? 'Sans avis'}
                   </span>
                   {t.comment && <p>{t.comment}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <h2>Avis anonymes ({r.anonymous.length})</h2>
+          <p className="muted">Envoyés volontairement par des invités sans compte. Leur auteur n’est pas connu.</p>
+          {r.anonymous.length === 0 ? (
+            <p className="muted">Aucun avis anonyme pour ces filtres.</p>
+          ) : (
+            <ul className="reviews-list">
+              {r.anonymous.map((a) => (
+                <li key={a.id} data-testid="review-anonymous">
+                  <strong>{a.bottle.name}</strong>
+                  <span className="muted">
+                    {fmt(a.tastedOn)} · <span className="badge">Anonyme</span> · {a.ratingLabel ?? 'Sans note'}
+                  </span>
+                  {a.comment && <p>{a.comment}</p>}
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      if (!window.confirm(`Retirer cet avis anonyme sur ${a.bottle.name} ? Cette suppression est définitive.`)) return;
+                      requestJson('DELETE', `/gestion/api/avis/anonymes/${a.id}`)
+                        .then(() => setRefresh((n) => n + 1))
+                        .catch((e) => setError(explain(e)));
+                    }}
+                  >
+                    Retirer cet avis
+                  </button>
                 </li>
               ))}
             </ul>
@@ -166,7 +199,7 @@ export function GuestReviewsPage() {
                 <li key={f.id} data-testid="review-favorite">
                   <strong>{f.bottle.name}</strong>
                   <span className="muted">
-                    {f.guest.email} · depuis le {fmt(f.since)}
+                    {who(f.guest)} · depuis le {fmt(f.since)}
                   </span>
                 </li>
               ))}
@@ -183,7 +216,7 @@ export function GuestReviewsPage() {
             <ul className="reviews-list">
               {r.profiles.map((p) => (
                 <li key={p.guest.id} data-testid="review-profile">
-                  <strong>{p.guest.email}</strong>
+                  <strong>{who(p.guest)}</strong>
                   <span className="muted">
                     {p.basis.liked} appréciée(s), {p.basis.disliked} moins appréciée(s) · confiance {p.confidence}
                   </span>
