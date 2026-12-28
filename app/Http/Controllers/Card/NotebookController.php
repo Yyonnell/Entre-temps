@@ -71,6 +71,7 @@ class NotebookController extends Controller
                 'bottle_id' => $bottle->id,
                 'bottle_name' => $bottle->name,
                 'client_key' => $data['client_key'],
+                'separate' => $data['separate'] ?? false,
                 'reviewed_at' => self::reviewed($data),
             ] + TastingInput::values($data));
         });

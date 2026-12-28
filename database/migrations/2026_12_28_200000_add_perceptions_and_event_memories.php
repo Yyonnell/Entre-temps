@@ -34,6 +34,8 @@ return new class extends Migration
             // Avis ajouté après coup : sa date, distincte du jour dégusté ; clé de l'envoi qui a complété l'entrée.
             $table->timestamp('reviewed_at')->nullable();
             $table->uuid('completion_key')->nullable();
+            // « Autre dégustation », voulue distincte : jamais reprise par une soirée du même jour.
+            $table->boolean('separate')->default(false);
             $table->unique(['guest_id', 'event_glass']);
         });
     }
@@ -43,7 +45,7 @@ return new class extends Migration
         Schema::table('guest_tastings', function (Blueprint $table) {
             // La clé étrangère garde son index habituel (guest_id, tasted_on).
             $table->dropUnique(['guest_id', 'event_glass']);
-            $table->dropColumn(['event_glass', 'event_title', 'reviewed_at', 'completion_key']);
+            $table->dropColumn(['event_glass', 'event_title', 'reviewed_at', 'completion_key', 'separate']);
         });
         Schema::table('tasting_event_participants', fn (Blueprint $table) => $table->dropColumn(['present_at', 'noted_at']));
         foreach (['tasting_event_ratings', 'tasting_event_device_ratings'] as $name) {

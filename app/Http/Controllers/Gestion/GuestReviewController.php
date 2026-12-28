@@ -91,7 +91,7 @@ class GuestReviewController extends Controller
                 'comment' => $t->comment,
                 'flavors' => $t->flavors ?? [],
                 'perceptions' => (object) ($t->perceptions ?? []),
-                'event' => $t->event_title,
+                // Le titre de la soirée reste dans le carnet : montrer un avis ne dit pas où il a été donné.
             ])->values()->all(),
             'anonymous' => $anonymous->map(fn (AnonymousReview $a) => [
                 'id' => $a->uuid,

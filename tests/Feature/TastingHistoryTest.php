@@ -147,7 +147,7 @@ class TastingHistoryTest extends TestCase
         $kumo = $list[1]['id'];
         $this->as($ana)->putJson(self::NOTEBOOK."/degustations/{$kumo}", ['tasted_on' => $day, 'rating' => 3, 'private' => false])->assertOk()
             ->assertJsonPath('tasting.tastedOn', $day)->assertJsonPath('tasting.reviewedOn', $this->today())->assertJsonPath('tasting.isPrivate', false);
-        $this->desk()->getJson('/gestion/api/avis')->assertJsonCount(1, 'tastings')->assertJsonPath('tastings.0.event', 'Soirée tourbe');
+        $this->desk()->getJson('/gestion/api/avis')->assertJsonCount(1, 'tastings')->assertJsonPath('tastings.0.rating', 3)->assertDontSee('Soirée tourbe');
         // Enregistrer de nouveau la soirée, la modifier, supprimer un souvenir : aucune entrée ne revient.
         $this->as($ana)->postJson(self::EVENTS."/{$id}/carnet")->assertOk();
         $this->assertCount(2, $this->notebook($ana));
@@ -194,8 +194,54 @@ class TastingHistoryTest extends TestCase
         $this->move($id, 'terminee', 'Soirée', 'classique');
 
         $list = $this->notebook($ana);
-        $this->assertSame([[5, 'Pour la soirée', true], [4, 'Relu chez moi', false]], array_map(fn ($t) => [$t['rating'], $t['comment'], $t['isPrivate']], $list));
+        $this->assertSame([[5, 'Pour la soirée', true], [4, 'Relu chez moi', true]], array_map(fn ($t) => [$t['rating'], $t['comment'], $t['isPrivate']], $list));
         $this->assertSame(['Soirée', 'Soirée'], array_column($list, 'event'));
+    }
+
+    /** Revue 1/2 de la PR 87 : rattacher un verre au carnet ne montre jamais la soirée, ni un avis, avec un nom. */
+    public function test_linking_an_event_never_shows_it_to_the_hosts(): void
+    {
+        [$id, $token] = $this->event('Soirée secrète', 'classique');
+        $ana = $this->identify('ana@exemple.ch');
+        $this->join($ana, $token);
+        // Entrée déjà montrée aux hôtes, avec son avis.
+        $this->taste($ana, ['rating' => 4, 'comment' => 'Déjà montré'])->assertCreated();
+        $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/1", ['rating' => 1, 'perceptions' => ['fume' => 5]])->assertOk();
+        $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/2", ['rating' => 2, 'comment' => 'Entre nous'])->assertOk();
+
+        $seen = function (): array {
+            $r = $this->desk()->getJson('/gestion/api/avis')->assertOk()->assertDontSee('Soirée secrète');
+
+            return array_map(fn ($t) => [$t['bottle']['name'], $t['rating'], $t['comment'], $t['perceptions']], $r->json('tastings'));
+        };
+        $shared = [['Glen d’Or 18 ans', 4, 'Déjà montré', []]];
+        // Rattachement explicite de chaque verre, nouvel avis pendant la soirée, puis fin : rien de plus chez les hôtes.
+        foreach ([1, 2] as $glass) {
+            $this->as($ana)->postJson(self::EVENTS."/{$id}/verres/{$glass}/carnet")->assertOk();
+        }
+        $this->assertSame($shared, $seen());
+        $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/1", ['rating' => 1, 'perceptions' => ['fume' => 4]])->assertOk();
+        $this->move($id, 'terminee', 'Soirée secrète', 'classique');
+        $this->assertSame($shared, $seen());
+        $this->assertSame(['Soirée secrète', 'Soirée secrète'], array_column($this->notebook($ana), 'event'));
+
+        // Le geste dédié du carnet montre l'avis, pas la soirée.
+        $kumo = $this->notebook($ana)[1]['id'];
+        $this->as($ana)->putJson(self::NOTEBOOK."/degustations/{$kumo}", ['tasted_on' => $this->today(), 'rating' => 2, 'comment' => 'Entre nous', 'private' => false])->assertOk();
+        $this->assertCount(2, $seen());
+    }
+
+    public function test_a_separate_tasting_of_the_day_is_never_taken_over_by_an_event(): void
+    {
+        [$id, $token] = $this->event('Soirée', 'classique');
+        $ana = $this->identify('ana@exemple.ch');
+        $this->join($ana, $token);
+        $own = $this->taste($ana, ['separate' => true])->assertCreated()->json('tasting.id');
+        $this->move($id, 'terminee', 'Soirée', 'classique');
+        $list = collect($this->notebook($ana))->where('bottle.name', 'Glen d’Or 18 ans');
+        $this->assertCount(2, $list);
+        $this->assertNull($list->firstWhere('id', $own)['event']);
+        $this->assertSame(['Soirée'], $list->where('id', '!=', $own)->pluck('event')->values()->all());
     }
 
     public function test_two_events_or_two_days_are_never_merged(): void

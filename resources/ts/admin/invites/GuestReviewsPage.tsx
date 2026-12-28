@@ -23,7 +23,6 @@ interface Tasting {
   flavors: string[];
   perceptions: Perceptions;
   /** Dégustation organisée d'origine. */
-  event?: string | null;
 }
 interface Favorite {
   id: string;
@@ -160,7 +159,6 @@ export function GuestReviewsPage() {
                   <strong>{t.bottle.name}</strong>
                   <span className="muted">
                     {fmt(t.tastedOn)} · {who(t.guest)} · {t.ratingLabel ?? 'Sans avis'}
-                    {t.event ? ` · ${t.event}` : ''}
                   </span>
                   {perceptionText(t.perceptions, r.axes) && <p className="muted">Perçu : {perceptionText(t.perceptions, r.axes)}</p>}
                   {t.comment && <p>{t.comment}</p>}
