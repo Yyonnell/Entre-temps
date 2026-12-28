@@ -270,6 +270,17 @@ describe('Me conseiller : rester dans son profil ou découvrir (décision 0066)'
     expect(far.results[0].matches.join(' ')).toContain('plus marqué que tes habitudes : Fumé');
   });
 
+  it('une envie satisfaite garde visible une fiche sans donnée commune, sans l’appeler découverte', () => {
+    const muted = [...card, bottle({ name: 'Tourbé muet', typeDetails: peat('heavy') })];
+    for (const axes of [profile.axes, {}]) {
+      const r = recommend(muted, { ...EMPTY_PREFS, text: 'tourbé' }, AXES, undefined, {}, { axes, tasted, explore: true });
+      const found = r.results.find((a) => a.bottle.name === 'Tourbé muet');
+      expect(found).toBeDefined();
+      expect(found!.kind).toBeUndefined();
+      expect(r.results.filter((a) => a.kind === 'discovery').map((a) => a.bottle.name)).toEqual(Object.keys(axes).length > 0 ? ['Dépaysant'] : []);
+    }
+  });
+
   it('une exclusion ou une envie explicite reste prioritaire en découverte', () => {
     const far = { ...profile, explore: true };
     expect(names(recommend(card, { ...EMPTY_PREFS, axes: { fume: 1 } }, AXES, undefined, {}, far))).not.toContain('Dépaysant');

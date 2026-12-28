@@ -309,7 +309,9 @@ export function recommend(
   const kind = (s: Scored): AdviceKind | undefined => {
     if (!profile) return undefined;
     if (profile.tasted.has(s.entry.bottle.id)) return 'tasted';
-    return s.near != null && s.near >= CLOSE_MIN ? 'close' : 'discovery';
+    // Sans donnée commune avec le profil, rien ne dit si elle est proche ou dépaysante : aucun libellé.
+    if (s.near == null) return undefined;
+    return s.near >= CLOSE_MIN ? 'close' : 'discovery';
   };
   const advice = (list: Scored[]) =>
     list.map((s, i) => ({
