@@ -84,8 +84,8 @@ test('carte invités : QR du bar affiché en grand, sans adresse en clair', asyn
     r.fulfill({
       json: {
         links: [
-          { id: '00000000-0000-7000-8000-000000000002', label: 'Message', active: true, createdAt: null, revokedAt: null, sessions: 0 },
-          { id, label: 'QR du bar', active: true, createdAt: null, revokedAt: null, sessions: 0 },
+          { id: '00000000-0000-7000-8000-000000000002', label: 'Message du bar', active: true, bar: false, createdAt: null, revokedAt: null, sessions: 0 },
+          { id, label: 'QR du bar', active: true, bar: true, createdAt: null, revokedAt: null, sessions: 0 },
         ],
       },
     }),
@@ -96,10 +96,23 @@ test('carte invités : QR du bar affiché en grand, sans adresse en clair', asyn
   await page.goto('/gestion/acces');
   const qr = page.getByTestId('qr-bar');
   await expect(qr.getByRole('heading', { name: 'QR du bar' })).toBeVisible();
-  await expect(qr.getByRole('img')).toHaveAttribute('src', new RegExp(id));
+  await expect(qr.getByRole('img')).toHaveAttribute('src', /card-links\/bar\/qr\.svg$/);
   expect((await qr.getByRole('img').boundingBox())!.width).toBeGreaterThanOrEqual(260);
   await expect(qr.getByRole('link', { name: 'Télécharger' })).toBeVisible();
   await expect(page.locator('main')).not.toContainText('/#');
   await page.getByRole('button', { name: 'Afficher le QR' }).click();
-  await expect(qr.getByRole('heading', { name: 'Message' })).toBeVisible();
+  await expect(qr.getByRole('heading', { name: 'Message du bar' })).toBeVisible();
+});
+
+test('carte invités : aucun QR affiché tant que celui du bar n’est pas désigné ; un autre demande la confirmation', async ({ page }) => {
+  await page.route('**/gestion/api/card-links', (r) =>
+    r.fulfill({ json: { links: [{ id: '00000000-0000-7000-8000-000000000002', label: 'Mon bar', active: true, bar: false, createdAt: null, revokedAt: null, sessions: 0 }] } }),
+  );
+  await page.route('**/qr.svg', (r) => r.fulfill({ status: 423, json: { message: 'Confirmation' } }));
+  await page.goto('/gestion/acces');
+  await expect(page.getByTestId('qr-bar-a-designer')).toBeVisible();
+  await expect(page.getByTestId('qr-bar')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Afficher le QR' }).click();
+  await expect(page).toHaveURL(/\/gestion\/(confirmer|acces)/);
+  await expect(page.getByTestId('qr-bar')).toHaveCount(0);
 });

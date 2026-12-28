@@ -40,6 +40,24 @@ class CardAccess
         return [$link, $token];
     }
 
+    /** Désigne le seul QR du bar (décision 0055) ; faux si le lien vient d'être révoqué. */
+    public function designateBar(CardAccessLink $link): bool
+    {
+        return DB::transaction(function () use ($link) {
+            // Toutes les lignes sont verrouillées dans le même ordre : jamais deux QR du bar.
+            $links = CardAccessLink::query()->orderBy('id')->lockForUpdate()->get();
+            $target = $links->find($link->getKey());
+            if ($target === null || ! $target->isActive()) {
+                return false;
+            }
+            CardAccessLink::query()->whereKeyNot($target->getKey())->where('is_bar', true)->update(['is_bar' => false]);
+            $target->forceFill(['is_bar' => true])->save();
+            AuditLog::record('card_link.bar_designated', $target);
+
+            return true;
+        });
+    }
+
     public function revoke(CardAccessLink $link): void
     {
         DB::transaction(function () use ($link) {
@@ -71,6 +89,10 @@ class CardAccess
             [$new, $token] = $this->createLink($locked->label);
             $this->revoke($locked);
             $locked->forceFill(['replaced_by_id' => $new->id])->save();
+            // Le QR du bar renouvelé reste le QR du bar.
+            if ($locked->is_bar) {
+                $this->designateBar($new);
+            }
             AuditLog::record('card_link.renewed', $new);
 
             return [$new, $token];

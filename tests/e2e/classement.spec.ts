@@ -139,3 +139,45 @@ test('recalcul en échec après un changement de type : aucune ancienne proposit
   await expect(panel.locator('[data-testid="classement-proposition"]').first()).toBeVisible();
   await expect(panel.locator('[data-kind="category"]')).toHaveCount(0);
 });
+
+test('classement appliqué : « Enregistrer » attend la relecture ; en échec, reprise sans perdre la saisie', async ({ page }) => {
+  const name = `Rhum fictif relecture ${test.info().project.name} ${Date.now()}`;
+  const id = artisan(
+    'tinker',
+    `--execute=$b = App\\Models\\Bottle::query()->create(["uuid" => (string) Illuminate\\Support\\Str::uuid7(), "category_id" => App\\Models\\Category::query()->where("slug", "whisky")->value("id"), "name" => "${name}", "description" => "Un caractère fumé.", "draft_source" => "photo_ia"]); echo $b->uuid;`,
+  )
+    .split('\n')
+    .pop()!;
+  const panel = await openClassement(page, id);
+  const editor = page.locator('.editor-backdrop');
+  const save = editor.getByRole('button', { name: 'Enregistrer', exact: true });
+  await editor.getByLabel('Marque').fill('Marque saisie avant');
+  await panel.getByRole('button', { name: 'Proposer un classement' }).click();
+  const fume = panel.getByTestId('classement-proposition').filter({ hasText: /^Fumé/ });
+  await expect(fume).toBeVisible();
+
+  // Relecture retardée puis en échec.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let failed = false;
+  await page.route(`**/gestion/api/collection/bottles/${id}`, async (route) => {
+    if (route.request().method() !== 'GET' || failed) return route.continue();
+    failed = true;
+    await held;
+    await route.fulfill({ status: 500, body: '{}' });
+  });
+  await fume.getByRole('button', { name: 'Utiliser « Fumé »' }).click();
+  await expect(save).toBeDisabled();
+  release();
+  const stale = editor.getByTestId('classement-a-relire');
+  await expect(stale).toBeVisible();
+  await expect(save).toBeDisabled();
+
+  await stale.getByRole('button', { name: 'Relire la fiche' }).click();
+  await expect(stale).toHaveCount(0);
+  await expect(editor.getByLabel('Marque')).toHaveValue('Marque saisie avant');
+  await save.click();
+  await expect(editor).toHaveCount(0);
+  const row = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("uuid", "${id}")->first(); echo $b->brand."|".$b->tags->pluck("label")->implode("|");`).split('\n').pop();
+  expect(row).toBe('Marque saisie avant|Fumé');
+});

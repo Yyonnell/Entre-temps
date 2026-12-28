@@ -282,11 +282,13 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         });
 
         Route::get('card-links', [CardLinkController::class, 'index']);
-        // QR existant : session administrateur avec TOTP confirmé, sans confirmation récente (décision 0055, 28.12).
-        Route::get('card-links/{link}/qr.svg', [CardLinkController::class, 'qr']);
-        // Création, renouvellement, révocation et adresse en clair : confirmation récente (mot de passe + TOTP) exigée.
+        // QR du bar désigné, lui seul : TOTP confirmé, sans confirmation récente (décision 0055, 28.12).
+        Route::get('card-links/bar/qr.svg', [CardLinkController::class, 'barQr'])->middleware('throttle:30,1,carte-qr-bar');
+        // Création, désignation du QR du bar, autres QR, renouvellement, révocation et adresse en clair : confirmation récente (mot de passe + TOTP) exigée.
         Route::middleware('password.confirm')->group(function () {
             Route::post('card-links', [CardLinkController::class, 'store']);
+            Route::post('card-links/{link}/bar', [CardLinkController::class, 'bar']);
+            Route::get('card-links/{link}/qr.svg', [CardLinkController::class, 'qr']);
             Route::post('card-links/{link}/revoke', [CardLinkController::class, 'revoke']);
             Route::post('card-links/{link}/renew', [CardLinkController::class, 'renew']);
             Route::get('card-links/{link}/url', [CardLinkController::class, 'url']);

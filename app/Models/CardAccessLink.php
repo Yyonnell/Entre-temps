@@ -14,6 +14,7 @@ use Illuminate\Support\Carbon;
  * @property string $label
  * @property string $token_hash
  * @property string $token_encrypted
+ * @property bool $is_bar
  * @property Carbon|null $revoked_at
  */
 class CardAccessLink extends Model
@@ -26,6 +27,7 @@ class CardAccessLink extends Model
     {
         return [
             'token_encrypted' => 'encrypted',
+            'is_bar' => 'boolean',
             'revoked_at' => 'datetime',
         ];
     }
