@@ -98,7 +98,7 @@ class AiUsageCapsTest extends TestCase
         // L'écran décrit exactement la liste blanche AiPayload, plus l'identifiant et la catégorie.
         $this->assertCount(count(AiPayload::FIELDS) + 2, $r->json('payload.sent'));
         // Appels directs (décision 0065) : chacun est décrit à l'écran.
-        $this->assertCount(4, $r->json('payload.direct'));
+        $this->assertCount(5, $r->json('payload.direct'));
         $never = implode(' ', $r->json('payload.never'));
         foreach (['Prix d’achat', 'fournisseurs', 'Vos notes et commentaires', 'Identité des invités', 'intentions de rachat'] as $private) {
             $this->assertStringContainsString($private, $never);

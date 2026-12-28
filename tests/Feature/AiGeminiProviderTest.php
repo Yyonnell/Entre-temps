@@ -11,6 +11,7 @@ use App\Ai\Gemini\GeminiLabelRequest;
 use App\Ai\Gemini\HttpGeminiClient;
 use App\Ai\GeminiApiProvider;
 use App\Ai\Label\LabelRequest;
+use App\Ai\TrialScope;
 use App\Models\AiJob;
 use App\Models\User;
 use App\Support\RecentAuth;
@@ -95,6 +96,7 @@ class AiGeminiProviderTest extends TestCase
     private function unlock(): void
     {
         Config::set('entretemps.ai.gemini_environments', ['testing']);
+        TrialScope::open();
         Config::set('entretemps.ai.gemini_api_key', 'cle-fictive-de-test');
     }
 
@@ -123,6 +125,8 @@ class AiGeminiProviderTest extends TestCase
         $this->app->detectEnvironment(fn () => 'production');
         $this->assertStringContainsString('TEST seulement', (string) $this->app->make(GeminiApiProvider::class)->unavailableReason());
         $this->app->detectEnvironment(fn () => 'test');
+        $this->assertStringContainsString('Aucune recette ouverte', (string) $this->app->make(GeminiApiProvider::class)->unavailableReason());
+        TrialScope::open();
         $this->assertNull($this->app->make(GeminiApiProvider::class)->unavailableReason());
         $this->app->detectEnvironment(fn () => 'testing');
         $this->assertSame([], $this->calls);
@@ -196,13 +200,13 @@ class AiGeminiProviderTest extends TestCase
     public function test_estimate_is_an_upper_bound_with_margin_and_unknown_models_cost_the_most(): void
     {
         $provider = $this->app->make(GeminiApiProvider::class);
-        // (6000 × 0,25 + 3 × 2000 × 1,50) / 1e6 USD × change 1 × marge 1,25 = 0,013125 → 0,014 CHF.
-        $this->assertSame(0.014, $provider->estimate(new AiJob));
-        $this->assertGreaterThanOrEqual(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, 6000, 6000), $provider->estimate(new AiJob));
+        // (25 480 × 0,25 + 65 536 × 1,50) / 1e6 USD × change 1 × marge 1,25 = 0,1308 → 0,131 CHF.
+        $this->assertSame(0.131, $provider->estimate(new AiJob));
+        $this->assertGreaterThanOrEqual(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, 6000, GeminiApiProvider::MODEL_OUTPUT_LIMIT), $provider->estimate(new AiJob));
         $this->assertGreaterThan(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, 1000, 1000), GeminiApiProvider::cost('modele-inconnu', 1000, 1000));
         // Une marge configurée sous 1,2 n'est jamais appliquée.
         Config::set('entretemps.ai.cost_margin', 0.5);
-        $this->assertSame(0.013, $provider->estimate(new AiJob));
+        $this->assertSame(0.126, $provider->estimate(new AiJob));
     }
 
     public function test_http_client_refuses_without_a_key_or_with_an_invalid_model(): void

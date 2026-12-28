@@ -12,6 +12,7 @@ use App\Ai\AuditRules;
 use App\Ai\ProposalApplier;
 use App\Ai\ProposalWriter;
 use App\Ai\SimulatedProvider;
+use App\Ai\TrialScope;
 use App\Ai\VisualProposal;
 use App\Http\Controllers\Controller;
 use App\Models\AiJob;
@@ -48,6 +49,7 @@ class AiController extends Controller
             'provider' => ['name' => $provider->name(), 'billable' => $provider->billable(), 'unavailable' => $provider->unavailableReason()],
             'providers' => app(AiProviders::class)->describe(),
             'usage' => AiBudget::summary(),
+            'trial' => ['until' => TrialScope::until()?->toIso8601String(), 'hours' => TrialScope::HOURS],
             // Ce qui est envoyé au moteur (lot 6f) : décrit à partir de la liste blanche réelle, AiPayload::FIELDS.
             'payload' => AiPayload::describe(),
             'tokens' => AiToken::query()->whereNull('revoked_at')->latest('id')->get(['id', 'name', 'last_used_at', 'created_at']),
@@ -85,6 +87,24 @@ class AiController extends Controller
         ]);
         AiSettings::put($data);
         AuditLog::record('ai.settings', null, AiSettings::all());
+
+        return $this->index();
+    }
+
+    /** Recette du moteur réel (décision 0065) : l'hôte atteste que les données utilisées sont fictives. */
+    public function openTrial(Request $request): JsonResponse
+    {
+        $request->validate(['fictif' => ['required', 'accepted']]);
+        TrialScope::open();
+        AuditLog::record('ai.trial_opened', null, ['hours' => TrialScope::HOURS]);
+
+        return $this->index();
+    }
+
+    public function closeTrial(): JsonResponse
+    {
+        TrialScope::close();
+        AuditLog::record('ai.trial_closed');
 
         return $this->index();
     }

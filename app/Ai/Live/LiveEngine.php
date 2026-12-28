@@ -10,6 +10,7 @@ use App\Ai\DispatchRefused;
 use App\Ai\Gemini\GeminiClient;
 use App\Ai\Gemini\GeminiLabelRequest;
 use App\Ai\GeminiApiProvider;
+use App\Ai\TrialScope;
 use App\Models\AiJob;
 use App\Support\WriteLock;
 use Illuminate\Contracts\Container\Container;
@@ -33,12 +34,12 @@ final class LiveEngine
 
     public function __construct(private Container $app, private GeminiApiProvider $gemini) {}
 
-    /** Moteur réel choisi, disponible et activé dans Paramètres › IA. */
+    /** Moteur réel choisi et activé, recette ouverte, demande venant d'un hôte connecté. */
     public function active(): bool
     {
         $s = AiSettings::all();
 
-        return $s['enabled'] && $s['provider'] === GeminiApiProvider::NAME && $this->gemini->unavailableReason() === null;
+        return $s['enabled'] && $s['provider'] === GeminiApiProvider::NAME && $this->gemini->unavailableReason() === null && TrialScope::byHost();
     }
 
     /**
@@ -65,7 +66,7 @@ final class LiveEngine
         if ($bytes > self::MAX_BODY_BYTES) {
             return new LiveReply(null, 'Demande trop volumineuse pour le moteur.');
         }
-        $bound = GeminiApiProvider::bound($bytes, self::MAX_OUTPUT_TOKENS);
+        $bound = GeminiApiProvider::bound($bytes);
         // Jamais enregistré comme demande : seul le registre des coûts en garde la trace, sans contenu.
         $job = new AiJob(['uuid' => (string) Str::uuid7(), 'kind' => $kind, 'provider' => GeminiApiProvider::NAME]);
         if ($why = $this->reserve($job, $bound)) {
@@ -87,7 +88,7 @@ final class LiveEngine
         }
         $cost = GeminiApiProvider::cost($reply->model, $reply->inputTokens, $reply->outputTokens);
         if ($cost > $bound) {
-            AiLedger::actual($job, $cost);
+            GeminiApiProvider::overrun($job, $cost);
         }
         $data = $reply->stopReason === 'end_turn' ? json_decode((string) $reply->text, true) : null;
 

@@ -22,3 +22,13 @@ test('moteur réel : boutons absents sans activation, puis lecture affichée san
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
+
+test('recette du moteur réel : fermée par défaut, attestation exigée', async ({ page }) => {
+  await page.goto('/gestion/ia');
+  const trial = page.getByTestId('ia-recette');
+  await expect(trial).toContainText('Fermée');
+  const open = trial.getByRole('button', { name: 'Ouvrir une recette' });
+  await expect(open).toBeDisabled();
+  await trial.getByRole('checkbox').check();
+  await expect(open).toBeEnabled();
+});
