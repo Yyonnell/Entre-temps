@@ -107,7 +107,14 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   await expect(tab.getByTestId('evenement')).toHaveCount(0);
   await carnetPage(tab, 'Mes dégustations organisées');
   await expect(tab.getByTestId('degustations-organisees')).toBeVisible();
-  await expect(tab.getByTestId('degustations-organisees')).not.toContainText(title);
+  // Seule reste la participation commencée sans compte sur cet appareil, jamais reliée à l'invité précédent.
+  const left = tab.getByTestId('degustations-organisees').getByRole('listitem').filter({ hasText: title });
+  await expect(left).toHaveCount(1);
+  await expect(left).toContainText('sur cet appareil, sans compte');
+  await left.getByRole('button', { name: title }).click();
+  await expect(event.getByTestId('sans-compte')).toBeVisible();
+  await expect(glasses.first().getByLabel('Ton appréciation')).toHaveValue('');
+  await expect(event).not.toContainText('Tourbé et doux');
   await guest.close();
 
   // Lionel voit l'appréciation du groupe, sans nom.
@@ -116,7 +123,7 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   await ap.goto('/gestion/degustations');
   await ap.getByRole('button', { name: title }).click();
   const editor = ap.getByTestId('degustation-editeur');
-  await expect(editor.getByTestId('degustation-participation')).toContainText('1 participant(s)');
+  await expect(editor.getByTestId('degustation-participation')).toContainText('2 participant(s)');
   await expect(editor.getByTestId('degustation-resultats').first()).toContainText('1 appréciation(s), moyenne 5.0 / 5');
   await expect(editor).not.toContainText(email);
   await admin.close();

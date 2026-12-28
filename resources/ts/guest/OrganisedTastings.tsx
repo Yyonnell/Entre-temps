@@ -120,7 +120,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
   onStale: () => void;
   onNotebookChange: () => void;
   onIdentity: (i: Identity) => void;
-  /** Dégustation à enregistrer dans le carnet dès que l'invité est identifié. */
+  /** Dégustation de cet appareil à enregistrer : l'invité vient de le demander en s'identifiant depuis elle. */
   saving: string | null;
   onSaving: (id: string | null) => void;
   /** Bouton « Rejoindre une dégustation ». */
@@ -131,9 +131,13 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  /** Inscription ou connexion demandée pour enregistrer la dégustation affichée. */
+  const [identifying, setIdentifying] = useState(false);
   const joined = useRef<string | null>(null);
   const account = useMemo(() => (ownerRef === null ? null : eventsApi.account(ownerRef)), [ownerRef]);
   const api: EventsAccess = account ?? eventsApi.device;
+  /** Une participation sans compte se lit et se modifie par l'appareil, même carnet ouvert. */
+  const accessTo = useCallback((e: EventSummary): EventsAccess => (e.account ? api : eventsApi.device), [api]);
   // Réponses d'un précédent invité ignorées : le composant est aussi recréé à chaque changement d'identité.
   const alive = useRef(true);
   useEffect(() => {
@@ -171,9 +175,9 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
     change.current = onNotebookChange;
   });
   const save = useCallback(
-    async (id: string) => {
+    async (e: EventSummary) => {
       if (!account) return;
-      setCurrent((await account.allToNotebook(id)).event);
+      setCurrent((await (e.account ? account.allToNotebook(e.id) : account.deviceToNotebook(e.id))).event);
       if (alive.current) setSaved(true);
       change.current();
     },
@@ -207,16 +211,22 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
       if (refused) throw refused;
       const again = start.current;
       start.current = null;
-      if (!again || !list.some((e) => e.id === again)) return;
-      if (account && pending.current === again) {
+      const toSave = account && pending.current !== null;
+      if (toSave) {
         pending.current = null;
         onSaving(null);
-        await save(again);
-      } else setCurrent((await api.show(again)).event);
+      }
+      // Même événement avec et sans compte : à enregistrer, celle de l'appareil ; sinon celle du compte, listée d'abord.
+      const found = list.find((e) => e.id === again && (!toSave || !e.account));
+      if (!found) return;
+      if (toSave) await save(found);
+      else setCurrent((await accessTo(found).show(found.id)).event);
     });
-  }, [api, account, joinToken, onJoined, onSaving, run, save, setCurrent]);
+  }, [api, accessTo, account, joinToken, onJoined, onSaving, run, save, setCurrent]);
 
   if (events === null && !message) return null;
+  // Carnet ouvert ailleurs, pas encore reconnu par la page : lecture seule le temps de le retrouver.
+  const editable = current !== null && (!current.account || account !== null);
   const rated = current?.glasses.some((g) => g.revealed && g.can_add && !g.in_notebook && (g.rating !== null || g.comment !== null));
   return (
     <div className="carnet-events" data-testid="degustations-organisees">
@@ -232,7 +242,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
               type="button"
               className="link"
               onClick={() => {
-                onSaving(null);
+                setIdentifying(false);
                 setSaved(false);
                 setCurrent(null);
               }}
@@ -245,21 +255,37 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
             {STATUS[current.status]} · {current.participants} participant(s)
             {current.status === 'brouillon' ? ' · les appréciations s’ouvriront au début de la dégustation' : ''}
           </p>
-          {current.status === 'terminee' && rated && (
+          {account && !current.account && (
+            <p className="muted small" data-testid="sans-compte">
+              Participation de cet appareil, sans compte : elle n’est pas reliée à ton carnet.
+            </p>
+          )}
+          {current.status === 'terminee' && rated && !saved && (
             <div className="event-save" data-testid="enregistrer-degustation">
-              {account || saving !== current.id ? (
-                <button type="button" className="btn btn-primary" disabled={busy} onClick={() => (account ? void run(() => save(current.id)) : onSaving(current.id))}>
-                  Enregistrer cette dégustation dans Mon carnet
-                </button>
+              {account || !identifying ? (
+                <>
+                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => (account ? void run(() => save(current)) : setIdentifying(true))}>
+                    Enregistrer cette dégustation dans Mon carnet
+                  </button>
+                  {!current.account && <p className="muted small">Copie privée de tes verres appréciés ici. Ton hôte n’en est pas informé.</p>}
+                </>
               ) : (
                 <>
                   <h3>Enregistrer dans Mon carnet</h3>
-                  <AccountAccess initial="register" idPrefix="degustation" linkMinutes={15} onIdentity={onIdentity} />
+                  <AccountAccess
+                    initial="register"
+                    idPrefix="degustation"
+                    linkMinutes={15}
+                    onIdentity={(i) => {
+                      onSaving(current.id);
+                      onIdentity(i);
+                    }}
+                  />
                 </>
               )}
             </div>
           )}
-          {saved && !rated && (
+          {saved && (
             <p className="notice" role="status">
               Cette dégustation est dans ton carnet.
             </p>
@@ -269,14 +295,14 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
             {current.glasses.map((g) => (
               <GlassRow
                 key={`${g.position}-${g.revealed}`}
-                draftKey={`verre:${current.id}:${g.position}`}
+                draftKey={`verre:${current.account ? 'compte' : 'appareil'}:${current.id}:${g.position}`}
                 glass={g}
-                open={current.status === 'en_cours'}
+                open={current.status === 'en_cours' && editable}
                 busy={busy}
                 onOpen={onOpen}
-                onRate={(rating, comment) => void run(async () => setCurrent((await api.rate(current.id, g.position, rating, comment)).event))}
+                onRate={(rating, comment) => void run(async () => setCurrent((await accessTo(current).rate(current.id, g.position, rating, comment)).event))}
                 onAdd={
-                  account
+                  account && current.account
                     ? () =>
                         void run(async () => {
                           setCurrent((await account.toNotebook(current.id, g.position)).event);
@@ -287,21 +313,22 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
               />
             ))}
           </ol>
-          <button type="button" className="link" disabled={busy} onClick={() => void run(async () => setCurrent((await api.show(current.id)).event))}>
+          <button type="button" className="link" disabled={busy} onClick={() => void run(async () => setCurrent((await accessTo(current).show(current.id)).event))}>
             Actualiser
           </button>
         </div>
       ) : events && events.length > 0 ? (
         <ul className="event-list">
           {events.map((e) => (
-            <li key={e.id}>
-              <button type="button" className="link" onClick={() => void run(async () => setCurrent((await api.show(e.id)).event))}>
+            <li key={`${e.id}-${e.account}`}>
+              <button type="button" className="link" onClick={() => void run(async () => setCurrent((await accessTo(e).show(e.id)).event))}>
                 {e.title}
               </button>
               <span className="muted">
                 {' '}
                 · {STATUS[e.status]}
                 {e.invited ? ' · invitation' : ''}
+                {account && !e.account ? ' · sur cet appareil, sans compte' : ''}
               </span>
             </li>
           ))}

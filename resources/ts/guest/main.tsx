@@ -200,6 +200,7 @@ function App() {
     if (before && before !== after) {
       setCarnetEpoch((e) => e + 1);
       unfinished.clear();
+      openEvent.set(null);
       openCarnetView('accueil');
     }
     setIdentityState(next);

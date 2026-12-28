@@ -8,8 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * Participant d'une dégustation organisée : invité identifié (lot 6e-2), invité choisi par l'hôte ou appareil
- * sans compte (décision 0062). L'inscription n'enregistre aucune dégustation.
+ * Participant identifié d'une dégustation organisée (lot 6e-2), venu par le QR ou choisi par l'hôte (décision 0062). L'inscription n'enregistre aucune dégustation.
  */
 class TastingEventParticipant extends Model
 {
@@ -19,7 +18,7 @@ class TastingEventParticipant extends Model
 
     protected function casts(): array
     {
-        return ['joined_at' => 'datetime', 'invited_at' => 'datetime', 'revoked_at' => 'datetime', 'from_device' => 'boolean'];
+        return ['joined_at' => 'datetime', 'revoked_at' => 'datetime', 'pending' => 'boolean'];
     }
 
     public function event(): BelongsTo
@@ -37,15 +36,13 @@ class TastingEventParticipant extends Model
         return $this->hasMany(TastingEventSession::class, 'participant_id');
     }
 
-    /** Ce qui désigne ses appréciations : l'invité s'il est connu, sinon cette seule participation. */
-    public function ratingOwner(): array
-    {
-        return $this->guest_id !== null ? ['guest_id' => $this->guest_id] : ['participant_id' => $this->id];
-    }
-
-    /** @param  Builder<self>  $q */
+    /**
+     * Venus à la dégustation ; une invitation jamais ouverte n'en fait pas partie.
+     *
+     * @param  Builder<self>  $q
+     */
     public function scopeJoined(Builder $q): void
     {
-        $q->whereNotNull('joined_at');
+        $q->where('pending', false);
     }
 }

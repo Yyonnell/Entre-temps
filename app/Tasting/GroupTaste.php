@@ -19,7 +19,7 @@ final readonly class GroupTaste
 
     public static function of(TastingEvent $event): self
     {
-        $guests = $event->participants()->whereNull('revoked_at')->whereNotNull('guest_id')->with('guest.profile')->get()->pluck('guest')->filter();
+        $guests = $event->participants()->whereNull('revoked_at')->with('guest.profile')->get()->pluck('guest');
         $axes = [];
         $used = 0;
         foreach ($guests as $guest) {

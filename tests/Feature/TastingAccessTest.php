@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Advice\GuestTasteProfile;
 use App\Mail\GuestWelcomeMail;
 use App\Models\Axis;
 use App\Models\Bottle;
@@ -9,6 +10,8 @@ use App\Models\BottleAxisValue;
 use App\Models\Guest;
 use App\Models\GuestTasting;
 use App\Models\TastingEvent;
+use App\Models\TastingEventDevice;
+use App\Models\TastingEventDeviceRating;
 use App\Models\TastingEventParticipant;
 use App\Models\TastingEventRating;
 use App\Models\TastingEventSession;
@@ -19,6 +22,7 @@ use App\Support\RecentAuth;
 use App\Tasting\Participation;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -32,6 +36,8 @@ class TastingAccessTest extends TestCase
     private const EVENT = '/api/card/degustation';
 
     private const DESK = '/gestion/api/degustations';
+
+    private const ACCOUNT = '/api/card/moi/degustations-organisees';
 
     private User $admin;
 
@@ -147,7 +153,8 @@ class TastingAccessTest extends TestCase
         $this->device($b)->putJson(self::EVENT."/{$id}/verres/1", ['rating' => 2])->assertOk()->assertJsonPath('event.glasses.0.rating', 2);
         $this->device($b)->putJson(self::EVENT."/{$id}/verres/1", ['rating' => 9])->assertUnprocessable();
         $this->scan($token, $a)->assertCreated()->assertJsonPath('event.participants', 2)->assertJsonPath('event.glasses.0.rating', 5);
-        $this->assertSame(2, TastingEventParticipant::query()->count());
+        $this->assertSame(2, TastingEventDevice::query()->count());
+        $this->assertSame(0, TastingEventParticipant::query()->count());
 
         $this->device($a)->putJson(self::EVENT."/{$id}/prenom", ['name' => 'https://pub.test'])->assertUnprocessable();
         $this->device($a)->putJson(self::EVENT."/{$id}/prenom", ['name' => 'Camille'])->assertOk();
@@ -162,9 +169,9 @@ class TastingAccessTest extends TestCase
         [$id, $token] = $this->event();
         $a = ['event_cookie' => $this->cookie($this->scan($token))];
         $b = ['event_cookie' => $this->cookie($this->scan($token))];
-        $first = TastingEventParticipant::query()->orderBy('id')->value('id');
+        $first = TastingEventDevice::query()->orderBy('id')->value('id');
 
-        $this->desk()->putJson(self::DESK."/{$id}/participants/{$first}", ['open' => false])->assertOk()->assertJsonPath('event.people.0.open', false);
+        $this->desk()->putJson(self::DESK."/{$id}/appareils/{$first}", ['open' => false])->assertOk()->assertJsonPath('event.people.0.open', false);
         $this->device($a)->getJson(self::EVENT."/{$id}")->assertForbidden()->assertJsonPath('message', 'Ton hôte a fermé ton accès à cette dégustation.');
         $this->device($a)->putJson(self::EVENT."/{$id}/verres/1", ['rating' => 5])->assertForbidden();
         $this->device($a)->getJson(self::EVENT)->assertOk()->assertJsonCount(0, 'events');
@@ -172,7 +179,7 @@ class TastingAccessTest extends TestCase
         // Son accès coupé ne permet plus de s'inscrire non plus.
         $this->device($a)->getJson('/api/card/moi')->assertUnauthorized();
         $this->device($b)->getJson(self::EVENT."/{$id}")->assertOk();
-        $this->desk()->putJson(self::DESK."/{$id}/participants/{$first}", ['open' => true])->assertOk();
+        $this->desk()->putJson(self::DESK."/{$id}/appareils/{$first}", ['open' => true])->assertOk();
         $this->device($a)->getJson(self::EVENT."/{$id}")->assertOk();
 
         $this->desk()->putJson(self::DESK."/{$id}/acces", ['open' => false])->assertOk()->assertJsonPath('event.access_open', false)->assertJsonPath('event.link_active', false);
@@ -188,7 +195,8 @@ class TastingAccessTest extends TestCase
 
         // Le participant d'un autre événement n'est jamais touché.
         [$other] = $this->event();
-        $this->desk()->putJson(self::DESK."/{$other}/participants/{$first}", ['open' => false])->assertNotFound();
+        $this->desk()->putJson(self::DESK."/{$other}/appareils/{$first}", ['open' => false])->assertNotFound();
+        $this->desk()->putJson(self::DESK."/{$id}/participants/{$first}", ['open' => false])->assertNotFound();
         $this->device()->putJson(self::DESK."/{$id}/acces", ['open' => false])->assertUnauthorized();
     }
 
@@ -202,7 +210,7 @@ class TastingAccessTest extends TestCase
 
         $event = TastingEvent::query()->where('uuid', $id)->firstOrFail();
         for ($i = 1; $i < Participation::MAX_DEVICES; $i++) {
-            $event->participants()->create(['joined_at' => now()]);
+            $event->devices()->create();
         }
         $this->scan($new)->assertUnprocessable()->assertJsonValidationErrors(['token' => 'complète']);
 
@@ -216,68 +224,148 @@ class TastingAccessTest extends TestCase
         $this->device($a)->getJson(self::EVENT."/{$id}")->assertUnauthorized();
     }
 
-    public function test_registering_from_the_event_keeps_the_tastings_private_without_duplicates(): void
+    public function test_saving_on_request_copies_the_device_glasses_privately_and_leaves_them_intact(): void
     {
         [$id, $token] = $this->event();
         $a = ['event_cookie' => $this->cookie($this->scan($token))];
         $this->device($a)->putJson(self::EVENT."/{$id}/verres/1", ['rating' => 5, 'comment' => 'Superbe'])->assertOk();
-        $this->move($id, 'terminee');
+        $this->device($a)->putJson(self::EVENT."/{$id}/prenom", ['name' => 'Camille'])->assertOk();
 
-        $r = $this->device($a)->postJson('/api/card/moi/inscription', ['first_name' => 'Camille', 'email' => 'camille@exemple.test', 'password' => 'souvenirs-de-cave', 'password_confirmation' => 'souvenirs-de-cave'])->assertCreated();
+        $r = $this->device($a)->postJson('/api/card/moi/inscription', ['first_name' => 'Zoé', 'email' => 'zoe@exemple.test', 'password' => 'souvenirs-de-cave', 'password_confirmation' => 'souvenirs-de-cave'])->assertCreated();
         // Inscrit depuis une dégustation : l'e-mail ne transmet aucun accès à la carte.
         Mail::assertSent(GuestWelcomeMail::class, fn (GuestWelcomeMail $m) => ! str_contains($m->url, 'acces='));
         $guest = Guest::query()->sole();
         $me = $a + ['guest.cookie' => $this->cookie($r, 'guest.cookie')];
-        $base = '/api/card/moi/degustations-organisees';
+        $save = self::ACCOUNT."/{$id}/appareil/carnet";
+        // Verre encore masqué : rien n'est copié ni dévoilé.
+        $this->assertStringNotContainsString('Glen d’Or', $this->device($me, $guest)->postJson($save)->assertOk()->getContent());
+        $this->assertSame(0, GuestTasting::query()->count());
+        $this->move($id, 'terminee');
+        $before = $this->anonymousState();
 
-        $this->device($me, $guest)->getJson($base)->assertOk()->assertJsonCount(0, 'events');
-        $this->device($me, $guest)->postJson("{$base}/rattacher")->assertOk()->assertJsonCount(1, 'events');
-        $this->assertSame(0, GuestTasting::query()->count(), 'rien n’entre dans le carnet sans geste');
         foreach ([1, 2] as $_) {
-            $this->device($me, $guest)->postJson("{$base}/rattacher")->assertOk();
-            $this->device($me, $guest)->postJson("{$base}/{$id}/carnet")->assertOk()->assertJsonPath('event.glasses.0.in_notebook', true)->assertJsonPath('event.glasses.1.in_notebook', false);
+            $this->device($me, $guest)->postJson($save)->assertOk()->assertJsonPath('event.account', false)
+                ->assertJsonPath('event.glasses.0.in_notebook', true)->assertJsonPath('event.glasses.1.in_notebook', false);
         }
         $tasting = GuestTasting::query()->sole();
         $this->assertTrue($tasting->is_private);
-        $this->assertSame('Superbe', $tasting->comment);
-        $this->assertSame(1, TastingEventRating::query()->count());
+        $this->assertSame([$guest->id, 5, 'Superbe'], [$tasting->guest_id, $tasting->rating, $tasting->comment]);
+        $this->assertSame($before, $this->anonymousState());
+        $this->assertSame(0, TastingEventParticipant::query()->count() + TastingEventRating::query()->count());
         // Le contenu du carnet demande toujours l'accès à la carte.
         $this->device($me, $guest)->getJson('/api/card/moi/carnet')->assertUnauthorized();
-        $this->desk()->getJson('/gestion/api/avis')->assertOk()->assertJsonCount(0, 'tastings');
+        $this->assertHiddenFromHosts($guest);
+        $desk = $this->desk()->getJson(self::DESK."/{$id}")->assertJsonCount(1, 'event.people')->assertJsonPath('event.people.0.name', 'Camille');
+        $this->assertStringNotContainsString('Zoé', $desk->getContent());
+        // Carnet quitté : l'appareil ne dit plus ce qu'un carnet contient.
+        $this->device($a)->getJson(self::EVENT."/{$id}")->assertOk()->assertJsonPath('event.glasses.0.in_notebook', false);
     }
 
-    public function test_a_device_participation_joins_an_existing_one_without_overwriting_it(): void
+    public function test_reading_signing_in_and_scanning_never_link_anonymous_participations(): void
     {
-        $guest = $this->account('ana@exemple.test');
+        [$first, $firstToken] = $this->event();
+        [$second, $secondToken] = $this->event();
+        // Tablette partagée : deux dégustations suivies sans compte, dont une coupée par l'hôte.
+        $tablet = ['event_cookie' => $this->cookie($this->scan($firstToken))];
+        $this->scan($secondToken, $tablet)->assertCreated();
+        foreach ([[$first, 5, 'Premier'], [$second, 1, 'Second']] as [$event, $rating, $comment]) {
+            $this->device($tablet)->putJson(self::EVENT."/{$event}/verres/1", ['rating' => $rating, 'comment' => $comment])->assertOk();
+        }
+        $cut = TastingEventDevice::query()->orderByDesc('id')->value('id');
+        $this->desk()->putJson(self::DESK."/{$second}/appareils/{$cut}", ['open' => false])->assertOk();
+        $before = $this->anonymousState();
+
+        $ana = $this->account('ana@exemple.test', ['enabled' => true, 'shared' => true]);
+        $ana->credential()->create(['password' => Hash::make('souvenirs-de-cave')]);
+        $login = $this->device($tablet)->postJson('/api/card/moi/connexion-mot-de-passe', ['email' => 'ana@exemple.test', 'password' => 'souvenirs-de-cave'])->assertOk();
+        $me = $tablet + ['guest.cookie' => $this->cookie($login, 'guest.cookie')];
+        $this->device($me, $ana)->getJson(self::ACCOUNT)->assertOk()->assertJsonCount(0, 'events');
+        $this->device($me)->getJson(self::EVENT)->assertOk()->assertJsonCount(1, 'events')->assertJsonPath('events.0.account', false);
+        $this->device($me)->getJson(self::EVENT."/{$first}")->assertOk();
+        // Scan avec son compte : sa propre participation s'ajoute, celle sans compte reste telle quelle.
+        $this->scan($firstToken, $me)->assertCreated()->assertJsonPath('event.account', true)->assertJsonPath('event.glasses.0.rating', null);
+        $this->device($me, $ana)->postJson(self::ACCOUNT.'/rejoindre', ['token' => $firstToken])->assertCreated();
+        $this->assertSame($before, $this->anonymousState());
+        $this->assertSame(0, TastingEventRating::query()->count() + GuestTasting::query()->count());
+
+        // Seule la dégustation demandée est copiée ; celle dont l'accès est coupé est refusée.
+        foreach ([$first, $second] as $event) {
+            $this->move($event, 'terminee');
+        }
+        $before = $this->anonymousState();
+        $this->device($me, $ana)->postJson(self::ACCOUNT."/{$second}/appareil/carnet")->assertForbidden();
+        $this->device($me, $ana)->postJson(self::ACCOUNT."/{$first}/appareil/carnet")->assertOk();
+        $this->assertSame(['Premier'], GuestTasting::query()->pluck('comment')->all());
+        // Autre personne sur la même tablette : son propre carnet, rien de changé pour la première ni pour l'hôte.
+        $ben = $this->account('ben@exemple.test');
+        $other = $tablet + ['guest.cookie' => app(GuestIdentity::class)->openSession($ben)[0]];
+        $this->device($other)->getJson(self::EVENT."/{$first}")->assertOk()->assertJsonPath('event.glasses.0.in_notebook', false);
+        $this->device($other, $ben)->getJson(self::ACCOUNT)->assertJsonCount(0, 'events');
+        $this->assertSame($before, $this->anonymousState());
+        // Autre appareil : le compte n'y retrouve aucune participation sans compte.
+        $phone = ['guest.cookie' => $me['guest.cookie'], 'card_cookie' => $this->openCardSession($this->newLink()[1])];
+        $this->device($phone, $ana)->postJson(self::ACCOUNT."/{$first}/appareil/carnet")->assertNotFound();
+        $this->device($tablet)->postJson(self::ACCOUNT."/{$first}/appareil/carnet")->assertUnauthorized();
+    }
+
+    public function test_saving_beside_an_existing_participation_stays_private_and_keeps_its_ratings(): void
+    {
+        $guest = $this->account('ana@exemple.test', ['enabled' => true, 'shared' => true]);
         [$id, $token] = $this->event('aveugle', [$guest->uuid]);
         $session = app(GuestIdentity::class)->openSession($guest)[0];
         [, $card] = $this->newLink();
         $phone = ['card_cookie' => $this->openCardSession($card), 'guest.cookie' => $session];
-        $base = '/api/card/moi/degustations-organisees';
 
         // Invitée par l'hôte : visible dans son carnet, sans QR ; l'ouvrir vaut participation.
-        $this->device($phone, $guest)->getJson($base)->assertOk()->assertJsonPath('events.0.invited', true);
+        $this->device($phone, $guest)->getJson(self::ACCOUNT)->assertOk()->assertJsonPath('events.0.invited', true);
         $this->desk()->getJson(self::DESK."/{$id}")->assertJsonPath('event.participants', 0)->assertJsonPath('event.people.0.joined', false);
-        $this->device($phone, $guest)->putJson("{$base}/{$id}/verres/1", ['rating' => 4])->assertOk();
-        $this->device($phone, $guest)->getJson("{$base}/{$id}")->assertOk()->assertJsonPath('event.participants', 1);
+        $this->device($phone, $guest)->putJson(self::ACCOUNT."/{$id}/verres/1", ['rating' => 4])->assertOk();
+        $this->device($phone, $guest)->getJson(self::ACCOUNT."/{$id}")->assertOk()->assertJsonPath('event.participants', 1);
 
-        // Autre appareil sans compte, puis connexion : une seule participation, ses avis complètent les siens.
         $tablet = ['event_cookie' => $this->cookie($this->scan($token))];
-        $this->device($tablet)->putJson(self::EVENT."/{$id}/verres/1", ['rating' => 1])->assertOk();
-        $this->device($tablet)->putJson(self::EVENT."/{$id}/verres/2", ['rating' => 3])->assertOk();
-        $this->device($tablet + ['guest.cookie' => $session], $guest)->postJson("{$base}/rattacher")->assertOk()->assertJsonCount(1, 'events');
-        // Carnet quitté sur cet appareil : la participation du compte n'y est plus lisible.
-        $this->device($tablet)->getJson(self::EVENT)->assertOk()->assertJsonCount(0, 'events');
-        $this->device($tablet)->getJson(self::EVENT."/{$id}")->assertNotFound();
-        $this->device($tablet + ['guest.cookie' => $session])->getJson(self::EVENT."/{$id}")->assertOk()->assertJsonPath('event.glasses.0.rating', 4)->assertJsonPath('event.glasses.1.rating', 3)->assertJsonPath('event.participants', 1);
-        $this->assertSame(1, TastingEventParticipant::query()->count());
-        $this->assertSame(2, TastingEventRating::query()->count());
+        $this->device($tablet)->putJson(self::EVENT."/{$id}/verres/1", ['rating' => 1, 'comment' => 'Avis de tablette'])->assertOk();
+        $this->device($tablet)->putJson(self::EVENT."/{$id}/verres/2", ['rating' => 3, 'comment' => 'Secret de tablette'])->assertOk();
+        $this->move($id, 'terminee');
+        $before = $this->anonymousState();
+        $here = $tablet + ['guest.cookie' => $session];
+        $this->device($here, $guest)->postJson(self::ACCOUNT."/{$id}/appareil/carnet")->assertOk();
+
+        // Le verre déjà apprécié avec le compte garde cet avis ; l'autre entre en privé.
+        $copy = GuestTasting::query()->sole();
+        $this->assertSame(['Kumo Harmony', 3, true], [$copy->bottle_name, $copy->rating, $copy->is_private]);
+        $this->assertSame([4], TastingEventRating::query()->pluck('rating')->all());
+        $this->assertHiddenFromHosts($guest);
+
+        // Ses propres verres restent partageables comme avant, sans doublon ni changement du souvenir privé.
+        $this->device($phone, $guest)->postJson(self::ACCOUNT."/{$id}/carnet")->assertOk();
+        $this->device($phone, $guest)->postJson(self::ACCOUNT."/{$id}/verres/2/carnet")->assertOk();
+        $this->device($here, $guest)->postJson(self::ACCOUNT."/{$id}/appareil/carnet")->assertOk();
+        $this->assertSame([['Glen d’Or 18 ans', 4, false], ['Kumo Harmony', 3, true]], GuestTasting::query()->orderBy('bottle_name')->get()->map(fn ($t) => [$t->bottle_name, $t->rating, $t->is_private])->all());
+        $this->assertSame($before, $this->anonymousState());
+        $reviews = $this->desk()->getJson('/gestion/api/avis')->assertOk()->assertJsonCount(1, 'tastings');
+        $this->assertStringNotContainsString('tablette', $reviews->getContent());
 
         // Coupée par l'hôte, elle ne revient ni par son compte ni en scannant de nouveau connectée.
         $this->desk()->putJson(self::DESK."/{$id}/participants/".TastingEventParticipant::query()->value('id'), ['open' => false])->assertOk();
-        $this->device($phone, $guest)->getJson("{$base}/{$id}")->assertForbidden();
-        $this->device($phone, $guest)->postJson("{$base}/rejoindre", ['token' => $token])->assertForbidden();
+        $this->device($phone, $guest)->getJson(self::ACCOUNT."/{$id}")->assertForbidden();
+        $this->device($phone, $guest)->postJson(self::ACCOUNT.'/rejoindre', ['token' => $token])->assertForbidden();
         $this->scan($token, ['guest.cookie' => $session])->assertForbidden();
+    }
+
+    /** Tout ce qu'une participation sans compte contient, pour vérifier qu'elle reste intacte. */
+    private function anonymousState(): string
+    {
+        return json_encode([
+            TastingEventDevice::query()->orderBy('id')->get()->toArray(), TastingEventDeviceRating::query()->orderBy('id')->get()->toArray(),
+            TastingEventSession::query()->whereNotNull('device_id')->orderBy('id')->get(['device_id', 'expires_at'])->toArray(),
+        ]);
+    }
+
+    private function assertHiddenFromHosts(Guest $guest): void
+    {
+        $this->desk()->getJson('/gestion/api/avis')->assertOk()->assertJsonCount(0, 'tastings');
+        $axes = GuestTasteProfile::build($guest->refresh(), [], forHosts: true)['axes'];
+        $this->assertTrue(collect($axes)->every(fn (array $a) => $a['effective'] === null), 'aucun goût tiré d’un souvenir privé');
     }
 
     public function test_guests_are_optional_and_chosen_among_existing_notebooks(): void

@@ -368,7 +368,7 @@ function EventEditor({
         {event.people.length > 0 && (
           <ul className="event-people" aria-label="Participants">
             {event.people.map((p) => (
-              <li key={p.id} data-testid="participant">
+              <li key={`${p.account}-${p.id}`} data-testid="participant">
                 <span>
                   {p.name}
                   <span className="muted small">
@@ -382,7 +382,7 @@ function EventEditor({
                   className="link-button"
                   aria-label={`${p.open ? (p.joined ? 'Couper l’accès' : 'Retirer') : 'Rétablir l’accès'} : ${p.name}`}
                   disabled={busy}
-                  onClick={() => void run(() => requestJson('PUT', `${url}/participants/${p.id}`, { open: !p.open }))}
+                  onClick={() => void run(() => requestJson('PUT', `${url}/${p.account ? 'participants' : 'appareils'}/${p.id}`, { open: !p.open }))}
                 >
                   {p.open ? (p.joined ? 'Couper l’accès' : 'Retirer') : 'Rétablir l’accès'}
                 </button>

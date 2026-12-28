@@ -5,8 +5,9 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Dégustations organisées (décision 0062) : participation par QR sans compte ni accès à la carte, invitations
- * choisies par l'hôte, accès révocable pour tous ou par personne. Migration additive.
+ * Dégustation par un seul scan (décision 0062) : participation d'un appareil sans compte, dans ses propres tables ;
+ * personnes choisies par l'hôte ; accès révocable pour tous ou par personne. Migration additive : les tables des
+ * participants et des appréciations de comptes gardent toutes leurs contraintes.
  */
 return new class extends Migration
 {
@@ -18,30 +19,39 @@ return new class extends Migration
         });
 
         Schema::table('tasting_event_participants', function (Blueprint $table) {
-            // Sans compte : aucun invité rattaché, seulement un prénom facultatif.
-            $table->unsignedBigInteger('guest_id')->nullable()->change();
-            $table->timestamp('joined_at')->nullable()->change();
-            $table->string('display_name', 60)->nullable();
-            $table->timestamp('invited_at')->nullable();
+            // Invitation de l'hôte pas encore ouverte : `joined_at` porte alors la date de l'invitation.
+            $table->boolean('pending')->default(false);
             $table->timestamp('revoked_at')->nullable();
-            // Participation commencée sans compte : ses verres entrent dans le carnet comme souvenirs privés.
-            $table->boolean('from_device')->default(false);
         });
 
-        Schema::table('tasting_event_ratings', function (Blueprint $table) {
-            $table->unsignedBigInteger('guest_id')->nullable()->change();
-            // Renseigné pour une participation sans compte ; sinon l'appréciation appartient à l'invité.
-            $table->foreignId('participant_id')->nullable()->constrained('tasting_event_participants')->cascadeOnDelete();
-            $table->unique(['tasting_event_bottle_id', 'participant_id'], 'event_ratings_bottle_participant_unique');
+        // Participation d'un appareil, sans compte : seulement un prénom facultatif, jamais reliée à un invité.
+        Schema::create('tasting_event_devices', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('tasting_event_id')->constrained()->cascadeOnDelete();
+            $table->string('display_name', 60)->nullable();
+            $table->timestamp('revoked_at')->nullable();
+            $table->timestamps();
         });
 
-        // Appareils admis à un événement : seule l'empreinte du cookie est gardée ; table jamais exportée.
+        Schema::create('tasting_event_device_ratings', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('tasting_event_bottle_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('device_id')->constrained('tasting_event_devices')->cascadeOnDelete();
+            $table->unsignedTinyInteger('rating')->nullable();
+            $table->text('comment')->nullable();
+            $table->timestamps();
+            $table->unique(['tasting_event_bottle_id', 'device_id'], 'event_device_ratings_bottle_device_unique');
+        });
+
+        // Cookies admis à un événement : seule leur empreinte est gardée ; table jamais exportée.
         Schema::create('tasting_event_sessions', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('participant_id')->constrained('tasting_event_participants')->cascadeOnDelete();
             $table->string('session_hash', 64);
+            $table->foreignId('device_id')->nullable()->constrained('tasting_event_devices')->cascadeOnDelete();
+            $table->foreignId('participant_id')->nullable()->constrained('tasting_event_participants')->cascadeOnDelete();
             $table->timestamp('expires_at');
             $table->timestamps();
+            $table->unique(['session_hash', 'device_id']);
             $table->unique(['session_hash', 'participant_id']);
         });
     }
@@ -49,12 +59,9 @@ return new class extends Migration
     public function down(): void
     {
         Schema::dropIfExists('tasting_event_sessions');
-        Schema::table('tasting_event_ratings', function (Blueprint $table) {
-            $table->dropForeign(['participant_id']);
-            $table->dropUnique('event_ratings_bottle_participant_unique');
-            $table->dropColumn('participant_id');
-        });
-        Schema::table('tasting_event_participants', fn (Blueprint $table) => $table->dropColumn(['display_name', 'invited_at', 'revoked_at', 'from_device']));
+        Schema::dropIfExists('tasting_event_device_ratings');
+        Schema::dropIfExists('tasting_event_devices');
+        Schema::table('tasting_event_participants', fn (Blueprint $table) => $table->dropColumn(['pending', 'revoked_at']));
         Schema::table('tasting_events', fn (Blueprint $table) => $table->dropColumn('access_closed_at'));
     }
 };

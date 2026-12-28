@@ -32,16 +32,15 @@ class RequireEventSession
     {
         $hash = $this->hash($request);
 
-        return $hash !== null && $this->participation->ofDevice($hash)->isNotEmpty() ? $hash : null;
+        return $hash !== null && $this->participation->knows($hash) ? $hash : null;
     }
 
     /** Appareil dont au moins un accès est encore ouvert : une coupure ferme aussi l'inscription et la connexion. */
     public function resolve(Request $request): ?string
     {
         $hash = $this->hash($request);
-        $open = $hash !== null && $this->participation->ofDevice($hash)->contains(fn ($p) => $p->revoked_at === null && $p->event->access_closed_at === null);
 
-        return $open ? $hash : null;
+        return $hash !== null && $this->participation->knows($hash, open: true) ? $hash : null;
     }
 
     private function hash(Request $request): ?string

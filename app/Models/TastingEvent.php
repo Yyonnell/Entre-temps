@@ -54,6 +54,12 @@ class TastingEvent extends Model
         return $this->hasMany(TastingEventParticipant::class);
     }
 
+    /** Appareils admis sans compte (décision 0062). */
+    public function devices(): HasMany
+    {
+        return $this->hasMany(TastingEventDevice::class);
+    }
+
     public function isFinished(): bool
     {
         return $this->status === 'terminee';

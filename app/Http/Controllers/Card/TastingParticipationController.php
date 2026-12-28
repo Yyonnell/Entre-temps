@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Card;
 use App\Http\Controllers\Controller;
 use App\Models\Guest;
 use App\Models\GuestTasting;
+use App\Models\TastingEventDevice;
 use App\Models\TastingEventParticipant;
 use App\Services\CardAccess;
 use App\Tasting\Participation;
@@ -34,18 +35,6 @@ class TastingParticipationController extends Controller
         $participant = $this->participation->admit($data['token'], $this->guest($request), null);
 
         return response()->json(['event' => $this->present($request, $participant)], 201);
-    }
-
-    /** Rattache les participations commencées sans compte sur cet appareil. N'ajoute rien au carnet. */
-    public function claim(Request $request): JsonResponse
-    {
-        $guest = $this->guest($request);
-        $cookie = $request->cookie(config('entretemps.event_cookie'));
-        if (is_string($cookie) && $cookie !== '') {
-            $this->participation->claim($guest, CardAccess::hash($cookie));
-        }
-
-        return $this->index($request);
     }
 
     public function show(Request $request, string $event): JsonResponse
@@ -82,6 +71,22 @@ class TastingParticipationController extends Controller
         return response()->json(['event' => $this->present($request, $participant)]);
     }
 
+    /**
+     * Enregistre dans ce carnet les verres appréciés sans compte sur cet appareil, pour cette seule dégustation et
+     * seulement sur demande. Consulter, se connecter ou scanner ne relie jamais une participation sans compte.
+     */
+    public function deviceToNotebook(Request $request, string $event): JsonResponse
+    {
+        $cookie = $request->cookie(config('entretemps.event_cookie'));
+        $device = $this->participation->ofDevice(CardAccess::hash(is_string($cookie) ? $cookie : ''))->first(fn (TastingEventDevice $d) => $d->event->uuid === $event);
+        abort_if($device === null, 404);
+        Participation::ensureOpen($device->event, $device);
+        $guest = $this->guest($request);
+        $this->participation->deviceToNotebook($device, $guest);
+
+        return response()->json(['event' => $this->participation->present($device, $request->attributes->has('card_session'), $guest)]);
+    }
+
     /** @return array<string, mixed> */
     private function present(Request $request, TastingEventParticipant $participant): array
     {
@@ -94,10 +99,7 @@ class TastingParticipationController extends Controller
             ->whereHas('event', fn ($q) => $q->where('uuid', $uuid))->first() : null;
         abort_if($participant === null, 404);
         Participation::ensureOpen($participant->event, $participant);
-        if ($participant->joined_at === null) {
-            // Invitation de l'hôte ouverte pour la première fois : elle vaut participation.
-            $participant->forceFill(['joined_at' => now()])->save();
-        }
+        Participation::arrived($participant);
 
         return $participant;
     }

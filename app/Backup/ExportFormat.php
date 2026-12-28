@@ -31,6 +31,8 @@ final class ExportFormat
         'tasting_event_bottles', 'tasting_events',
         // Participation des invités (lot 6e-2) : vidée si l'archive est antérieure.
         'tasting_event_participants', 'tasting_event_ratings',
+        // Participation sans compte (décision 0062) : vidée si l'archive est antérieure.
+        'tasting_event_devices', 'tasting_event_device_ratings',
         // Deux hôtes (lot 8b) : vidées si l'archive est antérieure (toutes ses évaluations sont alors celles du propriétaire historique).
         'hosts', 'host_bottle_notes',
         // Retours sur le profil de goûts (mandat du 27.12) : vidés si l'archive est antérieure.
@@ -73,7 +75,7 @@ final class ExportFormat
      * un identifiant d'invité réutilisé par l'archive. Liste d'envies : remplacer la collection la remplace aussi.
      * Une archive qui les contient les remplace comme les autres tables.
      */
-    public const CLEARED_WHEN_ABSENT = ['guest_profiles', 'guest_favorites', 'guest_tastings', 'guests', 'purchase_ideas', 'tasting_event_bottles', 'tasting_events', 'tasting_event_participants', 'tasting_event_ratings', 'host_bottle_notes', 'hosts', 'taste_feedback', 'anonymous_reviews'];
+    public const CLEARED_WHEN_ABSENT = ['guest_profiles', 'guest_favorites', 'guest_tastings', 'guests', 'purchase_ideas', 'tasting_event_bottles', 'tasting_events', 'tasting_event_participants', 'tasting_event_ratings', 'tasting_event_devices', 'tasting_event_device_ratings', 'host_bottle_notes', 'hosts', 'taste_feedback', 'anonymous_reviews'];
 
     public const PURGED_ON_RESTORE = ['ai_proposals', 'ai_jobs', 'guest_passkeys', 'guest_sessions', 'guest_login_links', 'guest_credentials', 'tasting_event_links', 'tasting_event_sessions'];
 

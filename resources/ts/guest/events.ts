@@ -28,6 +28,8 @@ export interface EventSummary {
   theme: string | null;
   mode: 'classique' | 'aveugle' | 'progressive';
   status: EventStatus;
+  /** Participation d'un compte ; sinon, de ce seul appareil (décision 0062). Les deux restent séparées. */
+  account: boolean;
   /** Invitation de l'hôte pas encore ouverte. */
   invited?: boolean;
 }
@@ -48,8 +50,6 @@ export interface Glass {
 
 export interface EventDetail extends EventSummary {
   participants: number;
-  /** Participation d'un compte ; sinon, de ce seul appareil (décision 0062). */
-  account: boolean;
   /** Prénom facultatif donné sans compte, vu des hôtes. */
   name: string | null;
   glasses: Glass[];
@@ -76,17 +76,23 @@ const access = (at: string, headers: Record<string, string>): EventsAccess => ({
 });
 
 const deviceBase = '/api/card/degustation';
+const device = access(deviceBase, {});
 
 export const eventsApi = {
   /** Sans compte : seulement les dégustations rejointes sur cet appareil. */
   device: {
-    ...access(deviceBase, {}),
+    ...device,
     rename: (id: string, name: string) => requestJson<{ ok: true }>('PUT', `${deviceBase}/${id}/prenom`, { name: name || null }),
   },
-  /** Avec Mon carnet : la liste rattache d'abord les participations commencées sans compte sur cet appareil. */
+  /** Avec Mon carnet : ses participations, puis celles de cet appareil sans compte, consultées sans jamais être reliées. */
   account: (ref: string) => ({
     ...access(base, scoped(ref)),
-    list: () => requestJson<{ events: EventSummary[] }>('POST', `${base}/rattacher`, undefined, scoped(ref)),
+    list: async (): Promise<{ events: EventSummary[] }> => {
+      const [own, here] = await Promise.all([access(base, scoped(ref)).list(), device.list()]);
+      return { events: [...own.events, ...here.events.filter((e) => !e.account)] };
+    },
+    /** Copie privée, sur demande, des verres appréciés sans compte sur cet appareil. */
+    deviceToNotebook: (id: string) => requestJson<One>('POST', `${base}/${id}/appareil/carnet`, undefined, scoped(ref)),
     toNotebook: (id: string, position: number) => requestJson<One>('POST', `${base}/${id}/verres/${position}/carnet`, undefined, scoped(ref)),
     allToNotebook: (id: string) => requestJson<One>('POST', `${base}/${id}/carnet`, undefined, scoped(ref)),
   }),

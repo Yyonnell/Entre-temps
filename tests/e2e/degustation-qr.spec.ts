@@ -17,7 +17,7 @@ function createEvent(title: string, token: string) {
 const finish = (title: string) => 
   artisan('tinker', `--execute=$e = App\\Models\\TastingEvent::where('title', '${title}')->first(); $e->update(['status' => 'terminee']); $e->items()->update(['revealed_at' => now()]);`);
 
-test.setTimeout(90_000);
+test.setTimeout(120_000);
 
 test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregistrer dans Mon carnet', async ({ browser, baseURL }, testInfo) => {
   const title = `Scan ${testInfo.project.name} ${Date.now() % 100000}`;
@@ -54,9 +54,10 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await expect(glass.getByTestId('resultats')).toContainText('1 appréciation(s)');
   await page.getByRole('button', { name: 'Enregistrer cette dégustation dans Mon carnet' }).click();
   await page.screenshot({ path: `storage/e2e-results/degustation-enregistrer-${testInfo.project.name}.png`, fullPage: true });
+  const email = `scan-${testInfo.project.name}-${Date.now()}@exemple.invalid`;
   const form = page.getByRole('form', { name: 'Créer mon carnet' });
   await form.getByLabel('Prénom').fill('Camille');
-  await form.getByLabel('E-mail').fill(`scan-${testInfo.project.name}-${Date.now()}@exemple.invalid`);
+  await form.getByLabel('E-mail').fill(email);
   await form.getByLabel('Mot de passe (10').fill('souvenirs-de-cave');
   await form.getByLabel('Confirmation').fill('souvenirs-de-cave');
   await form.getByRole('button', { name: 'Créer mon carnet' }).click();
@@ -70,6 +71,38 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await carnetPage(page, 'Mes dégustations');
   await expect(page.getByTestId('carnet-tasting')).toHaveCount(1);
   await expect(page.getByTestId('carnet-tasting')).toContainText('Miel et fumée');
+  await expect(page.getByTestId('carnet-tasting')).toContainText('Privé', { ignoreCase: true });
+
+  // Autre dégustation suivie sans compte, puis carnet ouvert : elle reste celle de l'appareil jusqu'à ce qu'on l'enregistre.
+  const second = `Partagée ${testInfo.project.name} ${Date.now() % 100000}`;
+  const secondToken = randomBytes(32).toString('base64url');
+  createEvent(second, secondToken);
+  const tablet = await browser.newContext({ baseURL });
+  const shared = await tablet.newPage();
+  await shared.goto(`/#degustation=${secondToken}`);
+  const local = shared.getByTestId('evenement');
+  await local.getByTestId('verre').first().getByLabel('Ton appréciation').selectOption('4');
+  await local.getByTestId('verre').first().getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(local.getByRole('button', { name: 'Actualiser' })).toBeEnabled();
+  await shared.goto('about:blank');
+  await shared.goto(path(artisan('card:link', `E2E partage ${testInfo.project.name}`)));
+  await expect(local.getByRole('heading', { name: second })).toBeVisible();
+  await shared.getByRole('button', { name: '← Retour' }).click();
+  await shared.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
+  await shared.getByLabel('Ton adresse e-mail').fill(email);
+  await shared.getByLabel('Mot de passe', { exact: true }).fill('souvenirs-de-cave');
+  await shared.locator('.carnet').getByRole('button', { name: 'Me connecter' }).click();
+  await carnetPage(shared, 'Mes dégustations organisées');
+  finish(second);
+  await expect(local.getByRole('heading', { name: second })).toBeVisible();
+  await local.getByRole('button', { name: 'Actualiser' }).click();
+  await expect(local.getByTestId('sans-compte')).toBeVisible();
+  await noOverflow(shared);
+  await shared.screenshot({ path: `storage/e2e-results/degustation-appareil-partage-${testInfo.project.name}.png`, fullPage: true });
+  await local.getByRole('button', { name: 'Enregistrer cette dégustation dans Mon carnet' }).click();
+  await expect(local.getByRole('status')).toHaveText('Cette dégustation est dans ton carnet.');
+  await expect(local.getByTestId('sans-compte')).toBeVisible();
+  await tablet.close();
   await context.close();
 });
 

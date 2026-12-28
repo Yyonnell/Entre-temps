@@ -84,12 +84,12 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
                 // Dégustations organisées (lot 6e-2) : participation par lien dédié, appréciations, résultats.
                 Route::prefix('degustations-organisees')->middleware('serialize.writes')->group(function () {
                     Route::get('/', [TastingParticipationController::class, 'index']);
-                    // Participations commencées sans compte sur cet appareil (décision 0062).
-                    Route::post('rattacher', [TastingParticipationController::class, 'claim'])->middleware('throttle:60,1,degustation-rattacher');
                     Route::post('rejoindre', [TastingParticipationController::class, 'join'])->middleware('throttle:10,1,degustation-rejoindre');
                     Route::get('{event}', [TastingParticipationController::class, 'show'])->whereUuid('event');
                     Route::put('{event}/verres/{position}', [TastingParticipationController::class, 'rate'])->whereUuid('event')->whereNumber('position')->middleware('throttle:60,1,carnet-ecritures');
                     Route::post('{event}/verres/{position}/carnet', [TastingParticipationController::class, 'toNotebook'])->whereUuid('event')->whereNumber('position')->middleware('throttle:60,1,carnet-ecritures');
+                    // Copie privée des verres appréciés sans compte sur cet appareil, sur demande seulement (décision 0062).
+                    Route::post('{event}/appareil/carnet', [TastingParticipationController::class, 'deviceToNotebook'])->whereUuid('event')->middleware('throttle:60,1,carnet-ecritures');
                     Route::post('{event}/carnet', [TastingParticipationController::class, 'allToNotebook'])->whereUuid('event')->middleware('throttle:60,1,carnet-ecritures');
                 });
             });
@@ -272,6 +272,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             // Lien de participation des invités (lot 6e-2) : révélé une fois, sous confirmation récente comme les QR de la carte.
             // Invités choisis et accès (décision 0062).
             Route::post('{event}/participants', [TastingEventController::class, 'invite'])->whereUuid('event')->middleware('throttle:30,1,degustations-invites');
+            Route::put('{event}/appareils/{device}', [TastingEventController::class, 'deviceAccess'])->whereUuid('event')->whereNumber('device');
             Route::put('{event}/participants/{participant}', [TastingEventController::class, 'participantAccess'])->whereUuid('event')->whereNumber('participant');
             Route::put('{event}/acces', [TastingEventController::class, 'access'])->whereUuid('event');
             Route::post('{event}/lien', [TastingEventController::class, 'createLink'])->whereUuid('event')->middleware('password.confirm');

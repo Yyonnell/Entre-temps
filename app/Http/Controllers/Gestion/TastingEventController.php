@@ -8,6 +8,7 @@ use App\Models\Bottle;
 use App\Models\Guest;
 use App\Models\TastingEvent;
 use App\Models\TastingEventBottle;
+use App\Models\TastingEventDevice;
 use App\Models\TastingEventParticipant;
 use App\Services\CardAccess;
 use App\Services\QrCode;
@@ -275,12 +276,33 @@ class TastingEventController extends Controller
     {
         $data = $request->validate(['open' => ['required', 'boolean']]);
         $model = $event->participants()->whereKey($participant)->firstOrFail();
-        if (! $data['open'] && $model->joined_at === null) {
+        if (! $data['open'] && $model->pending) {
             $model->delete();
-        } else {
-            $model->forceFill(['revoked_at' => $data['open'] ? null : ($model->revoked_at ?? now())])->save();
+
+            return $this->accessChanged($event, false);
         }
-        AuditLog::record($data['open'] ? 'tasting_event.participant_restored' : 'tasting_event.participant_revoked', $event);
+
+        return $this->setAccess($event, $model, $data['open']);
+    }
+
+    /** Même geste pour un appareil sans compte. */
+    public function deviceAccess(Request $request, TastingEvent $event, int $device): JsonResponse
+    {
+        $data = $request->validate(['open' => ['required', 'boolean']]);
+
+        return $this->setAccess($event, $event->devices()->whereKey($device)->firstOrFail(), $data['open']);
+    }
+
+    private function setAccess(TastingEvent $event, TastingEventParticipant|TastingEventDevice $model, bool $open): JsonResponse
+    {
+        $model->forceFill(['revoked_at' => $open ? null : ($model->revoked_at ?? now())])->save();
+
+        return $this->accessChanged($event, $open);
+    }
+
+    private function accessChanged(TastingEvent $event, bool $open): JsonResponse
+    {
+        AuditLog::record($open ? 'tasting_event.participant_restored' : 'tasting_event.participant_revoked', $event);
 
         return response()->json(['event' => $this->present($event)]);
     }
@@ -323,7 +345,7 @@ class TastingEventController extends Controller
     {
         foreach ($guests as $guest) {
             // Déjà participant : rien ne change, un accès coupé le reste.
-            $event->participants()->firstOrCreate(['guest_id' => $guest->id], ['invited_at' => now()]);
+            $event->participants()->firstOrCreate(['guest_id' => $guest->id], ['pending' => true, 'joined_at' => now()]);
         }
     }
 
@@ -386,10 +408,10 @@ class TastingEventController extends Controller
     /** @return array<string, mixed> */
     private function present(TastingEvent $e): array
     {
-        $items = $e->items()->with('bottle:id,uuid,status,category_id', 'bottle.category:id,name', 'ratings')->get();
+        $items = $e->items()->with('bottle:id,uuid,status,category_id', 'bottle.category:id,name', 'ratings', 'deviceRatings')->get();
 
         return $this->summary($e) + [
-            'participants' => $e->participants()->joined()->count(),
+            'participants' => $e->participants()->joined()->count() + $e->devices()->count(),
             'access_open' => $e->access_closed_at === null,
             'people' => $this->people($e),
             'link_active' => $e->links()->active()->exists(),
@@ -411,32 +433,30 @@ class TastingEventController extends Controller
      */
     private function people(TastingEvent $e): array
     {
-        $n = 0;
+        $accounts = $e->participants()->with('guest')->orderBy('id')->get()->map(fn (TastingEventParticipant $p) => [
+            'id' => $p->id, 'name' => $p->guest->hostName(), 'account' => true, 'guest' => $p->guest->uuid,
+            'joined' => ! $p->pending, 'open' => $p->revoked_at === null,
+        ]);
+        $devices = $e->devices()->orderBy('id')->get()->values()->map(fn (TastingEventDevice $d, int $i) => [
+            'id' => $d->id, 'name' => $d->display_name ?? 'Invité '.($i + 1), 'account' => false, 'guest' => null,
+            'joined' => true, 'open' => $d->revoked_at === null,
+        ]);
 
-        return $e->participants()->with('guest')->orderBy('id')->get()->map(function (TastingEventParticipant $p) use (&$n) {
-            $n += $p->guest_id === null ? 1 : 0;
-
-            return [
-                'id' => $p->id,
-                'name' => $p->guest?->hostName() ?? $p->display_name ?? "Invité {$n}",
-                'account' => $p->guest_id !== null,
-                'guest' => $p->guest?->uuid,
-                'joined' => $p->joined_at !== null,
-                'open' => $p->revoked_at === null,
-            ];
-        })->all();
+        return [...$accounts, ...$devices];
     }
 
     /** @return array{count: int, average: ?float, favourites: int, comments: list<string>} */
     public static function results(TastingEventBottle $item): array
     {
-        $rated = $item->ratings->whereNotNull('rating');
+        // Avec ou sans compte, les appréciations comptent de la même façon.
+        $all = $item->ratings->toBase()->merge($item->deviceRatings);
+        $rated = $all->whereNotNull('rating');
 
         return [
             'count' => $rated->count(),
             'average' => $rated->isEmpty() ? null : round((float) $rated->avg('rating'), 1),
             'favourites' => $rated->where('rating', 5)->count(),
-            'comments' => $item->ratings->pluck('comment')->filter()->values()->all(),
+            'comments' => $all->pluck('comment')->filter()->values()->all(),
         ];
     }
 }
