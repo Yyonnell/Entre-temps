@@ -20,6 +20,9 @@ const ADVANCED: [string, string, string][] = [
   ['/gestion/imports', 'Imports (ETIF)', 'Ajouter des fiches préparées par ChatGPT : revue, visuels, application, annulation. Ne remplace rien.'],
 ];
 
+/** Page servie hors production seulement (décision 0058). */
+const MAIL_PREVIEWS = document.getElementById('gestion')?.dataset.apercusEmails;
+
 function LinkList({ label, links }: { label: string; links: [string, string, string][] }) {
   return (
     <nav aria-label={label} className="plus-nav">
@@ -95,6 +98,11 @@ export function PlusPage({ logoutUrl, csrf }: { logoutUrl?: string; csrf?: strin
           <h2>Avancé</h2>
         </summary>
         <LinkList label="Réglages avancés" links={ADVANCED} />
+        {MAIL_PREVIEWS && (
+          <p>
+            <a href={MAIL_PREVIEWS}>Aperçus des e-mails</a> <span className="muted small">(site de test seulement, exemples fictifs)</span>
+          </p>
+        )}
       {meta && <CategoriesBlock meta={meta} onMeta={setMeta} run={run} />}
       {meta && <TagsBlock meta={meta} onMeta={setMeta} run={run} />}
       </details>

@@ -728,6 +728,10 @@ function App() {
                   onOpen={(id, ids) => openFiche(id, ids ?? state.catalog.bottles.map((b) => b.id))}
                   joinToken={joinToken}
                   onJoined={clearJoin}
+                  onScanned={(token) => {
+                    setJoinToken(token);
+                    if (identity?.identified) openCarnetView('organisees');
+                  }}
                   attachFailed={attachFailed}
                   onAttach={() => identity?.identified && attach(identity.ref)}
                 />

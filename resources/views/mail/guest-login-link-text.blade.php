@@ -1,9 +1,9 @@
-Bonjour,
+@extends('mail.layout-text')
+@section('titre', 'Retrouve ton carnet')
+@section('contenu')
+Voici ton lien personnel pour ouvrir ton carnet et choisir un nouveau mot de passe. Il fonctionne une seule fois, pendant {{ $minutes }} minutes :
 
-Voici ton lien personnel pour retrouver Mon carnet sur la carte de L’Entre-Temps :
+{!! $url !!}
 
-{{ $url }}
-
-Ce lien fonctionne une seule fois, pendant {{ $minutes }} minutes. Si tu n’as rien demandé, ignore simplement ce message : rien ne sera créé.
-
-Le lien ne remplace pas l’accès à la carte : ouvre-la d’abord avec le lien ou le QR code habituel si nécessaire.
+Tu n’as rien demandé ? Ignore ce message : rien ne change.
+@endsection

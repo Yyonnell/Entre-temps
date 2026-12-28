@@ -23,6 +23,7 @@ use App\Http\Controllers\Gestion\GuestController;
 use App\Http\Controllers\Gestion\GuestReviewController;
 use App\Http\Controllers\Gestion\HostController;
 use App\Http\Controllers\Gestion\ImportController;
+use App\Http\Controllers\Gestion\MailPreviewController;
 use App\Http\Controllers\Gestion\PasskeyController;
 use App\Http\Controllers\Gestion\PurchaseIdeaController;
 use App\Http\Controllers\Gestion\QualityActionController;
@@ -120,6 +121,11 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
     Route::get('/sommelier/{entree}', AdminPageController::class)->where('entree', 'gouts|conseils|envies')->middleware('no-store');
     // Modèle de détourage local (décision 0029, lot 5c) : servi à l'administrateur seulement.
     Route::get('/modeles/detourage/{model}', CutoutModelController::class)->where('model', '[a-z0-9-]+\.onnx');
+
+    // Aperçus des e-mails (décision 0058) : exemples fictifs, absents en production.
+    Route::get('/apercus-emails', [MailPreviewController::class, 'index'])->middleware('no-store')->name('gestion.apercus-emails');
+    Route::get('/apercus-emails/{model}/{format}', [MailPreviewController::class, 'show'])->where(['model' => '[a-z-]+', 'format' => 'html|texte'])
+        ->middleware('no-store')->name('gestion.apercus-emails.modele');
 
     // Écritures sérialisées avec la restauration (décision 0016) : rien ne s'intercale pendant un remplacement.
     Route::prefix('api')->middleware(['no-store', 'serialize.writes'])->group(function () {

@@ -48,10 +48,23 @@ const KIND_LABELS: Record<AdviceKind, string> = { tasted: 'Déjà dans ton carne
  * Envie d'intensité pour un axe (mandat du 27.12) : cinq pastilles et « Peu importe », compactes et tactiles.
  * Un groupe de boutons radio natifs : clavier (flèches), lecteurs d'écran et état « sans préférence » conservés.
  */
-function AxisPicker({ id, label, value, onChange }: { id: string; label: string; value: Level | undefined; onChange: (v: Level | undefined) => void }) {
-  const text = value ? LEVEL_LABELS[value] : 'Sans préférence';
+function AxisPicker({
+  id,
+  label,
+  value,
+  source,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: Level | undefined;
+  /** Profil pris en compte : le niveau vient de lui, ou l'invité l'a changé pour cette recherche. */
+  source?: 'profile' | 'manual';
+  onChange: (v: Level | undefined) => void;
+}) {
+  const text = `${value ? LEVEL_LABELS[value] : 'Sans préférence'}${source === 'profile' ? ' · ton profil' : source === 'manual' ? ' · ajusté' : ''}`;
   return (
-    <div className="axis-pick" role="radiogroup" aria-labelledby={`${id}-nom`} data-axis={id}>
+    <div className={`axis-pick${source === 'profile' ? ' from-profile' : ''}`} role="radiogroup" aria-labelledby={`${id}-nom`} data-axis={id}>
       <span className="axis-pick-label" id={`${id}-nom`}>
         <span className="axis-pick-name">{label}</span> <span className="muted axis-pick-level">{text}</span>
       </span>
@@ -73,6 +86,9 @@ function AxisPicker({ id, label, value, onChange }: { id: string; label: string;
 }
 
 const LEVELS: Level[] = [1, 2, 3, 4, 5];
+/** Réglages faits pendant l'usage du profil ; `null` = « Peu importe ». */
+type Adjusted = Readonly<Record<string, Level | null>>;
+const NONE: Adjusted = {};
 
 function AdviceList({ list, ids, onOpen }: { list: Advice[]; ids: string[]; onOpen: (id: string, ids: string[]) => void }) {
   return (
@@ -117,7 +133,25 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
     use.at.profile === notebook.profileEpoch
       ? use.profile
       : null;
-  const deferred = useDeferredValue(prefs);
+  // Réglages de cette recherche avec le profil, gardés à part : ni le profil enregistré ni les préférences d'avant
+  // ne sont modifiés, et celles-ci reviennent telles quelles quand le profil n'est plus utilisé.
+  const [adjusted, setAdjusted] = useState<Adjusted>(NONE);
+  /** « Réinitialiser » avec le profil : ses niveaux seuls sont repris, les préférences d'avant attendent son retrait. */
+  const [profileOnly, setProfileOnly] = useState(false);
+  const applied = useMemo<AdvisorProfile | null>(
+    () => (active ? { ...active, axes: Object.fromEntries(Object.entries(active.axes).filter(([key]) => adjusted[key] === undefined)) } : null),
+    [active, adjusted],
+  );
+  const wanted = useMemo<AdvisorPrefs>(() => {
+    if (!active) return prefs;
+    const axes = profileOnly ? {} : { ...prefs.axes };
+    for (const [key, level] of Object.entries(adjusted)) {
+      if (level === null) delete axes[key];
+      else axes[key] = level;
+    }
+    return { ...prefs, axes };
+  }, [active, adjusted, profileOnly, prefs]);
+  const deferred = useDeferredValue(wanted);
   const synonyms = useMemo(() => buildSynonyms(catalog.synonyms), [catalog.synonyms]);
   // Lot 6e-2 : les références d'une dégustation en cours ne sont pas suggérées (liste du serveur).
   const suggestable = useMemo(() => {
@@ -128,8 +162,8 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   const associations = useMemo(() => buildAssociations(catalog.associations ?? []), [catalog.associations]);
   const familyLabels = useMemo(() => Object.fromEntries(catalog.families.map((f) => [f.key, f.label])), [catalog.families]);
   const result = useMemo(
-    () => recommend(suggestable, deferred, catalog.axes, synonyms, familyLabels, active, associations),
-    [suggestable, catalog.axes, deferred, synonyms, familyLabels, active, associations],
+    () => recommend(suggestable, deferred, catalog.axes, synonyms, familyLabels, applied, associations),
+    [suggestable, catalog.axes, deferred, synonyms, familyLabels, applied, associations],
   );
   const latest = useRef(0);
   const epochs = useRef({ identity: 0, profile: 0 });
@@ -149,7 +183,11 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
     const notebook = hooks.current;
     if (!notebook) return;
     const id = ++latest.current;
-    if (!silent) setUse({ status: 'loading' });
+    if (!silent) {
+      setUse({ status: 'loading' });
+      setAdjusted(NONE);
+      setProfileOnly(false);
+    }
     // Si l'identité ou le consentement change pendant la lecture (par ex. activation encore en cours),
     // la réponse est écartée et la lecture recommence ; une demande plus récente l'emporte toujours.
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -206,15 +244,21 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [using, loadProfile]);
   const setAxis = (key: string, v: Level | undefined) => {
+    if (active) return setAdjusted({ ...adjusted, [key]: v ?? null });
     const axes = { ...prefs.axes };
     if (v === undefined) delete axes[key];
     else axes[key] = v;
     onChange({ ...prefs, axes });
   };
+  const sourceOf = (key: string): 'profile' | 'manual' | undefined => {
+    if (!active) return undefined;
+    if (wanted.axes[key] !== undefined || (adjusted[key] === null && active.axes[key] !== undefined)) return 'manual';
+    return active.axes[key] !== undefined ? 'profile' : undefined;
+  };
   // Tous les axes visibles d'office (mandat du 27.12), les principaux en tête.
   const ordered = [...catalog.axes.filter((a) => MAIN_AXES.includes(a.key)), ...catalog.axes.filter((a) => !MAIN_AXES.includes(a.key))];
   const ids = result.results.map((r) => r.bottle.id);
-  const touched = prefs.text !== '' || prefs.category !== null || Object.keys(prefs.axes).length > 0;
+  const touched = prefs.text !== '' || prefs.category !== null || Object.keys(wanted.axes).length > 0 || (active !== null && Object.keys(adjusted).length > 0);
 
   // Dégustation à l'aveugle en cours (lot 6e-2) : aucune suggestion, pour ne rien dévoiler ni gâcher la surprise.
   if (catalog.advisor_paused) {
@@ -264,27 +308,14 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
               ))}
             </select>
           </label>
-          {/* Un seul ensemble aromatique, tous les axes visibles d'office (mandat du 27.12). */}
-          <fieldset className="advisor-aromas">
-            <legend>Préférences aromatiques</legend>
-            <div className="axis-grid">
-              {ordered.map((a) => (
-                <AxisPicker key={a.key} id={`axe-${a.key}`} label={a.label} value={prefs.axes[a.key]} onChange={(v) => setAxis(a.key, v)} />
-              ))}
-            </div>
-          </fieldset>
-          {touched && (
-            <button type="button" className="btn" onClick={() => onChange(EMPTY_PREFS)}>
-              Réinitialiser
-            </button>
-          )}
           {notebook && (
             <div className="advisor-profile" data-testid="advisor-profile">
               {active ? (
                 <>
                   <p>
-                    Ton profil gustatif est pris en compte{use.status === 'on' && use.axes === 0 ? ' (aucune caractéristique retenue pour l’instant)' : ''} ;
-                    un curseur réglé ici l’emporte.
+                    {use.status === 'on' && use.axes === 0
+                      ? 'Ton profil gustatif est pris en compte, mais aucun niveau n’est encore retenu.'
+                      : 'Les niveaux de ton profil gustatif sont repris ici. Tes changements ne valent que pour cette recherche.'}
                   </p>
                   <button type="button" className="btn" onClick={() => {
                       latest.current++; // une relecture encore en cours ne doit pas réactiver le profil
@@ -329,6 +360,28 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
                 </>
               )}
             </div>
+          )}
+          {/* Un seul ensemble aromatique, tous les axes visibles d'office (mandat du 27.12). */}
+          <fieldset className="advisor-aromas">
+            <legend>Préférences aromatiques</legend>
+            <div className="axis-grid">
+              {ordered.map((a) => (
+                <AxisPicker key={a.key} id={`axe-${a.key}`} label={a.label} value={wanted.axes[a.key] ?? applied?.axes[a.key]} source={sourceOf(a.key)} onChange={(v) => setAxis(a.key, v)} />
+              ))}
+            </div>
+          </fieldset>
+          {touched && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                onChange(active ? { ...EMPTY_PREFS, axes: prefs.axes } : EMPTY_PREFS);
+                setAdjusted(NONE);
+                setProfileOnly(active !== null);
+              }}
+            >
+              Réinitialiser
+            </button>
           )}
           <p className="muted advisor-hint">
             Les curseurs indiquent une intensité souhaitée, pas une note de qualité. Le texte comprend les saveurs, origines et noms de la carte, et les

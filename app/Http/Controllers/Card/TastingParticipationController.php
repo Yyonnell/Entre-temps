@@ -41,13 +41,20 @@ class TastingParticipationController extends Controller
         $guest = $this->guest($request);
         $data = $request->validate(['token' => ['required', 'string', 'size:43']]);
         $link = CardAccess::isWellFormedToken($data['token'])
-            ? TastingEventLink::query()->active()->where('token_hash', CardAccess::hash($data['token']))->with('event')->first()
+            ? TastingEventLink::query()->where('token_hash', CardAccess::hash($data['token']))->with('event')->first()
             : null;
-        if (! $link || $link->event->isFinished()) {
-            throw ValidationException::withMessages(['token' => 'Ce lien de dégustation n’est plus valable.']);
+        $event = $link?->event;
+        // Terminée ou lien renouvelé : un participant déjà inscrit retrouve sa dégustation, personne d'autre n'y entre.
+        $already = $event !== null && $event->participants()->where('guest_id', $guest->id)->exists();
+        if (! $already) {
+            if ($event?->isFinished()) {
+                throw ValidationException::withMessages(['token' => 'Cette dégustation est terminée.']);
+            }
+            if ($link === null || $link->revoked_at !== null) {
+                throw ValidationException::withMessages(['token' => 'Ce QR de dégustation n’est plus valable. Demande le nouveau à ton hôte.']);
+            }
+            $event->participants()->firstOrCreate(['guest_id' => $guest->id], ['joined_at' => now()]);
         }
-        $event = $link->event;
-        $event->participants()->firstOrCreate(['guest_id' => $guest->id], ['joined_at' => now()]);
 
         return response()->json(['event' => $this->present($event, $guest)], 201);
     }

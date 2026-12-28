@@ -3,6 +3,7 @@ import { HttpError, requestJson } from '../shared/http';
 import { canPrompt, isIos, isStandalone, promptInstall, subscribe } from '../shared/install';
 import { tokenFromLink } from './access';
 import { dismissProposal, isDismissed } from './prefs';
+import { Scanner } from './Scanner';
 
 /** Bandeau compact de l'accueil (décision 0057) : facultatif, fermé une fois pour toutes, absent une fois connecté. */
 export function AccountBanner({ onAccess }: { onAccess: (mode: 'register' | 'login') => void }) {
@@ -93,18 +94,17 @@ export function InstallSetting() {
 }
 
 /**
- * Application installée sans accès (l'iPhone ne partage pas toujours la session de Safari) : l'invité colle le lien reçu.
+ * Application installée sans accès (l'iPhone ne partage pas toujours la session de Safari) : l'invité scanne
+ * le QR de la carte ou colle le lien reçu.
  * Même échange que par le QR code ; le lien n'est ni gardé ni affiché ailleurs.
  */
 export function ResumeAccess({ onOpened }: { onOpened: () => void }) {
   const [link, setLink] = useState('');
+  const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!isStandalone()) return null;
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    const token = tokenFromLink(link);
-    if (!token) return setError('Ce texte n’est pas un lien de la carte.');
+  const enter = async (token: string) => {
     setBusy(true);
     setError(null);
     try {
@@ -115,16 +115,39 @@ export function ResumeAccess({ onOpened }: { onOpened: () => void }) {
       setBusy(false);
     }
   };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const token = tokenFromLink(link);
+    if (token) void enter(token);
+    else setError('Ce texte n’est pas un lien de la carte.');
+  };
   return (
-    <form className="resume-access" onSubmit={(e) => void submit(e)}>
-      <label className="field">
-        <span>Colle ici le lien reçu de ton hôte</span>
-        <input type="url" inputMode="url" autoComplete="off" required value={link} onChange={(e) => setLink(e.target.value)} />
-      </label>
-      <button type="submit" className="btn btn-primary" disabled={busy}>
-        Ouvrir la carte
+    <>
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setScanning(true)}>
+        Scanner le QR code de la carte
       </button>
+      <form className="resume-access" onSubmit={submit}>
+        <label className="field">
+          <span>Ou colle ici le lien reçu de ton hôte</span>
+          <input type="url" inputMode="url" autoComplete="off" required value={link} onChange={(e) => setLink(e.target.value)} />
+        </label>
+        <button type="submit" className="btn" disabled={busy}>
+          Ouvrir la carte
+        </button>
+      </form>
       {error && <p role="alert">{error}</p>}
-    </form>
+      {scanning && (
+        <Scanner
+          title="Ouvrir la carte"
+          wrong="Ce QR code n’est pas celui de la carte."
+          read={tokenFromLink}
+          onToken={(token) => {
+            setScanning(false);
+            void enter(token);
+          }}
+          onClose={() => setScanning(false)}
+        />
+      )}
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { eventsApi, glassLabel, type EventDetail, type EventSummary, type Glass } from './events';
 import { isGuestChanged, notebookError, RATING_LABELS } from './notebook';
 import { unfinished } from './unfinished';
@@ -83,19 +83,21 @@ function GlassRow({ draftKey, glass, open, busy, onRate, onAdd, onOpen }: {
  * « Dégustations organisées » dans Mon carnet (lot 6e-2) : rejoindre par le lien dédié, apprécier
  * chaque verre, retrouver les résultats du groupe. Rien n'entre dans le carnet sans action explicite.
  */
-export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onStale, onNotebookChange }: {
+export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onStale, onNotebookChange, join }: {
   ownerRef: string;
   joinToken: string | null;
   onJoined: () => void;
   onOpen: (id: string) => void;
   onStale: () => void;
   onNotebookChange: () => void;
+  /** Bouton « Rejoindre une dégustation ». */
+  join: ReactNode;
 }) {
   const [events, setEvents] = useState<EventSummary[] | null>(null);
   const [current, setCurrent] = useState<EventDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const joined = useRef(false);
+  const joined = useRef<string | null>(null);
   // Réponses d'un précédent invité ignorées : le composant est aussi recréé à chaque changement d'identité.
   const alive = useRef(true);
   useEffect(() => {
@@ -126,8 +128,8 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
 
   useEffect(() => {
     void run(async () => {
-      if (joinToken && !joined.current) {
-        joined.current = true;
+      if (joinToken && joined.current !== joinToken) {
+        joined.current = joinToken;
         try {
           keep(setCurrent)((await eventsApi.join(ownerRef, joinToken)).event);
         } finally {
@@ -193,8 +195,9 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
           ))}
         </ul>
       ) : (
-        <p className="muted">Scanne le QR d’une dégustation pour la rejoindre.</p>
+        <p className="muted">Aucune dégustation pour l’instant.</p>
       )}
+      {!current && join}
     </div>
   );
 }

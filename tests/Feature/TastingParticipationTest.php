@@ -147,7 +147,23 @@ class TastingParticipationTest extends TestCase
         $end->assertJsonPath('event.glasses.0.name', 'Glen d’Or 18 ans')->assertJsonPath('event.glasses.0.results.average', 4);
         $this->assertArrayNotHasKey('comments', $end->json('event.glasses.0.results'));
         $this->as($ben)->putJson("{$this->base}/{$id}/verres/1", ['rating' => 4])->assertUnprocessable();
-        $this->as($this->identify('cleo@exemple.ch'))->postJson("{$this->base}/rejoindre", ['token' => $token])->assertUnprocessable();
+        $this->as($this->identify('cleo@exemple.ch'))->postJson("{$this->base}/rejoindre", ['token' => $token])->assertUnprocessable()
+            ->assertJsonPath('errors.token.0', 'Cette dégustation est terminée.')->assertJsonMissing(['title' => 'Soirée']);
+        // Un participant déjà inscrit la retrouve en scannant de nouveau le même QR.
+        $this->as($ben)->postJson("{$this->base}/rejoindre", ['token' => $token])->assertCreated()->assertJsonPath('event.status', 'terminee');
+    }
+
+    public function test_a_renewed_link_refuses_newcomers_but_not_participants(): void
+    {
+        [$id, $token] = $this->event();
+        $ana = $this->identify('ana@exemple.ch');
+        $this->as($ana)->postJson("{$this->base}/rejoindre", ['token' => $token])->assertCreated();
+        $this->admin()->postJson("/gestion/api/degustations/{$id}/lien")->assertCreated();
+
+        $this->as($this->identify('cleo@exemple.ch'))->postJson("{$this->base}/rejoindre", ['token' => $token])->assertUnprocessable()
+            ->assertJsonPath('errors.token.0', 'Ce QR de dégustation n’est plus valable. Demande le nouveau à ton hôte.');
+        $this->as($ana)->postJson("{$this->base}/rejoindre", ['token' => $token])->assertCreated();
+        $this->assertSame(1, TastingEvent::query()->where('uuid', $id)->firstOrFail()->participants()->count());
     }
 
     public function test_finished_events_cannot_be_reopened_or_remasked(): void
