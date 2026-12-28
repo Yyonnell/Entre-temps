@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AromaFamily;
 use App\Models\GuestTasting;
+use App\Support\Perceptions;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 
@@ -11,7 +12,7 @@ use Illuminate\Validation\Rule;
 final class TastingInput
 {
     /** @return array<string, mixed> */
-    public static function rules(string $prefix = ''): array
+    public static function rules(string $prefix = '', bool $strict = false): array
     {
         $today = Carbon::now('Europe/Zurich')->format('Y-m-d');
 
@@ -20,13 +21,13 @@ final class TastingInput
             $prefix.'rating' => ['nullable', 'integer', Rule::in(array_keys(GuestTasting::RATINGS))],
             $prefix.'comment' => ['nullable', 'string', 'max:2000'],
             $prefix.'flavors' => ['nullable', 'array', 'max:12'],
-        ];
+        ] + Perceptions::rules($prefix, $strict);
     }
 
     /** @return array<string, mixed> */
     public static function strictRules(): array
     {
-        return self::rules() + ['flavors.*' => ['string', 'distinct', Rule::in(AromaFamily::query()->pluck('key')->all())]];
+        return self::rules(strict: true) + ['flavors.*' => ['string', 'distinct', Rule::in(AromaFamily::query()->pluck('key')->all())]];
     }
 
     /**
@@ -42,6 +43,6 @@ final class TastingInput
             'rating' => $data['rating'] ?? null,
             'comment' => $comment === '' ? null : $comment,
             'flavors' => array_values($data['flavors'] ?? []) ?: null,
-        ];
+        ] + (array_key_exists('perceptions', $data) ? ['perceptions' => Perceptions::clean($data['perceptions'])] : []);
     }
 }

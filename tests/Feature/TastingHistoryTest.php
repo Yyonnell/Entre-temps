@@ -1,0 +1,324 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Advice\GuestTasteProfile;
+use App\Http\Resources\PublicBottleResource;
+use App\Models\Axis;
+use App\Models\Bottle;
+use App\Models\BottleAxisValue;
+use App\Models\Guest;
+use App\Models\GuestSession;
+use App\Models\GuestTasting;
+use App\Models\TastingEventParticipant;
+use App\Models\User;
+use App\Services\CardAccess;
+use App\Services\GuestIdentity;
+use App\Support\RecentAuth;
+use Database\Seeders\DemoSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+/** Décision 0067 : verres d'une dégustation organisée dans Mon carnet, « À évaluer », et intensités perçues. */
+class TastingHistoryTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const DESK = '/gestion/api/degustations';
+
+    private const EVENTS = '/api/card/moi/degustations-organisees';
+
+    private const NOTEBOOK = '/api/card/moi/carnet';
+
+    private string $card;
+
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['entretemps.guest.notebook' => true]);
+        $this->seed(DemoSeeder::class);
+        $this->admin = $this->makeAdmin();
+        $this->card = $this->openCardSession($this->newLink()[1]);
+    }
+
+    private function identify(string $email): string
+    {
+        $guest = Guest::query()->firstOrCreate(['email' => $email], ['uuid' => (string) Str::uuid7()]);
+
+        return app(GuestIdentity::class)->openSession($guest)[0];
+    }
+
+    private function as(string $guestCookie): static
+    {
+        $this->app['auth']->forgetGuards();
+        $this->flushSession();
+        $this->unencryptedCookies = [];
+        $guest = GuestSession::query()->where('session_hash', CardAccess::hash($guestCookie))->firstOrFail()->guest;
+
+        return $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $this->card)
+            ->withUnencryptedCookie(config('entretemps.guest.cookie'), $guestCookie)->withHeader('X-Carnet-Ref', $guest->interfaceRef());
+    }
+
+    private function desk(): static
+    {
+        $this->unencryptedCookies = [];
+
+        return $this->actingAs($this->admin)->withSession([RecentAuth::CONFIRMED => now()->getTimestamp()]);
+    }
+
+    /** @return array{0: string, 1: string} identifiant et jeton d'une dégustation de deux verres, en cours */
+    private function event(string $title = 'Soirée', string $mode = 'aveugle', ?string $on = null): array
+    {
+        $id = $this->desk()->postJson(self::DESK, ['title' => $title, 'mode' => $mode, 'held_on' => $on])->assertCreated()->json('event.id');
+        foreach (['Glen d’Or 18 ans', 'Kumo Harmony'] as $name) {
+            $this->desk()->postJson(self::DESK."/{$id}/bouteilles", ['bottle' => $this->bottle($name)->uuid])->assertCreated();
+        }
+        $this->move($id, 'en_cours', $title, $mode, $on);
+
+        return [$id, Str::after($this->desk()->postJson(self::DESK."/{$id}/lien")->assertCreated()->json('url'), '#degustation=')];
+    }
+
+    private function move(string $id, string $status, string $title = 'Soirée', string $mode = 'aveugle', ?string $on = null): void
+    {
+        $this->desk()->putJson(self::DESK."/{$id}", ['title' => $title, 'mode' => $mode, 'status' => $status, 'held_on' => $on])->assertOk();
+    }
+
+    private function bottle(string $name = 'Glen d’Or 18 ans'): Bottle
+    {
+        return Bottle::query()->where('name', $name)->firstOrFail();
+    }
+
+    private function today(int $days = 0): string
+    {
+        return Carbon::now('Europe/Zurich')->addDays($days)->format('Y-m-d');
+    }
+
+    private function join(string $cookie, string $token): void
+    {
+        $this->as($cookie)->postJson(self::EVENTS.'/rejoindre', ['token' => $token])->assertCreated();
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function notebook(string $cookie): array
+    {
+        return collect($this->as($cookie)->getJson(self::NOTEBOOK)->assertOk()->json('tastings'))->sortBy('bottle.name')->values()->all();
+    }
+
+    private function taste(string $cookie, array $data = [])
+    {
+        return $this->as($cookie)->postJson(self::NOTEBOOK.'/degustations', $data + ['bottle' => $this->bottle()->uuid, 'tasted_on' => $this->today(), 'client_key' => (string) Str::uuid()]);
+    }
+
+    public function test_the_end_of_an_event_notes_each_glass_once_even_without_an_opinion(): void
+    {
+        $day = $this->today(-1);
+        [$id, $token] = $this->event('Soirée tourbe', 'aveugle', $day);
+        [$ana, $ben, $zoe] = [$this->identify('ana@exemple.ch'), $this->identify('ben@exemple.ch'), $this->identify('zoe@exemple.ch')];
+        $this->join($ana, $token);
+        $this->join($ben, $token);
+        // Invitée jamais venue, et participant coupé avant la fin : rien.
+        $this->desk()->postJson(self::DESK."/{$id}/participants", ['guests' => [Guest::query()->where('email', 'zoe@exemple.ch')->value('uuid')]])->assertCreated();
+        $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/1", ['rating' => 4, 'comment' => 'Fumé', 'perceptions' => ['fume' => 5, 'boise' => 0, 'fruite' => null]])->assertOk()
+            ->assertJsonPath('event.glasses.0.perceptions', ['boise' => 0, 'fume' => 5]);
+        $cut = TastingEventParticipant::query()->whereRelation('guest', 'email', 'ben@exemple.ch')->value('id');
+        $this->desk()->putJson(self::DESK."/{$id}/participants/{$cut}", ['open' => false])->assertOk();
+        $this->assertSame([], $this->notebook($ana));
+
+        $this->move($id, 'terminee', 'Soirée tourbe', 'aveugle', $day);
+        $list = $this->notebook($ana);
+        $this->assertSame([['Glen d’Or 18 ans', 4], ['Kumo Harmony', null]], array_map(fn ($t) => [$t['bottle']['name'], $t['rating']], $list));
+        $this->assertSame(['boise' => 0, 'fume' => 5], $list[0]['perceptions']);
+        foreach ($list as $t) {
+            $this->assertSame([$day, 'Soirée tourbe', true], [$t['tastedOn'], $t['event'], $t['isPrivate']]);
+        }
+        $this->assertSame([$this->today(), null], array_column($list, 'reviewedOn'));
+        $this->assertSame([], $this->notebook($zoe));
+        $this->assertSame([], $this->notebook($ben));
+        // Rien n'est montré aux hôtes avec le nom de l'invité.
+        $this->desk()->getJson('/gestion/api/avis')->assertOk()->assertJsonCount(0, 'tastings');
+
+        // Compléter l'entrée d'origine plus tard : ni doublon, ni changement de date ; la montrer est un choix.
+        $this->travel(3)->days();
+        $kumo = $list[1]['id'];
+        $this->as($ana)->putJson(self::NOTEBOOK."/degustations/{$kumo}", ['tasted_on' => $day, 'rating' => 3, 'private' => false])->assertOk()
+            ->assertJsonPath('tasting.tastedOn', $day)->assertJsonPath('tasting.reviewedOn', $this->today())->assertJsonPath('tasting.isPrivate', false);
+        $this->desk()->getJson('/gestion/api/avis')->assertJsonCount(1, 'tastings')->assertJsonPath('tastings.0.rating', 3)->assertDontSee('Soirée tourbe');
+        // Enregistrer de nouveau la soirée, la modifier, supprimer un souvenir : aucune entrée ne revient.
+        $this->as($ana)->postJson(self::EVENTS."/{$id}/carnet")->assertOk();
+        $this->assertCount(2, $this->notebook($ana));
+        $this->as($ana)->deleteJson(self::NOTEBOOK."/degustations/{$kumo}")->assertOk();
+        $this->move($id, 'terminee', 'Soirée tourbe', 'aveugle', $day);
+        $this->as($ana)->postJson(self::EVENTS."/{$id}/carnet")->assertOk();
+        $this->assertCount(1, $this->notebook($ana));
+
+        // Accès rétabli après la fin : ses verres, sans avis, une seule fois.
+        $this->desk()->putJson(self::DESK."/{$id}/participants/{$cut}", ['open' => true])->assertOk();
+        $this->desk()->putJson(self::DESK."/{$id}/participants/{$cut}", ['open' => true])->assertOk();
+        $this->assertSame([null, null], array_column($this->notebook($ben), 'rating'));
+        $this->assertCount(1, $this->notebook($ana));
+    }
+
+    public function test_a_glass_not_tasted_or_removed_during_the_evening_stays_out(): void
+    {
+        [$id, $token] = $this->event('Soirée', 'classique');
+        $ana = $this->identify('ana@exemple.ch');
+        $this->join($ana, $token);
+        $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/1", ['rating' => 2, 'tasted' => false])->assertOk()
+            ->assertJsonPath('event.glasses.0.skipped', true)->assertJsonPath('event.glasses.0.rating', null);
+        $this->as($ana)->postJson(self::EVENTS."/{$id}/verres/2/carnet")->assertOk();
+        $this->as($ana)->deleteJson(self::NOTEBOOK.'/degustations/'.$this->notebook($ana)[0]['id'])->assertOk();
+        $this->move($id, 'terminee', 'Soirée', 'classique');
+        $this->assertSame([], $this->notebook($ana));
+        $this->desk()->getJson(self::DESK."/{$id}")->assertJsonPath('event.items.0.results.count', 0);
+    }
+
+    public function test_the_same_evening_updates_one_entry_and_keeps_what_the_guest_wrote(): void
+    {
+        [$id, $token] = $this->event('Soirée', 'classique');
+        $ana = $this->identify('ana@exemple.ch');
+        $this->join($ana, $token);
+        // « J'ai dégusté » sur la fiche pendant la soirée, visible des hôtes, puis avis donné dans la dégustation.
+        $this->taste($ana)->assertCreated();
+        $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/1", ['rating' => 5, 'comment' => 'Pour la soirée'])->assertOk();
+        $this->as($ana)->postJson(self::EVENTS."/{$id}/verres/2/carnet")->assertOk();
+        $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/2", ['rating' => 3, 'comment' => 'Premier jet'])->assertOk();
+        $kumo = $this->notebook($ana)[1];
+        $this->assertSame([3, 'Premier jet'], [$kumo['rating'], $kumo['comment']]);
+        $this->as($ana)->putJson(self::NOTEBOOK."/degustations/{$kumo['id']}", ['tasted_on' => $this->today(), 'rating' => 3, 'comment' => 'Relu chez moi'])->assertOk();
+        $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/2", ['rating' => 4, 'comment' => 'Second jet'])->assertOk();
+        $this->move($id, 'terminee', 'Soirée', 'classique');
+
+        $list = $this->notebook($ana);
+        $this->assertSame([[5, 'Pour la soirée', true], [4, 'Relu chez moi', true]], array_map(fn ($t) => [$t['rating'], $t['comment'], $t['isPrivate']], $list));
+        $this->assertSame(['Soirée', 'Soirée'], array_column($list, 'event'));
+    }
+
+    /** Revue 1/2 de la PR 87 : rattacher un verre au carnet ne montre jamais la soirée, ni un avis, avec un nom. */
+    public function test_linking_an_event_never_shows_it_to_the_hosts(): void
+    {
+        [$id, $token] = $this->event('Soirée secrète', 'classique');
+        $ana = $this->identify('ana@exemple.ch');
+        $this->join($ana, $token);
+        // Entrée déjà montrée aux hôtes, avec son avis.
+        $this->taste($ana, ['rating' => 4, 'comment' => 'Déjà montré'])->assertCreated();
+        $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/1", ['rating' => 1, 'perceptions' => ['fume' => 5]])->assertOk();
+        $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/2", ['rating' => 2, 'comment' => 'Entre nous'])->assertOk();
+
+        $seen = function (): array {
+            $r = $this->desk()->getJson('/gestion/api/avis')->assertOk()->assertDontSee('Soirée secrète');
+
+            return array_map(fn ($t) => [$t['bottle']['name'], $t['rating'], $t['comment'], $t['perceptions']], $r->json('tastings'));
+        };
+        $shared = [['Glen d’Or 18 ans', 4, 'Déjà montré', []]];
+        // Rattachement explicite de chaque verre, nouvel avis pendant la soirée, puis fin : rien de plus chez les hôtes.
+        foreach ([1, 2] as $glass) {
+            $this->as($ana)->postJson(self::EVENTS."/{$id}/verres/{$glass}/carnet")->assertOk();
+        }
+        $this->assertSame($shared, $seen());
+        $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/1", ['rating' => 1, 'perceptions' => ['fume' => 4]])->assertOk();
+        $this->move($id, 'terminee', 'Soirée secrète', 'classique');
+        $this->assertSame($shared, $seen());
+        $this->assertSame(['Soirée secrète', 'Soirée secrète'], array_column($this->notebook($ana), 'event'));
+
+        // Le geste dédié du carnet montre l'avis, pas la soirée.
+        $kumo = $this->notebook($ana)[1]['id'];
+        $this->as($ana)->putJson(self::NOTEBOOK."/degustations/{$kumo}", ['tasted_on' => $this->today(), 'rating' => 2, 'comment' => 'Entre nous', 'private' => false])->assertOk();
+        $this->assertCount(2, $seen());
+    }
+
+    public function test_a_separate_tasting_of_the_day_is_never_taken_over_by_an_event(): void
+    {
+        [$id, $token] = $this->event('Soirée', 'classique');
+        $ana = $this->identify('ana@exemple.ch');
+        $this->join($ana, $token);
+        $own = $this->taste($ana, ['separate' => true])->assertCreated()->json('tasting.id');
+        $this->move($id, 'terminee', 'Soirée', 'classique');
+        $list = collect($this->notebook($ana))->where('bottle.name', 'Glen d’Or 18 ans');
+        $this->assertCount(2, $list);
+        $this->assertNull($list->firstWhere('id', $own)['event']);
+        $this->assertSame(['Soirée'], $list->where('id', '!=', $own)->pluck('event')->values()->all());
+    }
+
+    public function test_two_events_or_two_days_are_never_merged(): void
+    {
+        $ana = $this->identify('ana@exemple.ch');
+        foreach (['Midi', 'Soir'] as $title) {
+            [$id, $token] = $this->event($title, 'classique');
+            $this->join($ana, $token);
+            $this->move($id, 'terminee', $title, 'classique');
+        }
+        $this->assertSame(['Midi', 'Soir', 'Midi', 'Soir'], collect($this->notebook($ana))->sortBy(fn ($t) => [$t['bottle']['name'], $t['event']])->pluck('event')->all());
+        // Deux entrées du jour à évaluer : aucune n'est choisie à la place de l'invité.
+        $this->taste($ana, ['rating' => 5])->assertCreated();
+        $this->assertCount(5, $this->notebook($ana));
+        // Un autre jour est une nouvelle dégustation.
+        $this->taste($ana, ['rating' => 1, 'tasted_on' => $this->today(-4)])->assertCreated();
+        $this->assertCount(6, $this->notebook($ana));
+    }
+
+    public function test_a_tasting_waiting_for_an_opinion_is_completed_the_same_day_without_duplicate(): void
+    {
+        $ana = $this->identify('ana@exemple.ch');
+        $ben = $this->identify('ben@exemple.ch');
+        $first = $this->taste($ana)->assertCreated()->assertJsonPath('tasting.reviewedOn', null)->json('tasting.id');
+        $this->taste($ben)->assertCreated();
+
+        $key = (string) Str::uuid();
+        foreach ([1, 2] as $_) {
+            $this->taste($ana, ['rating' => 4, 'client_key' => $key])->assertOk()->assertJsonPath('tasting.id', $first)->assertJsonPath('tasting.rating', 4);
+        }
+        $this->assertSame([null], array_column($this->notebook($ben), 'rating'));
+        // Déjà évaluée, ou autre dégustation voulue comme telle : nouvelle entrée.
+        $this->taste($ana, ['comment' => 'Le soir'])->assertCreated();
+        $this->taste($ana)->assertCreated();
+        $this->taste($ana, ['separate' => true, 'rating' => 2])->assertCreated();
+        $this->assertCount(4, $this->notebook($ana));
+    }
+
+    public function test_perceptions_are_optional_validated_and_never_zero_by_default(): void
+    {
+        $ana = $this->identify('ana@exemple.ch');
+        $this->taste($ana, ['perceptions' => ['inconnu' => 2]])->assertUnprocessable()->assertJsonValidationErrors('perceptions');
+        $this->taste($ana, ['perceptions' => ['fume' => 6]])->assertUnprocessable()->assertJsonValidationErrors('perceptions.fume');
+        $id = $this->taste($ana, ['perceptions' => ['fume' => 0, 'boise' => null]])->assertCreated()->assertJsonPath('tasting.perceptions', ['fume' => 0])->json('tasting.id');
+        // Absentes de la requête : inchangées ; envoyées vides : effacées.
+        $put = fn (array $d) => $this->as($ana)->putJson(self::NOTEBOOK."/degustations/{$id}", $d + ['tasted_on' => $this->today(), 'rating' => 4])->assertOk();
+        $put([])->assertJsonPath('tasting.perceptions', ['fume' => 0]);
+        $this->assertStringContainsString('"perceptions":{}', $put(['perceptions' => []])->getContent());
+        $this->assertNull(GuestTasting::query()->sole()->perceptions);
+
+        // Jamais sur la carte : ni celles des invités, ni celles des hôtes.
+        $put(['perceptions' => ['fume' => 5]]);
+        $b = $this->bottle();
+        $this->desk()->postJson("/gestion/api/collection/bottles/{$b->uuid}/ratings", ['rated_on' => $this->today(), 'score_100' => 91, 'perceptions' => ['fume' => 5, 'boise' => 0]])
+            ->assertSuccessful()->assertJsonPath('bottle.private.ratings.0.perceptions', ['boise' => 0, 'fume' => 5]);
+        $rating = DB::table('owner_ratings')->max('id');
+        $this->desk()->putJson("/gestion/api/collection/bottles/{$b->uuid}/ratings/{$rating}", ['rated_on' => $this->today(), 'score_100' => 92])->assertOk()
+            ->assertJsonPath('bottle.private.ratings.0.perceptions', ['boise' => 0, 'fume' => 5]);
+        $this->desk()->postJson("/gestion/api/collection/bottles/{$b->uuid}/ratings", ['rated_on' => $this->today(), 'score_100' => 91, 'perceptions' => ['x' => 1]])->assertUnprocessable();
+        $this->assertStringNotContainsString('perception', $this->as($ana)->getJson('/api/card/bottles')->assertOk()->getContent());
+        $this->assertStringNotContainsString('perception', json_encode(PublicBottleResource::make($b->refresh())));
+    }
+
+    public function test_the_profile_tells_sensitivity_from_taste(): void
+    {
+        $ana = $this->identify('ana@exemple.ch');
+        $axis = Axis::query()->where('key', 'fume')->value('id');
+        foreach (['Glen d’Or 18 ans', 'Kumo Harmony'] as $name) {
+            BottleAxisValue::query()->updateOrInsert(['bottle_id' => $this->bottle($name)->id, 'axis_id' => $axis], ['value' => 1, 'certainty' => 'sourced']);
+            $this->taste($ana, ['bottle' => $this->bottle($name)->uuid, 'perceptions' => ['fume' => 5]])->assertCreated();
+        }
+        $profile = fn () => GuestTasteProfile::build(Guest::query()->where('email', 'ana@exemple.ch')->sole());
+        // Perçu très fumé, sans avis : une sensibilité, aucune préférence.
+        $this->assertSame([], $profile()['axes']);
+        $this->assertSame([['key' => 'fume', 'label' => 'Fumé', 'side' => 'up', 'count' => 2]], $profile()['perception']);
+        // Aimé : le niveau retenu est celui que l'invité a perçu.
+        $this->taste($ana, ['rating' => 5, 'perceptions' => ['fume' => 5]])->assertCreated();
+        $this->assertSame(5, collect($profile()['axes'])->firstWhere('key', 'fume')['suggested']);
+    }
+}

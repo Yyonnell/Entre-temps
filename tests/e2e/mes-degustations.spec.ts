@@ -19,6 +19,8 @@ test('mes dégustations : rechercher, évaluer en quelques gestes, retrouver l�
   await minus.click();
   await expect(minus).toHaveAttribute('aria-pressed', 'true');
   await quick.getByLabel('Qualité-prix sur 10 (facultatif)').fill('8');
+  await quick.getByText('Intensité perçue').click();
+  await quick.getByRole('radiogroup', { name: 'Fumé' }).getByRole('radio', { name: 'Léger', exact: true }).check();
   await page.screenshot({ path: `storage/e2e-results/evaluation-rapide-${test.info().project.name}.png`, fullPage: true });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
@@ -29,6 +31,7 @@ test('mes dégustations : rechercher, évaluer en quelques gestes, retrouver l�
   await expect(history.locator('li').first()).toContainText('86/100');
   await expect(history.locator('li').first()).toContainText('+ Équilibre');
   await expect(history.locator('li').first()).toContainText('− Finale trop courte');
+  await expect(history.locator('li').first()).toContainText('Perçu : Fumé léger');
 });
 
 test('collection : évaluer depuis la liste, Échap ferme seulement le panneau', async ({ page }) => {

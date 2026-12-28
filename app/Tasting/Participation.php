@@ -8,16 +8,19 @@ use App\Models\GuestTasting;
 use App\Models\TastingEvent;
 use App\Models\TastingEventBottle;
 use App\Models\TastingEventDevice;
+use App\Models\TastingEventDeviceRating;
 use App\Models\TastingEventLink;
 use App\Models\TastingEventParticipant;
 use App\Models\TastingEventRating;
 use App\Models\TastingEventSession;
 use App\Services\CardAccess;
+use App\Support\Perceptions;
 use Closure;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -56,7 +59,7 @@ final class Participation
                 : $event->devices()->whereHas('sessions', fn ($q) => $q->where('session_hash', (string) $sessionHash)->where('expires_at', '>', now()))->first();
             if ($p !== null) {
                 self::ensureOpen($event, $p);
-                $p instanceof TastingEventParticipant && self::arrived($p);
+                $p instanceof TastingEventParticipant && self::arrived($p->setRelation('event', $event));
             } else {
                 if ($event->isFinished()) {
                     throw self::refuse('Cette dégustation est terminée.');
@@ -68,6 +71,7 @@ final class Participation
                     throw self::refuse('Cette dégustation est complète. Préviens ton hôte.');
                 }
                 $p = $guest === null ? $event->devices()->create() : $event->participants()->create(['guest_id' => $guest->id, 'joined_at' => now()]);
+                $p instanceof TastingEventParticipant && self::arrived($p->setRelation('event', $event));
             }
             if ($sessionHash !== null) {
                 TastingEventSession::query()->where('expires_at', '<', now())->delete();
@@ -81,12 +85,12 @@ final class Participation
         });
     }
 
-    /** Invitation de l'hôte ouverte pour la première fois : elle vaut participation. */
+    /** Invitation de l'hôte ouverte pour la première fois : elle vaut participation. Présent : venu pendant la dégustation. */
     public static function arrived(TastingEventParticipant $p): void
     {
-        if ($p->pending) {
-            $p->forceFill(['pending' => false, 'joined_at' => now()])->save();
-        }
+        $p->forceFill(($p->pending ? ['pending' => false, 'joined_at' => now()] : [])
+            + ($p->present_at === null && $p->event->status === 'en_cours' ? ['present_at' => now()] : []));
+        $p->isDirty() && $p->save();
     }
 
     /** Vérifié à chaque lecture et à chaque écriture : une coupure agit immédiatement. */
@@ -97,21 +101,54 @@ final class Participation
         }
     }
 
-    public function rate(TastingEventParticipant|TastingEventDevice $p, int $position, ?int $rating, ?string $comment): void
+    /** @return array<string, mixed> avis facultatif sur un verre ; `tasted` faux : verre non goûté */
+    public static function ratingRules(): array
+    {
+        return [
+            'rating' => ['nullable', 'integer', Rule::in(array_keys(GuestTasting::RATINGS))],
+            'comment' => ['nullable', 'string', 'max:1000'],
+            'tasted' => ['sometimes', 'boolean'],
+        ] + Perceptions::rules();
+    }
+
+    /** @param  array<string, mixed>  $data */
+    public function rate(TastingEventParticipant|TastingEventDevice $p, int $position, array $data): void
     {
         $event = $p->event;
         if ($event->status !== 'en_cours') {
             throw ValidationException::withMessages(['rating' => $event->isFinished() ? 'Dégustation terminée : les appréciations sont closes.' : 'La dégustation n’a pas encore commencé.']);
         }
         $item = $this->glass($event, $position);
-        $comment = trim((string) $comment);
-        $values = ['rating' => $rating, 'comment' => $comment === '' ? null : $comment];
+        $comment = trim((string) ($data['comment'] ?? ''));
+        $values = ($data['tasted'] ?? true)
+            ? ['rating' => $data['rating'] ?? null, 'comment' => $comment === '' ? null : $comment, 'kept_out' => false]
+                + (array_key_exists('perceptions', $data) ? ['perceptions' => Perceptions::clean($data['perceptions'])] : [])
+            : ['rating' => null, 'comment' => null, 'perceptions' => null, 'kept_out' => true];
         if ($p instanceof TastingEventDevice) {
             $p->ratings()->updateOrCreate(['tasting_event_bottle_id' => $item->id], $values);
-        } else {
-            TastingEventRating::query()->updateOrCreate(['tasting_event_bottle_id' => $item->id, 'guest_id' => $p->guest_id], $values);
+
+            return;
         }
+        DB::transaction(function () use ($p, $item, $values, $event) {
+            Guest::query()->whereKey($p->guest_id)->lockForUpdate()->first();
+            $rating = TastingEventRating::query()->firstOrNew(['tasting_event_bottle_id' => $item->id, 'guest_id' => $p->guest_id]);
+            $before = $rating->only(self::OPINION);
+            $rating->fill($values)->save();
+            // Verre déjà dans le carnet : même dégustation, donc même entrée. Ce que l'invité y a changé lui-même reste, et
+            // une entrée montrée aux hôtes n'est plus complétée d'ici : la soirée ne livre pas d'avis avec un nom.
+            $memory = $this->memory($p->guest, $event, $item);
+            if ($memory !== null && $memory->is_private && ! $memory->shared_anonymously) {
+                foreach (self::OPINION as $field) {
+                    $memory->{$field} == $before[$field] && $memory->{$field} = $rating->{$field};
+                }
+                $memory->hasOpinion() && $memory->reviewed_at ??= now();
+                $memory->save();
+            }
+        });
     }
+
+    /** Avis porté par un verre, repris tel quel dans le carnet. */
+    private const OPINION = ['rating', 'comment', 'perceptions'];
 
     /**
      * Rattachement explicite d'un verre dévoilé au carnet (CDC §5), daté du jour de l'événement. Répété, il ne crée
@@ -126,29 +163,62 @@ final class Participation
         }
         DB::transaction(function () use ($guest, $item, $event) {
             Guest::query()->whereKey($guest->getKey())->lockForUpdate()->first();
-            $rating = TastingEventRating::query()->firstOrCreate(['tasting_event_bottle_id' => $item->id, 'guest_id' => $guest->id]);
-            if ($rating->guest_tasting_id && $guest->tastings()->whereKey($rating->guest_tasting_id)->exists()) {
-                return;
-            }
-            $tasting = $this->remember($guest, $event, $item, $rating->rating, $rating->comment, false);
-            $rating->forceFill(['guest_tasting_id' => $tasting->id])->save();
+            $this->note($guest, $event, $item);
         });
     }
 
-    /** Tous les verres dévoilés que l'invité a appréciés, d'un seul geste. */
+    /** Tous les verres dévoilés de l'invité, d'un seul geste : appréciés, ou simplement servis une fois la dégustation finie. */
     public function allToNotebook(TastingEventParticipant $p, Guest $guest): void
     {
-        foreach ($p->event->items()->with('ratings')->get() as $item) {
-            $rated = $item->ratings->contains(fn (TastingEventRating $r) => $r->guest_id === $guest->id && ($r->rating !== null || $r->comment !== null));
-            if ($rated && $item->bottle_id !== null && $p->event->isRevealed($item)) {
+        foreach ($p->event->items()->with(['ratings' => fn ($q) => $q->where('guest_id', $guest->id)])->get() as $item) {
+            if ($item->bottle_id !== null && $p->event->isRevealed($item) && self::counts($p->event, $item->ratings->first())) {
                 $this->toNotebook($p, $guest, $item->position);
             }
         }
     }
 
+    /** Verre à garder : apprécié, ou servi dans une dégustation finie ; jamais un verre écarté par l'invité. */
+    private static function counts(TastingEvent $event, TastingEventRating|TastingEventDeviceRating|null $mine): bool
+    {
+        return ! $mine?->kept_out && ($event->isFinished() || $mine?->hasOpinion());
+    }
+
     /**
-     * « Enregistrer dans Mon carnet » depuis une participation sans compte : les verres dévoilés et appréciés sur cet
-     * appareil sont copiés dans le carnet choisi, toujours en privé. La participation de l'appareil reste intacte et
+     * Fin de la dégustation : chaque verre servi entre dans le carnet des participants identifiés venus pendant la
+     * soirée, avec leur avis s'ils en ont donné un, sinon « À évaluer ». Une seule fois par personne (un souvenir
+     * supprimé ne revient pas), en privé (l'invité choisit de le montrer), et jamais pour un accès coupé.
+     */
+    public function fillNotebooks(TastingEvent $event): void
+    {
+        if (! $event->isFinished() || $event->access_closed_at !== null) {
+            return;
+        }
+        $items = $event->items()->with('ratings')->get();
+        $present = $event->participants()->joined()->whereNull('revoked_at')->whereNotNull('present_at')->whereNull('noted_at')->with('guest')->get();
+        foreach ($present as $p) {
+            DB::transaction(function () use ($p, $event, $items) {
+                Guest::query()->whereKey($p->guest_id)->lockForUpdate()->first();
+                foreach ($items as $item) {
+                    if (! $item->ratings->firstWhere('guest_id', $p->guest_id)?->kept_out) {
+                        $this->note($p->guest, $event, $item, $p->present_at);
+                    }
+                }
+                $p->forceFill(['noted_at' => now()])->save();
+            });
+        }
+    }
+
+    /** Verre d'un compte noté dans son carnet, avec l'avis donné pendant la soirée ; toujours en privé. */
+    private function note(Guest $guest, TastingEvent $event, TastingEventBottle $item, ?Carbon $came = null): void
+    {
+        $rating = TastingEventRating::query()->firstOrCreate(['tasting_event_bottle_id' => $item->id, 'guest_id' => $guest->id]);
+        $tasting = $this->remember($guest, $event, $item, $rating, $came);
+        $rating->forceFill(['guest_tasting_id' => $tasting->id, 'kept_out' => false])->save();
+    }
+
+    /**
+     * « Enregistrer dans Mon carnet » depuis une participation sans compte : les verres dévoilés de cet appareil,
+     * appréciés ou servis dans une dégustation finie, sont copiés dans le carnet choisi, toujours en privé. La participation de l'appareil reste intacte et
      * n'est jamais reliée au compte. Un verre que l'invité a déjà apprécié avec son compte garde cette appréciation.
      */
     public function deviceToNotebook(TastingEventDevice $p, Guest $guest): void
@@ -157,26 +227,53 @@ final class Participation
             Guest::query()->whereKey($guest->getKey())->lockForUpdate()->first();
             foreach ($p->event->items()->with(['ratings' => fn ($q) => $q->where('guest_id', $guest->id), 'deviceRatings' => fn ($q) => $q->where('device_id', $p->id)])->get() as $item) {
                 $mine = $item->deviceRatings->first();
-                if ($mine === null || ($mine->rating === null && $mine->comment === null) || $item->bottle_id === null || ! $p->event->isRevealed($item)) {
-                    continue;
-                }
-                if (! $item->ratings->contains(fn (TastingEventRating $r) => $r->rating !== null || $r->comment !== null || $r->guest_tasting_id !== null)) {
-                    $this->remember($guest, $p->event, $item, $mine->rating, $mine->comment, true);
+                if ($item->bottle_id !== null && $p->event->isRevealed($item) && self::counts($p->event, $mine) && ! $item->ratings->first()?->hasOpinion()) {
+                    $this->remember($guest, $p->event, $item, $mine, $p->created_at);
                 }
             }
         });
     }
 
-    /** Souvenir d'un verre dans un carnet : un seul par verre et par invité, d'où qu'il vienne ; jamais modifié ensuite. */
-    private function remember(Guest $guest, TastingEvent $event, TastingEventBottle $item, ?int $rating, ?string $comment, bool $private): GuestTasting
+    /**
+     * Souvenir d'un verre dans un carnet : un seul par verre et par invité, d'où qu'il vienne. « J'ai dégusté » du même
+     * jour sur la même bouteille est cette même dégustation, sauf s'il vient d'une autre soirée. Un avis déjà écrit
+     * n'est jamais remplacé ; un souvenir encore sans avis reçoit celui de la soirée. Seul le geste de l'invité dans
+     * son carnet montre une entrée aux hôtes, jamais ce rattachement.
+     */
+    private function remember(Guest $guest, TastingEvent $event, TastingEventBottle $item, TastingEventRating|TastingEventDeviceRating|null $mine, ?Carbon $came = null): GuestTasting
     {
         $today = Carbon::now('Europe/Zurich')->startOfDay();
-        $day = $event->held_on && $event->held_on->lte($today) ? $event->held_on : $today;
+        $day = $event->held_on && $event->held_on->lte($today) ? $event->held_on : ($came?->copy()->setTimezone('Europe/Zurich') ?? $today);
+        $opinion = $mine?->hasOpinion() ? $mine->only(self::OPINION) + ['reviewed_at' => $mine->updated_at] : [];
 
-        return $guest->tastings()->firstOrCreate(['client_key' => self::glassKey($event, $item)], [
-            'uuid' => (string) Str::uuid7(), 'bottle_id' => $item->bottle_id, 'bottle_name' => $item->bottle_name,
-            'tasted_on' => $day->format('Y-m-d'), 'rating' => $rating, 'comment' => $comment, 'is_private' => $private,
-        ]);
+        $tasting = $this->memory($guest, $event, $item);
+        if ($tasting === null && $item->bottle_id !== null) {
+            // « Autre dégustation » reste la sienne. Clé de version 5 : souvenir d'une autre soirée, enregistré avant que son origine soit gardée.
+            $tasting = $guest->tastings()->where('bottle_id', $item->bottle_id)->whereDate('tasted_on', $day->format('Y-m-d'))
+                ->whereNull('event_glass')->where('separate', false)->where('client_key', 'not like', '________-____-5%')->orderByDesc('id')->first();
+        }
+        if ($tasting === null) {
+            return $guest->tastings()->create([
+                'uuid' => (string) Str::uuid7(), 'client_key' => self::glassKey($event, $item), 'event_glass' => self::glassKey($event, $item), 'event_title' => $event->title,
+                'bottle_id' => $item->bottle_id, 'bottle_name' => $item->bottle_name, 'tasted_on' => $day->format('Y-m-d'), 'is_private' => true,
+            ] + $opinion);
+        }
+        $tasting->fill(['event_glass' => self::glassKey($event, $item), 'event_title' => $event->title]);
+        if ($opinion !== [] && ! $tasting->hasOpinion() && ! $tasting->shared_anonymously) {
+            // L'avis d'une soirée n'est jamais montré avec son auteur sans son geste.
+            $tasting->fill($opinion + ['is_private' => true]);
+        }
+        $tasting->save();
+
+        return $tasting;
+    }
+
+    /** Souvenir de ce verre dans ce carnet, ou null. */
+    private function memory(Guest $guest, TastingEvent $event, TastingEventBottle $item): ?GuestTasting
+    {
+        $key = self::glassKey($event, $item);
+
+        return $guest->tastings()->where(fn ($q) => $q->where('event_glass', $key)->orWhere('client_key', $key))->orderByRaw('event_glass is null')->first();
     }
 
     private static function glassKey(TastingEvent $event, TastingEventBottle $item): string
@@ -240,12 +337,15 @@ final class Participation
         $e = $p->event;
         $items = $e->items()->with(['bottle:id,uuid,status,published_at,draft_source', 'ratings', 'deviceRatings'])->get();
         $account = $p instanceof TastingEventParticipant;
-        $kept = $account || $guest === null ? [] : $guest->tastings()->whereIn('client_key', $items->map(fn (TastingEventBottle $i) => self::glassKey($e, $i)))->pluck('client_key')->all();
+        $keys = $items->map(fn (TastingEventBottle $i) => self::glassKey($e, $i));
+        $kept = ($account ? $p->guest : $guest)?->tastings()->where(fn ($q) => $q->whereIn('event_glass', $keys)->orWhereIn('client_key', $keys))
+            ->get(['event_glass', 'client_key'])->flatMap(fn (GuestTasting $t) => [$t->event_glass, $t->client_key])->all() ?? [];
 
         return self::summary($e) + [
             'participants' => $e->participants()->joined()->count() + $e->devices()->count(),
             'account' => $account,
             'name' => $account ? null : $p->display_name,
+            'axes' => Perceptions::axes(),
             'glasses' => $items->map(function (TastingEventBottle $i) use ($e, $p, $account, $kept, $card) {
                 $mine = $account ? $i->ratings->firstWhere('guest_id', $p->guest_id) : $i->deviceRatings->firstWhere('device_id', $p->id);
                 $revealed = $e->isRevealed($i);
@@ -254,7 +354,10 @@ final class Participation
                     'revealed' => $revealed,
                     'rating' => $mine?->rating,
                     'comment' => $mine?->comment,
-                    'in_notebook' => $account ? $mine?->guest_tasting_id !== null : in_array(self::glassKey($e, $i), $kept, true),
+                    'perceptions' => (object) ($mine?->perceptions ?? []),
+                    // Écarté par l'invité : verre non goûté.
+                    'skipped' => (bool) $mine?->kept_out && ! $mine->hasOpinion(),
+                    'in_notebook' => in_array(self::glassKey($e, $i), $kept, true),
                 ];
                 if ($revealed) {
                     // Nom figé ; identifiant seulement si la fiche est encore sur la carte et que l'appareil y a accès.

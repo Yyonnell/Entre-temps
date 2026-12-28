@@ -8,6 +8,7 @@ use App\Models\Bottle;
 use App\Models\Category;
 use App\Models\OwnerRating;
 use App\Support\CategoryFields;
+use App\Support\Perceptions;
 
 /**
  * Profil gustatif explicable de Lionel (lot 4, CDC §4.4) : calculé localement à partir de ses
@@ -127,6 +128,8 @@ final class TasteProfile
             'liked' => self::strip($liked), 'disliked' => self::strip($disliked),
             'axes' => $axisRows, 'families' => $families, 'categories' => $categories,
             'signals' => self::signals($bottles, $history),
+            // Ce qui est perçu, à part de ce qui est apprécié : n'entre dans aucun conseil ni aucune demande à l'IA.
+            'perception' => Perceptions::gaps($latest->map(fn ($r, $id) => ['bottle' => $bottles[$id], 'perceptions' => $r->perceptions])),
             'missing' => [
                 'rated' => $rated,
                 'active_unrated' => $active->filter(fn ($b) => ! $latest->has($b->id))->count(),

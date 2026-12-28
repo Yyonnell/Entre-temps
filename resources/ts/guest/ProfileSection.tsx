@@ -170,6 +170,15 @@ export function ProfileSection({
           {current.families.disliked.length > 0 && (
             <p className="muted">Plutôt dans ce que tu apprécies moins : {current.families.disliked.map((f) => f.label).join(', ')}.</p>
           )}
+          {current.perception.length > 0 && (
+            <p className="muted" data-testid="profile-perception">
+              {(['up', 'down'] as const)
+                .map((side) => ({ side, labels: current.perception.filter((p) => p.side === side).map((p) => p.label.toLowerCase()) }))
+                .filter((g) => g.labels.length > 0)
+                .map((g) => `Tu perçois ${g.side === 'up' ? 'plus' : 'moins'} que nos fiches : ${g.labels.join(', ')}.`)
+                .join(' ')}
+            </p>
+          )}
           {current.categories.length > 1 && <p className="muted">Types appréciés : {current.categories.map((c) => `${c.name} (${c.count})`).join(', ')}.</p>}
           {Object.keys(profileCorrections(current)).length > 0 && (
             <button className="btn" type="button" disabled={busy} onClick={() => void save(true, current.shared)}>

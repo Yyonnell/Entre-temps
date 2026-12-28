@@ -14,7 +14,7 @@ class AnonymousReview extends Model
 
     protected function casts(): array
     {
-        return ['tasted_on' => 'date:Y-m-d', 'flavors' => 'array', 'rating' => 'integer'];
+        return ['tasted_on' => 'date:Y-m-d', 'flavors' => 'array', 'perceptions' => 'array', 'rating' => 'integer'];
     }
 
     public function bottle(): BelongsTo

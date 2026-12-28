@@ -1,3 +1,4 @@
+import type { Perceptions } from '../shared/AromaScales';
 import { HttpError, requestJson } from '../shared/http';
 
 /**
@@ -90,6 +91,11 @@ export interface Tasting {
   rating: number | null;
   comment: string | null;
   flavors: string[];
+  perceptions: Perceptions;
+  /** Dégustation organisée d'origine. */
+  event?: string | null;
+  /** Jour où l'avis a été donné, distinct du jour dégusté. */
+  reviewedOn?: string | null;
   /** Transmise anonymement avant l'inscription : les hôtes ne la voient jamais avec ton identité. */
   sharedAnonymously?: boolean;
   /** Gardée sur l'appareil avant la connexion : les hôtes ne la voient pas. */
@@ -114,7 +120,17 @@ export interface TastingInput {
   rating: number | null;
   comment: string;
   flavors: string[];
+  perceptions: Perceptions;
+  /** Montrer ou non aux hôtes une dégustation du carnet ; absent : inchangé. */
+  private?: boolean;
 }
+
+/** Dégusté sans aucun avis : à évaluer quand on veut, jamais obligatoire. */
+export const isPending = (t: { rating: number | null; comment: string | null; flavors: string[]; perceptions: Perceptions }): boolean =>
+  t.rating === null && !t.comment?.trim() && t.flavors.length === 0 && Object.keys(t.perceptions).length === 0;
+
+/** État d'une dégustation en un mot. */
+export const opinionLabel = (t: Parameters<typeof isPending>[0]): string => (isPending(t) ? 'À évaluer' : t.rating ? RATING_LABELS[t.rating] : 'Dégusté · Sans évaluation');
 
 /** Échelle à 5 niveaux (CDC §5), identique à celle du serveur. */
 export const RATING_LABELS: Record<number, string> = {
@@ -178,8 +194,9 @@ export function isGuestChanged(e: unknown): boolean {
 
 export const notebookData = {
   load: (ref: string) => requestJson<NotebookData>('GET', carnet, undefined, scoped(ref)),
-  add: (ref: string, bottle: string, input: TastingInput, clientKey: string) =>
-    requestJson<{ tasting: Tasting }>('POST', `${carnet}/degustations`, { bottle, client_key: clientKey, ...input }, scoped(ref)),
+  /** `separate` : autre dégustation, même si une entrée du jour attend encore un avis. */
+  add: (ref: string, bottle: string, input: TastingInput, clientKey: string, separate: boolean) =>
+    requestJson<{ tasting: Tasting }>('POST', `${carnet}/degustations`, { bottle, client_key: clientKey, separate, ...input }, scoped(ref)),
   attach: (ref: string, tastings: AttachedTasting[], favorites: { id: string; name: string }[]) =>
     requestJson<{ ok: true }>('POST', `${carnet}/rattachement`, { tastings, favorites }, scoped(ref)),
   update: (ref: string, id: string, input: TastingInput) => requestJson<{ tasting: Tasting }>('PUT', `${carnet}/degustations/${id}`, input, scoped(ref)),
@@ -227,6 +244,8 @@ export type GuestProfile =
       basis: { liked: number; disliked: number; unrated: number };
       axes: ProfileAxis[];
       families: { liked: ProfileFamily[]; disliked: ProfileFamily[] };
+      /** Axes perçus plus ou moins fort que sur les fiches : une sensibilité, pas un goût. */
+      perception: { key: string; label: string; side: 'up' | 'down' }[];
       categories: { name: string; count: number }[];
       confidence: string;
     };

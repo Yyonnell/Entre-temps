@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Card;
 
 use App\Http\Controllers\Controller;
 use App\Models\Guest;
-use App\Models\GuestTasting;
 use App\Models\TastingEventDevice;
 use App\Models\TastingEventParticipant;
 use App\Services\CardAccess;
@@ -12,7 +11,6 @@ use App\Tasting\Participation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 
 /**
  * Participation des invités identifiés aux dégustations organisées (lot 6e-2, décision 0038). Mon carnet activé et
@@ -46,13 +44,10 @@ class TastingParticipationController extends Controller
     public function rate(Request $request, string $event, int $position): JsonResponse
     {
         $participant = $this->own($request, $event);
-        $data = $request->validate(self::RATING_RULES + ['rating' => ['nullable', 'integer', Rule::in(array_keys(GuestTasting::RATINGS))]]);
-        $this->participation->rate($participant, $position, $data['rating'] ?? null, $data['comment'] ?? null);
+        $this->participation->rate($participant, $position, $request->validate(Participation::ratingRules()));
 
         return response()->json(['event' => $this->present($request, $participant)]);
     }
-
-    public const RATING_RULES = ['comment' => ['nullable', 'string', 'max:1000']];
 
     public function toNotebook(Request $request, string $event, int $position): JsonResponse
     {
@@ -62,7 +57,7 @@ class TastingParticipationController extends Controller
         return response()->json(['event' => $this->present($request, $participant)]);
     }
 
-    /** « Enregistrer dans Mon carnet » : tous les verres dévoilés et appréciés, sans doublon. */
+    /** « Enregistrer dans Mon carnet » : tous les verres dévoilés, avec ou sans avis, sans doublon. */
     public function allToNotebook(Request $request, string $event): JsonResponse
     {
         $participant = $this->own($request, $event);

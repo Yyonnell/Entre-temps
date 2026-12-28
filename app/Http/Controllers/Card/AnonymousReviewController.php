@@ -34,7 +34,7 @@ class AnonymousReviewController extends Controller
             'bottle' => ['required', 'uuid'],
         ]);
         $values = TastingInput::values($data);
-        if ($values['rating'] === null && $values['comment'] === null && $values['flavors'] === null) {
+        if ($values['rating'] === null && $values['comment'] === null && $values['flavors'] === null && ($values['perceptions'] ?? null) === null) {
             throw ValidationException::withMessages(['rating' => 'Ajoute une appréciation, une saveur ou un commentaire avant l’envoi.']);
         }
 

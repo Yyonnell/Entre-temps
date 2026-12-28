@@ -78,6 +78,7 @@ export function Carnet({
   onData,
   bottles,
   families,
+  axes,
   onOpen,
   onStale,
   onNotice,
@@ -113,6 +114,7 @@ export function Carnet({
   onData: (d: NotebookData) => void;
   bottles: PublicBottle[];
   families: RefItem[];
+  axes: RefItem[];
   onOpen: (id: string, ids?: string[]) => void;
 }) {
   const refresh = useCallback(async () => {
@@ -208,7 +210,7 @@ export function Carnet({
                 <Tastings
                   ops={localOps}
                   data={local}
-                  families={families}
+                  families={families} axes={axes}
                   onOpen={onOpen}
                   {...shared}
                   footer={(t) => {
@@ -257,7 +259,7 @@ export function Carnet({
           ) : view === 'favoris' ? (
             <Favorites ops={remoteOps(identity.ref, onData)} data={data} onOpen={onOpen} {...shared} />
           ) : (
-            <Tastings ops={remoteOps(identity.ref, onData)} data={data} families={families} onOpen={onOpen} {...shared} />
+            <Tastings ops={remoteOps(identity.ref, onData)} data={data} families={families} axes={axes} onOpen={onOpen} {...shared} />
           ))}
       </Page>
     );

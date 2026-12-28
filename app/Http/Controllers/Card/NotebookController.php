@@ -11,10 +11,12 @@ use App\Models\Bottle;
 use App\Models\Guest;
 use App\Models\GuestFavorite;
 use App\Models\GuestTasting;
+use App\Models\TastingEventRating;
 use App\Services\CardAccess;
 use App\Services\TastingInput;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -45,29 +47,67 @@ class NotebookController extends Controller
         $data = $request->validate(TastingInput::strictRules() + [
             'bottle' => ['required', 'uuid'],
             'client_key' => ['required', 'uuid'],
+            // Autre dégustation de la même bouteille le même jour, voulue comme telle.
+            'separate' => ['sometimes', 'boolean'],
         ]);
 
         $bottle = $this->onCard($data['bottle']);
 
         // Soumission répétée (même clé d'appareil) : la dégustation existante est rendue, sans doublon.
-        $existing = $guest->tastings()->where('client_key', $data['client_key'])->first();
+        $existing = $this->sent($guest, $data['client_key']);
         if ($existing) {
             return response()->json(['tasting' => $this->present($existing->load('bottle'))]);
         }
 
         $tasting = DB::transaction(function () use ($guest, $bottle, $data) {
             Guest::query()->whereKey($guest->getKey())->lockForUpdate()->first();
-            $again = $guest->tastings()->where('client_key', $data['client_key'])->first();
+            $again = $this->sent($guest, $data['client_key']);
+            if ($again === null && ! ($data['separate'] ?? false)) {
+                $again = $this->complete($guest, $bottle, $data);
+            }
 
             return $again ?? $guest->tastings()->create([
                 'uuid' => (string) Str::uuid7(),
                 'bottle_id' => $bottle->id,
                 'bottle_name' => $bottle->name,
                 'client_key' => $data['client_key'],
+                'separate' => $data['separate'] ?? false,
+                'reviewed_at' => self::reviewed($data),
             ] + TastingInput::values($data));
         });
 
         return response()->json(['tasting' => $this->present($tasting->load('bottle'))], $tasting->wasRecentlyCreated ? 201 : 200);
+    }
+
+    /** Dégustation déjà créée ou complétée par ce même envoi. */
+    private function sent(Guest $guest, string $key): ?GuestTasting
+    {
+        return $guest->tastings()->where(fn ($q) => $q->where('client_key', $key)->orWhere('completion_key', $key))->first();
+    }
+
+    /**
+     * Même bouteille, même jour, entrée encore « À évaluer » : c'est elle qui reçoit l'avis, sans doublon. S'il y en a
+     * plusieurs (deux soirées distinctes), rien n'est deviné. Son partage ne change pas.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function complete(Guest $guest, Bottle $bottle, array $data): ?GuestTasting
+    {
+        $waiting = $guest->tastings()->where('bottle_id', $bottle->id)->whereDate('tasted_on', $data['tasted_on'])->where('shared_anonymously', false)
+            ->get()->reject(fn (GuestTasting $t) => $t->hasOpinion());
+        if ($waiting->count() !== 1) {
+            return null;
+        }
+        $tasting = $waiting->first();
+        $tasting->fill(TastingInput::values($data) + ['completion_key' => $data['client_key'], 'reviewed_at' => self::reviewed($data)])->save();
+
+        return $tasting;
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private static function reviewed(array $data): ?Carbon
+    {
+        return (new GuestTasting(TastingInput::values($data)))->hasOpinion() ? now() : null;
     }
 
     /**
@@ -150,9 +190,15 @@ class NotebookController extends Controller
     public function update(Request $request, string $tasting): JsonResponse
     {
         $model = $this->own($request, $tasting);
-        $data = $request->validate(TastingInput::strictRules());
+        // `private` : montrer ou non cette dégustation aux hôtes ; absent, inchangé.
+        $data = $request->validate(TastingInput::strictRules() + ['private' => ['sometimes', 'boolean']]);
         DB::transaction(function () use ($model, $data) {
-            $model->fill(TastingInput::values($data))->save();
+            $model->fill(TastingInput::values($data));
+            if (isset($data['private']) && ! $model->shared_anonymously) {
+                $model->is_private = $data['private'];
+            }
+            $model->reviewed_at = $model->hasOpinion() ? ($model->reviewed_at ?? now()) : null;
+            $model->save();
             // Avis déjà transmis anonymement : il suit la dégustation, toujours sans identité.
             $model->anonymousReview?->fill(TastingInput::values($data))->save();
         });
@@ -165,6 +211,8 @@ class NotebookController extends Controller
         $model = $this->own($request, $tasting);
         DB::transaction(function () use ($model) {
             $review = $model->anonymousReview;
+            // Supprimé pendant la soirée : sa fin ne le recrée pas.
+            TastingEventRating::query()->where('guest_tasting_id', $model->id)->update(['kept_out' => true]);
             $model->delete();
             $review?->delete();
         });
@@ -293,6 +341,10 @@ class NotebookController extends Controller
             'rating' => $t->rating,
             'comment' => $t->comment,
             'flavors' => $t->flavors ?? [],
+            'perceptions' => (object) ($t->perceptions ?? []),
+            // Dégustation organisée d'origine, et date de l'avis (distincte du jour dégusté).
+            'event' => $t->event_title,
+            'reviewedOn' => $t->reviewed_at?->copy()->setTimezone('Europe/Zurich')->format('Y-m-d'),
             'sharedAnonymously' => $t->shared_anonymously,
             'isPrivate' => $t->is_private,
             'createdAt' => $t->created_at?->toIso8601String(),

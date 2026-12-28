@@ -69,9 +69,31 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await page.goto(path(artisan('card:link', `E2E scan ${testInfo.project.name}`)));
   await expect(page.locator('article.bottle').first()).toBeVisible();
   await carnetPage(page, 'Mes dégustations');
-  await expect(page.getByTestId('carnet-tasting')).toHaveCount(1);
-  await expect(page.getByTestId('carnet-tasting')).toContainText('Miel et fumée');
-  await expect(page.getByTestId('carnet-tasting')).toContainText('Privé', { ignoreCase: true });
+  const entries = page.getByTestId('carnet-tasting');
+  await expect(entries).toHaveCount(2);
+  await expect(entries.filter({ hasText: 'Miel et fumée' })).toContainText('Privé', { ignoreCase: true });
+
+  // Décision 0067 : le verre servi sans avis attend « À évaluer » ; l'entrée d'origine est complétée, sans doublon.
+  await page.getByRole('button', { name: 'À évaluer (1)' }).click();
+  await expect(entries).toHaveCount(1);
+  await expect(entries).toContainText('Kumo Harmony');
+  await expect(entries).toContainText(title);
+  await entries.getByRole('button', { name: 'Évaluer' }).click();
+  await entries.getByText('Intensité perçue').click();
+  await entries.getByRole('radiogroup', { name: 'Fumé' }).getByRole('radio', { name: 'Absent' }).check();
+  await entries.getByRole('radiogroup', { name: 'Boisé' }).getByRole('radio', { name: 'Marqué', exact: true }).check();
+  await entries.getByRole('radiogroup', { name: 'Fruité' }).getByRole('radio', { name: 'Moyen' }).check();
+  await entries.getByRole('button', { name: 'Effacer Fruité' }).click();
+  await expect(entries.getByRole('radiogroup', { name: 'Fruité' })).toContainText('Non renseigné');
+  await noOverflow(page);
+  await page.screenshot({ path: `storage/e2e-results/echelles-${testInfo.project.name}.png`, fullPage: true });
+  await expect(entries.getByLabel('Montrer à mes hôtes')).not.toBeChecked();
+  await entries.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(entries).toHaveCount(2);
+  const kumo = entries.filter({ hasText: 'Kumo Harmony' });
+  await expect(kumo).toContainText('Perçu : Boisé marqué · Fumé absent');
+  await expect(kumo).toContainText('Dégusté · Sans évaluation');
+  await expect(kumo).toContainText('Privé');
 
   // Autre dégustation suivie sans compte, puis carnet ouvert : elle reste celle de l'appareil jusqu'à ce qu'on l'enregistre.
   const second = `Partagée ${testInfo.project.name} ${Date.now() % 100000}`;

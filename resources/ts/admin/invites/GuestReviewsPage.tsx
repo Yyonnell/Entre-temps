@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { perceptionText, type Perceptions } from '../../shared/AromaScales';
 import { requestJson } from '../../shared/http';
 import { explain } from '../collection/api';
 
@@ -20,6 +21,8 @@ interface Tasting {
   ratingLabel: string | null;
   comment: string | null;
   flavors: string[];
+  perceptions: Perceptions;
+  /** Dégustation organisée d'origine. */
 }
 interface Favorite {
   id: string;
@@ -49,6 +52,7 @@ interface Reviews {
   truncated: boolean;
   favorites: Favorite[];
   profiles: Profile[];
+  axes: { key: string; label: string }[];
   filters: { guests: Who[]; bottles: { id: string; name: string }[] };
 }
 interface Filters {
@@ -156,6 +160,7 @@ export function GuestReviewsPage() {
                   <span className="muted">
                     {fmt(t.tastedOn)} · {who(t.guest)} · {t.ratingLabel ?? 'Sans avis'}
                   </span>
+                  {perceptionText(t.perceptions, r.axes) && <p className="muted">Perçu : {perceptionText(t.perceptions, r.axes)}</p>}
                   {t.comment && <p>{t.comment}</p>}
                 </li>
               ))}
@@ -173,6 +178,7 @@ export function GuestReviewsPage() {
                   <span className="muted">
                     {fmt(a.tastedOn)} · <span className="badge">Anonyme</span> · {a.ratingLabel ?? 'Sans note'}
                   </span>
+                  {perceptionText(a.perceptions, r.axes) && <p className="muted">Perçu : {perceptionText(a.perceptions, r.axes)}</p>}
                   {a.comment && <p>{a.comment}</p>}
                   <button
                     type="button"

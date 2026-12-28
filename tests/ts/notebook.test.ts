@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { filterTastings, groupByDate, todayInZurich, type Tasting } from '../../resources/ts/guest/notebook';
+import { perceptionText } from '../../resources/ts/shared/AromaScales';
+import { filterTastings, groupByDate, isPending, opinionLabel, todayInZurich, type Tasting } from '../../resources/ts/guest/notebook';
 
 const t = (id: string, name: string, tastedOn: string, rating: number | null = null): Tasting => ({
   id,
@@ -8,6 +9,7 @@ const t = (id: string, name: string, tastedOn: string, rating: number | null = n
   rating,
   comment: null,
   flavors: [],
+  perceptions: {},
 });
 
 describe('Mon carnet', () => {
@@ -22,6 +24,17 @@ describe('Mon carnet', () => {
     expect(filterTastings(list, 'elix', false, new Set()).map((x) => x.id)).toEqual(['b']);
     expect(filterTastings(list, '', true, new Set()).map((x) => x.id)).toEqual(['a']);
     expect(filterTastings(list, '', true, new Set(['Kumo'])).map((x) => x.id)).toEqual(['a', 'c']);
+  });
+
+  it('distingue « À évaluer », un commentaire seul et une intensité nulle', () => {
+    const empty = t('a', 'Glen', '2025-12-20');
+    expect(isPending(empty)).toBe(true);
+    expect(opinionLabel(empty)).toBe('À évaluer');
+    expect(opinionLabel({ ...empty, comment: 'Doux' })).toBe('Dégusté · Sans évaluation');
+    expect(isPending({ ...empty, perceptions: { fume: 0 } })).toBe(false);
+    const axes = [{ key: 'boise', label: 'Boisé' }, { key: 'fume', label: 'Fumé' }];
+    expect(perceptionText({ fume: 0, inconnu: 3 }, axes)).toBe('Fumé absent');
+    expect(perceptionText({}, axes)).toBe('');
   });
 
   it('donne la date du jour à Zurich', () => {

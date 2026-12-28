@@ -41,7 +41,8 @@ export function parseDrafts(raw: string | null): Drafts {
   try {
     const v = JSON.parse(raw ?? '') as Partial<Drafts>;
     return {
-      tastings: Array.isArray(v.tastings) ? v.tastings.filter(isDraft) : [],
+      // Souvenirs gardés avant la décision 0067 : sans intensités.
+      tastings: Array.isArray(v.tastings) ? v.tastings.filter(isDraft).map((t) => ({ ...t, perceptions: t.perceptions ?? {} })) : [],
       favorites: Array.isArray(v.favorites) ? v.favorites.filter((f) => typeof f?.id === 'string' && UUID.test(f.id) && typeof f.name === 'string') : [],
       later: typeof v.later === 'number' ? v.later : 0,
     };
@@ -112,7 +113,7 @@ export function draftsAsNotebook(d: Drafts, bottles: PublicBottle[]): NotebookDa
   const bottle = (id: string, name: string) =>
     live.has(id) ? { id, name: live.get(id)!, state: 'available' as const } : { id: null, name, state: 'removed' as const };
   return {
-    tastings: d.tastings.map((t) => ({ id: t.key, bottle: bottle(t.bottle, t.name), tastedOn: t.tasted_on, rating: t.rating, comment: t.comment || null, flavors: t.flavors })),
+    tastings: d.tastings.map((t) => ({ id: t.key, bottle: bottle(t.bottle, t.name), tastedOn: t.tasted_on, rating: t.rating, comment: t.comment || null, flavors: t.flavors, perceptions: t.perceptions })),
     favorites: d.favorites.map((f) => ({ id: f.id, bottle: bottle(f.id, f.name) })),
     ratings: {},
   };
@@ -133,7 +134,7 @@ export async function attachDrafts(ref: string): Promise<number> {
     if (tastings.length === 0 && favorites.length === 0) return attached;
     await notebookData.attach(
       ref,
-      tastings.map(({ key, bottle, name, tasted_on, rating, comment, flavors, secret }) => ({ key, bottle, name, tasted_on, rating, comment, flavors, secret })),
+      tastings.map(({ key, bottle, name, tasted_on, rating, comment, flavors, perceptions, secret }) => ({ key, bottle, name, tasted_on, rating, comment, flavors, perceptions, secret })),
       favorites.map(({ id, name }) => ({ id, name })),
     );
     const done = new Set(tastings.map((t) => t.key));

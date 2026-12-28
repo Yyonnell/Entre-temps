@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
+import { AromaScales } from '../shared/AromaScales';
 import { RATING_LABELS, todayInZurich, type TastingInput } from './notebook';
 import type { RefItem } from './types';
 import { unfinished } from './unfinished';
@@ -8,6 +9,8 @@ export function TastingForm({
   draftKey,
   initial,
   families,
+  axes,
+  sharing = false,
   submitLabel,
   busy,
   onSubmit,
@@ -17,6 +20,9 @@ export function TastingForm({
   draftKey: string;
   initial?: Partial<TastingInput>;
   families: RefItem[];
+  axes: RefItem[];
+  /** Dégustation du carnet : l'invité peut la montrer ou non à ses hôtes. */
+  sharing?: boolean;
   submitLabel: string;
   busy: boolean;
   onSubmit: (input: TastingInput) => void;
@@ -28,9 +34,11 @@ export function TastingForm({
     rating: initial?.rating ?? null,
     comment: initial?.comment ?? '',
     flavors: initial?.flavors ?? [],
+    perceptions: initial?.perceptions ?? {},
+    ...(sharing ? { private: initial?.private ?? false } : {}),
   }));
   const [input, setInput] = useState<TastingInput>(() => unfinished.get<TastingInput>(draftKey) ?? start);
-  const { tasted_on: date, rating, comment, flavors } = input;
+  const { tasted_on: date, rating, comment, flavors, perceptions } = input;
   const patch = (p: Partial<TastingInput>) => setInput((i) => ({ ...i, ...p }));
   useEffect(() => unfinished.track(draftKey, input, start), [draftKey, input, start]);
 
@@ -74,10 +82,17 @@ export function TastingForm({
           ))}
         </fieldset>
       )}
+      <AromaScales axes={axes} value={perceptions} onChange={(p) => patch({ perceptions: p })} />
       <div className="field">
         <label htmlFor={`${id}-comment`}>Commentaire (facultatif)</label>
         <textarea id={`${id}-comment`} rows={3} maxLength={2000} value={comment} onChange={(e) => patch({ comment: e.target.value })} />
       </div>
+      {sharing && (
+        <label className="tasting-share">
+          <input type="checkbox" checked={!input.private} onChange={(e) => patch({ private: !e.target.checked })} />
+          <span>Montrer à mes hôtes</span>
+        </label>
+      )}
       <div className="tasting-buttons">
         <button className="btn btn-primary" type="submit" disabled={busy}>
           {submitLabel}

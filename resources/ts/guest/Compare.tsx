@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { INTENSITY } from '../shared/AromaScales';
 import { axisRows, hostLines, MAX_COMPARE, sameTags, sameValues, suggestions, summary } from './compare';
 import { longestWord } from './names';
 import { normalize } from './search';
 import type { PublicBottle, RefItem } from './types';
 
-const LEVELS = ['Absent', 'Très léger', 'Léger', 'Moyen', 'Marqué', 'Intense'];
 
 interface Props {
   bottles: PublicBottle[];
@@ -35,13 +35,13 @@ function Meter({ value, label, estimated }: { value: number | null; label: strin
   if (value === null) return <span className="muted small">Non renseigné</span>;
   return (
     <span className="compare-meter">
-      <span className="scale" role="meter" aria-valuemin={0} aria-valuemax={5} aria-valuenow={value} aria-label={label} aria-valuetext={LEVELS[value]}>
+      <span className="scale" role="meter" aria-valuemin={0} aria-valuemax={5} aria-valuenow={value} aria-label={label} aria-valuetext={INTENSITY[value]}>
         {[1, 2, 3, 4, 5].map((i) => (
           <span key={i} className={i <= value ? 'on' : ''} />
         ))}
       </span>
       <span className="small">
-        {LEVELS[value]}
+        {INTENSITY[value]}
         {estimated && (
           <span className="star" title="Estimation non confirmée par une source" aria-label=" (estimé)">
             *

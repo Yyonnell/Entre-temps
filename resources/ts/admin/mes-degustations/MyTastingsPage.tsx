@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { perceptionText } from '../../shared/AromaScales';
 import { api, explain, type HistoryRating, type Meta, type Row } from '../collection/api';
 import { RatingPanel } from '../collection/RatingPanel';
 import { navigate } from '../router';
@@ -109,6 +110,7 @@ export function MyTastingsPage() {
                   {r.dislikedSignals.length > 0 && <span>− {r.dislikedSignals.map((k) => labels[k] ?? k).join(', ')}</span>}
                 </p>
               )}
+              {meta && perceptionText(r.perceptions, meta.axes) && <p className="small">Perçu : {perceptionText(r.perceptions, meta.axes)}</p>}
               {r.comment && <p className="muted">{r.comment}</p>}
             </li>
           ))}
@@ -119,6 +121,7 @@ export function MyTastingsPage() {
         <RatingPanel
           bottle={rating}
           signals={meta.signals}
+          axes={meta.axes}
           onClose={() => setRating(null)}
           onSaved={() => {
             setNotice(`Évaluation de « ${rating.name} » enregistrée.`);

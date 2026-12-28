@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { AromaScales, type Perceptions } from '../../shared/AromaScales';
 import { api, explain, type AdminBottle, type Rating, type SignalCatalogue } from './api';
 
 /**
@@ -25,6 +26,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 interface Props {
   bottle: { id: string; name: string; repurchaseIntent?: string | null };
   signals: SignalCatalogue;
+  axes: { key: string; label: string }[];
   /** Évaluation existante à modifier ; sinon nouvelle évaluation. */
   rating?: Rating | null;
   onSaved: (b: AdminBottle) => void;
@@ -49,11 +51,12 @@ function Chips({ legend, options, value, onChange, tone }: { legend: string; opt
   );
 }
 
-export function RatingPanel({ bottle, signals, rating, onSaved, onClose }: Props) {
+export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }: Props) {
   const [ratedOn, setRatedOn] = useState(rating?.ratedOn ?? today());
   const [score, setScore] = useState(rating?.score100 != null && !rating.detail20 ? String(rating.score100) : '');
   const [liked, setLiked] = useState<string[]>(rating?.likedSignals ?? []);
   const [disliked, setDisliked] = useState<string[]>(rating?.dislikedSignals ?? []);
+  const [perceptions, setPerceptions] = useState<Perceptions>(rating?.perceptions ?? {});
   const [vfm, setVfm] = useState(rating?.valueForMoney10 != null ? String(rating.valueForMoney10) : '');
   // Intention inconnue ici (ouverture depuis une liste) : envoyée seulement si Lionel la choisit.
   const [intent, setIntent] = useState<string | null>(bottle.repurchaseIntent ?? null);
@@ -84,6 +87,7 @@ export function RatingPanel({ bottle, signals, rating, onSaved, onClose }: Props
           value_for_money_10: vfm === '' ? null : Number(vfm),
           liked_signals: liked,
           disliked_signals: disliked,
+          perceptions,
           ...(intentTouched ? { repurchase_intent: intent } : {}),
           comment: comment.trim() || null,
         },
@@ -160,6 +164,7 @@ export function RatingPanel({ bottle, signals, rating, onSaved, onClose }: Props
         </div>
         <Chips legend="J’ai apprécié (facultatif)" options={signals.positive} value={liked} onChange={setLiked} tone="plus" />
         <Chips legend="J’ai moins aimé (facultatif)" options={signals.negative} value={disliked} onChange={setDisliked} tone="minus" />
+        <AromaScales axes={axes} value={perceptions} onChange={setPerceptions} />
         <div className="rating-main">
           <label className="field">
             <span>Qualité-prix sur 10 (facultatif)</span>

@@ -32,6 +32,8 @@ export interface Profile {
   families: { key: string; label: string; liked: string[]; disliked: string[]; tendency: string }[];
   /** Impressions de l'évaluation rapide (lot 7b), comptées par bouteille. */
   signals?: { key: string; label: string; side: 'liked' | 'disliked'; count: number; bottles: string[]; trend: boolean }[];
+  /** Axes perçus plus ou moins fort que sur les fiches : une sensibilité, pas un goût. */
+  perception: { key: string; label: string; side: 'up' | 'down' }[];
   categories: { category: string | null; liked: number; rated: number; mean_score: number | null }[];
   missing: { rated: number; active_unrated: number; liked_without_profile: number };
   confidence: string;
@@ -125,6 +127,11 @@ export function ProfileView({
         </ul>
       ) : (
         <p className="muted">Pas encore d’axe documenté.</p>
+      )}
+      {p.perception.length > 0 && (
+        <p data-testid="sensibilite">
+          Intensité perçue par rapport aux fiches : {p.perception.map((x) => `${x.label.toLowerCase()} ${x.side === 'up' ? 'plus fort' : 'moins fort'}`).join(', ')}.
+        </p>
       )}
       {p.specific.length > 0 && (
         <>

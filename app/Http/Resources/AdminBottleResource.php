@@ -73,6 +73,7 @@ class AdminBottleResource extends JsonResource
             'valueForMoney10' => $r->value_for_money,
             'likedSignals' => $r->liked_signals ?? [],
             'dislikedSignals' => $r->disliked_signals ?? [],
+            'perceptions' => (object) ($r->perceptions ?? []),
             'comment' => $r->comment,
             'hiddenFromCard' => (bool) $r->hidden_from_card,
         ];

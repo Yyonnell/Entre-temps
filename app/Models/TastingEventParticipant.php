@@ -18,7 +18,7 @@ class TastingEventParticipant extends Model
 
     protected function casts(): array
     {
-        return ['joined_at' => 'datetime', 'revoked_at' => 'datetime', 'pending' => 'boolean'];
+        return ['joined_at' => 'datetime', 'revoked_at' => 'datetime', 'pending' => 'boolean', 'present_at' => 'datetime', 'noted_at' => 'datetime'];
     }
 
     public function event(): BelongsTo

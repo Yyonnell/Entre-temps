@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Card;
 
 use App\Http\Controllers\Controller;
 use App\Models\Guest;
-use App\Models\GuestTasting;
 use App\Models\TastingEventDevice;
 use App\Models\TastingEventParticipant;
 use App\Services\CardAccess;
@@ -15,7 +14,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 
 /**
  * Accès direct à une dégustation par son seul QR (décision 0062) : ni compte, ni accès à la carte. Le cookie remis
@@ -56,8 +54,7 @@ class EventAccessController extends Controller
     public function rate(Request $request, string $event, int $position): JsonResponse
     {
         $participant = $this->own($request, $event);
-        $data = $request->validate(TastingParticipationController::RATING_RULES + ['rating' => ['nullable', 'integer', Rule::in(array_keys(GuestTasting::RATINGS))]]);
-        $this->participation->rate($participant, $position, $data['rating'] ?? null, $data['comment'] ?? null);
+        $this->participation->rate($participant, $position, $request->validate(Participation::ratingRules()));
 
         return response()->json(['event' => $this->present($request, $participant)]);
     }
@@ -87,6 +84,7 @@ class EventAccessController extends Controller
         $participant = $this->readable($request)->first(fn (TastingEventParticipant|TastingEventDevice $p) => $p->event->uuid === $uuid);
         abort_if($participant === null, 404);
         Participation::ensureOpen($participant->event, $participant);
+        $participant instanceof TastingEventParticipant && Participation::arrived($participant);
 
         return $participant;
     }

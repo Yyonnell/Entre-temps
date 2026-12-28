@@ -791,6 +791,7 @@ function App() {
                   onData={setCarnet}
                   bottles={state.catalog.bottles}
                   families={state.catalog.families}
+                  axes={state.catalog.axes}
                   onOpen={(id, ids) => openFiche(id, ids ?? state.catalog.bottles.map((b) => b.id))}
                   joinToken={joinToken}
                   onJoined={clearJoin}
@@ -900,6 +901,7 @@ function App() {
                 }}
                 bottle={open}
                 families={state.catalog.families}
+                axes={state.catalog.axes}
                 identity={identity}
                 data={carnetData}
                 onIdentity={setIdentity}

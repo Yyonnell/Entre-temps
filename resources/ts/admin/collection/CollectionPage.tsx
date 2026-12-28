@@ -458,6 +458,7 @@ export function CollectionPage() {
         <RatingPanel
           bottle={rating}
           signals={meta.signals}
+          axes={meta.axes}
           onClose={() => setRating(null)}
           onSaved={() => {
             setRating(null);
