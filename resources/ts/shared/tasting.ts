@@ -26,6 +26,8 @@ export interface Sheet {
 /** Résultats d'un verre, sans nom. Une absence d'avis est comptée à part, jamais comme une note. */
 export interface GroupResults {
   count: number;
+  /** Avis donnés sans note : arômes ou commentaire seuls. */
+  unrated: number;
   average: number | null;
   favourites: number;
   skipped: number;
@@ -73,6 +75,18 @@ export const groupAromas = (row: RecapRow, axes: { key: string; label: string }[
   axes
     .filter((a) => row.results.aromas[a.key] !== undefined)
     .map((a) => `${a.label} ${INTENSITY[Math.round(row.results.aromas[a.key])].toLowerCase()}`)
+    .join(' · ');
+
+/** Répartition des participants : notes, avis sans note, pas goûté et sans avis restent distincts. */
+export const tally = ({ count, unrated, favourites, skipped, missing }: GroupResults): string =>
+  [
+    count > 0 && plural(count, 'note'),
+    favourites > 0 && `${plural(favourites, 'coup')} de cœur`,
+    unrated > 0 && `${unrated} avis sans note`,
+    skipped > 0 && `${skipped} pas goûté`,
+    missing > 0 && `${missing} sans avis`,
+  ]
+    .filter(Boolean)
     .join(' · ');
 
 export const plural = (n: number, word: string): string => `${n} ${word}${n > 1 ? 's' : ''}`;

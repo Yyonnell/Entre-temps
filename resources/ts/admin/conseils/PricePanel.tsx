@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
+import { todayInZurich } from '../../shared/today';
 
 export interface PriceObservation {
   id: string;
@@ -30,7 +31,6 @@ interface Research {
 }
 
 const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-CH');
-const today = () => new Date().toISOString().slice(0, 10);
 
 /**
  * Prix indicatifs suisses d'une envie (lot 9E) : relevés datés et sourcés, fourchette seulement à partir de deux
@@ -122,7 +122,7 @@ export function PricePanel({ ideaId, name, prices, onChange }: { ideaId: string;
           </label>
           <label className="field">
             <span>Date du relevé</span>
-            <input type="date" required max={today()} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+            <input type="date" required max={todayInZurich()} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
           </label>
           <button type="submit" className="btn btn-primary">
             Ajouter le prix
@@ -133,7 +133,7 @@ export function PricePanel({ ideaId, name, prices, onChange }: { ideaId: string;
         </form>
       ) : (
         <div className="wishlist-actions">
-          <button type="button" className="btn" onClick={() => setForm({ amount: '', volume: '', merchant: '', url: '', date: today() })}>
+          <button type="button" className="btn" onClick={() => setForm({ amount: '', volume: '', merchant: '', url: '', date: todayInZurich() })}>
             Ajouter un prix relevé
           </button>
           <button

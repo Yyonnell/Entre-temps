@@ -202,16 +202,27 @@ class TastingLiveTest extends TestCase
         $this->assertArrayNotHasKey('results', $this->see($late)->json('event.glasses.0'));
         $this->rate($c, 1, ['rating' => 4, 'perceptions' => ['fume' => 4]])->assertOk();
         $this->rate($late, 2, ['tasted' => false])->assertOk();
+        // « Pas goûté » n'ouvre pas les résultats : l'invité pourrait encore revenir sur son choix en les ayant lus.
+        $this->assertArrayNotHasKey('results', $this->rate($late, 1, ['tasted' => false])->assertOk()->json('event.glasses.0'));
+        $this->assertArrayNotHasKey('results', $this->see($late)->json('event.glasses.0'));
+        $this->assertArrayNotHasKey('results', $this->rate($late, 1, ['tasted' => true])->assertOk()->json('event.glasses.0'));
+        $this->rate($late, 1, ['perceptions' => ['fume' => 3]])->assertOk()->assertJsonPath('event.glasses.0.results.unrated', 1);
+        $this->rate($late, 1, ['perceptions' => null])->assertOk();
         $live = $this->see($a);
         $live->assertJsonPath('event.glasses.0.results.average', 4)->assertJsonPath('event.glasses.0.results.aromas.fume', 3)->assertJsonPath('event.glasses.0.results.missing', 1);
         $this->assertStringNotContainsString('Secret', $this->see($b)->getContent());
 
+        foreach ([$a, $b, $c] as $who) {
+            $this->rate($who, 2, ['perceptions' => ['fume' => 2]])->assertOk();
+        }
         // Bilan : pas goûté et sans avis restent distincts ; l'hôte peut encore tout retirer.
         $this->move('terminee');
         $this->see($late)->assertJsonPath('event.glasses.0.results.average', 4)->assertJsonPath('event.glasses.1.results.skipped', 1)
-            ->assertJsonPath('event.glasses.1.results.missing', 3)->assertJsonPath('event.glasses.1.results.average', null);
+            ->assertJsonPath('event.glasses.1.results.missing', 0)->assertJsonPath('event.glasses.1.results.average', null);
         $this->desk()->putJson(self::DESK."/{$this->id}/resultats", ['shown' => false])->assertOk()->assertJsonPath('event.items.0.results.average', 4);
         $this->assertArrayNotHasKey('results', $this->see($a)->json('event.glasses.0'));
+        // Avis aromatiques seuls : arômes du groupe sans aucune note.
+        $this->desk()->getJson(self::DESK."/{$this->id}")->assertOk()->assertJsonPath('event.items.1.results.count', 0)->assertJsonPath('event.items.1.results.unrated', 3)->assertJsonPath('event.items.1.results.aromas.fume', 2);
         // Une copie repart du réglage d'origine, sans étape ni résultats.
         $copy = $this->desk()->postJson(self::DESK."/{$this->id}/duplication")->assertCreated()->json('event');
         $this->assertNull($copy['current']);

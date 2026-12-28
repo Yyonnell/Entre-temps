@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { perceptionText } from '../../shared/AromaScales';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { api, explain, type AdminBottle, type Rating } from './api';
+import { todayInZurich } from '../../shared/today';
 
 const DETAIL: [string, string][] = [
   ['nose', 'Nez'],
@@ -11,7 +12,6 @@ const DETAIL: [string, string][] = [
   ['pleasure', 'Plaisir'],
 ];
 const INTENT: Record<string, string> = { yes: 'Oui', maybe: 'Peut-être', no: 'Non' };
-const today = () => new Date().toISOString().slice(0, 10);
 const chf = new Intl.NumberFormat('fr-CH', { style: 'currency', currency: 'CHF' });
 const date = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('fr-CH') : '—');
 
@@ -236,7 +236,7 @@ function AcquisitionForm({ busy, onSubmit }: { busy: boolean; onSubmit: (body: u
         </div>
         <div className="field">
           <label htmlFor="a-date">Date d’achat</label>
-          <input id="a-date" type="date" max={today()} value={on} onChange={(e) => setOn(e.target.value)} />
+          <input id="a-date" type="date" max={todayInZurich()} value={on} onChange={(e) => setOn(e.target.value)} />
         </div>
         <div className="field">
           <label htmlFor="a-precision">Précision de la date</label>

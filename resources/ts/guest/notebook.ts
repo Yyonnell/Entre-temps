@@ -141,10 +141,7 @@ export const RATING_LABELS: Record<number, string> = {
   5: 'Coup de cœur',
 };
 
-/** Date du jour à Zurich (AAAA-MM-JJ), quel que soit le fuseau de l'appareil. */
-export function todayInZurich(now = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-}
+export { todayInZurich } from '../shared/today';
 
 /** Dégustations regroupées par date, de la plus récente à la plus ancienne (ordre du serveur conservé). */
 export function groupByDate(tastings: Tasting[]): { date: string; items: Tasting[] }[] {

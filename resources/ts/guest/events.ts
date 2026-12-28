@@ -114,7 +114,7 @@ export const eventsApi = {
     },
     /** Copie privée, sur demande, des verres appréciés sans compte sur cet appareil. */
     deviceToNotebook: (id: string) => requestJson<One>('POST', `${base}/${id}/appareil/carnet`, undefined, scoped(ref)),
-    toNotebook: (id: string, position: number) => requestJson<One>('POST', `${base}/${id}/verres/${position}/carnet`, undefined, scoped(ref)),
+    toNotebook: (id: string, glass: Pick<Glass, 'position' | 'key'>) => requestJson<One>('POST', `${base}/${id}/verres/${glass.position}/carnet`, { glass: glass.key }, scoped(ref)),
     allToNotebook: (id: string) => requestJson<One>('POST', `${base}/${id}/carnet`, undefined, scoped(ref)),
   }),
 };
@@ -146,8 +146,11 @@ export const openEvent = {
   },
 };
 
-/** Verre terminé pour l'invité : un avis, même partiel, ou pas goûté. */
-export const isDone = (g: Glass): boolean => g.skipped || g.rating !== null || g.comment !== null || Object.keys(g.perceptions).length > 0;
+/** Un avis donné, même partiel ; « pas goûté » n'en est pas un. */
+export const isRated = (g: Glass): boolean => g.rating !== null || g.comment !== null || Object.keys(g.perceptions).length > 0;
+
+/** Verre terminé pour l'invité : un avis, ou pas goûté. */
+export const isDone = (g: Glass): boolean => g.skipped || isRated(g);
 
 /** Libellé d'un verre : numéro tant qu'il est masqué, nom une fois dévoilé. */
 export function glassLabel(g: Glass): string {

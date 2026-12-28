@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { AromaScales, type Perceptions } from '../../shared/AromaScales';
 import { api, explain, type AdminBottle, type Rating, type SignalCatalogue } from './api';
+import { todayInZurich } from '../../shared/today';
 
 /**
  * Évaluation rapide (mandat du 27.12, lot 7b) : panneau dédié, adapté au smartphone, ouvert depuis
@@ -21,7 +22,6 @@ const INTENTS: [string, string][] = [
   ['maybe', 'Peut-être'],
   ['no', 'Non'],
 ];
-const today = () => new Date().toISOString().slice(0, 10);
 
 interface Props {
   bottle: { id: string; name: string; repurchaseIntent?: string | null };
@@ -52,7 +52,7 @@ function Chips({ legend, options, value, onChange, tone }: { legend: string; opt
 }
 
 export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }: Props) {
-  const [ratedOn, setRatedOn] = useState(rating?.ratedOn ?? today());
+  const [ratedOn, setRatedOn] = useState(rating?.ratedOn ?? todayInZurich());
   const [score, setScore] = useState(rating?.score100 != null && !rating.detail20 ? String(rating.score100) : '');
   const [liked, setLiked] = useState<string[]>(rating?.likedSignals ?? []);
   const [disliked, setDisliked] = useState<string[]>(rating?.dislikedSignals ?? []);
@@ -159,7 +159,7 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
           )}
           <label className="field">
             <span>Date</span>
-            <input type="date" required max={today()} value={ratedOn} onChange={(e) => setRatedOn(e.target.value)} />
+            <input type="date" required max={todayInZurich()} value={ratedOn} onChange={(e) => setRatedOn(e.target.value)} />
           </label>
         </div>
         <Chips legend="J’ai apprécié (facultatif)" options={signals.positive} value={liked} onChange={setLiked} tone="plus" />

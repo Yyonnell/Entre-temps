@@ -6,7 +6,7 @@ Date : 28.12.2026. Mandat : issue 26, commentaire 8162655392, points 5 à 7. Com
 - L'hôte choisit le verre présenté (`current_at` sur la bouteille : l'étape la suit si l'ordre change). Démarrer présente le premier verre. Changer d'étape ne dévoile rien et ne ferme aucun verre.
 - Écrans relus toutes les 6 secondes, page visible seulement, et au retour au premier plan. Aucun service ajouté. Une lecture partie avant un geste n'écrase pas son résultat.
 - L'écran invité suit l'hôte. Si un avis est commencé, il reste en place avec « En ce moment : verre n · Y aller ». Un avis jamais enregistré avant la fin reste affiché, à recopier dans le carnet.
-- Chaque avis porte le repère de son verre : si l'ordre a changé entre-temps, il est refusé plutôt qu'attribué à une autre bouteille.
+- L'écran et l'étape suivent le repère du verre, jamais son numéro : un ordre changé pendant une saisie laisse le même verre ouvert. L'avis et l'ajout au carnet portent ce repère : visant un ancien ordre, ils sont refusés plutôt qu'attribués à une autre bouteille.
 - « Plus tard » replie le verre, sans rien écrire. Rouverte sans compte, l'app revient à la seule dégustation en cours de l'appareil.
 
 ## Bouteille en cours
@@ -16,8 +16,8 @@ Date : 28.12.2026. Mandat : issue 26, commentaire 8162655392, points 5 à 7. Com
 
 ## Résultats et bilan
 - `results_shown` : sans choix de l'hôte, résultats montrés aux invités à la fin, comme avant ; il peut les montrer plus tôt ou les retirer.
-- Pendant la soirée, un invité ne voit les résultats d'un verre qu'après son propre avis, et une moyenne qu'à partir de trois avis (seuil déjà retenu pour les statistiques).
-- Bilan : classement par moyenne, coups de cœur, arômes perçus par le groupe à partir de trois intensités, écarts avec le groupe d'un niveau au moins. « Pas goûté » et « sans avis » sont comptés à part, jamais comme une note. Ni nom, ni commentaire chez les invités.
+- Pendant la soirée, un invité ne voit les résultats d'un verre qu'après son propre avis (« pas goûté » n'en est pas un), et une moyenne qu'à partir de trois avis (seuil déjà retenu pour les statistiques).
+- Bilan : classement par moyenne, coups de cœur, arômes perçus par le groupe à partir de trois intensités, écarts avec le groupe d'un niveau au moins. Une bouteille sans note garde ses arômes. Avis sans note, « pas goûté » et « sans avis » sont comptés à part, jamais comme une note. Ni nom, ni commentaire chez les invités.
 - L'hôte ne voit que des nombres de réponses, jamais qui manque.
 
 Hors lot : mode présentation TV. Migration additive.

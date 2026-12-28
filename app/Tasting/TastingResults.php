@@ -18,6 +18,7 @@ final class TastingResults
     {
         $all = $item->ratings->toBase()->merge($item->deviceRatings);
         $rated = $all->whereNotNull('rating');
+        $opinions = $all->filter(fn ($r) => $r->hasOpinion())->count();
         $skipped = $all->filter(fn ($r) => $r->kept_out && ! $r->hasOpinion())->count();
         $aromas = [];
         foreach ($all as $r) {
@@ -28,10 +29,12 @@ final class TastingResults
 
         return [
             'count' => $rated->count(),
+            // Avis donnés sans note : arômes ou commentaire seuls.
+            'unrated' => $opinions - $rated->count(),
             'average' => $rated->isEmpty() ? null : round((float) $rated->avg('rating'), 1),
             'favourites' => $rated->where('rating', 5)->count(),
             'skipped' => $skipped,
-            'missing' => max(0, $participants - $skipped - $all->filter(fn ($r) => $r->hasOpinion())->count()),
+            'missing' => max(0, $participants - $skipped - $opinions),
             'aromas' => (object) array_map(fn (array $v) => round(array_sum($v) / count($v), 1), array_filter($aromas, fn (array $v) => count($v) >= self::MIN)),
             'comments' => $all->pluck('comment')->filter()->values()->all(),
         ];

@@ -270,7 +270,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
               account && current.account
                 ? (glass) =>
                     void run(async () => {
-                      setCurrent((await account.toNotebook(current.id, glass.position)).event);
+                      setCurrent((await account.toNotebook(current.id, glass)).event);
                       onNotebookChange();
                     })
                 : null

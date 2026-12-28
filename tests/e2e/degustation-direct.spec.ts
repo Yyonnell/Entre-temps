@@ -52,6 +52,18 @@ test('en direct : étape synchronisée, avis en cours préservé, révélation, 
   await expect(glass(1).getByLabel('Commentaire')).toHaveValue('Miel et');
   await noOverflow(page);
   await shot(page, 'avance');
+  // L'ordre change pendant la saisie : l'avis commencé reste ouvert, sur le même verre.
+  const swap = () =>
+    artisan(
+      'tinker',
+      `--execute=$e = App\\Models\\TastingEvent::where('title', '${title}')->first(); $i = $e->items()->whereIn('position', [1, 2])->get();` +
+        ` $p = $i->pluck('position', 'id')->all(); $i->each(fn ($x) => $x->forceFill(['position' => 90 + $p[$x->id]])->save()); $i->each(fn ($x) => $x->forceFill(['position' => 3 - $p[$x->id]])->save());`,
+    );
+  swap();
+  await expect(event.getByText('En ce moment : verre 1')).toBeVisible({ timeout: 15_000 });
+  await expect(glass(2).getByLabel('Commentaire')).toHaveValue('Miel et');
+  swap();
+  await expect(event.getByText('En ce moment : verre 2')).toBeVisible({ timeout: 15_000 });
   await glass(1).getByLabel('Commentaire').fill('Miel et fumée');
   await glass(1).getByLabel('Ton appréciation').selectOption('5');
   await glass(1).getByRole('button', { name: 'Enregistrer' }).click();

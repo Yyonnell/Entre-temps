@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AromaScales, perceptionText } from '../shared/AromaScales';
 import { TastingRecap } from '../shared/TastingRecap';
 import { TastingSheet } from '../shared/TastingSheet';
-import { glassLabel, isDone, type EventDetail, type Glass, type GlassOpinion } from './events';
+import { glassLabel, isDone, isRated, type EventDetail, type Glass, type GlassOpinion } from './events';
 import { RATING_LABELS } from './notebook';
 import type { RefItem } from './types';
 import { unfinished } from './unfinished';
@@ -12,6 +12,7 @@ const draftKey = (event: EventDetail, glass: Glass) => `verre:${event.account ? 
 /**
  * Les verres d'une dégustation (décision 0069), un seul ouvert à la fois : celui que l'hôte présente, sinon le premier à
  * évaluer. Quand l'hôte avance, l'écran le suit, sauf si un avis est commencé : l'invité finit et rejoint quand il veut.
+ * L'écran suit le repère du verre, jamais son numéro : l'hôte peut changer l'ordre pendant une saisie.
  */
 export function Glasses({ event, open, busy, onRate, onAdd, onOpen }: {
   event: EventDetail;
@@ -25,30 +26,34 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen }: {
 }) {
   const { glasses, current } = event;
   const finished = event.status === 'terminee';
-  /** Verre choisi par l'invité ; null : suivre l'hôte ; 0 : tout replié. */
-  const [chosen, setChosen] = useState<number | null>(null);
-  const [followed, setFollowed] = useState(current);
-  const following = finished ? 0 : (current ?? glasses.find((g) => !isDone(g))?.position ?? 0);
-  const shown = chosen ?? following;
-  if (followed !== current) {
-    setFollowed(current);
-    const was = chosen ?? followed ?? shown;
-    const writing = glasses.find((g) => g.position === was);
-    setChosen(open && writing && unfinished.has(draftKey(event, writing)) ? was : null);
+  /** Verre présenté par l'hôte ; null : aucun. */
+  const now = glasses.find((g) => g.position === current)?.key ?? null;
+  /** Repère du verre choisi par l'invité ; null : suivre l'hôte ; vide : tout replié. */
+  const [chosen, setChosen] = useState<string | null>(null);
+  const following = finished ? '' : (now ?? glasses.find((g) => !isDone(g))?.key ?? '');
+  const [followed, setFollowed] = useState({ now, following });
+  const shown = chosen === '' || glasses.some((g) => g.key === chosen) ? chosen : following;
+  if (followed.now !== now || followed.following !== following) {
+    setFollowed({ now, following });
+    const was = chosen ?? followed.following;
+    const writing = glasses.find((g) => g.key === was);
+    if (open && writing && unfinished.has(draftKey(event, writing))) setChosen(was);
+    else if (now !== null || finished) setChosen(null);
   }
   const list = useRef<HTMLOListElement>(null);
   const first = useRef(true);
   useEffect(() => {
     if (first.current) first.current = false;
-    else if (shown > 0) list.current?.children[shown - 1]?.scrollIntoView({ block: 'start' });
+    else if (now !== null) list.current?.children[glasses.findIndex((g) => g.key === shown)]?.scrollIntoView({ block: 'start' });
     // Seul un changement d'étape de l'hôte déplace l'écran.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current]);
+  }, [now]);
 
-  const done = glasses.filter(isDone).length;
+  const rated = glasses.filter(isRated).length;
+  const skipped = glasses.filter((g) => g.skipped).length;
   const later = (g: Glass) => {
-    if (current !== null) return setChosen(g.position === current ? 0 : null);
-    setChosen(glasses.find((x) => x.position > g.position && !isDone(x))?.position ?? 0);
+    if (now !== null) return setChosen(g.key === now ? '' : null);
+    setChosen(glasses.find((x) => x.position > g.position && !isDone(x))?.key ?? '');
   };
   const noted = glasses.filter((g) => g.rating !== null);
   const loved = noted.filter((g) => g.rating === 5);
@@ -59,13 +64,14 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen }: {
     <>
       {glasses.length > 0 && !finished && (
         <p className="glass-progress">
-          <progress max={glasses.length} value={done} aria-label="Verres évalués" />{' '}
+          <progress max={glasses.length} value={rated} aria-label="Verres évalués" />{' '}
           <span className="small">
-            {done} sur {glasses.length} évalué(s)
+            {rated} sur {glasses.length} évalué(s)
+            {skipped > 0 && ` · ${skipped} pas goûté`}
           </span>
         </p>
       )}
-      {open && current !== null && shown !== current && (
+      {open && now !== null && shown !== now && (
         <p className="glass-now" role="status">
           En ce moment : verre {current}{' '}
           <button type="button" className="btn" onClick={() => setChosen(null)}>
@@ -77,7 +83,8 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen }: {
         <section className="event-recap" data-testid="bilan" aria-labelledby="bilan-titre">
           <h3 id="bilan-titre">Ton bilan</h3>
           <p>
-            {done === 0 ? 'Aucun avis donné.' : `${done} sur ${glasses.length} verre(s) évalué(s).`}
+            {rated === 0 ? 'Aucun avis donné.' : `${rated} sur ${glasses.length} verre(s) évalué(s).`}
+            {skipped > 0 && ` ${skipped} pas goûté.`}
             {loved.length > 0 && ` Coup(s) de cœur : ${loved.map((g) => g.name).join(', ')}.`}
           </p>
           {results.length > 0 && (
@@ -97,15 +104,15 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen }: {
             axes={event.axes}
             open={open}
             finished={finished}
-            expanded={g.position === shown}
-            now={g.position === current}
+            expanded={g.key === shown}
+            now={g.key === now}
             busy={busy}
-            onToggle={() => setChosen(g.position === shown ? 0 : g.position)}
+            onToggle={() => setChosen(g.key === shown ? '' : g.key)}
             onLater={() => later(g)}
             onOpen={onOpen}
             onRate={(opinion) => {
               // L'écran reste sur ce verre une fois l'avis enregistré.
-              if (current === null) setChosen(g.position);
+              if (now === null) setChosen(g.key);
               onRate(g, opinion);
             }}
             onAdd={onAdd && (() => onAdd(g))}
@@ -233,6 +240,7 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
           Groupe : {glass.results.count} appréciation(s)
           {glass.results.average !== null ? `, moyenne ${glass.results.average.toFixed(1)} / 5` : ''}
           {glass.results.favourites ? `, ${glass.results.favourites} coup(s) de cœur` : ''}
+          {glass.results.unrated ? `, ${glass.results.unrated} avis sans note` : ''}
         </p>
       )}
       {onAdd &&

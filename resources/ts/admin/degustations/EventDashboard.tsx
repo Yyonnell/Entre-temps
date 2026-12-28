@@ -67,7 +67,7 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicated, onDelet
       )}
 
       {event.status === 'en_cours' && event.items.length > 0 && <LiveStep event={event} masked={masked} busy={busy} run={run} />}
-      {event.items.some((i) => i.results.count > 0) && (
+      {event.items.some((i) => frozen || i.results.count + i.results.unrated + i.results.skipped > 0) && (
         <section aria-labelledby="bilan-titre" data-testid="bilan">
           <div className="recap-head">
             <h3 id="bilan-titre">{frozen ? 'Bilan' : 'Résultats'}</h3>

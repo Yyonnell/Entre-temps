@@ -52,7 +52,8 @@ class TastingParticipationController extends Controller
     public function toNotebook(Request $request, string $event, int $position): JsonResponse
     {
         $participant = $this->own($request, $event);
-        $this->participation->toNotebook($participant, $this->guest($request), $position);
+        $data = $request->validate(Participation::glassRules());
+        $this->participation->toNotebook($participant, $this->guest($request), $position, $data['glass'] ?? null);
 
         return response()->json(['event' => $this->present($request, $participant)]);
     }

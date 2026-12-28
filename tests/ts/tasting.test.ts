@@ -8,7 +8,7 @@ const axes = [
 const row = (position: number, average: number | null, extra: Partial<RecapRow> = {}, aromas: Record<string, number> = {}): RecapRow => ({
   position,
   name: `B${position}`,
-  results: { count: average === null ? 0 : 3, average, favourites: 0, skipped: 0, missing: 0, aromas },
+  results: { count: average === null ? 0 : 3, unrated: 0, average, favourites: 0, skipped: 0, missing: 0, aromas },
   ...extra,
 });
 
