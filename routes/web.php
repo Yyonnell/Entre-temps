@@ -24,6 +24,7 @@ use App\Http\Controllers\Gestion\GuestController;
 use App\Http\Controllers\Gestion\GuestReviewController;
 use App\Http\Controllers\Gestion\HostController;
 use App\Http\Controllers\Gestion\ImportController;
+use App\Http\Controllers\Gestion\LiveAiController;
 use App\Http\Controllers\Gestion\MailPreviewController;
 use App\Http\Controllers\Gestion\PasskeyController;
 use App\Http\Controllers\Gestion\PurchaseIdeaController;
@@ -254,6 +255,14 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         Route::get('avis', [GuestReviewController::class, 'index']);
         Route::delete('avis/anonymes/{review}', [GuestReviewController::class, 'destroyAnonymous'])->whereUuid('review')->middleware('throttle:30,1,avis-anonymes');
 
+        // Appels directs du moteur réel (décision 0065) : le verrou des écritures n'est pris que pour réserver le coût.
+        Route::prefix('ia-directe')->withoutMiddleware('serialize.writes')->group(function () {
+            Route::get('/', [LiveAiController::class, 'status']);
+            Route::post('lecture', [LiveAiController::class, 'reading'])->middleware('throttle:6,1,ia-lecture');
+            Route::post('envies/{idea}', [LiveAiController::class, 'offer'])->whereUuid('idea')->middleware('throttle:6,1,ia-offre');
+            Route::post('degustations/{event}', [LiveAiController::class, 'route'])->whereUuid('event')->middleware('throttle:6,1,ia-parcours');
+        });
+
         // Dégustations organisées (lot 6e-1, décision 0036) : gestion seulement, aucune route invitée.
         Route::prefix('degustations')->group(function () {
             Route::get('/', [TastingEventController::class, 'index']);
@@ -307,6 +316,8 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         Route::prefix('ia')->group(function () {
             Route::get('/', [AiController::class, 'index']);
             Route::post('demandes', [AiController::class, 'request'])->middleware('throttle:30,1,ia-demandes');
+            // Refermer ne demande aucune confirmation : c'est l'arrêt immédiat.
+            Route::delete('recette', [AiController::class, 'closeTrial']);
             Route::post('envois', [AiController::class, 'launch'])->middleware('throttle:10,1,ia-envois');
             Route::post('demandes/{job}/annulation', [AiController::class, 'cancel'])->whereUuid('job');
             Route::post('photos', [AiController::class, 'photos'])->middleware('throttle:10,1,ia-photos');
@@ -321,6 +332,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('brouillons/{bottle}/sortie-simulation', [AiController::class, 'leaveSimulation'])->whereUuid('bottle');
             Route::middleware('password.confirm')->group(function () {
                 Route::put('reglages', [AiController::class, 'updateSettings']);
+                Route::post('recette', [AiController::class, 'openTrial']);
                 Route::put('demandes/{job}/cout-reel', [AiController::class, 'actualCost'])->whereUuid('job');
                 Route::post('jetons', [AiController::class, 'createToken']);
                 Route::post('jetons/{token}/revocation', [AiController::class, 'revokeToken'])->whereNumber('token');

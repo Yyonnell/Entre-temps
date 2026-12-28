@@ -11,6 +11,7 @@ use App\Ai\Gemini\GeminiLabelRequest;
 use App\Ai\Gemini\HttpGeminiClient;
 use App\Ai\GeminiApiProvider;
 use App\Ai\Label\LabelRequest;
+use App\Ai\TrialScope;
 use App\Models\AiJob;
 use App\Models\User;
 use App\Support\RecentAuth;
@@ -26,7 +27,7 @@ use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
- * Lot 9A (décision 0046) : moteur « API Gemini » verrouillé, interchangeable avec les autres
+ * Lot 9A (décisions 0046 et 0065) : moteur « API Gemini » permis sur TEST seulement, interchangeable avec les autres
  * (même file, mêmes plafonds, même relecture). Aucun appel réseau : le client est remplacé par un
  * faux, et le client HTTP n'est essayé qu'à travers Http::fake().
  */
@@ -61,7 +62,7 @@ class AiGeminiProviderTest extends TestCase
         {
             public function __construct(private AiGeminiProviderTest $test) {}
 
-            public function generate(string $model, array $body): ApiReply
+            public function generate(string $model, array $body, ?int $timeout = null): ApiReply
             {
                 return $this->test->record($model, $body);
             }
@@ -94,7 +95,8 @@ class AiGeminiProviderTest extends TestCase
 
     private function unlock(): void
     {
-        Config::set('entretemps.ai.gemini_unlocked', true);
+        Config::set('entretemps.ai.gemini_environments', ['testing']);
+        TrialScope::open($this->admin);
         Config::set('entretemps.ai.gemini_api_key', 'cle-fictive-de-test');
     }
 
@@ -111,14 +113,22 @@ class AiGeminiProviderTest extends TestCase
         return AiJob::query()->where('uuid', $r->json('created.0.job'))->firstOrFail();
     }
 
-    public function test_engine_is_locked_in_code_whatever_the_key_and_never_called(): void
+    public function test_engine_is_locked_outside_test_whatever_the_key_and_never_called(): void
     {
-        $this->assertFalse(config('entretemps.ai.gemini_unlocked'));
-        $this->assertStringContainsString("'gemini_unlocked' => false,", File::get(config_path('entretemps.php')));
+        // Valeurs figées dans le code, jamais lues de .env : TEST seulement.
+        $this->assertStringContainsString("'gemini_environments' => ['test'],", File::get(config_path('entretemps.php')));
+        $this->assertStringContainsString("'monthly_ceiling_chf' => 5.0,", File::get(config_path('entretemps.php')));
         Config::set('entretemps.ai.gemini_api_key', 'cle-fictive-de-test');
         AiSettings::put(['enabled' => true, 'provider' => 'api_gemini', 'monthly_cap_chf' => 5, 'job_cap_chf' => 1]);
         $this->photoJob();
-        $this->admin()->postJson('/gestion/api/ia/envois')->assertUnprocessable()->assertJsonPath('errors.launch.0', fn ($m) => str_contains($m, 'verrouillé'));
+        $this->admin()->postJson('/gestion/api/ia/envois')->assertUnprocessable()->assertJsonPath('errors.launch.0', fn ($m) => str_contains($m, 'TEST seulement'));
+        $this->app->detectEnvironment(fn () => 'production');
+        $this->assertStringContainsString('TEST seulement', (string) $this->app->make(GeminiApiProvider::class)->unavailableReason());
+        $this->app->detectEnvironment(fn () => 'test');
+        $this->assertStringContainsString('Aucune recette ouverte', (string) $this->app->make(GeminiApiProvider::class)->unavailableReason());
+        TrialScope::open($this->admin);
+        $this->assertNull($this->app->make(GeminiApiProvider::class)->unavailableReason());
+        $this->app->detectEnvironment(fn () => 'testing');
         $this->assertSame([], $this->calls);
         $this->assertSame(0, DB::table('ai_ledger')->count());
     }
@@ -175,7 +185,7 @@ class AiGeminiProviderTest extends TestCase
     public function test_refusal_truncation_and_unexpected_stops_close_the_job_without_proposals(): void
     {
         $this->unlock();
-        AiSettings::put(['enabled' => true, 'provider' => 'api_gemini', 'monthly_cap_chf' => 5, 'job_cap_chf' => 0.5, 'daily_jobs' => 10]);
+        AiSettings::put(['enabled' => true, 'provider' => 'api_gemini', 'monthly_cap_chf' => 5, 'job_cap_chf' => 0.6, 'daily_jobs' => 10]);
         foreach ([['refusal', 'refusée'], ['max_tokens', 'tronquée'], ['other', 'inattendue'], ['end_turn', 'illisible']] as [$stop, $expected]) {
             $job = $this->photoJob();
             $this->reply = fn () => $this->answer(['readable' => false, 'note' => '', 'fields' => []], $stop);
@@ -190,13 +200,13 @@ class AiGeminiProviderTest extends TestCase
     public function test_estimate_is_an_upper_bound_with_margin_and_unknown_models_cost_the_most(): void
     {
         $provider = $this->app->make(GeminiApiProvider::class);
-        // (6000 × 1,50 + 6000 × 7,50) / 1e6 USD × change 1 × marge 1,25 = 0,0675 → 0,07 CHF.
-        $this->assertSame(0.07, $provider->estimate(new AiJob));
-        $this->assertGreaterThanOrEqual(GeminiApiProvider::cost('gemini-3.8-flash', 6000, 6000), $provider->estimate(new AiJob));
+        // Limites absolues du modèle : (1 048 576 × 0,25 + 65 536 × 1,50) / 1e6 USD × change 1 × marge 1,25 → 0,451 CHF.
+        $this->assertSame(0.451, $provider->estimate(new AiJob));
+        $this->assertGreaterThanOrEqual(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, GeminiApiProvider::MODEL_INPUT_LIMIT, GeminiApiProvider::MODEL_OUTPUT_LIMIT), $provider->estimate(new AiJob));
         $this->assertGreaterThan(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, 1000, 1000), GeminiApiProvider::cost('modele-inconnu', 1000, 1000));
         // Une marge configurée sous 1,2 n'est jamais appliquée.
         Config::set('entretemps.ai.cost_margin', 0.5);
-        $this->assertSame(0.07, $provider->estimate(new AiJob));
+        $this->assertSame(0.433, $provider->estimate(new AiJob));
     }
 
     public function test_http_client_refuses_without_a_key_or_with_an_invalid_model(): void

@@ -4,20 +4,23 @@ namespace App\Ai;
 
 use App\Ai\Gemini\GeminiClient;
 use App\Ai\Gemini\GeminiLabelRequest;
+use App\Ai\Gemini\GeminiQualityRequest;
 use App\Ai\Label\LabelRequest;
 use App\Ai\Label\LabelResponse;
 use App\Models\AiJob;
+use App\Models\AuditLog;
+use App\Quality\QualityActions;
 use Illuminate\Contracts\Container\Container;
 
 /**
  * API Gemini de Google avec une clé facturée à l'usage (lot 9A, décision 0046) : premier candidat
- * retenu par Lionel le 27.12, sans abonnement. Lecture d'étiquette seulement (photo → propositions).
+ * retenu par Lionel le 27.12, sans abonnement. Lecture d'étiquette (photo → propositions) et champs vides des
+ * actions qualité ; les usages directs passent par LiveEngine, avec la même clé et les mêmes plafonds.
  * Le moteur reste interchangeable : même file, mêmes plafonds, même relecture que les autres.
  *
- * VERROUILLÉ : indisponible quelle que soit la clé présente tant que `entretemps.ai.gemini_unlocked`
- * est faux (valeur figée dans config/entretemps.php). Le lever exige une PR revue et l'accord
- * explicite de Lionel (fournisseur, confidentialité, coût, clé). Même déverrouillé, AiBudget refuse
- * tout envoi au-delà des plafonds.
+ * Déverrouillé pour TEST seulement (accord de Lionel du 28.12, décision 0065) : hors des environnements listés dans
+ * `entretemps.ai.gemini_environments` (valeur figée dans config/entretemps.php), il reste indisponible, clé présente
+ * ou non. L'ajout de PRODUCTION exige une PR revue et un nouvel accord. AiBudget refuse tout envoi au-delà des plafonds.
  */
 final class GeminiApiProvider implements AiProvider
 {
@@ -34,8 +37,13 @@ final class GeminiApiProvider implements AiProvider
         'gemini-3.8-flash' => [1.50, 7.50],
     ];
 
-    /** Borne d'entrée d'une demande : photo + consignes + fiche (large marge). */
-    public const INPUT_TOKENS_BOUND = 6000;
+    /** Texte envoyé au plus par demande en file (octets), image exclue ; vérifié avant l'appel. */
+    public const TEXT_BYTES_BOUND = 20_000;
+
+    /** Limites absolues du modèle, en jetons : aucun appel accepté ne peut les dépasser, image et réflexion comprises. */
+    public const MODEL_INPUT_LIMIT = 1_048_576;
+
+    public const MODEL_OUTPUT_LIMIT = 65_536;
 
     /** Une seule tentative facturable par demande (pas de repli automatique). */
     public const ATTEMPTS_BOUND = 1;
@@ -52,15 +60,10 @@ final class GeminiApiProvider implements AiProvider
         return true;
     }
 
-    /** Borne haute en CHF : entrée et sortie maximales (réflexion comprise), tarif le plus cher, marge. */
+    /** Borne haute en CHF : la même pour toute demande, voir bound(). */
     public function estimate(AiJob $job): float
     {
-        [$in, $out] = self::maxPrice();
-        $usd = self::ATTEMPTS_BOUND * (self::INPUT_TOKENS_BOUND * $in
-            + (GeminiLabelRequest::MAX_OUTPUT_TOKENS + GeminiLabelRequest::THINKING_TOKENS_BOUND) * $out) / 1_000_000;
-
-        // Arrondi au centime supérieur : la borne n'est jamais sous-estimée.
-        return ceil(round(self::chf($usd) * 100, 6)) / 100;
+        return self::ATTEMPTS_BOUND * self::bound();
     }
 
     public function unavailableReason(): ?string
@@ -68,8 +71,14 @@ final class GeminiApiProvider implements AiProvider
         if (config('entretemps.ai.gemini_unlocked') !== true) {
             return 'Moteur « API Gemini » verrouillé jusqu’à la validation de Lionel (facturation à l’usage).';
         }
+        if (! in_array(app()->environment(), (array) config('entretemps.ai.gemini_environments'), true)) {
+            return 'Moteur « API Gemini » autorisé sur TEST seulement.';
+        }
         if ((string) config('entretemps.ai.gemini_api_key') === '') {
             return 'Clé de l’API Gemini absente de l’hébergement (AI_GEMINI_API_KEY).';
+        }
+        if (! TrialScope::allows()) {
+            return 'Aucune recette ouverte par vous : le moteur réel ne reçoit rien.';
         }
 
         return null;
@@ -82,17 +91,30 @@ final class GeminiApiProvider implements AiProvider
         }
         $client = $this->app->make(GeminiClient::class);
         foreach ($jobs as $job) {
-            if ($job->kind !== 'identification') {
-                throw new DispatchRefused('Type de demande non pris en charge par l’API Gemini.');
-            }
-            $jpeg = TaskPhoto::jpeg($job, LabelRequest::PHOTO_SIDE);
-            if ($jpeg === null) {
-                AiLedger::release($job, 'aucune photo');
-                $this->writer->finish($job, 'Aucune photo exploitable pour lire l’étiquette.', 0.0, self::NAME);
+            // Une réponse a pu dépasser sa borne (IA coupée) ou la recette se refermer pendant l'envoi groupé.
+            if (! AiSettings::all()['enabled'] || ! TrialScope::allows()) {
+                $this->abandon($job, 'Envoi arrêté avant cette demande.');
 
                 continue;
             }
-            $reply = $client->generate(GeminiLabelRequest::MODEL, GeminiLabelRequest::body($job->bottle, $jpeg));
+            if ($job->kind !== AiJob::IDENTIFICATION) {
+                $this->quality($client, $job);
+
+                continue;
+            }
+            $jpeg = TaskPhoto::jpeg($job, LabelRequest::PHOTO_SIDE);
+            if ($jpeg === null) {
+                $this->abandon($job, 'Aucune photo exploitable pour lire l’étiquette.');
+
+                continue;
+            }
+            $body = GeminiLabelRequest::body($job->bottle, $jpeg);
+            if (self::textBytes($body) > self::TEXT_BYTES_BOUND) {
+                $this->abandon($job, 'Fiche trop longue pour le moteur.');
+
+                continue;
+            }
+            $reply = $client->generate(GeminiLabelRequest::MODEL, $body);
             $cost = self::cost($reply->model, $reply->inputTokens, $reply->outputTokens);
             $error = match ($reply->stopReason) {
                 'refusal' => 'Lecture refusée par le modèle.',
@@ -112,13 +134,89 @@ final class GeminiApiProvider implements AiProvider
                     $error = $e->getMessage();
                 }
             }
-            // Coût mesuré (indicatif) : la réservation n'est relevée que s'il la dépasse ; elle n'est
-            // jamais abaissée sans facture (décision 0028).
-            if ($cost > AiLedger::totalFor($job)) {
-                AiLedger::actual($job, $cost);
-            }
-            $this->writer->finish($job, $error, $cost, self::NAME);
+            $this->close($job, $error, $cost);
         }
+    }
+
+    /** Compléter ou améliorer : champs vides seulement, estimations sans source à relire (décision 0065). */
+    private function quality(GeminiClient $client, AiJob $job): void
+    {
+        $fields = GeminiQualityRequest::fields($job->kind, $job->bottle);
+        $body = GeminiQualityRequest::body($job->bottle, $fields);
+        $why = match (true) {
+            $job->kind === QualityActions::VERIFY => '« Vérifier » demande des sources sur le web : recherche non activée.',
+            $fields === [] => 'Aucun champ vide : une valeur existante n’est jamais remplacée sans source.',
+            self::textBytes($body) > self::TEXT_BYTES_BOUND => 'Fiche trop longue pour le moteur.',
+            default => null,
+        };
+        if ($why !== null) {
+            $this->abandon($job, $why);
+
+            return;
+        }
+        $reply = $client->generate(GeminiLabelRequest::MODEL, $body);
+        $error = $reply->stopReason === 'end_turn' && $reply->text !== null ? null : 'Réponse du moteur inexploitable.';
+        if ($error === null) {
+            try {
+                $items = LabelResponse::parse($reply->text, GeminiQualityRequest::SOURCE, $fields)['items'];
+                $items ? $this->writer->store($job, $items, self::NAME) : $error = 'Rien d’assez sûr à proposer pour cette bouteille.';
+            } catch (\UnexpectedValueException $e) {
+                $error = $e->getMessage();
+            }
+        }
+        $this->close($job, $error, self::cost($reply->model, $reply->inputTokens, $reply->outputTokens));
+    }
+
+    /** Demande close sans aucun appel : réservation libérée. */
+    private function abandon(AiJob $job, string $why): void
+    {
+        AiLedger::release($job, $why);
+        $this->writer->finish($job, $why, 0.0, self::NAME);
+    }
+
+    /**
+     * Octets de texte du corps envoyé, image exclue (comptée à part).
+     *
+     * @param  array<string, mixed>  $body
+     */
+    public static function textBytes(array $body): int
+    {
+        foreach ($body['contents'] as &$content) {
+            $content['parts'] = array_values(array_filter($content['parts'], fn (array $p) => ! isset($p['inlineData'])));
+        }
+
+        return strlen(json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Coût mesuré (indicatif) : la réservation n'est relevée que s'il la dépasse ; elle n'est jamais abaissée sans
+     * facture (décision 0028).
+     */
+    private function close(AiJob $job, ?string $error, float $cost): void
+    {
+        if ($cost > AiLedger::totalFor($job)) {
+            self::overrun($job, $cost);
+        }
+        $this->writer->finish($job, $error, $cost, self::NAME);
+    }
+
+    /**
+     * Coût maximal d'un appel : les limites absolues d'entrée et de sortie du modèle, à son tarif, avec change et marge.
+     * Aucune estimation de jetons (texte, image, structure, réflexion) n'entre dans ce calcul (décision 0065).
+     */
+    public static function bound(): float
+    {
+        [$in, $out] = self::PRICES_USD[GeminiLabelRequest::MODEL];
+
+        return ceil(round(self::chf((self::MODEL_INPUT_LIMIT * $in + self::MODEL_OUTPUT_LIMIT * $out) / 1_000_000) * 1000, 6)) / 1000;
+    }
+
+    /** Un coût mesuré au-dessus de la borne contredit le calcul du plafond : registre relevé et IA coupée aussitôt. */
+    public static function overrun(AiJob $job, float $cost): void
+    {
+        AiLedger::actual($job, $cost);
+        AiSettings::put(['enabled' => false]);
+        AuditLog::record('ai.overrun_stopped', null, ['provider' => self::NAME, 'cost_chf' => $cost]);
     }
 
     public static function cost(string $model, int $input, int $output): float

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
 import { type Analysis, AnalysisDetails } from './AnalysisView';
+import { useLiveAi } from '../ia/live';
+import { OfferOpinion } from './OfferOpinion';
 import { PricePanel, type Prices } from './PricePanel';
 
 interface Idea {
@@ -34,6 +36,7 @@ const ficheUrl = (id: string) => `/gestion/collection?fiche=${id}`;
  * profil du moment. Privée, sans recherche externe ni IA ; rien n'est visible des invités.
  */
 export function Wishlist({ version, categories }: { version: number; categories: { slug: string; name: string }[] }) {
+  const ai = useLiveAi();
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [filter, setFilter] = useState<'envie' | 'toutes'>('envie');
@@ -97,6 +100,7 @@ export function Wishlist({ version, categories }: { version: number; categories:
                 </summary>
                 <PricePanel ideaId={i.id} name={i.name} prices={i.prices} onChange={load} />
               </details>
+              {ai && <OfferOpinion ideaId={i.id} name={i.name} />}
               {i.note && <p className="muted">Note : {i.note}</p>}
               {i.referenceUrl && (
                 <p className="muted">

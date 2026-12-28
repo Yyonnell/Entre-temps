@@ -1,0 +1,373 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Ai\AiBudget;
+use App\Ai\AiLedger;
+use App\Ai\AiSettings;
+use App\Ai\Api\ApiReply;
+use App\Ai\DispatchRefused;
+use App\Ai\Gemini\GeminiClient;
+use App\Ai\Gemini\GeminiLabelRequest;
+use App\Ai\GeminiApiProvider;
+use App\Ai\TrialScope;
+use App\Models\AiJob;
+use App\Models\AuditLog;
+use App\Models\Bottle;
+use App\Models\Guest;
+use App\Models\OwnerRating;
+use App\Models\PurchaseIdea;
+use App\Models\TastingEvent;
+use App\Models\User;
+use App\Quality\QualityActions;
+use App\Support\RecentAuth;
+use App\Support\WriteLock;
+use App\Tasting\LiveRoute;
+use Database\Seeders\E2eSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\RateLimiter;
+use Tests\TestCase;
+
+/**
+ * Appels directs du moteur réel (décision 0065) : plafonds réservés avant l'appel, contexte minimisé, réponse
+ * validée, repli local. Aucun appel réseau : le client est remplacé par un faux.
+ */
+class LiveAiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+
+    /** @var list<array<string, mixed>> corps reçus par le faux moteur */
+    private array $calls = [];
+
+    /** @var \Closure(array<string, mixed>): (ApiReply|array<string, mixed>) réponse selon les données reçues */
+    private \Closure $reply;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        Cache::flush();
+        $this->seed(E2eSeeder::class);
+        $this->admin = User::query()->whereNotNull('two_factor_confirmed_at')->firstOrFail();
+        config(['entretemps.guest_ai.enabled' => true, 'entretemps.ai.gemini_environments' => ['testing'], 'entretemps.ai.gemini_api_key' => 'cle-fictive-de-test']);
+        $this->activate();
+        TrialScope::open($this->admin);
+        $this->reply = fn () => [];
+        $test = $this;
+        $this->app->bind(GeminiClient::class, fn () => new class($test) implements GeminiClient
+        {
+            public function __construct(private LiveAiTest $test) {}
+
+            public function generate(string $model, array $body, ?int $timeout = null): ApiReply
+            {
+                return $this->test->record($body);
+            }
+        });
+    }
+
+    /** @param  array<string, mixed>  $body */
+    public function record(array $body): ApiReply
+    {
+        $this->calls[] = $body;
+        $reply = ($this->reply)(json_decode($body['contents'][0]['parts'][0]['text'], true));
+
+        return $reply instanceof ApiReply ? $reply : new ApiReply('end_turn', json_encode($reply), GeminiLabelRequest::MODEL, 1000, 200);
+    }
+
+    /** @param  array<string, mixed>  $settings */
+    private function activate(array $settings = []): void
+    {
+        AiSettings::put($settings + ['enabled' => true, 'provider' => GeminiApiProvider::NAME, 'cap_invites_chf' => null, 'monthly_cap_chf' => 5, 'job_cap_chf' => 0.5, 'daily_jobs' => 50]);
+    }
+
+    private function admin(): static
+    {
+        return $this->actingAs($this->admin)->withSession([RecentAuth::CONFIRMED => now()->getTimestamp()]);
+    }
+
+    /** Demande posée depuis la carte, par défaut dans le navigateur d'un hôte connecté. */
+    private function askAsGuest(string $text, bool $host = true)
+    {
+        Cache::forget('guest-ai:all:'.now()->toDateString());
+        RateLimiter::clear('conseil-sommelier');
+        $this->travel(61)->seconds();
+        [, $token] = $this->newLink();
+        $host ? $this->actingAs($this->admin) : $this->app['auth']->forgetGuards();
+
+        return $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $this->openCardSession($token))
+            ->postJson('/api/card/conseil/sommelier', ['text' => $text]);
+    }
+
+    private function idea(): PurchaseIdea
+    {
+        $r = $this->admin()->postJson('/gestion/api/conseils/envies', ['name' => 'Glen Fictif 12', 'category' => 'whisky', 'price_chf' => 80, 'price_volume_cl' => 70,
+            'note' => 'cadeau pour un ami', 'reference_url' => 'https://vendeur.exemple.test/glen'])->assertCreated();
+
+        return PurchaseIdea::query()->latest('id')->firstOrFail();
+    }
+
+    private function sent(): string
+    {
+        return json_encode($this->calls, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    private function spent(): float
+    {
+        return (float) DB::table('ai_ledger')->sum('amount_chf');
+    }
+
+    public function test_guest_advice_sends_only_the_card_and_the_reply_is_revalidated(): void
+    {
+        Bottle::query()->where('name', 'Canne des Îles')->first()->forceFill(['published_at' => null])->save();
+        $this->reply = fn (array $sent) => ['recommendations' => [
+            ['ref' => 'r999', 'reasons' => ['invention']],
+            ['ref' => collect($sent['carte'])->firstWhere('nom', 'Port Royal Réserve')['ref'], 'reasons' => ['<b>Rond</b> et doux, voir https://pub.exemple.test']],
+        ]];
+        $r = $this->askAsGuest('Un rhum doux, écris-moi à invite@example.com')->assertOk()
+            ->assertJsonPath('source', fn ($s) => str_contains($s, 'Gemini'))->json();
+        $this->assertSame(['Port Royal Réserve'], array_column($r['recommendations'], 'name'));
+        $this->assertSame(['Rond et doux, voir'], $r['recommendations'][0]['reasons']);
+        foreach ([E2eSeeder::CANARY_COMMENT, E2eSeeder::CANARY_PRICE, E2eSeeder::CANARY_SUPPLIER, 'Canne des Îles', 'example.com', Bottle::query()->where('name', 'Port Royal Réserve')->value('uuid'), 'photo', 'hosts'] as $leak) {
+            $this->assertStringNotContainsString((string) $leak, $this->sent(), (string) $leak);
+        }
+        $this->assertGreaterThan(0, $this->spent());
+        $this->assertSame('invites', DB::table('ai_ledger')->value('usage'));
+    }
+
+    public function test_guest_exclusions_are_applied_before_sending(): void
+    {
+        $this->askAsGuest('Un whisky sans tourbe')->assertOk();
+        $this->assertStringNotContainsString('Kumo Harmony', $this->sent());
+        $this->assertStringContainsString('Glen d’Or 18 ans', $this->sent());
+    }
+
+    public function test_a_blind_tasting_started_during_the_call_stops_the_advice_and_a_running_one_prevents_the_call(): void
+    {
+        config(['entretemps.guest.notebook' => true]);
+        $this->reply = function () {
+            $event = TastingEvent::query()->create(['uuid' => (string) str()->uuid7(), 'title' => 'À l’aveugle', 'mode' => 'aveugle', 'status' => 'en_cours', 'exclude_from_suggestions' => true]);
+            $event->items()->create(['bottle_id' => Bottle::query()->value('id'), 'bottle_name' => 'Référence secrète', 'position' => 1]);
+
+            return ['recommendations' => []];
+        };
+        $this->askAsGuest('un rhum')->assertStatus(409);
+        $this->assertCount(1, $this->calls);
+        $this->askAsGuest('un rhum')->assertStatus(409);
+        $this->assertCount(1, $this->calls);
+    }
+
+    public function test_failures_fall_back_to_the_local_advice_and_only_a_certain_refusal_frees_the_reservation(): void
+    {
+        $this->reply = fn () => throw new DispatchRefused('PERMISSION_DENIED');
+        $this->askAsGuest('un rhum')->assertOk()->assertJsonPath('source', fn ($s) => str_contains($s, 'simulé'));
+        $this->assertEqualsWithDelta(0, $this->spent(), 0.0001);
+        $this->reply = fn () => throw new \RuntimeException('délai dépassé');
+        $this->askAsGuest('un rhum')->assertOk()->assertJsonPath('source', fn ($s) => str_contains($s, 'simulé'));
+        $kept = $this->spent();
+        $this->assertGreaterThan(0, $kept);
+        $this->reply = fn () => new ApiReply('max_tokens', '{"recomm', GeminiLabelRequest::MODEL, 1000, 1500);
+        $this->askAsGuest('un rhum')->assertOk()->assertJsonPath('source', fn ($s) => str_contains($s, 'simulé'));
+        $this->assertGreaterThan($kept, $this->spent());
+        // Coût mesuré au-delà de la borne : le registre est relevé et l'IA coupée aussitôt.
+        $this->reply = fn () => new ApiReply('end_turn', '{}', GeminiLabelRequest::MODEL, 1000, 400_000);
+        $before = $this->spent();
+        $this->askAsGuest('un rhum')->assertOk();
+        $this->assertEqualsWithDelta(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, 1000, 400_000), $this->spent() - $before, 0.0001);
+        $this->assertFalse(AiSettings::all()['enabled']);
+        $this->assertSame(1, AuditLog::query()->where('action', 'ai.overrun_stopped')->count());
+        $count = count($this->calls);
+        $this->askAsGuest('un rhum')->assertOk()->assertJsonPath('source', fn ($s) => str_contains($s, 'simulé'));
+        $this->assertCount($count, $this->calls);
+    }
+
+    public function test_the_caps_stop_every_call_before_it_leaves(): void
+    {
+        // Réglage plus haut que le plafond figé : CHF 5 s'appliquent quand même.
+        $this->activate(['monthly_cap_chf' => 50]);
+        $this->assertSame(5.0, AiBudget::monthlyCap());
+        DB::table('ai_ledger')->insert(['job_uuid' => (string) str()->uuid7(), 'usage' => 'enrichissement', 'provider' => 'api_gemini', 'entry' => 'reservation', 'amount_chf' => 4.56, 'period' => now()->startOfMonth()->toDateString(), 'created_at' => now()]);
+        $this->askAsGuest('un rhum')->assertOk()->assertJsonPath('source', fn ($s) => str_contains($s, 'simulé'));
+        $this->assertSame([], $this->calls);
+        DB::table('ai_ledger')->delete();
+        foreach ([['job_cap_chf' => 0], ['job_cap_chf' => 0.4], ['monthly_cap_chf' => 0], ['daily_jobs' => 0], ['enabled' => false], ['provider' => 'simule']] as $settings) {
+            $this->activate($settings);
+            $this->askAsGuest('un rhum')->assertOk()->assertJsonPath('source', fn ($s) => str_contains($s, 'simulé'));
+            $this->assertSame([], $this->calls, json_encode($settings));
+        }
+        $this->activate();
+        config(['entretemps.ai.gemini_environments' => ['test']]);
+        $this->askAsGuest('un rhum')->assertOk();
+        $this->assertSame([], $this->calls, 'hors TEST, aucun appel');
+        $this->assertEqualsWithDelta(0, $this->spent(), 0.0001);
+    }
+
+    public function test_the_daily_quota_counts_direct_calls_and_the_write_lock_is_free_during_the_call(): void
+    {
+        $this->activate(['daily_jobs' => 1]);
+        $held = null;
+        $this->reply = function () use (&$held) {
+            $held = DB::selectOne('SELECT IS_USED_LOCK(?) AS u', [WriteLock::NAME])->u;
+
+            return ['sentences' => []];
+        };
+        $url = '/gestion/api/ia-directe/envies/'.$this->idea()->uuid;
+        $this->admin()->postJson($url)->assertOk();
+        $this->assertCount(1, $this->calls);
+        $this->assertNull($held, 'aucune écriture ne doit attendre la réponse du moteur');
+        $this->admin()->postJson($url)->assertOk()->assertJsonPath('message', fn ($m) => str_contains($m, 'du jour'));
+        $this->assertCount(1, $this->calls);
+    }
+
+    public function test_an_offer_opinion_sends_no_note_link_or_name_and_writes_nothing(): void
+    {
+        $idea = $this->idea();
+        // Points citant une note sur 100 ou une intention de rachat : ils ne sortent jamais.
+        $idea->forceFill(['analysis' => ['reasons' => ['Proche de Référence Intime (82/100), terminée avec une intention de rachat.'], 'counter' => ['Réserve : Référence Tiède (41/100).']] + $idea->analysis])->save();
+        $before = $idea->fresh()->getAttributes();
+        $this->reply = fn () => ['summary' => 'Avis <i>nuancé</i>.', 'for' => ['Doux', 3], 'against' => [], 'unknown' => ['Prix à comparer']];
+        $this->admin()->postJson('/gestion/api/ia-directe/envies/'.$idea->uuid)->assertOk()
+            ->assertJsonPath('summary', 'Avis nuancé.')->assertJsonPath('for', ['Doux'])->assertJsonPath('unknown', ['Prix à comparer'])->assertJsonPath('message', null);
+        foreach (['cadeau', '/100', 'rachat', 'Référence Intime', 'Référence Tiède', 'vendeur.exemple', $idea->uuid, $this->admin->name, $this->admin->email] as $leak) {
+            $this->assertStringNotContainsString($leak, $this->sent(), $leak);
+        }
+        $this->assertSame($before, $idea->fresh()->getAttributes());
+    }
+
+    public function test_a_route_out_of_order_is_replaced_by_the_local_one(): void
+    {
+        $id = $this->admin()->postJson('/gestion/api/degustations', ['title' => 'Découverte', 'mode' => 'classique'])->assertCreated()->json('event.id');
+        $pick = fn (array $sent, bool $down) => collect($sent['references'])->filter(fn ($r) => ($r['intensites_sur_5']['fume'] ?? 0) < 3)
+            ->sortBy(fn ($r) => $r['intensites_sur_5']['intensite'], descending: $down)->take($sent['nombre'])->map(fn ($r) => ['ref' => $r['ref'], 'reason' => 'Une étape'])->values()->all();
+        $this->reply = fn (array $sent) => ['steps' => $pick($sent, false)];
+        $url = "/gestion/api/ia-directe/degustations/{$id}";
+        $r = $this->admin()->postJson($url, ['nombre' => 3])->assertOk()->json();
+        $this->assertSame(LiveRoute::SOURCE, $r['source']);
+        $this->assertSame([1, 2, 3], array_column($r['steps'], 'position'));
+        $this->reply = fn (array $sent) => ['steps' => $pick($sent, true)];
+        $r = $this->admin()->postJson($url, ['nombre' => 3])->assertOk()->json();
+        $this->assertNotSame(LiveRoute::SOURCE, $r['source']);
+        $this->assertStringContainsString('ne respectait pas', end($r['notes']));
+        $this->assertSame(0, TastingEvent::query()->where('uuid', $id)->firstOrFail()->items()->count(), 'rien n’est écrit');
+    }
+
+    public function test_profile_reading_without_enough_data_makes_no_call_and_routes_are_admin_only(): void
+    {
+        OwnerRating::query()->delete();
+        $this->admin()->postJson('/gestion/api/ia-directe/lecture', [])->assertOk();
+        $this->assertSame([], $this->calls);
+        $this->admin()->getJson('/gestion/api/ia-directe')->assertOk()->assertJsonPath('active', true);
+        $this->app['auth']->forgetGuards();
+        $this->flushSession();
+        $this->postJson('/gestion/api/ia-directe/lecture', [])->assertUnauthorized();
+    }
+
+    public function test_quality_actions_fill_only_empty_fields_as_estimates_and_verify_is_refused(): void
+    {
+        $this->activate(['daily_jobs' => 10]);
+        $bottle = Bottle::query()->where('name', 'Glen d’Or 18 ans')->firstOrFail();
+        $bottle->forceFill(['country' => null, 'character' => 'Écrit par l’hôte'])->save();
+        $job = fn (string $kind) => tap(new AiJob(['uuid' => (string) str()->uuid7(), 'bottle_id' => $bottle->id, 'kind' => $kind, 'provider' => GeminiApiProvider::NAME, 'status' => AiJob::SENT, 'attempts' => 1, 'estimated_cost_chf' => 0.46]), function (AiJob $j) {
+            $j->save();
+            AiLedger::reserve($j, 0.46);
+        });
+        $this->reply = fn () => ['fields' => [
+            ['field' => 'country', 'value' => 'Écosse', 'confidence' => 0.9], ['field' => 'character', 'value' => 'Remplacement interdit', 'confidence' => 1],
+        ]];
+        $this->admin();
+        $complete = $job(QualityActions::COMPLETE);
+        $this->app->make(GeminiApiProvider::class)->dispatch([$complete]);
+        $this->assertSame(AiJob::DONE, $complete->refresh()->status);
+        $this->assertSame(['country'], $complete->proposals()->pluck('field')->all());
+        $this->assertTrue((bool) $complete->proposals()->first()->is_estimate);
+        $this->assertNull($bottle->fresh()->country, 'rien n’est appliqué sans relecture');
+
+        $verify = $job(QualityActions::VERIFY);
+        $this->app->make(GeminiApiProvider::class)->dispatch([$verify]);
+        $this->assertSame(AiJob::FAILED, $verify->refresh()->status);
+        $this->assertStringContainsString('recherche non activée', $verify->error);
+        $this->assertCount(1, $this->calls);
+    }
+
+    public function test_every_call_reserves_the_absolute_model_limits_and_a_long_text_is_refused(): void
+    {
+        $most = GeminiApiProvider::cost(GeminiLabelRequest::MODEL, GeminiApiProvider::MODEL_INPUT_LIMIT, GeminiApiProvider::MODEL_OUTPUT_LIMIT);
+        $provider = $this->app->make(GeminiApiProvider::class);
+        foreach (['identification', QualityActions::COMPLETE, QualityActions::IMPROVE] as $kind) {
+            $this->assertGreaterThanOrEqual($most, $provider->estimate(new AiJob(['kind' => $kind])));
+        }
+        $this->askAsGuest('un rhum')->assertOk();
+        $this->assertCount(1, $this->calls);
+        $this->assertGreaterThanOrEqual($most, $this->spent());
+        // Au plafond : le nombre d'appels est borné, le suivant ne part pas.
+        $max = (int) floor(5 / GeminiApiProvider::bound());
+        for ($i = 0; $i < $max + 2; $i++) {
+            $this->askAsGuest('un rhum')->assertOk();
+        }
+        $this->assertCount($max, $this->calls);
+        $this->assertLessThanOrEqual(5.0, $this->spent());
+
+        $this->calls = [];
+        DB::table('ai_ledger')->delete();
+        $this->admin();
+        $bottle = Bottle::query()->firstOrFail();
+        $bottle->forceFill(['country' => null, 'description' => str_repeat('é', GeminiApiProvider::TEXT_BYTES_BOUND)])->save();
+        $job = new AiJob(['uuid' => (string) str()->uuid7(), 'bottle_id' => $bottle->id, 'kind' => QualityActions::COMPLETE, 'provider' => GeminiApiProvider::NAME, 'status' => AiJob::SENT, 'attempts' => 1, 'estimated_cost_chf' => 0.46]);
+        $job->save();
+        $provider->dispatch([$job]);
+        $this->assertStringContainsString('trop longue', $job->refresh()->error);
+        $this->assertSame([], $this->calls);
+    }
+
+    public function test_only_the_host_who_opened_the_trial_can_trigger_a_call(): void
+    {
+        $this->askAsGuest('un rhum', host: false)->assertOk()->assertJsonPath('source', fn ($s) => str_contains($s, 'simulé'));
+        $this->assertSame([], $this->calls);
+        // Ouverte par quelqu'un d'autre : rien ne part pour cet hôte.
+        TrialScope::open((new User)->forceFill(['id' => $this->admin->id + 1000]));
+        $this->askAsGuest('un rhum')->assertOk();
+        $this->admin()->getJson('/gestion/api/ia-directe')->assertOk()->assertJsonPath('active', false);
+        $this->assertSame([], $this->calls);
+        TrialScope::open($this->admin);
+        $this->askAsGuest('un rhum')->assertOk();
+        $this->assertCount(1, $this->calls);
+        $this->travel(TrialScope::HOURS)->hours();
+        $this->admin()->getJson('/gestion/api/ia-directe')->assertOk()->assertJsonPath('active', false);
+        $this->askAsGuest('un rhum')->assertOk();
+        $this->assertCount(1, $this->calls);
+    }
+
+    public function test_a_trial_is_opened_with_consent_and_a_recent_confirmation_and_closed_at_once(): void
+    {
+        TrialScope::close();
+        $this->actingAs($this->admin)->withSession([RecentAuth::CONFIRMED => 0])->postJson('/gestion/api/ia/recette', ['accord' => true])->assertStatus(423);
+        $this->admin()->postJson('/gestion/api/ia/recette', ['accord' => false])->assertUnprocessable();
+        $this->assertNull(TrialScope::until());
+        $this->admin()->postJson('/gestion/api/ia/recette', ['accord' => true])->assertOk()->assertJsonPath('trial.mine', true);
+        $this->actingAs($this->admin)->deleteJson('/gestion/api/ia/recette')->assertOk()->assertJsonPath('trial.until', null);
+        $this->assertSame([], $this->calls);
+    }
+
+    public function test_guest_profiles_never_leave_even_as_an_average(): void
+    {
+        $id = $this->admin()->postJson('/gestion/api/degustations', ['title' => 'Groupe', 'mode' => 'classique'])->assertCreated()->json('event.id');
+        $event = TastingEvent::query()->where('uuid', $id)->firstOrFail();
+        $loved = Bottle::query()->where('name', 'Port Royal Réserve')->firstOrFail();
+        foreach (['Alix', 'Sacha'] as $name) {
+            $guest = Guest::query()->create(['uuid' => (string) str()->uuid7(), 'first_name' => $name, 'email' => strtolower($name).'@exemple.test']);
+            $guest->profile()->create(['enabled' => true, 'shared' => true]);
+            $guest->tastings()->create(['uuid' => (string) str()->uuid7(), 'bottle_id' => $loved->id, 'bottle_name' => $loved->name, 'client_key' => (string) str()->uuid7(), 'tasted_on' => '2026-12-01', 'rating' => 5]);
+            $event->participants()->create(['guest_id' => $guest->id, 'joined_at' => now()]);
+        }
+        $url = '/gestion/api/ia-directe/degustations/'.$id;
+        $this->admin()->postJson($url, ['nombre' => 3, 'profils' => true])->assertOk();
+        $this->admin()->postJson($url, ['nombre' => 3, 'profils' => false])->assertOk();
+        $this->assertCount(2, $this->calls);
+        $this->assertSame($this->calls[1], $this->calls[0], 'demander les profils ne change rien à ce qui est envoyé');
+        $this->assertStringNotContainsString('Alix', $this->sent());
+    }
+}

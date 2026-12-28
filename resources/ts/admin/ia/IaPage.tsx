@@ -66,7 +66,8 @@ interface State {
     daily_jobs: number;
     usages: { key: string; label: string; cap_chf: number | null; spent_chf: number }[];
   };
-  payload: { sent: string[]; photo: string; never: string[] };
+  trial: { until: string | null; mine: boolean; hours: number };
+  payload: { sent: string[]; photo: string; direct: string[]; never: string[] };
   tokens: { id: number; name: string; last_used_at: string | null; created_at: string }[];
   jobs: Job[];
 }
@@ -100,6 +101,7 @@ export function IaPage() {
   const [category, setCategory] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [open, setOpen] = useState<string | null>(null);
+  const [agreed, setAgreed] = useState(false);
 
   const load = useCallback(async () => {
     const s = await requestJson<State>('GET', base);
@@ -187,8 +189,8 @@ export function IaPage() {
     <section className="plus ia" aria-labelledby="ia-titre">
       <h1 id="ia-titre">Saisie assistée (IA)</h1>
       <p className="muted">
-        L’IA ne fait que <strong>proposer</strong> : rien n’est modifié ni publié sans votre validation. L’ajout manuel reste complet sans IA. Aucune donnée
-        d’invité, aucun prix d’achat ni aucune note personnelle n’est transmis.
+        L’IA ne fait que <strong>proposer</strong> : rien n’est modifié ni publié sans votre validation. L’ajout manuel reste complet sans IA. Aucune
+        identité d’invité, aucun prix d’achat ni aucun commentaire personnel n’est transmis.
       </p>
       {error && (
         <p className="error" role="alert">
@@ -240,6 +242,12 @@ export function IaPage() {
           ))}
         </ul>
         <p className="muted">{state.payload.photo}</p>
+        <h3>Avec le moteur « API Gemini » seulement</h3>
+        <ul>
+          {state.payload.direct.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+        </ul>
         <h3>Jamais envoyé</h3>
         <ul>
           {state.payload.never.map((f) => (
@@ -247,6 +255,46 @@ export function IaPage() {
           ))}
         </ul>
       </details>
+
+      <div className="plus-block" data-testid="ia-recette">
+        <h2>Recette du moteur réel</h2>
+        {state.trial.until ? (
+          <>
+            <p>
+              Ouverte jusqu’à <strong>{new Date(state.trial.until).toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' })}</strong>. {state.trial.mine ? 'Vos données utiles partent à chacune de vos demandes, jamais celles des invités.' : 'Ouverte par l’autre hôte : vos demandes restent locales.'}
+            </p>
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => void run(async () => (await requestJson('DELETE', `${base}/recette`), 'Recette refermée : plus aucun envoi au moteur réel.'))}
+            >
+              Refermer maintenant
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="muted">Fermée : le moteur « API Gemini » ne reçoit rien. Elle se referme seule après {state.trial.hours} heures.</p>
+            <label className="check">
+              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> J’accepte que mes données utiles (fiches, photos, envies, tendances de goût) soient envoyées à Google, sans aucune donnée d’invité
+            </label>
+            <button
+              type="button"
+              className="btn"
+              disabled={busy || !agreed}
+              onClick={() =>
+                void run(async () => {
+                  await requestJson('POST', `${base}/recette`, { accord: true });
+                  setAgreed(false);
+                  return 'Recette ouverte.';
+                })
+              }
+            >
+              Ouvrir une recette
+            </button>
+          </>
+        )}
+      </div>
 
       <form className="plus-block" onSubmit={save}>
         <h2>Réglages</h2>
@@ -276,7 +324,7 @@ export function IaPage() {
           ))}
         </ul>
         {num('monthly_cap_chf', 'Plafond mensuel facturable (CHF)', '0.5', 'Arrêt avant tout envoi qui le dépasserait. 0 = aucune dépense possible.')}
-        {num('job_cap_chf', 'Plafond par demande (CHF)', '0.05')}
+        {num('job_cap_chf', 'Plafond par demande (CHF)', '0.05', 'L’API Gemini réserve 0.45 CHF par demande avant l’envoi, son coût maximal : 0.50 convient.')}
         <fieldset className="ia-usage-caps">
           <legend>Plafonds mensuels par usage (facultatifs)</legend>
           <small>Vide : seul le plafond global s’applique. Le plafond global reste toujours vérifié : un plafond par usage ne peut que restreindre davantage.</small>

@@ -19,9 +19,6 @@ final class GeminiLabelRequest
     /** Plafond de sortie (réponse visible) : borne le coût d'une demande. */
     public const MAX_OUTPUT_TOKENS = 2000;
 
-    /** Borne prudente des jetons de réflexion, comptés en plus et facturés comme de la sortie. */
-    public const THINKING_TOKENS_BOUND = 4000;
-
     /** @return array<string, mixed> */
     public static function body(Bottle $bottle, string $jpeg): array
     {

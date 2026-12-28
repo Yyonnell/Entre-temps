@@ -16,6 +16,12 @@ final class AiBudget
         return AiLedger::monthCommitted();
     }
 
+    /** Plafond mensuel effectif : le réglage de l'écran, jamais au-delà du plafond figé (décision 0065). */
+    public static function monthlyCap(): float
+    {
+        return min(AiSettings::all()['monthly_cap_chf'], (float) config('entretemps.ai.monthly_ceiling_chf'));
+    }
+
     /** Raison du refus, ou null si l'envoi est permis. */
     public static function refusal(AiProvider $provider, float $bound, string $usage = AiUsage::ENRICHMENT): ?string
     {
@@ -26,8 +32,9 @@ final class AiBudget
         if ($bound > $s['job_cap_chf']) {
             return sprintf('Coût maximal %.2f CHF supérieur au plafond par demande (%.2f CHF).', $bound, $s['job_cap_chf']);
         }
-        if (self::monthSpent() + $bound > $s['monthly_cap_chf']) {
-            return sprintf('Plafond mensuel atteint (%.2f CHF) : aucun envoi facturable.', $s['monthly_cap_chf']);
+        $month = self::monthlyCap();
+        if (self::monthSpent() + $bound > $month) {
+            return sprintf('Plafond mensuel atteint (%.2f CHF) : aucun envoi facturable.', $month);
         }
         // Plafond propre à l'usage (lot 6f), en plus du plafond global.
         $cap = $s[AiUsage::settingKey($usage)] ?? null;
@@ -43,16 +50,17 @@ final class AiBudget
     {
         $s = AiSettings::all();
         $spent = self::monthSpent();
+        $month = self::monthlyCap();
 
         return [
             'month_spent_chf' => round($spent, 2),
             // Part estimée (réservations moins libérations), avant ajustement aux coûts réels saisis.
             'month_estimated_chf' => round((float) DB::table('ai_ledger')->whereIn('entry', ['reservation', 'release'])->where('created_at', '>=', now()->startOfMonth())->sum('amount_chf'), 2),
-            'monthly_cap_chf' => $s['monthly_cap_chf'],
-            'alert' => $s['monthly_cap_chf'] > 0 && $spent >= $s['monthly_cap_chf'] * $s['alert_percent'] / 100,
+            'monthly_cap_chf' => $month,
+            'alert' => $month > 0 && $spent >= $month * $s['alert_percent'] / 100,
             // Lot 9A : seconde alerte à 100 % ; montant restant jamais négatif.
-            'reached' => $spent >= $s['monthly_cap_chf'],
-            'remaining_chf' => round(max(0.0, $s['monthly_cap_chf'] - $spent), 2),
+            'reached' => $spent >= $month,
+            'remaining_chf' => round(max(0.0, $month - $spent), 2),
             'jobs_today' => self::jobsToday(),
             'daily_jobs' => $s['daily_jobs'],
             'usages' => array_map(fn (string $key) => [

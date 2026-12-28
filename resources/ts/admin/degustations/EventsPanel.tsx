@@ -489,7 +489,7 @@ function EventEditor({
         </button>
       )}
 
-      {!frozen && <RouteProposal url={url} guests={event.people.filter((p) => p.account && p.open).length} empty={event.items.length === 0} onApplied={(ev) => void run(async () => ({ event: ev as Event }))} />}
+      {!frozen && <RouteProposal url={url} event={event.id} guests={event.people.filter((p) => p.account && p.open).length} empty={event.items.length === 0} onApplied={(ev) => void run(async () => ({ event: ev as Event }))} />}
 
       {!frozen && (
         <div className="event-add">

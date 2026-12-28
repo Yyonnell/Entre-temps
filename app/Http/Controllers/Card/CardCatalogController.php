@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Card;
 
 use App\Advice\GuestAiAdvisor;
+use App\Advice\LiveAdvice;
 use App\Hosts\CardHosts;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PublicBottleResource;
@@ -90,7 +91,7 @@ class CardCatalogController extends Controller
      * Lot 9D (décision 0051) : « Demander au sommelier ». Désactivé par défaut (404) ; suspendu pendant une
      * dégustation à l'aveugle ; quotas par session de carte et pour toute la carte. Le texte n'est pas conservé.
      */
-    public function askSommelier(Request $request): JsonResponse
+    public function askSommelier(Request $request, LiveAdvice $advice): JsonResponse
     {
         abort_unless(config('entretemps.guest_ai.enabled'), 404);
         if (self::advisorPaused()) {
@@ -129,11 +130,19 @@ class CardCatalogController extends Controller
             return response()->json(['message' => 'J’ai beaucoup conseillé aujourd’hui : utilise « Me conseiller » ci-dessus, ou reviens demain.'], 429);
         }
         $candidates = GuestAiAdvisor::candidates($request);
-        $recommendations = GuestAiAdvisor::validate(GuestAiAdvisor::simulate($text, $candidates), $candidates);
+        $live = $advice->forGuest($text, GuestAiAdvisor::allowed($text, $candidates));
+        if ($live !== null) {
+            // L'appel a pris du temps : une dégustation a pu commencer ou une référence quitter la carte.
+            if (self::advisorPaused()) {
+                return response()->json(['message' => 'Une dégustation à l’aveugle est en cours : je reviens te conseiller juste après.'], 409);
+            }
+            $candidates = GuestAiAdvisor::allowed($text, GuestAiAdvisor::candidates($request));
+        }
+        $recommendations = GuestAiAdvisor::validate($live ?? GuestAiAdvisor::simulate($text, $candidates), $candidates);
         [, $excluded] = GuestAiAdvisor::parse($text);
 
         return response()->json([
-            'source' => GuestAiAdvisor::SOURCE,
+            'source' => $live !== null ? LiveAdvice::SOURCE : GuestAiAdvisor::SOURCE,
             'understood' => $text,
             'recommendations' => $recommendations,
             'excluded' => $excluded,
