@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Gestion;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\AdminBottleResource;
 use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\Guest;
@@ -42,8 +43,8 @@ class TastingEventController extends Controller
             'events' => $events->map(fn (TastingEvent $e) => $this->summary($e) + ['bottles' => $e->items_count])->values(),
             // Références sélectionnables : disponibles et validées (pas de brouillon).
             'available' => Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->whereNull('draft_source')
-                ->with('category:id,name')->orderBy('name')->get(['id', 'uuid', 'name', 'category_id'])
-                ->map(fn (Bottle $b) => ['id' => $b->uuid, 'name' => $b->name, 'category' => $b->category?->name])->values(),
+                ->with(['category:id,name', 'media'])->orderBy('name')->get(['id', 'uuid', 'name', 'category_id'])
+                ->map(fn (Bottle $b) => ['id' => $b->uuid, 'name' => $b->name, 'category' => $b->category?->name, 'thumb' => AdminBottleResource::thumb($b)])->values(),
             'modes' => TastingEvent::MODES,
             'levels' => TastingEvent::LEVELS,
             'max_bottles' => TastingEvent::MAX_BOTTLES,
@@ -105,6 +106,26 @@ class TastingEventController extends Controller
         $event->delete();
 
         return response()->json(['deleted' => true]);
+    }
+
+    /**
+     * Reprend une configuration (décision 0068) : réglages et références encore disponibles, dans leur ordre. Ni date,
+     * ni participants, avis, QR, accès, révélation ou résultats : la copie est un brouillon neuf.
+     */
+    public function duplicate(TastingEvent $event): JsonResponse
+    {
+        return DB::transaction(function () use ($event) {
+            $copy = TastingEvent::query()->create([
+                'uuid' => (string) Str::uuid(), 'title' => Str::limit($event->title, 110, '').' (copie)', 'status' => 'brouillon',
+            ] + $event->only(['theme', 'level', 'mode', 'notes', 'exclude_from_suggestions']));
+            $kept = $event->items()->with('bottle')->get()->filter(fn (TastingEventBottle $i) => $i->bottle?->status === Bottle::STATUS_AVAILABLE && $i->bottle->draft_source === null)->values();
+            foreach ($kept as $i => $item) {
+                $copy->items()->create(['bottle_id' => $item->bottle_id, 'bottle_name' => $item->bottle->name, 'position' => $i + 1]);
+            }
+            AuditLog::record('tasting_event.duplicated', $copy, ['from' => $event->uuid]);
+
+            return response()->json(['event' => $this->present($copy->refresh()), 'left_out' => $event->items()->count() - $kept->count()], 201);
+        });
     }
 
     public function addBottle(Request $request, TastingEvent $event): JsonResponse
@@ -415,7 +436,7 @@ class TastingEventController extends Controller
     /** @return array<string, mixed> */
     private function present(TastingEvent $e): array
     {
-        $items = $e->items()->with('bottle:id,uuid,status,category_id', 'bottle.category:id,name', 'ratings', 'deviceRatings')->get();
+        $items = $e->items()->with('bottle:id,uuid,status,category_id', 'bottle.category:id,name', 'bottle.media', 'ratings', 'deviceRatings')->get();
 
         return $this->summary($e) + [
             'participants' => $e->participants()->joined()->count() + $e->devices()->count(),
@@ -425,10 +446,13 @@ class TastingEventController extends Controller
             'items' => $items->map(fn (TastingEventBottle $i) => [
                 'item' => $i->id, 'position' => $i->position, 'name' => $i->bottle_name,
                 'bottle' => $i->bottle?->uuid, 'category' => $i->bottle?->category?->name,
+                'thumb' => $i->bottle ? AdminBottleResource::thumb($i->bottle) : null,
                 'finished' => $i->bottle ? $i->bottle->status !== Bottle::STATUS_AVAILABLE : null,
                 'revealed' => $e->isRevealed($i),
                 // Appréciations des invités, distinctes de celles de Lionel ; commentaires sans nom.
                 'results' => self::results($i),
+                // Participants qui en ont fini avec ce verre : avis donné, ou verre non goûté. Un nombre, jamais des noms.
+                'answered' => $i->ratings->toBase()->merge($i->deviceRatings)->filter(fn ($r) => $r->hasOpinion() || $r->kept_out)->count(),
             ])->values(),
         ];
     }

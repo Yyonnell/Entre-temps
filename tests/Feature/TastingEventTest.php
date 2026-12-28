@@ -136,4 +136,41 @@ class TastingEventTest extends TestCase
         $this->actingAs($this->admin)->deleteJson("{$this->base}/{$e['id']}")->assertOk();
         $this->assertDatabaseCount('tasting_event_bottles', 0);
     }
+
+    /** Décision 0068 : seule la configuration est reprise. */
+    public function test_duplicate_copies_the_setup_only(): void
+    {
+        $e = $this->create();
+        foreach (['Glen d’Or 18 ans', 'Sylve Botanique', 'Kumo Harmony'] as $name) {
+            $e = $this->add($e['id'], $name);
+        }
+        $event = TastingEvent::query()->where('uuid', $e['id'])->firstOrFail();
+        $event->update(['status' => 'terminee', 'theme' => 'Tourbe', 'access_closed_at' => now()]);
+        $event->items()->update(['revealed_at' => now()]);
+        $event->links()->create(['token_hash' => str_repeat('a', 64)]);
+        $device = $event->devices()->create(['token_hash' => str_repeat('b', 64)]);
+        $event->items()->first()->deviceRatings()->create(['device_id' => $device->id, 'rating' => 5, 'comment' => 'Miel']);
+        $this->assertSame([1, 0, 0], array_column($this->actingAs($this->admin)->getJson("{$this->base}/{$e['id']}")->json('event.items'), 'answered'));
+        Bottle::query()->where('name', 'Sylve Botanique')->update(['status' => Bottle::STATUS_FINISHED]);
+
+        $r = $this->actingAs($this->admin)->postJson("{$this->base}/{$e['id']}/duplication")->assertCreated()->assertJsonPath('left_out', 1);
+        $copy = $r->json('event');
+        $this->assertNotSame($e['id'], $copy['id']);
+        $this->assertSame(['Soirée tourbe (copie)', 'brouillon', 'Tourbe', 'amateur', 'aveugle', null], [$copy['title'], $copy['status'], $copy['theme'], $copy['level'], $copy['mode'], $copy['held_on']]);
+        $this->assertSame(['Glen d’Or 18 ans', 'Kumo Harmony'], array_column($copy['items'], 'name'));
+        $this->assertSame([1, 2], array_column($copy['items'], 'position'));
+        $this->assertSame([false, false], array_column($copy['items'], 'revealed'));
+        $this->assertSame([0, [], false, true], [$copy['participants'], $copy['people'], $copy['link_active'], $copy['access_open']]);
+        $this->assertSame([0, 0], array_column(array_column($copy['items'], 'results'), 'count'));
+        $this->assertSame([], $copy['items'][0]['results']['comments']);
+    }
+
+    public function test_duplicate_and_event_pages_need_the_administrator(): void
+    {
+        $event = TastingEvent::query()->create(['uuid' => (string) Str::uuid(), 'title' => 'Privée', 'mode' => 'classique']);
+        $this->postJson("{$this->base}/{$event->uuid}/duplication")->assertUnauthorized();
+        $this->get("/gestion/degustations/{$event->uuid}")->assertRedirect();
+        $this->actingAs($this->admin)->get("/gestion/degustations/{$event->uuid}")->assertOk();
+        $this->actingAs($this->admin)->get('/gestion/degustations/nouvelle')->assertOk();
+    }
 }

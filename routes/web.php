@@ -142,6 +142,8 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         ->middleware('no-store')
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
+    Route::get('/degustations/nouvelle', AdminPageController::class)->middleware('no-store');
+    Route::get('/degustations/{soiree}', AdminPageController::class)->whereUuid('soiree')->middleware('no-store');
     Route::get('/sommelier/{entree}', AdminPageController::class)->where('entree', 'gouts|conseils|envies')->middleware('no-store');
     // Modèle de détourage local (décision 0029, lot 5c) : servi à l'administrateur seulement.
     Route::get('/modeles/detourage/{model}', CutoutModelController::class)->where('model', '[a-z0-9-]+\.onnx');
@@ -270,6 +272,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::get('{event}', [TastingEventController::class, 'show'])->whereUuid('event');
             Route::put('{event}', [TastingEventController::class, 'update'])->whereUuid('event');
             Route::delete('{event}', [TastingEventController::class, 'destroy'])->whereUuid('event');
+            Route::post('{event}/duplication', [TastingEventController::class, 'duplicate'])->whereUuid('event')->middleware('throttle:20,1,degustations-duplication');
             Route::post('{event}/bouteilles', [TastingEventController::class, 'addBottle'])->whereUuid('event');
             Route::delete('{event}/bouteilles/{item}', [TastingEventController::class, 'removeBottle'])->whereUuid('event')->whereNumber('item');
             Route::put('{event}/ordre', [TastingEventController::class, 'reorder'])->whereUuid('event');
