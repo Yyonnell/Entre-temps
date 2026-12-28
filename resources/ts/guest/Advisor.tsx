@@ -138,10 +138,14 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   const [adjusted, setAdjusted] = useState<Adjusted>(NONE);
   /** « Réinitialiser » avec le profil : ses niveaux seuls sont repris, les préférences d'avant attendent son retrait. */
   const [profileOnly, setProfileOnly] = useState(false);
+  /** Rester dans son profil, ou s'en écarter volontairement (décision 0066). */
+  const [explore, setExplore] = useState(false);
   const applied = useMemo<AdvisorProfile | null>(
-    () => (active ? { ...active, axes: Object.fromEntries(Object.entries(active.axes).filter(([key]) => adjusted[key] === undefined)) } : null),
-    [active, adjusted],
+    () => (active ? { ...active, explore, axes: Object.fromEntries(Object.entries(active.axes).filter(([key]) => adjusted[key] === undefined)) } : null),
+    [active, adjusted, explore],
   );
+  /** Profil écarté par l'invité pour cette connexion : il ne revient pas de lui-même. */
+  const [declined, setDeclined] = useState<number | null>(null);
   const wanted = useMemo<AdvisorPrefs>(() => {
     if (!active) return prefs;
     const axes = profileOnly ? {} : { ...prefs.axes };
@@ -179,7 +183,8 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
    * Charge le profil à la demande de l'invité. Une réponse arrivée après une demande plus récente, un
    * changement d'invité ou un changement de consentement (activation, correction) n'est jamais appliquée.
    */
-  const loadProfile = useCallback(async (silent: boolean) => {
+  const loadProfile = useCallback(async (how: 'ask' | 'refresh' | 'auto') => {
+    const silent = how !== 'ask';
     const notebook = hooks.current;
     if (!notebook) return;
     const id = ++latest.current;
@@ -208,7 +213,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
         if (!fresh()) continue;
         if (!p.enabled) {
           // Consentement retiré (ici ou dans un autre onglet) : retour aux conseils sans profil.
-          setUse({ status: silent ? 'withdrawn' : 'inactive' });
+          setUse((u) => ({ status: how === 'refresh' || (how === 'auto' && u.status === 'withdrawn') ? 'withdrawn' : 'inactive' }));
           return;
         }
         const axes: AdvisorProfile['axes'] = {};
@@ -226,23 +231,38 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
     }
     if (id === latest.current) setUse({ status: 'error', message: 'Réessaie dans un instant.' });
   }, []);
-  // Après une sortie ou un changement d'invité, le profil n'est jamais réappliqué sans nouvelle demande.
+  // Lu pour l'invité connecté maintenant : une sortie ou un changement d'invité l'écarte aussitôt.
   const using = use.status === 'on' && use.at.identity === identityEpoch;
   const visible = notebook?.visible ?? false;
   const profileEpoch = notebook?.profileEpoch ?? 0;
   // Profil modifié ou désactivé dans Mon carnet, retour sur « Me conseiller » ou au premier plan : relu.
   useEffect(() => {
     // Relecture asynchrone (jamais d'état modifié pendant l'effet lui-même).
-    if (using && visible) void Promise.resolve().then(() => loadProfile(true));
+    if (using && visible) void Promise.resolve().then(() => loadProfile('refresh'));
   }, [using, visible, profileEpoch, loadProfile]);
   useEffect(() => {
     if (!using) return;
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void loadProfile(true);
+      if (document.visibilityState === 'visible') void loadProfile('refresh');
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [using, loadProfile]);
+  // Profil activé par défaut s'il est disponible (décision 0066) : lu une fois par invité et par état du profil, jamais
+  // sans carnet ouvert ici, ni après « Ne plus tenir compte de mon profil ».
+  const holder = notebook?.identityRef ?? null;
+  const tried = useRef<string | null>(null);
+  useEffect(() => {
+    if (!visible || holder === null || using || declined === identityEpoch) return;
+    const key = `${holder}:${identityEpoch}:${profileEpoch}`;
+    if (tried.current === key) return;
+    tried.current = key;
+    void Promise.resolve().then(() => {
+      setAdjusted(NONE);
+      setProfileOnly(false);
+      void loadProfile('auto');
+    });
+  }, [visible, holder, using, declined, identityEpoch, profileEpoch, loadProfile]);
   const setAxis = (key: string, v: Level | undefined) => {
     if (active) return setAdjusted({ ...adjusted, [key]: v ?? null });
     const axes = { ...prefs.axes };
@@ -252,8 +272,8 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   };
   const sourceOf = (key: string): 'profile' | 'manual' | undefined => {
     if (!active) return undefined;
-    if (wanted.axes[key] !== undefined || (adjusted[key] === null && active.axes[key] !== undefined)) return 'manual';
-    return active.axes[key] !== undefined ? 'profile' : undefined;
+    if (wanted.axes[key] !== undefined || (!explore && adjusted[key] === null && active.axes[key] !== undefined)) return 'manual';
+    return !explore && active.axes[key] !== undefined ? 'profile' : undefined;
   };
   // Tous les axes visibles d'office (mandat du 27.12), les principaux en tête.
   const ordered = [...catalog.axes.filter((a) => MAIN_AXES.includes(a.key)), ...catalog.axes.filter((a) => !MAIN_AXES.includes(a.key))];
@@ -312,12 +332,24 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
             <div className="advisor-profile" data-testid="advisor-profile">
               {active ? (
                 <>
-                  <p>
+                  <div className="advisor-mode" role="radiogroup" aria-label="Mes suggestions">
+                    {([false, true] as const).map((far) => (
+                      <label key={String(far)} className={explore === far ? 'on' : undefined}>
+                        <input type="radio" name="conseil-mode" checked={explore === far} onChange={() => setExplore(far)} />
+                        {far ? 'Découvrir d’autres horizons' : 'Rester dans mon profil'}
+                      </label>
+                    ))}
+                  </div>
+                  <p className="muted small">
                     {use.status === 'on' && use.axes === 0
-                      ? 'Ton profil gustatif est pris en compte, mais aucun niveau n’est encore retenu.'
-                      : 'Les niveaux de ton profil gustatif sont repris ici. Tes changements ne valent que pour cette recherche.'}
+                      ? 'Ton profil gustatif est encore vide : note quelques bouteilles pour l’étoffer.'
+                      : explore
+                        ? 'Des bouteilles absentes de ton carnet, qui changent de tes habitudes.'
+                        : 'Tes changements ne valent que pour cette recherche.'}
                   </p>
-                  <button type="button" className="btn" onClick={() => {
+                  <button type="button" className="link-button" onClick={() => {
+                      setDeclined(identityEpoch);
+                      setExplore(false);
                       latest.current++; // une relecture encore en cours ne doit pas réactiver le profil
                       setUse({ status: 'off' });
                     }}>
@@ -326,7 +358,10 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
                 </>
               ) : (
                 <>
-                  <button type="button" className="btn" disabled={use.status === 'loading'} onClick={() => void loadProfile(false)}>
+                  <button type="button" className="btn" disabled={use.status === 'loading'} onClick={() => {
+                    setDeclined(null);
+                    void loadProfile('ask');
+                  }}>
                     Tenir compte de mon profil gustatif
                   </button>
                   {use.status === 'login' && (
@@ -366,7 +401,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
             <legend>Préférences aromatiques</legend>
             <div className="axis-grid">
               {ordered.map((a) => (
-                <AxisPicker key={a.key} id={`axe-${a.key}`} label={a.label} value={wanted.axes[a.key] ?? applied?.axes[a.key]} source={sourceOf(a.key)} onChange={(v) => setAxis(a.key, v)} />
+                <AxisPicker key={a.key} id={`axe-${a.key}`} label={a.label} value={wanted.axes[a.key] ?? (explore ? undefined : applied?.axes[a.key])} source={sourceOf(a.key)} onChange={(v) => setAxis(a.key, v)} />
               ))}
             </div>
           </fieldset>

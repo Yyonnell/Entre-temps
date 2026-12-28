@@ -68,8 +68,7 @@ test('page du carnet, logo, retour au carnet : la page et l’historique restent
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await bar(page).getByRole('button', { name: 'Mon carnet' }).click();
-  await expect(page.getByRole('heading', { name: 'Réglages', level: 1 })).toBeVisible();
-  await page.locator('.carnet-back').click();
+  // Toujours l'accueil personnel, jamais les réglages quittés plus tôt (décision 0066).
   await expect(page.getByRole('heading', { name: 'Mon carnet', level: 1 })).toBeVisible();
   await expect.poll(() => page.evaluate(() => history.state)).toBeNull();
   expect(await page.evaluate(() => history.length)).toBeLessThanOrEqual(steps + 1);

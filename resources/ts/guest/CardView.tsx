@@ -117,8 +117,17 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
     <>
       <div className="hero">
         <h1 className="card-title">
-          La carte des <span>spiritueux</span>
+          {compare?.selecting ? (
+            <>
+              Comparer des <span>bouteilles</span>
+            </>
+          ) : (
+            <>
+              La carte des <span>spiritueux</span>
+            </>
+          )}
         </h1>
+        {compare?.selecting && <p className="muted">Choisis-en 2 à 4, puis touche « Comparer ».</p>}
       </div>
 
       <div className="toolbar" role="search">
@@ -246,7 +255,7 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
         )}
       </div>
 
-      {pristine && recent.length > 0 && (
+      {pristine && !compare?.selecting && recent.length > 0 && (
         <section className="recent" aria-labelledby="recentes">
           <h2 id="recentes">Consultées récemment</h2>
           <ul>
@@ -299,7 +308,7 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
                 >
                   {compare?.selecting && (
                     <span className="compare-check" aria-hidden="true">
-                      {compare.selected.includes(b.id) ? '✓' : '+'}
+                      {compare.selected.includes(b.id) ? compare.selected.indexOf(b.id) + 1 : '+'}
                     </span>
                   )}
                   <Photo bottle={b} size={view === 'gallery' ? 'thumb' : 'list'} />

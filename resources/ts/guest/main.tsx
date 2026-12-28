@@ -17,7 +17,7 @@ import { AccountBanner, InstallBanner, ResumeAccess } from './Proposals';
 import { SaveBanner, type AccessMode } from './SaveDrafts';
 import { Advisor, type AdvisorGate } from './Advisor';
 import { EMPTY_PREFS, type AdvisorPrefs } from './advisor';
-import { CardView } from './CardView';
+import { CardView, Photo } from './CardView';
 import { useCarnetView } from './carnetView';
 import { Compare } from './Compare';
 import { clearSelection, loadSelection, MAX_COMPARE, saveSelection, toggleSelected } from './compare';
@@ -417,7 +417,11 @@ function App() {
       window.scrollTo({ top: 0 });
       return;
     }
-    if (key === 'carnet') return openCarnet();
+    if (key === 'carnet') {
+      // Toujours l'accueil du carnet, jamais une page quittée plus tôt (réglages…), sauf dégustation en cours.
+      if (!openEvent.get()) openCarnetView('accueil');
+      return openCarnet();
+    }
     setSelecting(key === 'comparer');
     if (key === 'conseil') {
       setAdvisorMounted(true);
@@ -815,22 +819,33 @@ function App() {
             {Array.from({ length: MAX_COMPARE }, (_, i) => selected[i]).map((b, i) =>
               b ? (
                 <li key={b.id} className="compare-slot">
-                  <span>{b.name}</span>
-                  <button type="button" className="round small" aria-label={`Retirer ${b.name}`} onClick={() => toggleCompare(b.id)}>
-                    ×
+                  <Photo bottle={b} size="list" />
+                  <span className="compare-slot-name">{b.name}</span>
+                  <button type="button" className="compare-slot-remove" aria-label={`Retirer ${b.name}`} onClick={() => toggleCompare(b.id)}>
+                    <span aria-hidden="true">×</span>
                   </button>
                 </li>
               ) : (
-                <li key={`vide-${i}`} className="compare-slot empty" aria-hidden="true">
-                  {i < 2 ? 'Choisir' : 'Facultatif'}
+                <li key={`vide-${i}`} className={`compare-slot empty${i === selected.length ? ' next' : ''}`} aria-hidden="true">
+                  <span className="compare-slot-number">{i + 1}</span>
+                  {i < 2 ? 'À choisir' : 'Facultatif'}
                 </li>
               ),
             )}
           </ul>
           <div className="compare-tray-actions">
-            <button type="button" className="btn" onClick={() => setSelecting(false)}>
-              Terminer
-            </button>
+            <p className="muted small" role="status">
+              {selected.length === 0 ? 'Touche deux bouteilles' : selected.length === 1 ? 'Encore une bouteille' : ''}
+            </p>
+            {selected.length > 0 ? (
+              <button type="button" className="btn" onClick={() => setSelection([])}>
+                Vider
+              </button>
+            ) : (
+              <button type="button" className="btn" onClick={() => setSelecting(false)}>
+                Terminer
+              </button>
+            )}
             <button type="button" className="btn btn-primary" disabled={selected.length < 2} onClick={() => (setNotice(null), setComparing({ back: null }))}>
               Comparer ({selected.length})
             </button>

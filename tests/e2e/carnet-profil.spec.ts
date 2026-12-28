@@ -81,8 +81,22 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await carnetPage(page, 'Mes dégustations');
   await expect(carnet.getByTestId('carnet-tasting').first()).toContainText('Coup de cœur');
 
-  // Me conseiller : le profil n'est utilisé qu'à la demande ; repères « déjà dégustée » et découvertes.
+  // Me conseiller : profil disponible, donc pris en compte d'office (décision 0066), au choix dedans ou ailleurs.
   await page.getByRole('button', { name: 'Me conseiller' }).click();
+  const mode = advisor.getByRole('radiogroup', { name: 'Mes suggestions' });
+  await expect(mode.getByRole('radio', { name: 'Rester dans mon profil' })).toBeChecked();
+  await expect(advisor.locator('.axis-pick.from-profile').first()).toBeVisible();
+  await mode.getByText('Découvrir d’autres horizons').click();
+  await expect(advisor.locator('.axis-pick.from-profile')).toHaveCount(0);
+  await expect(advisor.locator('.advisor-results')).not.toContainText('Glen d’Or');
+  for (const kind of await advisor.getByTestId('advisor-kind').allTextContents()) expect(kind).toBe('Découverte');
+  await page.screenshot({ path: `storage/e2e-results/conseil-horizons-${testInfo.project.name}.png` });
+  await mode.getByText('Rester dans mon profil').click();
+  // Écarté par l'invité : il ne revient pas de lui-même.
+  await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
+  await page.getByRole('button', { name: 'La carte' }).click();
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' })).toBeVisible();
   await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
   // Tous les axes réglés à la main avant l'usage du profil : ils devront revenir inchangés.
   const picks = advisor.locator('.axis-pick');
@@ -114,7 +128,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
   await expect(advisor.locator('.axis-pick-level').getByText('Sans préférence', { exact: true })).toHaveCount(total);
   await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
-  await expect(advisor.getByTestId('advisor-profile')).toContainText('Les niveaux de ton profil gustatif sont repris ici');
+  await expect(advisor.getByTestId('advisor-profile')).toContainText('Tes changements ne valent que pour cette recherche');
 
   // Les niveaux retenus s'affichent sur les échelles ; les autres restent sur « Peu importe ».
   const fromProfile = advisor.locator('.axis-pick.from-profile');
@@ -155,14 +169,18 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await expect(advisor.getByTestId('advisor-profile')).toContainText('n’est plus activé');
   await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
 
-  // Sortie puis retour sur le même carnet : le profil n'est pas réappliqué sans nouvelle demande.
+  // Profil réactivé : repris d'office. Sortie : plus aucune trace, puis repris pour l'invité reconnu.
   await carnetPage(page, 'Mon profil gustatif');
   await profile.getByRole('button', { name: 'Activer mon profil gustatif' }).click();
   await page.getByRole('button', { name: 'Me conseiller' }).click();
-  await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
   await expect(advisor.getByTestId('advisor-kind').first()).toBeVisible();
   await carnetPage(page, 'Réglages');
   await carnet.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
+  await expect(carnet.getByRole('button', { name: 'J’ai déjà un carnet' })).toBeVisible();
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await expect(advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' })).toBeVisible();
+  await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Mon carnet' }).first().click();
   await carnet.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
   await carnet.getByRole('button', { name: 'Mot de passe oublié ?' }).click();
   await carnet.getByLabel('Ton adresse e-mail').fill(email);
@@ -174,9 +192,10 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await expect(other.locator('.carnet-who')).toContainText('p•••@exemple.invalid');
   await other.close();
   await page.bringToFront();
+  // Retour au premier plan : l'identité ouverte dans l'autre onglet est relue ici.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.getByRole('button', { name: 'Me conseiller' }).click();
-  await expect(advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' })).toBeVisible();
-  await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
+  await expect(mode.getByRole('radio', { name: 'Rester dans mon profil' })).toBeChecked();
 
   await context.close();
 });
