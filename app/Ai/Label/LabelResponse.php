@@ -21,9 +21,10 @@ final class LabelResponse
 
     /**
      * @param  ?string  $source  libellé imposé (moteur simulé : la proposition reste marquée fictive)
+     * @param  list<string>  $allowed  champs acceptés
      * @return array{items: list<array<string, mixed>>, skipped: int, readable: bool, note: string}
      */
-    public static function parse(string $json, ?string $source = null): array
+    public static function parse(string $json, ?string $source = null, array $allowed = LabelRequest::FIELDS): array
     {
         $data = json_decode($json, true);
         if (! is_array($data) || ! is_array($data['fields'] ?? null)) {
@@ -32,7 +33,7 @@ final class LabelResponse
         $best = [];
         $skipped = 0;
         foreach ($data['fields'] as $f) {
-            $item = is_array($f) ? self::item($f, $source) : null;
+            $item = is_array($f) ? self::item($f, $source, $allowed) : null;
             if (! $item) {
                 $skipped++;
 
@@ -57,11 +58,14 @@ final class LabelResponse
         ];
     }
 
-    /** @param  array<mixed>  $f */
-    private static function item(array $f, ?string $source): ?array
+    /**
+     * @param  array<mixed>  $f
+     * @param  list<string>  $allowed
+     */
+    private static function item(array $f, ?string $source, array $allowed): ?array
     {
         $field = $f['field'] ?? null;
-        if (! is_string($field) || ! in_array($field, LabelRequest::FIELDS, true) || ! array_key_exists($field, AiPayload::PROPOSABLE)) {
+        if (! is_string($field) || ! in_array($field, $allowed, true) || ! array_key_exists($field, AiPayload::PROPOSABLE)) {
             return null;
         }
         $raw = $f['value'] ?? null;

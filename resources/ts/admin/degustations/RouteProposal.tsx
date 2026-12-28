@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
+import { useLiveAi } from '../ia/live';
 
 interface Step {
   position: number;
@@ -19,18 +20,25 @@ interface Proposal {
  * Parcours proposé (lot 9F) : suite ordonnée tirée des références autorisées, expliquée étape par étape.
  * Rien n'est écrit sans « Utiliser ce parcours », et jamais par-dessus une sélection existante.
  */
-export function RouteProposal({ url, guests, empty, onApplied }: { url: string; /** Invités ayant Mon carnet, ajoutés à la dégustation. */ guests: number; empty: boolean; onApplied: (event: unknown) => void }) {
+export function RouteProposal({ url, event, guests, empty, onApplied }: { url: string; event: string; /** Invités ayant Mon carnet, ajoutés à la dégustation. */ guests: number; empty: boolean; onApplied: (event: unknown) => void }) {
   const [count, setCount] = useState(5);
   const [profiles, setProfiles] = useState(false);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const propose = async () => {
+  const ai = useLiveAi();
+
+  const propose = async (live: boolean) => {
     setBusy(true);
     setMessage(null);
     try {
-      setProposal(await requestJson<Proposal>('GET', `${url}/parcours?nombre=${count}${profiles && guests > 0 ? '&profils=1' : ''}`));
+      const withProfiles = profiles && guests > 0;
+      setProposal(
+        live
+          ? await requestJson<Proposal>('POST', `/gestion/api/ia-directe/degustations/${event}`, { nombre: count, profils: withProfiles })
+          : await requestJson<Proposal>('GET', `${url}/parcours?nombre=${count}${withProfiles ? '&profils=1' : ''}`),
+      );
     } catch {
       setMessage('Proposition indisponible.');
     } finally {
@@ -80,9 +88,14 @@ export function RouteProposal({ url, guests, empty, onApplied }: { url: string; 
           Tenir compte des profils partagés par mes invités
         </label>
       )}
-      <button type="button" className="btn" disabled={busy} onClick={() => void propose()}>
+      <button type="button" className="btn" disabled={busy} onClick={() => void propose(false)}>
         Proposer un parcours
       </button>
+      {ai && (
+        <button type="button" className="btn" disabled={busy} onClick={() => void propose(true)}>
+          Composer avec l’IA
+        </button>
+      )}
       {message && <p role="status">{message}</p>}
       {proposal && (
         <>

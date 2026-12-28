@@ -24,6 +24,7 @@ use App\Http\Controllers\Gestion\GuestController;
 use App\Http\Controllers\Gestion\GuestReviewController;
 use App\Http\Controllers\Gestion\HostController;
 use App\Http\Controllers\Gestion\ImportController;
+use App\Http\Controllers\Gestion\LiveAiController;
 use App\Http\Controllers\Gestion\MailPreviewController;
 use App\Http\Controllers\Gestion\PasskeyController;
 use App\Http\Controllers\Gestion\PurchaseIdeaController;
@@ -253,6 +254,14 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         // Avis invités (lot 3e, CDC §5) : lecture seule des carnets et des profils activés.
         Route::get('avis', [GuestReviewController::class, 'index']);
         Route::delete('avis/anonymes/{review}', [GuestReviewController::class, 'destroyAnonymous'])->whereUuid('review')->middleware('throttle:30,1,avis-anonymes');
+
+        // Appels directs du moteur réel (décision 0065) : le verrou des écritures n'est pris que pour réserver le coût.
+        Route::prefix('ia-directe')->withoutMiddleware('serialize.writes')->group(function () {
+            Route::get('/', [LiveAiController::class, 'status']);
+            Route::post('lecture', [LiveAiController::class, 'reading'])->middleware('throttle:6,1,ia-lecture');
+            Route::post('envies/{idea}', [LiveAiController::class, 'offer'])->whereUuid('idea')->middleware('throttle:6,1,ia-offre');
+            Route::post('degustations/{event}', [LiveAiController::class, 'route'])->whereUuid('event')->middleware('throttle:6,1,ia-parcours');
+        });
 
         // Dégustations organisées (lot 6e-1, décision 0036) : gestion seulement, aucune route invitée.
         Route::prefix('degustations')->group(function () {

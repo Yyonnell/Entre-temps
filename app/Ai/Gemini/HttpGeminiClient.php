@@ -21,7 +21,7 @@ final class HttpGeminiClient implements GeminiClient
 
     public function __construct(#[\SensitiveParameter] private string $apiKey) {}
 
-    public function generate(string $model, array $body): ApiReply
+    public function generate(string $model, array $body, int $timeout = self::TIMEOUT_SECONDS): ApiReply
     {
         if ($this->apiKey === '') {
             throw new DispatchRefused('Clé de l’API Gemini absente.');
@@ -31,7 +31,7 @@ final class HttpGeminiClient implements GeminiClient
         }
         try {
             $response = Http::withHeaders(['x-goog-api-key' => $this->apiKey])
-                ->acceptJson()->timeout(self::TIMEOUT_SECONDS)
+                ->acceptJson()->timeout($timeout)
                 ->post(self::ENDPOINT.$model.':generateContent', $body);
         } catch (ConnectionException) {
             throw new RuntimeException('API Gemini : délai ou connexion interrompue, prise en compte inconnue.');

@@ -15,5 +15,5 @@ use App\Ai\Api\ApiReply;
 interface GeminiClient
 {
     /** @param  array<string, mixed>  $body  corps JSON de models/{model}:generateContent */
-    public function generate(string $model, array $body): ApiReply;
+    public function generate(string $model, array $body, int $timeout = 90): ApiReply;
 }

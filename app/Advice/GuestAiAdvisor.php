@@ -159,6 +159,19 @@ final class GuestAiAdvisor
     }
 
     /**
+     * Références qui respectent les exclusions du texte : seules transmises au moteur réel, seules acceptées de lui.
+     *
+     * @param  list<array<string, mixed>>  $candidates
+     * @return list<array<string, mixed>>
+     */
+    public static function allowed(string $text, array $candidates): array
+    {
+        [, $excluded] = self::parse($text);
+
+        return array_values(array_filter($candidates, fn (array $c) => ! self::isExcluded($c, $excluded)));
+    }
+
+    /**
      * Une référence est écartée si une notion exclue figure dans ses termes, ou si l'axe correspondant est présent
      * (valeur 2 ou plus) ou inconnu : dans le doute, on s'abstient plutôt que de conseiller ce qui est refusé.
      *

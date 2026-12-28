@@ -103,7 +103,7 @@ class QualityActionController extends Controller
         $total = round((float) $eligible->sum('estimate_chf'), 2);
         $usage = AiUsage::forKind($action);
         $cap = $s[AiUsage::settingKey($usage)] ?? null;
-        $monthLeft = round(max(0, $s['monthly_cap_chf'] - AiBudget::monthSpent()), 2);
+        $monthLeft = round(max(0, AiBudget::monthlyCap() - AiBudget::monthSpent()), 2);
         $usageLeft = $cap === null ? null : round(max(0, $cap - AiLedger::monthCommitted($usage)), 2);
         $warnings = [];
         if ($reason = $provider->unavailableReason()) {

@@ -121,7 +121,7 @@ class AiApiProviderTest extends TestCase
             ->assertJsonPath('providers.0.unavailable', null)
             ->assertJsonPath('providers.2.name', 'api_gemini')
             ->assertJsonPath('providers.2.billable', true)
-            ->assertJsonPath('providers.2.unavailable', fn ($m) => str_contains($m, 'verrouillé'))
+            ->assertJsonPath('providers.2.unavailable', fn ($m) => str_contains($m, 'TEST seulement'))
             ->assertJsonPath('providers.3.name', 'api_anthropic')
             ->assertJsonPath('providers.3.billable', true)
             ->assertJsonPath('providers.3.unavailable', fn ($m) => str_contains($m, 'verrouillé'));

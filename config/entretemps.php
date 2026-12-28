@@ -80,9 +80,13 @@ return [
         // dans .env sous un nom propre (jamais ANTHROPIC_API_KEY, que d'autres outils liraient).
         'api_unlocked' => false,
         'api_key' => env('AI_ANTHROPIC_API_KEY', ''),
-        // API Gemini (lot 9A, décision 0046) : verrou FIGÉ à false. Clé facturée à l'usage dans .env
-        // sous un nom propre ; jamais de clé du niveau gratuit (contenus réutilisés par le fournisseur).
-        'gemini_unlocked' => false,
+        // API Gemini (décision 0065) : déverrouillée sur TEST seulement, accord de Lionel du 28.12. Ajouter un
+        // environnement exige une PR revue et son nouvel accord. Clé facturée à l'usage dans .env sous un nom
+        // propre ; jamais de clé du niveau gratuit (contenus réutilisés par le fournisseur).
+        'gemini_unlocked' => true,
+        'gemini_environments' => ['test'],
+        // Plafond mensuel absolu des moteurs facturés (CHF) : le réglage de l'écran ne peut que l'abaisser.
+        'monthly_ceiling_chf' => 5.0,
         'gemini_api_key' => env('AI_GEMINI_API_KEY', ''),
         // Change USD → CHF des bornes de coût, figé et prudent (jamais en dessous de 1).
         'api_usd_chf' => 1.0,

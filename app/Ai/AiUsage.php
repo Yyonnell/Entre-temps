@@ -4,8 +4,8 @@ namespace App\Ai;
 
 /**
  * Usages de l'IA (CDC v0.17 §7, mandat du 26.12, point 8), chacun avec un plafond mensuel
- * facultatif en plus du plafond global. Toute demande actuelle relève de l'enrichissement des
- * fiches ; Mon sommelier et les conseils aux invités n'envoient encore rien (moteur verrouillé).
+ * facultatif en plus du plafond global. Les demandes en file relèvent de l'enrichissement des fiches ; Mon sommelier
+ * et les conseils aux invités passent par des appels directs (décision 0065).
  */
 final class AiUsage
 {
@@ -14,6 +14,15 @@ final class AiUsage
     public const SOMMELIER = 'sommelier';
 
     public const GUESTS = 'invites';
+
+    /** Types d'appels directs (décision 0065), sans file : seul le registre des coûts en garde une trace. */
+    public const GUEST_ADVICE = 'conseil_invite';
+
+    public const OFFER = 'avis_offre';
+
+    public const ROUTE = 'parcours';
+
+    public const PROFILE = 'lecture_profil';
 
     public const LABELS = [
         self::ENRICHMENT => 'Enrichissement des fiches',
@@ -31,6 +40,8 @@ final class AiUsage
     public static function forKind(string $kind): string
     {
         return match ($kind) {
+            self::GUEST_ADVICE => self::GUESTS,
+            self::OFFER, self::ROUTE, self::PROFILE => self::SOMMELIER,
             default => self::ENRICHMENT,
         };
     }

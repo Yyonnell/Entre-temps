@@ -66,7 +66,7 @@ interface State {
     daily_jobs: number;
     usages: { key: string; label: string; cap_chf: number | null; spent_chf: number }[];
   };
-  payload: { sent: string[]; photo: string; never: string[] };
+  payload: { sent: string[]; photo: string; direct: string[]; never: string[] };
   tokens: { id: number; name: string; last_used_at: string | null; created_at: string }[];
   jobs: Job[];
 }
@@ -187,8 +187,8 @@ export function IaPage() {
     <section className="plus ia" aria-labelledby="ia-titre">
       <h1 id="ia-titre">Saisie assistée (IA)</h1>
       <p className="muted">
-        L’IA ne fait que <strong>proposer</strong> : rien n’est modifié ni publié sans votre validation. L’ajout manuel reste complet sans IA. Aucune donnée
-        d’invité, aucun prix d’achat ni aucune note personnelle n’est transmis.
+        L’IA ne fait que <strong>proposer</strong> : rien n’est modifié ni publié sans votre validation. L’ajout manuel reste complet sans IA. Aucune
+        identité d’invité, aucun prix d’achat ni aucun commentaire personnel n’est transmis.
       </p>
       {error && (
         <p className="error" role="alert">
@@ -240,6 +240,12 @@ export function IaPage() {
           ))}
         </ul>
         <p className="muted">{state.payload.photo}</p>
+        <h3>Avec le moteur « API Gemini » seulement</h3>
+        <ul>
+          {state.payload.direct.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+        </ul>
         <h3>Jamais envoyé</h3>
         <ul>
           {state.payload.never.map((f) => (

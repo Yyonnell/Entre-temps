@@ -40,6 +40,17 @@ final readonly class GroupTaste
     }
 
     /**
+     * Moyennes du groupe par axe, pour un moteur extérieur : à partir de deux profils seulement, car la moyenne d'un
+     * seul serait son profil.
+     *
+     * @return array<string, float>
+     */
+    public function levels(): array
+    {
+        return $this->used < 2 ? [] : array_map(fn (float|int $v) => round($v, 1), $this->levels);
+    }
+
+    /**
      * Proximité moyenne (0 à 1) sur les axes connus des deux côtés ; null si rien n'est comparable.
      *
      * @param  array<string, int>  $axes  valeurs de la fiche (0 à 5)

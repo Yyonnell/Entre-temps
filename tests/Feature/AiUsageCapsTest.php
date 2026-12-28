@@ -97,8 +97,10 @@ class AiUsageCapsTest extends TestCase
         $this->assertSame(2.5, collect($r->json('usage.usages'))->firstWhere('key', 'sommelier')['cap_chf']);
         // L'écran décrit exactement la liste blanche AiPayload, plus l'identifiant et la catégorie.
         $this->assertCount(count(AiPayload::FIELDS) + 2, $r->json('payload.sent'));
+        // Appels directs (décision 0065) : chacun est décrit à l'écran.
+        $this->assertCount(4, $r->json('payload.direct'));
         $never = implode(' ', $r->json('payload.never'));
-        foreach (['Prix d’achat', 'fournisseurs', 'profils aromatiques', 'Invités', 'intentions de rachat'] as $private) {
+        foreach (['Prix d’achat', 'fournisseurs', 'Vos notes et commentaires', 'Identité des invités', 'intentions de rachat'] as $private) {
             $this->assertStringContainsString($private, $never);
         }
     }
