@@ -73,6 +73,7 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
 
             Route::middleware('guest.identity')->group(function () {
                 Route::put('mot-de-passe', [GuestIdentityController::class, 'setPassword'])->middleware(['serialize.writes', 'throttle:10,1,carnet-mdp-choix']);
+                Route::post('adresse', [GuestIdentityController::class, 'confirmEmail'])->middleware('throttle:'.config('entretemps.guest.links_per_minute').',1,carnet-adresse');
                 Route::post('sessions/fermeture', [GuestIdentityController::class, 'closeOthers']);
                 Route::delete('/', [GuestIdentityController::class, 'destroy']);
 

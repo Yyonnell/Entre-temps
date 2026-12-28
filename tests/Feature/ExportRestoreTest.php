@@ -74,7 +74,7 @@ class ExportRestoreTest extends TestCase
     }
 
     /** Réécrit une table de l'archive et son empreinte dans le manifeste (archive cohérente, mais fausse). */
-    private function forge(string $path, string $table, callable $edit): void
+    private function forge(string $path, string $table, callable $edit, array $dropped = []): void
     {
         $zip = new ZipArchive;
         $zip->open($path);
@@ -82,6 +82,7 @@ class ExportRestoreTest extends TestCase
         $manifest = json_decode((string) $zip->getFromName('manifeste.json'), true);
         $rows = $edit(json_decode((string) $zip->getFromName("base/{$table}.json"), true));
         $json = TableDump::encode($rows);
+        $manifest['tables'][$table]['columns'] = array_values(array_diff($manifest['tables'][$table]['columns'], $dropped));
         $manifest['tables'][$table]['rows'] = count($rows);
         $manifest['tables'][$table]['sha256'] = hash('sha256', $json);
         foreach (["base/{$table}.json" => $json, 'manifeste.json' => json_encode($manifest)] as $name => $content) {
@@ -506,6 +507,21 @@ class ExportRestoreTest extends TestCase
 
         $this->assertSame(['alice@exemple.ch', 'bob@exemple.ch'], $db->table('guests')->orderBy('id')->pluck('email')->all());
         $this->assertSame(0, $db->table('guest_profiles')->count());
+    }
+
+    public function test_an_export_from_before_immediate_registration_keeps_its_addresses_verified(): void
+    {
+        DB::table('guests')->insert(['uuid' => (string) Str::uuid7(), 'email' => 'ancien@exemple.ch', 'created_at' => now(), 'updated_at' => now()]);
+        $current = $this->export();
+        $db = $this->trial();
+        $this->restorer($db)->restore($current, self::PASSWORD);
+        $this->assertNull($db->table('guests')->value('email_verified_at'), 'une sauvegarde récente garde l’état exact');
+
+        // Même archive, telle qu'elle aurait été écrite avant la colonne : adresse née d'un lien, donc prouvée.
+        $this->forge($current, 'guests', fn (array $rows) => array_map(fn (array $r) => array_diff_key($r, ['email_verified_at' => true]), $rows), ['email_verified_at']);
+        $db = $this->trial();
+        $this->restorer($db)->restore($current, self::PASSWORD);
+        $this->assertNotNull($db->table('guests')->value('email_verified_at'));
     }
 
     public function test_an_export_from_before_mon_carnet_still_restores_and_guest_sessions_are_purged(): void

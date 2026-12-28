@@ -54,7 +54,7 @@ class MailTemplatesTest extends TestCase
         $this->get('/gestion/apercus-emails/mot-de-passe/html')->assertOk()->assertSee('exemple-fictif')
             ->assertHeader('Cache-Control', 'max-age=0, no-store, private')
             ->assertHeader('Content-Security-Policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
-        $this->get('/gestion/apercus-emails/bienvenue/texte')->assertOk()->assertHeader('Content-Type', 'text/plain; charset=UTF-8')->assertSee('exemple-fictif');
+        $this->get('/gestion/apercus-emails/bienvenue/texte')->assertOk()->assertHeader('Content-Type', 'text/plain; charset=UTF-8')->assertDontSee('acces=');
         $this->get('/gestion/apercus-emails/inconnu/html')->assertNotFound();
 
         Mail::assertNothingSent();

@@ -8,8 +8,8 @@ use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 
 /**
- * Seul e-mail de l'inscription à Mon carnet (décision 0061) : informatif, avec l'accès à la carte. Le prénom saisi
- * n'y figure pas : l'adresse n'est pas prouvée et ce texte serait libre.
+ * Seul e-mail de l'inscription à Mon carnet (décision 0061) : informatif, sans aucun jeton d'accès. Le prénom
+ * saisi n'y figure pas : l'adresse n'est pas prouvée et ce texte serait libre.
  */
 class GuestWelcomeMail extends Mailable
 {

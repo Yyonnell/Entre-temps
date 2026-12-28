@@ -6,7 +6,6 @@ use App\Mail\GuestLoginLinkMail;
 use App\Mail\GuestWelcomeMail;
 use App\Models\AnonymousReview;
 use App\Models\AuditLog;
-use App\Models\CardSession;
 use App\Models\Guest;
 use App\Models\GuestCredential;
 use App\Models\GuestLoginLink;
@@ -111,15 +110,13 @@ class GuestIdentity
     }
 
     /**
-     * Unique e-mail de bienvenue, informatif. Il rappelle l'accès à la carte de l'inscription, tant que ce lien n'est
-     * pas révoqué ; sans accès à la carte, seulement l'adresse du site.
+     * Unique e-mail de bienvenue, informatif : l'adresse n'est pas prouvée, il ne transmet donc aucun accès. Il renvoie
+     * à l'adresse du site, où la carte garde ses contrôles habituels.
      */
-    public function sendWelcome(Guest $guest, ?CardSession $card): void
+    public function sendWelcome(Guest $guest): void
     {
         self::ensureDelivery();
-        $token = $card?->link?->token_encrypted;
-        $url = rtrim((string) config('app.url'), '/').'/'.($token === null ? '' : '#'.CardAccess::FRAGMENT_KEY.'='.$token);
-        Mail::to($guest->email)->send(new GuestWelcomeMail($url));
+        Mail::to($guest->email)->send(new GuestWelcomeMail(rtrim((string) config('app.url'), '/').'/'));
     }
 
     private static function ensureDelivery(): void
@@ -131,18 +128,23 @@ class GuestIdentity
 
     /**
      * Consomme un lien (une seule fois, même en cas de requêtes concurrentes) et ouvre une session.
-     * Première preuve d'une adresse inscrite sans confirmation : le mot de passe choisi avant est effacé et toutes les
-     * connexions sont fermées. Quelqu'un qui aurait inscrit l'adresse d'autrui perd donc l'accès à ce moment-là.
      *
-     * @return array{0: string, 1: GuestSession}|null
+     * Première preuve d'une adresse inscrite sans confirmation (décision 0061). Rien ne dit que l'auteur du carnet et
+     * le propriétaire de l'adresse sont la même personne, sauf si le lien est ouvert là où ce carnet l'est déjà :
+     * - même navigateur : le carnet est gardé, l'adresse devient prouvée, les autres connexions sont fermées ;
+     * - ailleurs : le carnet précédent est effacé avec tout son contenu, son mot de passe et ses connexions, puis un
+     *   carnet vide est ouvert. Rien de l'un n'est montré à l'autre.
+     *
+     * @param  string|null  $held  session de carnet présentée par le navigateur qui ouvre le lien
+     * @return array{0: string, 1: GuestSession, 2: bool}|null le dernier élément signale un carnet reparti de zéro
      */
-    public function consume(string $token): ?array
+    public function consume(string $token, ?string $held = null): ?array
     {
         if (! CardAccess::isWellFormedToken($token)) {
             return null;
         }
 
-        return DB::transaction(function () use ($token) {
+        return DB::transaction(function () use ($token, $held) {
             $link = GuestLoginLink::query()
                 ->where('token_hash', CardAccess::hash($token))
                 ->whereNull('used_at')
@@ -155,10 +157,15 @@ class GuestIdentity
             }
 
             $link->forceFill(['used_at' => now(), 'first_name' => null, 'password' => null, 'card_session_hash' => null])->save();
+            $previous = Guest::query()->where('email', $link->email)->lockForUpdate()->first();
+            $restarted = $previous !== null && $previous->email_verified_at === null && ! $this->holds($previous, $held);
+            if ($restarted) {
+                AuditLog::record('guest.unverified_replaced', $previous);
+                $this->deleteNotebook($previous);
+            }
             $guest = Guest::query()->whereKey($this->guestFor($link->email)->getKey())->lockForUpdate()->firstOrFail();
             AuditLog::record('guest.login_link', $guest);
             if ($guest->email_verified_at === null) {
-                GuestCredential::query()->where('guest_id', $guest->getKey())->delete();
                 $closed = $this->closeOtherSessions($guest);
                 $guest->forceFill(['email_verified_at' => now()])->save();
                 AuditLog::record('guest.email_verified', $guest, ['closed_sessions' => $closed]);
@@ -167,8 +174,22 @@ class GuestIdentity
             [$sessionId, $session] = $this->openSession($guest);
             $session->forceFill(['password_until' => now()->addMinutes(self::PASSWORD_WINDOW_MINUTES)])->save();
 
-            return [$sessionId, $session];
+            return [$sessionId, $session, $restarted];
         });
+    }
+
+    /** Ce navigateur a-t-il déjà ce carnet ouvert ? Relu sous le verrou de l'invité. */
+    private function holds(Guest $guest, ?string $sessionId): bool
+    {
+        return $sessionId !== null && $sessionId !== '' && $guest->sessions()
+            ->where('session_hash', CardAccess::hash($sessionId))->where('expires_at', '>', now())->exists();
+    }
+
+    /** Efface un carnet et tout ce qui en dépend ; les avis transmis anonymement et rattachés à lui partent aussi. */
+    private function deleteNotebook(Guest $guest): void
+    {
+        AnonymousReview::query()->whereIn('id', $guest->tastings()->whereNotNull('anonymous_review_id')->select('anonymous_review_id'))->delete();
+        $guest->delete();
     }
 
     /** Durée pendant laquelle un lien ouvert permet de choisir un mot de passe sans l'ancien. */
@@ -324,9 +345,7 @@ class GuestIdentity
             GuestLoginLink::query()->where('email', $email)->lockForUpdate()->get();
             GuestLoginLink::query()->where('email', $email)->delete();
             foreach (Guest::query()->where('email', $email)->get() as $guest) {
-                // Les avis transmis anonymement et rattachés à ce carnet partent avec lui.
-                AnonymousReview::query()->whereIn('id', $guest->tastings()->whereNotNull('anonymous_review_id')->select('anonymous_review_id'))->delete();
-                $guest->delete();
+                $this->deleteNotebook($guest);
             }
         });
     }

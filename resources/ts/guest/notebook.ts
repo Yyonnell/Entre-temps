@@ -4,7 +4,18 @@ import { HttpError, requestJson } from '../shared/http';
  * Identité invitée de Mon carnet (lot 3b ; mot de passe : lot 3f, décision 0025). Aucune donnée d'un
  * carnet identifié n'est gardée sur l'appareil (sans compte : voir drafts.ts). `canSetPassword` : un lien e-mail vient d'être ouvert, le mot de passe peut être choisi sans l'ancien.
  */
-export type Identity = { identified: false } | { identified: true; ref: string; firstName: string | null; email: string; hasPassword: boolean; canSetPassword: boolean };
+export type Identity = { identified: false } | {
+      identified: true;
+      ref: string;
+      firstName: string | null;
+      email: string;
+      /** Adresse prouvée par l'ouverture d'un lien reçu (décision 0061). */
+      emailVerified: boolean;
+      hasPassword: boolean;
+      canSetPassword: boolean;
+      /** Le lien vient de remplacer un carnet à l'adresse jamais confirmée : celui-ci est vide. */
+      restarted?: boolean;
+    };
 
 const base = '/api/card/moi';
 const scoped = (ref: string) => ({ 'X-Carnet-Ref': ref });
@@ -40,6 +51,8 @@ export const notebookApi = {
     changing(() => requestJson<Identity>('POST', `${base}/inscription`, { first_name: firstName, email, password, password_confirmation: confirmation })),
   consume: (token: string) => changing(() => requestJson<Identity>('POST', `${base}/connexion`, { token })),
   leave: () => changing(() => requestJson('DELETE', `${base}/session`)),
+  /** Lien envoyé à l'adresse du carnet ouvert, pour la confirmer sans rien perdre. */
+  confirmEmail: (ref: string) => requestJson<{ ok: true }>('POST', `${base}/adresse`, undefined, scoped(ref)),
   // Actions sensibles : liées au carnet affiché (409 guest_changed si un autre invité est connecté entre-temps).
   closeOthers: (ref: string) => requestJson<{ closedSessions: number }>('POST', `${base}/sessions/fermeture`, undefined, scoped(ref)),
   erase: (ref: string) => changing(() => requestJson('DELETE', base, undefined, scoped(ref))),

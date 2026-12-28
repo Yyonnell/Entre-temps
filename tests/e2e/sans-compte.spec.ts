@@ -7,13 +7,14 @@ const path = (url: string) => url.replace(/^https?:\/\/[^/]+/, '');
 const KEY = 'et.carte.souvenirs';
 const drafts = (page: Page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '{"tastings":[],"favorites":[]}') as { tastings: unknown[]; favorites: unknown[] }, KEY);
 
-async function welcomeLink(email: string): Promise<string> {
+/** Dernier e-mail simulé reçu à cette adresse et contenant ce motif. */
+async function mailTo(email: string, pattern: RegExp): Promise<string> {
   let found: string | null = null;
   await expect
     .poll(() => {
       const log = readFileSync('storage/logs/e2e-mail.log', { encoding: 'utf8', flag: 'a+' });
-      const block = log.split(/\[\d{4}-\d{2}-\d{2}[^\]]*\]/).filter((b) => b.includes(`To: ${email}`)).at(-1);
-      found = block?.match(/\/#acces=[A-Za-z0-9_-]{43}(?!&)/)?.[0] ?? null;
+      const block = log.split(/\[\d{4}-\d{2}-\d{2}[^\]]*\]/).filter((b) => b.includes(`To: ${email}`) && pattern.test(b)).at(-1);
+      found = block ?? null;
       return found;
     })
     .not.toBeNull();
@@ -123,7 +124,8 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
   await page.screenshot({ path: `storage/e2e-results/inscription-${testInfo.project.name}.png`, fullPage: true });
   await form.getByRole('button', { name: 'Créer mon carnet' }).click();
   await expect(page.locator('.carnet-who')).toContainText('Bonjour Camille');
-  await welcomeLink(email);
+  // Bienvenue : informatif, aucun accès transmis à une adresse non vérifiée.
+  expect(await mailTo(email, /Bienvenue/)).not.toMatch(/#(acces|carnet)=/);
   await expect(page.getByText('attendent encore de rejoindre ton carnet')).toBeVisible();
   expect((await drafts(page)).tastings).toHaveLength(2);
   await page.getByRole('button', { name: 'Réessayer' }).click();
@@ -203,4 +205,61 @@ test('sans compte : hors réseau tout reste sur l’appareil, un avis se retire,
   await other.getByRole('button', { name: 'Mon carnet' }).click();
   await expect(other.getByTestId('carnet-tasting')).toHaveCount(0);
   await context.close();
+});
+
+test('adresse jamais confirmée : confirmée dans le carnet ouvert elle garde tout, ouverte ailleurs elle repart de zéro', async ({ browser, baseURL }, testInfo) => {
+  const card = path(artisan('card:link', `E2E adresse ${testInfo.project.name}`));
+  const register = async (email: string) => {
+    const page = await (await browser.newContext({ baseURL })).newPage();
+    await page.goto(card);
+    await expect(page.locator('article.bottle').first()).toBeVisible();
+    await taste(page, 'Glen d’Or', 'Très apprécié', '2026-12-01');
+    await closeFiche(page);
+    await page.getByRole('button', { name: 'Mon carnet' }).click();
+    const form = page.getByRole('form', { name: 'Créer mon carnet' });
+    await form.getByLabel('Prénom').fill('Camille');
+    await form.getByLabel('E-mail').fill(email);
+    await form.getByLabel(/^Mot de passe/).fill('souvenirs-de-cave');
+    await form.getByLabel('Confirmation').fill('souvenirs-de-cave');
+    await form.getByRole('button', { name: 'Créer mon carnet' }).click();
+    await expect(page.locator('.tile').first()).toContainText('1 dégustation');
+    return page;
+  };
+  const link = async (email: string) => `/${(await mailTo(email, /#carnet=/)).match(/#carnet=[A-Za-z0-9_-]{43}/)![0]}`;
+  const openLink = async (page: Page, url: string) => {
+    await page.goto('about:blank');
+    await page.goto(url);
+  };
+
+  // 1. Dans le carnet ouvert : tout est gardé, le rappel disparaît.
+  const kept = `confirme-${testInfo.project.name}-${Date.now()}@exemple.invalid`;
+  const page = await register(kept);
+  await page.getByTestId('confirmer-adresse').getByRole('button', { name: 'Recevoir le lien' }).click();
+  await expect(page.getByTestId('confirmer-adresse')).toContainText('Lien envoyé');
+  await page.screenshot({ path: `storage/e2e-results/carnet-confirmer-${testInfo.project.name}.png` });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  await openLink(page, await link(kept));
+  await expect(page.locator('.carnet-who')).toContainText('Bonjour Camille');
+  await expect(page.locator('.tile').first()).toContainText('1 dégustation');
+  await expect(page.getByTestId('confirmer-adresse')).toHaveCount(0);
+
+  // 2. Ailleurs, par « Mot de passe oublié ? » : carnet vide, l'ancien appareil est déconnecté.
+  const taken = `reparti-${testInfo.project.name}-${Date.now()}@exemple.invalid`;
+  const old = await register(taken);
+  const mine = await (await browser.newContext({ baseURL })).newPage();
+  await mine.goto(card);
+  await mine.getByRole('button', { name: 'Mon carnet' }).click();
+  await mine.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
+  await mine.getByRole('button', { name: 'Mot de passe oublié ?' }).click();
+  await mine.getByLabel('Ton adresse e-mail').fill(taken);
+  await mine.getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(mine.getByText('Si l’adresse est valide')).toBeVisible();
+  await openLink(mine, await link(taken));
+  await expect(mine.getByTestId('carnet-reparti')).toContainText('celui-ci est vide');
+  await expect(mine.locator('.tile').first()).toContainText('Aucune dégustation');
+  await mine.screenshot({ path: `storage/e2e-results/carnet-reparti-${testInfo.project.name}.png` });
+  await old.reload();
+  await old.getByRole('button', { name: 'Mon carnet' }).click();
+  await expect(old.getByRole('form', { name: 'Créer mon carnet' })).toBeVisible();
+  await Promise.all([page, old, mine].map((p) => p.context().close()));
 });

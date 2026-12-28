@@ -629,6 +629,7 @@ function App() {
               <p>
                 Ton carnet est reconnu sur cet appareil. Ouvre maintenant la carte avec le lien ou le QR code de ton hôte pour le
                 retrouver.
+                {identity?.identified && identity.restarted && ' Celui qui existait à ton adresse, jamais confirmée, a été effacé : tu repars d’un carnet vide.'}
               </p>
             ) : (
               <p>Ce lien n’est pas ou plus valable. Demande un nouveau lien ou le QR code à ton hôte.</p>

@@ -13,6 +13,7 @@ import { localOps, remoteOps } from './notebookOps';
 import { OrganisedTastings } from './OrganisedTastings';
 import { PasswordChoice } from './PasswordLogin';
 import { ProfileSection } from './ProfileSection';
+import { ConfirmEmail } from './ConfirmEmail';
 import { AccountAccess, type AccessMode } from './SaveDrafts';
 import { Scanner } from './Scanner';
 import { ShareReview } from './ShareReview';
@@ -289,8 +290,14 @@ export function Carnet({
           </button>
         </p>
       )}
+      {!identity.emailVerified && <ConfirmEmail ownerRef={identity.ref} minutes={LINK_MINUTES} onStale={onStale} />}
       {identity.canSetPassword && !identity.hasPassword && (
         <div className="carnet-password-first">
+          {identity.restarted && (
+            <p data-testid="carnet-reparti">
+              Un carnet existait à ton adresse sans qu’elle ait été confirmée. Pour protéger ce qu’il contenait, il a été effacé : celui-ci est vide.
+            </p>
+          )}
           <h2>Choisis ton mot de passe</h2>
           <p className="muted">La prochaine fois, ton adresse e-mail et ce mot de passe suffiront pour retrouver ton carnet.</p>
           <PasswordChoice identity={identity} onIdentity={onIdentity} onStale={onStale} onSaved={onNotice} />

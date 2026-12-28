@@ -20,11 +20,11 @@ class MailPreviewController extends Controller
     /** @return array<string, array{label: string, mail: Mailable}> */
     private static function models(): array
     {
-        $url = rtrim((string) config('app.url'), '/').'/#';
+        $url = rtrim((string) config('app.url'), '/').'/';
 
         return [
-            'bienvenue' => ['label' => 'Bienvenue', 'mail' => new GuestWelcomeMail($url.'acces='.self::FAKE_TOKEN)],
-            'mot-de-passe' => ['label' => 'Mot de passe oublié', 'mail' => new GuestLoginLinkMail($url.'carnet='.self::FAKE_TOKEN, 15)],
+            'bienvenue' => ['label' => 'Bienvenue', 'mail' => new GuestWelcomeMail($url)],
+            'mot-de-passe' => ['label' => 'Mot de passe oublié', 'mail' => new GuestLoginLinkMail($url.'#carnet='.self::FAKE_TOKEN, 15)],
         ];
     }
 

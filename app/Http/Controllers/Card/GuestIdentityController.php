@@ -62,17 +62,35 @@ class GuestIdentityController extends Controller
     public function consume(Request $request): JsonResponse
     {
         $token = $request->input('token');
-        $opened = is_string($token) ? $this->identity->consume($token) : null;
+        $opened = is_string($token) ? $this->identity->consume($token, $request->cookie(config('entretemps.guest.cookie'))) : null;
 
         if ($opened === null) {
             return response()->json(['error' => 'invalid_link'], 401);
         }
 
-        [$sessionId, $session] = $opened;
+        [$sessionId, $session, $restarted] = $opened;
         $this->closePrevious($request, $session);
 
-        return response()->json(['identified' => true] + $this->present($session->guest, $session))
+        return response()->json(['identified' => true, 'restarted' => $restarted] + $this->present($session->guest, $session))
             ->withCookie($this->identity->cookieFor($sessionId, $session));
+    }
+
+    /** Preuve facultative de l'adresse, depuis le carnet ouvert : le lien part à l'adresse du carnet, jamais ailleurs. */
+    public function confirmEmail(Request $request): JsonResponse
+    {
+        $guest = $this->guest($request);
+        if ($guest->email_verified_at !== null) {
+            return response()->json(['ok' => true]);
+        }
+        try {
+            $sent = $this->identity->sendLink($guest->email);
+        } catch (Throwable $e) {
+            Log::warning('Envoi du lien Mon carnet impossible : '.$e::class);
+
+            return response()->json(['error' => 'mail_unavailable'], 503);
+        }
+
+        return $sent ? response()->json(['ok' => true]) : response()->json(['error' => 'too_many_attempts'], 429);
     }
 
     /** Inscription (décision 0061) : carnet ouvert aussitôt ; l'e-mail de bienvenue est informatif et ne bloque rien. */
@@ -103,9 +121,9 @@ class GuestIdentityController extends Controller
         [$sessionId, $session] = $opened;
         $this->closePrevious($request, $session);
         $guest = $session->guest;
-        defer(function () use ($guest, $card) {
+        defer(function () use ($guest) {
             try {
-                $this->identity->sendWelcome($guest, $card);
+                $this->identity->sendWelcome($guest);
             } catch (Throwable $e) {
                 Log::warning('Envoi du message de bienvenue impossible : '.$e::class);
             }
@@ -190,6 +208,7 @@ class GuestIdentityController extends Controller
             'ref' => $guest->interfaceRef(),
             'firstName' => $guest->first_name,
             'email' => $guest->maskedEmail(),
+            'emailVerified' => $guest->email_verified_at !== null,
             'hasPassword' => $guest->credential()->exists(),
             // Lien e-mail ouvert il y a peu : mot de passe à choisir sans l'ancien.
             'canSetPassword' => $session->password_until !== null && $session->password_until->isFuture(),
