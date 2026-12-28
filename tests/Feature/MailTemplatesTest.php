@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\GuestHostLinkMail;
 use App\Mail\GuestLoginLinkMail;
 use App\Mail\GuestWelcomeMail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -18,7 +19,7 @@ class MailTemplatesTest extends TestCase
     /** @return array<string, array{class-string<Mailable>}> */
     public static function mails(): array
     {
-        return ['bienvenue' => [GuestWelcomeMail::class], 'mot de passe' => [GuestLoginLinkMail::class]];
+        return ['bienvenue' => [GuestWelcomeMail::class], 'mot de passe' => [GuestLoginLinkMail::class], 'lien d’un hôte' => [GuestHostLinkMail::class]];
     }
 
     /** @param class-string<Mailable> $class */
@@ -26,7 +27,7 @@ class MailTemplatesTest extends TestCase
     public function test_every_mail_shares_the_charter_with_one_button_and_no_remote_content(string $class): void
     {
         $url = 'https://carte.test.invalid/#acces=exemple&carnet=fictif';
-        $mail = $class === GuestWelcomeMail::class ? new GuestWelcomeMail($url) : new GuestLoginLinkMail($url, 15);
+        $mail = $class === GuestWelcomeMail::class ? new GuestWelcomeMail($url) : new $class($url, 15);
         $html = $mail->render();
 
         $this->assertStringContainsString('L’harmonie des sens', $html);

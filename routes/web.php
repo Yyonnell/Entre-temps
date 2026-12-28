@@ -218,6 +218,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         // Invités Mon carnet (lot 3b) : liste et effacement sous confirmation récente.
         Route::prefix('invites')->group(function () {
             Route::get('/', [GuestController::class, 'index']);
+            Route::post('{guest}/lien', [GuestController::class, 'sendLink'])->whereUuid('guest')->middleware(['password.confirm', 'throttle:10,1,invites-lien']);
             Route::delete('{guest}', [GuestController::class, 'destroy'])->whereUuid('guest')->middleware('password.confirm');
         });
 

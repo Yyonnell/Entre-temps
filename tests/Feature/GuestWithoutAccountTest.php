@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\GuestHostLinkMail;
 use App\Mail\GuestLoginLinkMail;
 use App\Mail\GuestWelcomeMail;
 use App\Models\AnonymousReview;
@@ -264,6 +265,86 @@ class GuestWithoutAccountTest extends TestCase
         GuestLoginLink::query()->create(['email' => $email, 'token_hash' => CardAccess::hash($token), 'expires_at' => now()->addMinutes(5)]);
 
         return $token;
+    }
+
+    private function hostLink(string $email): string
+    {
+        $url = '';
+        Mail::assertSent(GuestHostLinkMail::class, function (GuestHostLinkMail $m) use ($email, &$url) {
+            $url = $m->hasTo($email) ? $m->url : $url;
+
+            return $m->hasTo($email);
+        });
+
+        return $this->fragment($url, 'carnet');
+    }
+
+    public function test_a_host_corrects_the_address_and_the_guest_gets_the_whole_notebook_back(): void
+    {
+        $me = $this->device()->postJson('/api/card/moi/inscription', $this->registration('faute@exemple.test'))->assertCreated()
+            ->getCookie(config('entretemps.guest.cookie'), false)->getValue();
+        $this->device($me)->postJson('/api/card/moi/carnet/rattachement', ['tastings' => [$this->draft(['comment' => 'À garder'])], 'favorites' => []])->assertOk();
+        $guest = Guest::query()->sole();
+        $uri = "/gestion/api/invites/{$guest->uuid}/lien";
+        $old = $this->issueLink('faute@exemple.test');
+
+        $this->postJson($uri, ['email' => 'juste@exemple.test'])->assertUnauthorized();
+        $this->actingAs($this->makeAdmin())->postJson($uri, ['email' => 'juste@exemple.test'])->assertStatus(423);
+        $this->withSession(['auth.password_confirmed_at' => time()]);
+        $this->postJson($uri, ['email' => 'pas-une-adresse'])->assertUnprocessable();
+        $this->postJson($uri, ['email' => 'typo@exemple.test'])->assertOk();
+        $this->postJson($uri, ['email' => ' Juste@Exemple.test '])->assertOk()->assertExactJson(['ok' => true]);
+        $this->getJson('/gestion/api/invites')->assertJsonPath('guests.0.email', 'faute@exemple.test')->assertJsonPath('guests.0.pendingLink', 'juste@exemple.test');
+        $this->app['auth']->forgetGuards();
+
+        // Rien ne change avant l'ouverture ; l'envoi précédent est annulé.
+        $this->device($me)->getJson('/api/card/moi/carnet')->assertOk()->assertJsonCount(1, 'tastings');
+        $this->device()->postJson('/api/card/moi/connexion', ['token' => $this->hostLink('typo@exemple.test')])->assertUnauthorized();
+
+        // Ouvert sur un appareil inconnu, sans carnet ouvert : tout est là, à la nouvelle adresse.
+        $token = $this->hostLink('juste@exemple.test');
+        $r = $this->device()->postJson('/api/card/moi/connexion', ['token' => $token])->assertOk()
+            ->assertJson(['restarted' => false, 'firstName' => 'Camille', 'email' => 'j•••@exemple.test', 'emailVerified' => true, 'hasPassword' => false, 'canSetPassword' => true]);
+        $now = $r->getCookie(config('entretemps.guest.cookie'), false)->getValue();
+        $this->assertSame([$guest->uuid, 'juste@exemple.test'], [Guest::query()->sole()->uuid, Guest::query()->sole()->email]);
+        $this->device($now)->getJson('/api/card/moi/carnet')->assertOk()->assertJsonPath('tastings.0.comment', 'À garder');
+
+        // Anciens accès annulés, lien à usage unique.
+        $this->device($me)->getJson('/api/card/moi')->assertExactJson(['identified' => false]);
+        foreach (['faute@exemple.test', 'juste@exemple.test'] as $email) {
+            $this->device()->postJson('/api/card/moi/connexion-mot-de-passe', ['email' => $email, 'password' => self::PASSWORD])->assertUnprocessable();
+        }
+        foreach ([$token, $old] as $dead) {
+            $this->device()->postJson('/api/card/moi/connexion', ['token' => $dead])->assertUnauthorized();
+        }
+    }
+
+    public function test_a_host_link_never_merges_two_notebooks_expires_and_leaves_nothing_when_the_mail_fails(): void
+    {
+        $identity = app(GuestIdentity::class);
+        $this->account('un@exemple.test');
+        $this->account('deux@exemple.test');
+        $one = Guest::query()->where('email', 'un@exemple.test')->sole();
+        $uri = "/gestion/api/invites/{$one->uuid}/lien";
+        $this->withSession(['auth.password_confirmed_at' => time()])->actingAs($this->makeAdmin());
+        $this->postJson($uri, ['email' => 'Deux@exemple.test'])->assertUnprocessable()->assertJsonValidationErrors('email');
+        Mail::assertNothingSent();
+
+        // L'adresse ouvre son propre carnet entre l'envoi et l'ouverture : refus, les deux restent intacts.
+        $this->postJson($uri, ['email' => 'libre@exemple.test'])->assertOk();
+        $this->account('libre@exemple.test');
+        $this->assertNull($identity->consume($this->hostLink('libre@exemple.test')));
+        $this->assertSame('un@exemple.test', $one->refresh()->email);
+
+        $this->postJson($uri, ['email' => 'un@exemple.test'])->assertOk();
+        $this->travel(GuestIdentity::HOST_LINK_HOURS * 60 + 1)->minutes();
+        $this->assertNull($identity->consume($this->hostLink('un@exemple.test')));
+
+        GuestLoginLink::query()->delete();
+        $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+        Mail::shouldReceive('to')->andThrow(new \RuntimeException('smtp down'));
+        $this->postJson($uri, ['email' => 'un@exemple.test'])->assertStatus(503);
+        $this->assertSame(0, GuestLoginLink::query()->count());
     }
 
     public function test_registering_a_known_address_opens_nothing_attaches_nothing_and_changes_nothing(): void

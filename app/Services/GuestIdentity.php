@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Mail\GuestHostLinkMail;
 use App\Mail\GuestLoginLinkMail;
 use App\Mail\GuestWelcomeMail;
 use App\Models\AnonymousReview;
@@ -20,6 +21,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Cookie as HttpCookie;
+use Throwable;
 
 /**
  * Identité invitée pour Mon carnet (lot 3b, décision 0020).
@@ -70,6 +72,50 @@ class GuestIdentity
             'expires_at' => now()->addMinutes($minutes),
         ]);
         Mail::to($email)->send(new GuestLoginLinkMail($this->urlFor($token), $minutes));
+
+        return true;
+    }
+
+    /** Lien envoyé par un hôte : l'invité n'est pas forcément devant son téléphone. */
+    public const HOST_LINK_HOURS = 24;
+
+    /**
+     * Lien envoyé par un hôte qui répond de la personne (décision 0064) : il ouvre ce carnet, avec tout son contenu, à
+     * l'adresse indiquée. Rien ne change avant son ouverture ; un nouvel envoi annule le précédent.
+     *
+     * @return bool false si l'adresse appartient déjà à un autre carnet
+     */
+    public function sendHostLink(Guest $guest, string $email): bool
+    {
+        self::ensureDelivery();
+        $email = self::normalizeEmail($email);
+        $token = self::encode(random_bytes(32));
+
+        $link = DB::transaction(function () use ($guest, $email, $token) {
+            Guest::query()->whereKey($guest->getKey())->lockForUpdate()->firstOrFail();
+            if (Guest::query()->where('email', $email)->whereKeyNot($guest->getKey())->exists()) {
+                return null;
+            }
+            GuestLoginLink::query()->where('guest_id', $guest->getKey())->delete();
+
+            return GuestLoginLink::query()->create([
+                'email' => $email,
+                'guest_id' => $guest->getKey(),
+                'token_hash' => CardAccess::hash($token),
+                'expires_at' => now()->addHours(self::HOST_LINK_HOURS),
+            ]);
+        });
+        if ($link === null) {
+            return false;
+        }
+
+        try {
+            Mail::to($email)->send(new GuestHostLinkMail($this->urlFor($token), self::HOST_LINK_HOURS));
+        } catch (Throwable $e) {
+            $link->delete();
+
+            throw $e;
+        }
 
         return true;
     }
@@ -156,6 +202,10 @@ class GuestIdentity
                 return null;
             }
 
+            if ($link->guest_id !== null) {
+                return $this->consumeHostLink($link);
+            }
+
             $link->forceFill(['used_at' => now(), 'first_name' => null, 'password' => null, 'card_session_hash' => null])->save();
             $previous = Guest::query()->where('email', $link->email)->lockForUpdate()->first();
             $restarted = $previous !== null && $previous->email_verified_at === null && ! $this->holds($previous, $held);
@@ -176,6 +226,35 @@ class GuestIdentity
 
             return [$sessionId, $session, $restarted];
         });
+    }
+
+    /**
+     * Lien d'un hôte : le carnet désigné est gardé en entier et passe à l'adresse qui a reçu le lien. L'ancien mot de passe
+     * et toutes les connexions sont annulés.
+     *
+     * @return array{0: string, 1: GuestSession, 2: bool}|null
+     */
+    private function consumeHostLink(GuestLoginLink $link): ?array
+    {
+        $guest = Guest::query()->whereKey($link->guest_id)->lockForUpdate()->first();
+        // L'adresse a pu ouvrir son propre carnet depuis l'envoi : aucune fusion.
+        if ($guest === null || Guest::query()->where('email', $link->email)->whereKeyNot($guest->getKey())->lockForUpdate()->exists()) {
+            return null;
+        }
+
+        $link->forceFill(['used_at' => now()])->save();
+        // Les liens encore en route vers l'ancienne adresse ne servent plus.
+        GuestLoginLink::query()->where('email', $guest->email)->whereKeyNot($link->getKey())->delete();
+        $changed = $guest->email !== $link->email;
+        $guest->forceFill(['email' => $link->email, 'email_verified_at' => now()])->save();
+        GuestCredential::query()->where('guest_id', $guest->getKey())->delete();
+        $closed = $this->closeOtherSessions($guest);
+        AuditLog::record('guest.host_link', $guest, ['email_changed' => $changed, 'closed_sessions' => $closed]);
+
+        [$sessionId, $session] = $this->openSession($guest);
+        $session->forceFill(['password_until' => now()->addMinutes(self::PASSWORD_WINDOW_MINUTES)])->save();
+
+        return [$sessionId, $session, false];
     }
 
     /** Ce navigateur a-t-il déjà ce carnet ouvert ? Relu sous le verrou de l'invité. */

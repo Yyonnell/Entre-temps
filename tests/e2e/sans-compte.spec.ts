@@ -42,7 +42,7 @@ async function taste(page: Page, name: string, rating: string, date: string, com
 
 const closeFiche = (page: Page) => page.getByRole('dialog').getByRole('button', { name: 'Fermer la fiche' }).click();
 
-test.setTimeout(90_000);
+test.setTimeout(120_000);
 
 test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription, rattachement sans doublon, suppression', async ({ browser, baseURL }, testInfo) => {
   const tag = `${testInfo.project.name}-${Date.now()}`;
@@ -261,5 +261,30 @@ test('adresse jamais confirmée : confirmée dans le carnet ouvert elle garde to
   await old.reload();
   await old.getByRole('button', { name: 'Mon carnet' }).click();
   await expect(old.getByRole('form', { name: 'Créer mon carnet' })).toBeVisible();
-  await Promise.all([page, old, mine].map((p) => p.context().close()));
+
+  // 3. L'hôte corrige l'adresse et envoie un lien (décision 0064) : carnet entier retrouvé sur un appareil inconnu.
+  const wrong = `faute-${testInfo.project.name}-${Date.now()}@exemple.invalid`;
+  const right = wrong.replace('faute', 'juste');
+  const lost = await register(wrong);
+  const desk = await (await browser.newContext({ baseURL, storageState: ADMIN_STATE })).newPage();
+  await desk.goto('/gestion/invites');
+  const row = desk.getByTestId('guest').filter({ hasText: wrong });
+  await row.getByRole('button', { name: 'Corriger l’adresse ou envoyer un lien' }).click();
+  await row.getByLabel('Adresse e-mail (corrigez-la au besoin)').fill(right);
+  await row.scrollIntoViewIfNeeded();
+  await desk.screenshot({ path: `storage/e2e-results/gestion-lien-invite-${testInfo.project.name}.png` });
+  expect(await desk.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  await row.getByRole('button', { name: 'Envoyer le lien' }).click();
+  await expect(row).toContainText(`Lien envoyé à ${right}, pas encore ouvert.`);
+  const fresh = await (await browser.newContext({ baseURL })).newPage();
+  await fresh.goto(card);
+  await expect(fresh.locator('article.bottle').first()).toBeVisible();
+  await openLink(fresh, await link(right));
+  await expect(fresh.locator('.carnet-who')).toContainText('Bonjour Camille');
+  await expect(fresh.locator('.tile').first()).toContainText('1 dégustation');
+  await expect(fresh.getByRole('heading', { name: 'Choisis ton mot de passe' })).toBeVisible();
+  await lost.reload();
+  await lost.getByRole('button', { name: 'Mon carnet' }).click();
+  await expect(lost.getByRole('form', { name: 'Créer mon carnet' })).toBeVisible();
+  await Promise.all([page, old, mine, lost, desk, fresh].map((p) => p.context().close()));
 });

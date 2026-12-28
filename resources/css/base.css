@@ -621,6 +621,9 @@ button.stats-tile:hover { border-color: var(--gold); }
 .reviews-list li { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; overflow-wrap: anywhere; }
 .reviews-list p { margin: 0; }
 .guests-list li .btn { justify-self: start; }
+.guests-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.guests-link { display: grid; gap: 8px; }
+.guests-link p { margin: 0; }
 
 /* Mon carnet (lot 3c) : zone de fiche et chronologie. */
 .notebook-zone .notebook-actions, .carnet-item-actions, .tasting-buttons, .carnet-filter-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
