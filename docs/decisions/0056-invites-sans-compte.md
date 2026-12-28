@@ -16,7 +16,8 @@ Statut : proposée (mandat #26, commentaire 8134699621, option B ; avis anonymes
 
 ## Rattachement
 - `POST /api/card/moi/carnet/rattachement`, par lots de 50, sous le verrou de l'invité. La clé d'appareil rend l'opération idempotente. L'appareil n'efface qu'après l'accord du serveur.
-- Une bouteille qui n'est plus à la carte est gardée sous le nom connu de l'appareil, sans recherche : un identifiant ne révèle jamais une fiche hors carte.
+- **Sauvegarder n'est pas partager** : dégustations et favoris rattachés sont privés (`is_private`). Les hôtes ne les voient ni dans les avis, ni dans le profil, ni dans les statistiques. Le carnet l'indique. Ce que l'invité enregistre ensuite, une fois connecté, suit la règle habituelle : visible des hôtes, comme annoncé dans « Confidentialité ». Une dégustation privée le reste quand il la modifie.
+- Une bouteille qui n'est plus à la carte, dégustée ou favorite, est gardée sous le nom connu de l'appareil, sans recherche : un identifiant ne révèle jamais une fiche hors carte.
 
 ## Avis anonyme
 - Geste explicite par avis. Favoris et carnet ne sont jamais transmis.
@@ -26,4 +27,4 @@ Statut : proposée (mandat #26, commentaire 8134699621, option B ; avis anonymes
 - Limite : après rattachement, la base relie l'avis au carnet, ce qui permet à l'invité de le supprimer. La gestion ne montre jamais ce lien. L'anonymat vaut pour l'affichage, pas face à quelqu'un qui lirait la base ou une sauvegarde déchiffrée.
 
 ## Données
-Migration additive : `anonymous_reviews`, `guests.first_name`, colonnes d'inscription en attente sur `guest_login_links`, marqueur et lien sur `guest_tastings`. Avis anonymes exportés et restaurés ; une archive antérieure les vide.
+Migration additive : `anonymous_reviews`, `guests.first_name`, colonnes d'inscription en attente sur `guest_login_links`, marqueurs et lien sur `guest_tastings`, marqueur privé et clé d'appareil sur `guest_favorites`. Avis anonymes exportés et restaurés ; une archive antérieure les vide.

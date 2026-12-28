@@ -38,11 +38,11 @@ final class GuestTasteProfile
     public static function build(Guest $guest, array $corrections = [], bool $forHosts = false): array
     {
         $tastings = $guest->tastings()->whereNotNull('bottle_id')
-            // Vue des hôtes : un avis transmis anonymement ne doit pas y être reconnaissable.
-            ->when($forHosts, fn ($q) => $q->where('shared_anonymously', false))->orderBy('tasted_on')->orderBy('id')->get();
+            // Vue des hôtes : ni les souvenirs privés, ni un avis transmis anonymement ne doivent y être reconnaissables.
+            ->when($forHosts, fn ($q) => $q->visibleToHosts())->orderBy('tasted_on')->orderBy('id')->get();
         // Dernier avis noté par référence : une appréciation plus récente remplace l'ancienne dans le profil.
         $latest = $tastings->whereNotNull('rating')->groupBy('bottle_id')->map(fn ($g) => $g->last());
-        $favorites = $guest->favorites()->whereNotNull('bottle_id')->pluck('bottle_name', 'bottle_id');
+        $favorites = $guest->favorites()->whereNotNull('bottle_id')->when($forHosts, fn ($q) => $q->visibleToHosts())->pluck('bottle_name', 'bottle_id');
 
         $ids = $latest->keys()->merge($favorites->keys())->unique()->values();
         $bottles = Bottle::query()->whereIn('id', $ids)->with(['category:id,name', 'axisValues', 'aromaFamilies:id,key'])->get()->keyBy('id');

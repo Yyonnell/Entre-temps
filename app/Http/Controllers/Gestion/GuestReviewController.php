@@ -17,7 +17,8 @@ use Illuminate\Http\Request;
 
 /**
  * Plus › Avis invités (lot 3e, CDC §5) : lecture seule, réservée à l'administrateur, des dégustations,
- * favoris et appréciations que les invités ont explicitement enregistrés, et des seuls profils gustatifs
+ * favoris et appréciations que les invités ont explicitement enregistrés dans leur carnet (jamais ceux gardés
+ * sur leur appareil avant l'inscription, décision 0056), et des seuls profils gustatifs
  * qu'ils ont activés. Filtrable par bouteille, invité et date. Aucune statistique publique, rien n'est
  * modifié ni exposé à la carte.
  */
@@ -46,7 +47,7 @@ class GuestReviewController extends Controller
             }
         };
 
-        $tastings = GuestTasting::query()->with(['guest:id,uuid,email,first_name', 'bottle:id,uuid,name'])->where($scope)->where('shared_anonymously', false)
+        $tastings = GuestTasting::query()->with(['guest:id,uuid,email,first_name', 'bottle:id,uuid,name'])->where($scope)->visibleToHosts()
             ->when($data['du'] ?? null, fn ($q, $d) => $q->where('tasted_on', '>=', $d))
             ->when($data['au'] ?? null, fn ($q, $d) => $q->where('tasted_on', '<=', $d))
             ->orderByDesc('tasted_on')->orderByDesc('id')->limit(self::LIMIT + 1)->get();
@@ -59,7 +60,7 @@ class GuestReviewController extends Controller
             ->when($data['au'] ?? null, fn ($q, $d) => $q->where('tasted_on', '<=', $d))
             ->orderByDesc('tasted_on')->orderByDesc('id')->limit(self::LIMIT)->get();
 
-        $favorites = GuestFavorite::query()->with(['guest:id,uuid,email,first_name', 'bottle:id,uuid,name'])->where($scope)
+        $favorites = GuestFavorite::query()->with(['guest:id,uuid,email,first_name', 'bottle:id,uuid,name'])->where($scope)->visibleToHosts()
             ->when($data['du'] ?? null, fn ($q, $d) => $q->whereDate('created_at', '>=', $d))
             ->when($data['au'] ?? null, fn ($q, $d) => $q->whereDate('created_at', '<=', $d))
             ->orderByDesc('created_at')->orderByDesc('id')->get();
@@ -108,9 +109,9 @@ class GuestReviewController extends Controller
             'profiles' => $profiles->all(),
             'filters' => [
                 'guests' => Guest::query()->orderBy('email')->get(['uuid', 'email', 'first_name'])->map(fn ($g) => $this->guest($g))->all(),
-                'bottles' => Bottle::query()->whereIn('id', GuestTasting::query()->whereNotNull('bottle_id')->where('shared_anonymously', false)->select('bottle_id'))
+                'bottles' => Bottle::query()->whereIn('id', GuestTasting::query()->whereNotNull('bottle_id')->visibleToHosts()->select('bottle_id'))
                     ->orWhereIn('id', AnonymousReview::query()->whereNotNull('bottle_id')->select('bottle_id'))
-                    ->orWhereIn('id', GuestFavorite::query()->whereNotNull('bottle_id')->select('bottle_id'))
+                    ->orWhereIn('id', GuestFavorite::query()->whereNotNull('bottle_id')->visibleToHosts()->select('bottle_id'))
                     ->orderBy('name')->get(['uuid', 'name'])->map(fn ($b) => ['id' => $b->uuid, 'name' => $b->name])->all(),
             ],
         ]);

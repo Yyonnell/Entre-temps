@@ -263,7 +263,7 @@ class StatisticsController extends Controller
     private function guests(Collection $bottles): array
     {
         $byId = $bottles->keyBy('id');
-        $tastings = GuestTasting::query()->whereIn('bottle_id', $byId->keys())->where('shared_anonymously', false)->get(['id', 'guest_id', 'bottle_id', 'rating', 'tasted_on'])
+        $tastings = GuestTasting::query()->whereIn('bottle_id', $byId->keys())->visibleToHosts()->get(['id', 'guest_id', 'bottle_id', 'rating', 'tasted_on'])
             // Avis transmis sans compte : comptés une fois, sans invité.
             ->concat(AnonymousReview::query()->whereIn('bottle_id', $byId->keys())->get(['id', 'bottle_id', 'rating', 'tasted_on']));
         $rated = $tastings->whereNotNull('rating');
@@ -289,7 +289,7 @@ class StatisticsController extends Controller
             'kpis' => [
                 'tastings' => ['count' => $tastings->count(), 'ids' => $per->keys()->map(fn ($id) => $byId[$id]->uuid)->values()->all()],
                 'guests' => ['count' => $tastings->pluck('guest_id')->filter()->unique()->count()],
-                'favorites' => ['count' => GuestFavorite::query()->whereIn('bottle_id', $byId->keys())->count()],
+                'favorites' => ['count' => GuestFavorite::query()->visibleToHosts()->whereIn('bottle_id', $byId->keys())->count()],
                 'events' => ['count' => TastingEvent::query()->where('status', 'terminee')->count()],
             ],
             'ratings' => collect(GuestTasting::RATINGS)->map(fn ($label, $value) => ['label' => $label, 'count' => $rated->where('rating', $value)->count(),

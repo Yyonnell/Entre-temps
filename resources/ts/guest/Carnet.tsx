@@ -124,6 +124,7 @@ function Tastings({
         {t.flavors.length > 0 && <p className="muted">{t.flavors.map((k) => familyLabel.get(k) ?? k).join(' · ')}</p>}
         {t.comment && <p className="carnet-comment">{t.comment}</p>}
         {t.sharedAnonymously && <p className="muted">Avis envoyé anonymement : tes hôtes ne savent pas qu’il vient de toi.</p>}
+        {t.isPrivate && !t.sharedAnonymously && <p className="muted">Privé : tes hôtes ne le voient pas.</p>}
         {footer?.(t)}
         {editing === t.id ? (
           <TastingForm
@@ -213,6 +214,7 @@ function Tastings({
                   <span>{f.bottle.name}</span>
                 )}
                 {f.bottle.state !== 'available' && <span className="badge">{STATE_LABEL[f.bottle.state]}</span>}
+                {f.isPrivate && <span className="badge">Privé</span>}
                 <button
                   className="btn"
                   type="button"
@@ -414,7 +416,8 @@ export function Carnet({
       <h2>Confidentialité</h2>
       <p className="muted" data-testid="carnet-visible-hotes">
         Les hôtes voient ton prénom, ton adresse e-mail, les dégustations, avis et favoris que tu enregistres ici, et ton profil gustatif seulement si tu l’actives. Les
-        autres invités ne voient rien de ton carnet, et ce que tu consultes sur la carte n’est pas suivi. Un avis envoyé anonymement le reste.
+        autres invités ne voient rien de ton carnet, et ce que tu consultes sur la carte n’est pas suivi. Ce que tu avais gardé sur ton appareil
+        avant de te connecter reste privé, et un avis envoyé anonymement le reste.
       </p>
       <div className="carnet-actions">
         <button

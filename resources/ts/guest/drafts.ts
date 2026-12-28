@@ -134,7 +134,7 @@ export async function attachDrafts(ref: string): Promise<number> {
     await notebookData.attach(
       ref,
       tastings.map(({ key, bottle, name, tasted_on, rating, comment, flavors, secret }) => ({ key, bottle, name, tasted_on, rating, comment, flavors, secret })),
-      favorites.map((f) => f.id),
+      favorites.map(({ id, name }) => ({ id, name })),
     );
     const done = new Set(tastings.map((t) => t.key));
     const doneFavorites = new Set(favorites.map((f) => f.id));

@@ -85,11 +85,14 @@ export interface Tasting {
   flavors: string[];
   /** Transmise anonymement avant l'inscription : les hôtes ne la voient jamais avec ton identité. */
   sharedAnonymously?: boolean;
+  /** Gardée sur l'appareil avant la connexion : les hôtes ne la voient pas. */
+  isPrivate?: boolean;
 }
 
 export interface NotebookFavorite {
   /** Identifiant propre au favori (retrait possible même hors carte). */
   id: string;
+  isPrivate?: boolean;
   bottle: NotebookBottle;
 }
 
@@ -170,7 +173,7 @@ export const notebookData = {
   load: (ref: string) => requestJson<NotebookData>('GET', carnet, undefined, scoped(ref)),
   add: (ref: string, bottle: string, input: TastingInput, clientKey: string) =>
     requestJson<{ tasting: Tasting }>('POST', `${carnet}/degustations`, { bottle, client_key: clientKey, ...input }, scoped(ref)),
-  attach: (ref: string, tastings: AttachedTasting[], favorites: string[]) =>
+  attach: (ref: string, tastings: AttachedTasting[], favorites: { id: string; name: string }[]) =>
     requestJson<{ ok: true }>('POST', `${carnet}/rattachement`, { tastings, favorites }, scoped(ref)),
   update: (ref: string, id: string, input: TastingInput) => requestJson<{ tasting: Tasting }>('PUT', `${carnet}/degustations/${id}`, input, scoped(ref)),
   remove: (ref: string, id: string) => requestJson('DELETE', `${carnet}/degustations/${id}`, undefined, scoped(ref)),

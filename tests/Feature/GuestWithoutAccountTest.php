@@ -8,6 +8,7 @@ use App\Models\AnonymousReview;
 use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\Guest;
+use App\Models\GuestFavorite;
 use App\Models\GuestLoginLink;
 use App\Models\GuestSession;
 use App\Models\GuestTasting;
@@ -221,7 +222,7 @@ class GuestWithoutAccountTest extends TestCase
         $me = $this->account('a@exemple.test');
         $payload = ['tastings' => [$this->draft(['tasted_on' => '2026-12-01']), $this->draft(['rating' => 2]),
             $this->draft(['bottle' => (string) Str::uuid(), 'name' => 'Ancienne bouteille', 'rating' => null, 'flavors' => ['saveur-retiree']])],
-            'favorites' => [$this->bottle()->uuid, (string) Str::uuid()]];
+            'favorites' => [['id' => $this->bottle()->uuid, 'name' => 'Glen d’Or 18 ans'], ['id' => (string) Str::uuid(), 'name' => 'Favori disparu']]];
 
         $this->device()->postJson('/api/card/moi/carnet/rattachement', $payload)->assertUnauthorized();
         $this->device($me)->postJson('/api/card/moi/carnet/rattachement', $payload)->assertOk();
@@ -229,7 +230,8 @@ class GuestWithoutAccountTest extends TestCase
 
         $data = $this->device($me)->getJson('/api/card/moi/carnet')->assertOk()->json();
         $this->assertCount(3, $data['tastings']);
-        $this->assertCount(1, $data['favorites']);
+        $this->assertCount(2, $data['favorites']);
+        $this->assertContains(['id' => null, 'name' => 'Favori disparu', 'state' => 'removed'], array_column($data['favorites'], 'bottle'));
         $this->assertEqualsCanonicalizing(['2026-12-01', '2026-12-24', '2026-12-24'], array_column($data['tastings'], 'tastedOn'));
         $this->assertContains(['id' => null, 'name' => 'Ancienne bouteille', 'state' => 'removed'], array_column($data['tastings'], 'bottle'));
 
@@ -243,9 +245,72 @@ class GuestWithoutAccountTest extends TestCase
         $hidden = $this->bottle();
         $hidden->forceFill(['status' => Bottle::STATUS_FINISHED])->save();
         $me = $this->account('a@exemple.test');
-        $this->device($me)->postJson('/api/card/moi/carnet/rattachement', ['tastings' => [$this->draft(['name' => 'Nom gardé'])], 'favorites' => [$hidden->uuid]])->assertOk();
+        $this->device($me)->postJson('/api/card/moi/carnet/rattachement', ['tastings' => [$this->draft(['name' => 'Nom gardé'])], 'favorites' => [['id' => $hidden->uuid, 'name' => 'Favori gardé']]])->assertOk();
         $this->assertNull(GuestTasting::query()->firstOrFail()->bottle_id);
-        $this->device($me)->getJson('/api/card/moi/carnet')->assertJsonPath('tastings.0.bottle.name', 'Nom gardé')->assertJsonCount(0, 'favorites');
+        $this->assertNull(GuestFavorite::query()->firstOrFail()->bottle_id);
+        $this->device($me)->getJson('/api/card/moi/carnet')->assertJsonPath('tastings.0.bottle.name', 'Nom gardé')
+            ->assertJsonCount(1, 'favorites')->assertJsonPath('favorites.0.bottle.name', 'Favori gardé')->assertJsonPath('favorites.0.bottle.id', null);
+    }
+
+    public function test_a_favorite_is_never_lost_nor_duplicated_when_its_bottle_leaves_or_returns_to_the_card(): void
+    {
+        $bottle = $this->bottle();
+        $me = $this->account('a@exemple.test');
+        $attach = fn (string $who) => $this->device($who)->postJson('/api/card/moi/carnet/rattachement', ['tastings' => [], 'favorites' => [['id' => $bottle->uuid, 'name' => 'Nom gardé']]])->assertOk();
+
+        // Première réponse perdue, puis la bouteille quitte la carte : le nouvel essai ne crée rien.
+        $attach($me);
+        $bottle->forceFill(['status' => Bottle::STATUS_FINISHED])->save();
+        $attach($me);
+        $this->assertSame(1, GuestFavorite::query()->count());
+
+        // Sortie de la carte avant le premier rattachement, puis revenue : un seul favori aussi.
+        $other = $this->account('b@exemple.test');
+        $attach($other);
+        $bottle->forceFill(['status' => Bottle::STATUS_AVAILABLE])->save();
+        $attach($other);
+        $this->device($other)->getJson('/api/card/moi/carnet')->assertJsonCount(1, 'favorites')->assertJsonPath('favorites.0.bottle.name', 'Nom gardé');
+
+        // Déjà enregistré dans le carnet : il garde sa visibilité, sans doublon.
+        $third = $this->account('c@exemple.test');
+        $this->device($third)->putJson('/api/card/moi/carnet/favoris/'.$bottle->uuid)->assertOk();
+        $attach($third);
+        $this->device($third)->getJson('/api/card/moi/carnet')->assertJsonCount(1, 'favorites')->assertJsonPath('favorites.0.isPrivate', false);
+    }
+
+    public function test_attached_memories_stay_private_for_the_hosts_everywhere(): void
+    {
+        $me = $this->account('a@exemple.test');
+        $sent = $this->review(['comment' => 'Avis envoyé']);
+        $this->device()->postJson('/api/card/moi/avis-anonymes', $sent)->assertCreated();
+        $this->device($me)->postJson('/api/card/moi/carnet/rattachement', [
+            'tastings' => [$this->draft(['comment' => 'Souvenir privé']), $this->draft(['key' => $sent['key'], 'secret' => $sent['secret'], 'comment' => 'Avis envoyé'])],
+            'favorites' => [['id' => $this->bottle()->uuid, 'name' => 'Glen d’Or 18 ans']],
+        ])->assertOk();
+        $this->device($me)->putJson('/api/card/moi/carnet/profil', ['enabled' => true])->assertOk();
+        $data = $this->device($me)->getJson('/api/card/moi/carnet')->assertJsonPath('favorites.0.isPrivate', true)->json();
+        $this->assertSame([true, true], array_column($data['tastings'], 'isPrivate'));
+        // Modifier un souvenir privé ne le publie pas.
+        $private = collect($data['tastings'])->firstWhere('sharedAnonymously', false);
+        $this->device($me)->putJson('/api/card/moi/carnet/degustations/'.$private['id'], ['tasted_on' => '2026-12-24', 'rating' => 5, 'comment' => 'Souvenir privé modifié'])->assertOk();
+
+        $admin = $this->makeAdmin();
+        $guest = Guest::query()->firstOrFail();
+        foreach (['', '?invite='.$guest->uuid, '?bouteille='.$this->bottle()->uuid] as $filter) {
+            $r = $this->actingAs($admin)->getJson('/gestion/api/avis'.$filter)->assertOk()->assertJsonCount(0, 'tastings')->assertJsonCount(0, 'favorites');
+            $this->assertStringNotContainsString('Souvenir privé', $r->getContent());
+            foreach ($r->json('profiles') as $profile) {
+                $this->assertStringNotContainsString('Glen d’Or', json_encode($profile, JSON_UNESCAPED_UNICODE));
+            }
+        }
+        $this->actingAs($admin)->getJson('/gestion/api/avis')->assertJsonCount(1, 'anonymous')->assertJsonCount(1, 'profiles');
+        $this->actingAs($admin)->getJson('/gestion/api/statistiques')->assertOk()
+            ->assertJsonPath('guests.kpis.tastings.count', 1)->assertJsonPath('guests.kpis.guests.count', 0)->assertJsonPath('guests.kpis.favorites.count', 0);
+        $this->app['auth']->forgetGuards();
+
+        // Une dégustation enregistrée ensuite, une fois connecté, suit la règle habituelle.
+        $this->device($me)->postJson('/api/card/moi/carnet/degustations', ['bottle' => $this->bottle()->uuid, 'client_key' => (string) Str::uuid(), 'tasted_on' => '2026-12-25', 'rating' => 3])->assertCreated();
+        $this->actingAs($admin)->getJson('/gestion/api/avis')->assertJsonCount(1, 'tastings')->assertJsonPath('tastings.0.rating', 3);
     }
 
     public function test_a_review_sent_anonymously_stays_anonymous_and_unique_once_attached(): void

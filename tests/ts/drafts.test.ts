@@ -51,6 +51,7 @@ describe('souvenirs sans compte', () => {
     expect(getDrafts().tastings).toHaveLength(60);
     expect(await attachDrafts('moi')).toBe(61);
     expect(attach.mock.calls.map((c) => c[1].length)).toEqual([50, 50, 10]);
+    expect(attach.mock.calls[0]?.[2]).toEqual([{ id: id(900), name: 'Exemple' }]);
     expect(getDrafts().tastings).toHaveLength(0);
   });
 

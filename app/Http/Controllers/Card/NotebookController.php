@@ -74,7 +74,7 @@ class NotebookController extends Controller
      * Rattachement des souvenirs gardés sur l'appareil avant l'inscription ou la connexion (décision 0056).
      * Idempotent : la clé d'appareil identifie chaque dégustation. Une référence qui n'est plus à la carte est gardée
      * sous le nom que l'appareil connaissait, sans rien chercher ni révéler. Une dégustation déjà transmise
-     * anonymement est marquée comme telle : elle n'apparaît jamais aux hôtes sous l'identité de l'invité.
+     * anonymement est marquée comme telle. Tout ce qui est rattaché reste privé : sauvegarder n'est pas partager.
      */
     public function attach(Request $request): JsonResponse
     {
@@ -87,14 +87,15 @@ class NotebookController extends Controller
             'tastings.*.name' => ['required', 'string', 'max:200'],
             'tastings.*.secret' => ['nullable', 'string', 'regex:/\A[A-Za-z0-9_-]{43}\z/'],
             'favorites' => ['present', 'array', 'max:200'],
-            'favorites.*' => ['uuid', 'distinct'],
+            'favorites.*.id' => ['required', 'uuid', 'distinct'],
+            'favorites.*.name' => ['required', 'string', 'max:200'],
         ]);
         $families = AromaFamily::query()->pluck('key')->all();
 
         DB::transaction(function () use ($guest, $data, $families) {
             Guest::query()->whereKey($guest->getKey())->lockForUpdate()->first();
             $known = $guest->tastings()->whereIn('client_key', array_column($data['tastings'], 'key'))->pluck('client_key')->all();
-            $bottles = Bottle::query()->onCard()->whereIn('uuid', [...array_column($data['tastings'], 'bottle'), ...$data['favorites']])->get()->keyBy('uuid');
+            $bottles = Bottle::query()->onCard()->whereIn('uuid', [...array_column($data['tastings'], 'bottle'), ...array_column($data['favorites'], 'id')])->get()->keyBy('uuid');
 
             foreach ($data['tastings'] as $t) {
                 if (in_array($t['key'], $known, true)) {
@@ -108,17 +109,27 @@ class NotebookController extends Controller
                     'bottle_id' => $bottle?->id,
                     'bottle_name' => $bottle?->name ?? trim($t['name']),
                     'client_key' => $t['key'],
+                    'is_private' => true,
                     'shared_anonymously' => isset($t['secret']),
                     'anonymous_review_id' => isset($t['secret']) ? $this->freeReview($t['key'], $t['secret']) : null,
                 ] + TastingInput::values($t));
             }
 
-            $favorites = $guest->favorites()->pluck('bottle_id')->all();
-            foreach ($data['favorites'] as $uuid) {
-                $bottle = $bottles->get($uuid);
-                if ($bottle !== null && ! in_array($bottle->id, $favorites, true)) {
-                    $guest->favorites()->create(['uuid' => (string) Str::uuid7(), 'bottle_id' => $bottle->id, 'bottle_name' => $bottle->name]);
+            // Déjà favori : par la clé de l'appareil, ou parce que l'invité l'a lui-même enregistré dans son carnet.
+            $mine = $guest->favorites()->with('bottle:id,uuid')->get();
+            $kept = [...$mine->pluck('client_key')->filter()->all(), ...$mine->pluck('bottle.uuid')->filter()->all()];
+            foreach ($data['favorites'] as $f) {
+                if (in_array($f['id'], $kept, true)) {
+                    continue;
                 }
+                $bottle = $bottles->get($f['id']);
+                $guest->favorites()->create([
+                    'uuid' => (string) Str::uuid7(),
+                    'bottle_id' => $bottle?->id,
+                    'bottle_name' => $bottle?->name ?? trim($f['name']),
+                    'client_key' => $f['id'],
+                    'is_private' => true,
+                ]);
             }
         });
 
@@ -261,7 +272,7 @@ class NotebookController extends Controller
 
         return [
             'tastings' => $tastings->map(fn (GuestTasting $t) => $this->present($t))->all(),
-            'favorites' => $favorites->map(fn (GuestFavorite $f) => ['id' => $f->uuid, 'bottle' => $this->bottle($f->bottle, $f->bottle_name)])->all(),
+            'favorites' => $favorites->map(fn (GuestFavorite $f) => ['id' => $f->uuid, 'bottle' => $this->bottle($f->bottle, $f->bottle_name), 'isPrivate' => $f->is_private])->all(),
             'ratings' => GuestTasting::RATINGS,
         ];
     }
@@ -277,6 +288,7 @@ class NotebookController extends Controller
             'comment' => $t->comment,
             'flavors' => $t->flavors ?? [],
             'sharedAnonymously' => $t->shared_anonymously,
+            'isPrivate' => $t->is_private,
             'createdAt' => $t->created_at?->toIso8601String(),
             'updatedAt' => $t->updated_at?->toIso8601String(),
         ];

@@ -134,11 +134,14 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
   await expect.poll(async () => (await drafts(page)).tastings.length).toBe(0);
   await expect(page.getByTestId('carnet-tasting').filter({ hasText: 'Avis envoyé anonymement' })).toHaveCount(1);
 
-  // 6. En gestion, l'avis envoyé reste anonyme et unique ; l'autre porte le prénom.
+  await expect(page.getByTestId('carnet-tasting').filter({ hasText: 'Privé : tes hôtes ne le voient pas.' })).toHaveCount(1);
+
+  // 6. En gestion, l'avis envoyé reste anonyme et unique ; l'autre et le favori restent privés.
   await desk.reload();
   await expect(anonymous).toHaveCount(1);
-  await expect(desk.getByTestId('review-tasting').filter({ hasText: email })).toHaveCount(1);
+  await expect(desk.getByTestId('review-tasting').filter({ hasText: email })).toHaveCount(0);
   await expect(desk.getByTestId('review-tasting').filter({ hasText: `Avis ${tag}` })).toHaveCount(0);
+  await expect(desk.getByTestId('review-favorite').filter({ hasText: email })).toHaveCount(0);
 
   // 7. Suppression par l'invité : l'avis anonyme disparaît aussi.
   page.once('dialog', (d) => void d.accept());

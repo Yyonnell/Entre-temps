@@ -43,14 +43,27 @@ return new class extends Migration
             // Dégustation déjà transmise anonymement : jamais montrée aux hôtes avec l'identité de l'invité.
             $table->boolean('shared_anonymously')->default(false);
             $table->foreignId('anonymous_review_id')->nullable()->unique()->constrained('anonymous_reviews')->nullOnDelete();
+            // Souvenir gardé sur l'appareil avant l'inscription : visible de l'invité seul.
+            $table->boolean('is_private')->default(false);
+        });
+
+        Schema::table('guest_favorites', function (Blueprint $table) {
+            $table->boolean('is_private')->default(false);
+            // Identifiant connu de l'appareil : rattachement répété sans doublon, même pour une bouteille sortie de la carte.
+            $table->uuid('client_key')->nullable();
+            $table->unique(['guest_id', 'client_key']);
         });
     }
 
     public function down(): void
     {
+        Schema::table('guest_favorites', function (Blueprint $table) {
+            $table->dropUnique(['guest_id', 'client_key']);
+            $table->dropColumn(['is_private', 'client_key']);
+        });
         Schema::table('guest_tastings', function (Blueprint $table) {
             $table->dropConstrainedForeignId('anonymous_review_id');
-            $table->dropColumn('shared_anonymously');
+            $table->dropColumn(['shared_anonymously', 'is_private']);
         });
         Schema::dropIfExists('anonymous_reviews');
         Schema::table('guest_login_links', fn (Blueprint $table) => $table->dropColumn(['first_name', 'password', 'card_session_hash']));
