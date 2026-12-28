@@ -79,24 +79,6 @@ class GuestIdentityController extends Controller
             ->withCookie($this->identity->cookieFor($sessionId, $session));
     }
 
-    /** Preuve facultative de l'adresse, depuis le carnet ouvert : le lien part à l'adresse du carnet, jamais ailleurs. */
-    public function confirmEmail(Request $request): JsonResponse
-    {
-        $guest = $this->guest($request);
-        if ($guest->email_verified_at !== null) {
-            return response()->json(['ok' => true]);
-        }
-        try {
-            $sent = $this->identity->sendLink($guest->email);
-        } catch (Throwable $e) {
-            Log::warning('Envoi du lien Mon carnet impossible : '.$e::class);
-
-            return response()->json(['error' => 'mail_unavailable'], 503);
-        }
-
-        return $sent ? response()->json(['ok' => true]) : response()->json(['error' => 'too_many_attempts'], 429);
-    }
-
     /** Inscription (décision 0061) : carnet ouvert aussitôt ; l'e-mail de bienvenue est informatif et ne bloque rien. */
     public function register(Request $request): JsonResponse
     {
@@ -214,7 +196,6 @@ class GuestIdentityController extends Controller
             'ref' => $guest->interfaceRef(),
             'firstName' => $guest->first_name,
             'email' => $guest->maskedEmail(),
-            'emailVerified' => $guest->email_verified_at !== null,
             'hasPassword' => $guest->credential()->exists(),
             // Lien e-mail ouvert il y a peu : mot de passe à choisir sans l'ancien.
             'canSetPassword' => $session->password_until !== null && $session->password_until->isFuture(),

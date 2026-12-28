@@ -80,7 +80,7 @@ function urlWithFiche(id: string | null): string {
 
 /** Adresse jamais confirmée, carnet non ouvert ici : seul un hôte peut dire à qui il est (décision 0064). */
 const ASK_HOST =
-  'Ton adresse n’a jamais été confirmée : pour protéger ce carnet, ce lien ne l’ouvre pas ici. Demande à tes hôtes de t’envoyer un lien, et tu retrouveras tout. Si ton carnet est encore ouvert dans un autre navigateur, ouvre-y ce lien.';
+  'Pour protéger ce carnet, ce lien ne l’ouvre pas sur un nouvel appareil. Demande à tes hôtes de t’envoyer un lien, et tu retrouveras tout. Si ton carnet est encore ouvert dans un autre navigateur, ouvre-y ce lien.';
 
 /** Distance de défilement sur laquelle l'en-tête passe de l'état « repos » à l'état compact. */
 const COMPACT_RANGE = 120;

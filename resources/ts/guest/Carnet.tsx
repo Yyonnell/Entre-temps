@@ -13,7 +13,6 @@ import { localOps, remoteOps } from './notebookOps';
 import { OrganisedTastings } from './OrganisedTastings';
 import { PasswordChoice } from './PasswordLogin';
 import { ProfileSection } from './ProfileSection';
-import { ConfirmEmail } from './ConfirmEmail';
 import { AccountAccess, type AccessMode } from './SaveDrafts';
 import { ShareReview } from './ShareReview';
 import type { PublicBottle, RefItem } from './types';
@@ -280,7 +279,6 @@ export function Carnet({
           </button>
         </p>
       )}
-      {!identity.emailVerified && <ConfirmEmail ownerRef={identity.ref} minutes={LINK_MINUTES} onStale={onStale} />}
       {identity.canSetPassword && !identity.hasPassword && (
         <div className="carnet-password-first">
           <h2>Choisis ton mot de passe</h2>
