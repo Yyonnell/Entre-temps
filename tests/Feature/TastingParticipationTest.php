@@ -137,7 +137,7 @@ class TastingParticipationTest extends TestCase
 
         // Lionel voit les résultats du groupe, sans nom ; ses propres évaluations ne sont pas touchées.
         $admin = $this->admin()->getJson("/gestion/api/degustations/{$id}")->assertOk();
-        $this->assertSame(['count' => 2, 'average' => 4, 'favourites' => 1, 'comments' => ['Superbe']], $admin->json('event.items.0.results'));
+        $this->assertSame(['count' => 2, 'average' => 4, 'favourites' => 1, 'skipped' => 0, 'missing' => 0, 'aromas' => [], 'comments' => ['Superbe']], $admin->json('event.items.0.results'));
         $this->assertSame(2, $admin->json('event.participants'));
         $this->assertStringNotContainsString('ana@exemple.ch', $admin->getContent());
 

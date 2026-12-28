@@ -3,9 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Hosts\CurrentHost;
+use App\Models\Bottle;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\CardAccess;
+use App\Services\GuestIdentity;
+use App\Tasting\Participation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
@@ -14,11 +17,20 @@ use Symfony\Component\HttpFoundation\Response;
  * Sert les images depuis le disque privé. Un UUID n'est jamais une autorisation :
  * - administrateur (TOTP confirmé) : toutes les images ;
  * - session de carte valide : uniquement les variantes harmonisées publiables
- *   d'une référence actuellement visible sur la carte.
+ *   d'une référence actuellement visible sur la carte ;
+ * - participant à une dégustation, sans carte : les mêmes, pour ses seuls verres dévoilés (décision 0069).
  */
 class MediaController extends Controller
 {
-    public function __construct(private readonly CardAccess $access) {}
+    public function __construct(private readonly CardAccess $access, private readonly Participation $participation, private readonly GuestIdentity $identity) {}
+
+    private function seenInTasting(Request $request, Bottle $bottle): bool
+    {
+        $cookie = $request->cookie(config('entretemps.event_cookie'));
+        $guest = $this->identity->resolveSession($request->cookie(config('entretemps.guest.cookie')))?->guest;
+
+        return $this->participation->shows(CardAccess::hash(is_string($cookie) ? $cookie : ''), $guest, $bottle);
+    }
 
     public function show(Request $request, Media $media): Response
     {
@@ -30,11 +42,11 @@ class MediaController extends Controller
             $session = $this->access->resolveSession($request->cookie(config('entretemps.card_cookie')));
             $media->loadMissing('bottle');
 
-            $allowed = $session !== null
-                && $media->guest_visible
+            $allowed = $media->guest_visible
                 && $media->kind === 'harmonized'
                 && $media->bottle !== null
-                && $media->bottle->isOnCard();
+                && $media->bottle->isOnCard()
+                && ($session !== null || $this->seenInTasting($request, $media->bottle));
 
             if (! $allowed) {
                 abort(404);

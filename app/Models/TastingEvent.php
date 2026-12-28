@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
 /**
  * Dégustation organisée (lot 6e, CDC v0.17 §6). Les invités identifiés y participent par un
@@ -31,7 +32,7 @@ class TastingEvent extends Model
 
     protected function casts(): array
     {
-        return ['held_on' => 'date', 'exclude_from_suggestions' => 'boolean', 'access_closed_at' => 'datetime'];
+        return ['held_on' => 'date', 'exclude_from_suggestions' => 'boolean', 'access_closed_at' => 'datetime', 'results_shown' => 'boolean'];
     }
 
     public function getRouteKeyName(): string
@@ -63,6 +64,22 @@ class TastingEvent extends Model
     public function isFinished(): bool
     {
         return $this->status === 'terminee';
+    }
+
+    /** Résultats du groupe visibles des invités : choix de l'hôte ; sans choix, à la fin seulement. */
+    public function showsResults(): bool
+    {
+        return $this->results_shown ?? $this->isFinished();
+    }
+
+    /**
+     * Verre en cours, choisi par l'hôte ; null hors de la dégustation.
+     *
+     * @param  Collection<int, TastingEventBottle>  $items
+     */
+    public function currentGlass(Collection $items): ?TastingEventBottle
+    {
+        return $this->status === 'en_cours' ? $items->whereNotNull('current_at')->sortByDesc('current_at')->first() : null;
     }
 
     public function isRevealed(TastingEventBottle $item): bool

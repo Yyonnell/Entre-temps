@@ -38,7 +38,8 @@ Statut : référentiel fonctionnel en cours de développement. Évolution v0.16 
 **Évolutions v0.23 (retours TEST de Lionel du 28.12.2026, issue 26, commentaire 8162655392) :**
 - comparateur à emplacements numérotés, « Me conseiller » dans son profil ou vers d'autres horizons, accueil du carnet sans doublon, mot de passe changé sans ressaisie juste après une connexion (décision 0066) ;
 - verres d'une dégustation organisée notés dans le carnet, « À évaluer » s'ils sont sans avis, complétés plus tard sans doublon ; intensités perçues facultatives, sur les axes des fiches, pour les invités et les hôtes (décision 0067) ;
-- préparation d'une dégustation en quatre étapes avec brouillon enregistré, ordre par glisser-déposer ou au clavier, tableau de bord selon l'état, duplication sans rien reprendre de la soirée (décision 0068).
+- préparation d'une dégustation en quatre étapes avec brouillon enregistré, ordre par glisser-déposer ou au clavier, tableau de bord selon l'état, duplication sans rien reprendre de la soirée (décision 0068) ;
+- dégustation en direct : étape choisie par l'hôte et suivie par les invités, bouteille en cours, révélation et résultats commandés par l'hôte, bilan individuel et collectif (décision 0069).
 
 **Évolutions v0.22 (mandat groupé du 28.12.2026, après retour sur TEST) :**
 - barre fixe des invités (La carte, Comparer, Me conseiller, Mon carnet), Mon carnet en tuiles avec réglages à part, bandeau de compte facultatif, installation de la carte sur l'écran d'accueil (décision 0057) ;

@@ -1,4 +1,5 @@
 import { HttpError, requestJson } from '../../shared/http';
+import type { GroupResults, Sheet } from '../../shared/tasting';
 
 export type Mode = 'classique' | 'aveugle' | 'progressive';
 export type Status = 'brouillon' | 'en_cours' | 'terminee';
@@ -26,7 +27,7 @@ export interface EventItem {
   finished: boolean | null;
   revealed: boolean;
   /** Appréciations des invités (lot 6e-2), sans nom ; distinctes des évaluations des hôtes. */
-  results: { count: number; average: number | null; favourites: number; comments: string[] };
+  results: GroupResults & { comments: string[] };
   /** Participants qui en ont fini avec ce verre : avis donné, ou verre non goûté. */
   answered: number;
 }
@@ -47,7 +48,7 @@ export interface GuestChoice {
   profile: boolean;
 }
 
-export type HostedEvent = EventSummary & { items: EventItem[]; participants: number; link_active: boolean; access_open: boolean; people: Person[] };
+export type HostedEvent = EventSummary & { items: EventItem[]; participants: number; link_active: boolean; access_open: boolean; people: Person[]; /** Verre en cours. */ current: number | null; /** Sa fiche, dévoilé ou non. */ sheet: Sheet | null; /** Les invités voient les résultats du groupe. */ results_shown: boolean; axes: { key: string; label: string }[] };
 
 export interface BottleChoice {
   id: string;

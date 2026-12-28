@@ -1,5 +1,6 @@
 import type { Perceptions } from '../shared/AromaScales';
 import { HttpError, requestJson } from '../shared/http';
+import type { GroupResults, Sheet } from '../shared/tasting';
 import { hashOfLink } from './access';
 import { notebookError } from './notebook';
 import type { RefItem } from './types';
@@ -38,6 +39,8 @@ export interface EventSummary {
 
 export interface Glass {
   position: number;
+  /** Repère du verre : son avis le suit si l'ordre change. */
+  key: string;
   revealed: boolean;
   rating: number | null;
   comment: string | null;
@@ -49,12 +52,16 @@ export interface Glass {
   name?: string;
   bottle?: string | null;
   can_add?: boolean;
-  /** Résultats du groupe, seulement une fois la dégustation terminée. */
-  results?: { count: number; average: number | null; favourites: number };
+  /** Fiche publique de la bouteille ; null si elle n'est plus sur la carte. */
+  sheet?: Sheet | null;
+  /** Résultats du groupe, quand l'hôte les montre. */
+  results?: GroupResults;
 }
 
 export interface EventDetail extends EventSummary {
   participants: number;
+  /** Numéro du verre en cours, choisi par l'hôte. */
+  current: number | null;
   /** Prénom facultatif donné sans compte, vu des hôtes. */
   name: string | null;
   axes: RefItem[];
@@ -79,14 +86,14 @@ export interface EventsAccess {
   list: () => Promise<{ events: EventSummary[] }>;
   join: (token: string) => Promise<One>;
   show: (id: string) => Promise<One>;
-  rate: (id: string, position: number, opinion: GlassOpinion) => Promise<One>;
+  rate: (id: string, glass: Pick<Glass, 'position' | 'key'>, opinion: GlassOpinion) => Promise<One>;
 }
 
 const access = (at: string, headers: Record<string, string>): EventsAccess => ({
   list: () => requestJson('GET', at, undefined, headers),
   join: (token) => requestJson('POST', `${at}/rejoindre`, { token }, headers),
   show: (id) => requestJson('GET', `${at}/${id}`, undefined, headers),
-  rate: (id, position, opinion) => requestJson('PUT', `${at}/${id}/verres/${position}`, opinion, headers),
+  rate: (id, glass, opinion) => requestJson('PUT', `${at}/${id}/verres/${glass.position}`, { ...opinion, glass: glass.key }, headers),
 });
 
 const deviceBase = '/api/card/degustation';
@@ -138,6 +145,9 @@ export const openEvent = {
     }
   },
 };
+
+/** Verre terminé pour l'invité : un avis, même partiel, ou pas goûté. */
+export const isDone = (g: Glass): boolean => g.skipped || g.rating !== null || g.comment !== null || Object.keys(g.perceptions).length > 0;
 
 /** Libellé d'un verre : numéro tant qu'il est masqué, nom une fois dévoilé. */
 export function glassLabel(g: Glass): string {

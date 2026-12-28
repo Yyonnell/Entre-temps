@@ -280,6 +280,8 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::get('{event}/parcours', [TastingEventController::class, 'proposeRoute'])->whereUuid('event')->middleware('throttle:30,1,degustations-parcours');
             Route::post('{event}/parcours', [TastingEventController::class, 'applyRoute'])->whereUuid('event')->middleware('throttle:30,1,degustations-parcours-application');
             Route::put('{event}/bouteilles/{item}/revelation', [TastingEventController::class, 'reveal'])->whereUuid('event')->whereNumber('item');
+            Route::put('{event}/etape', [TastingEventController::class, 'step'])->whereUuid('event');
+            Route::put('{event}/resultats', [TastingEventController::class, 'showResults'])->whereUuid('event');
             Route::post('{event}/revelation-suivante', [TastingEventController::class, 'revealNext'])->whereUuid('event');
             // Lien de participation des invités (lot 6e-2) : révélé une fois, sous confirmation récente comme les QR de la carte.
             // Invités choisis et accès (décision 0062).
