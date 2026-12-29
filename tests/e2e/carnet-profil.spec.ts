@@ -148,9 +148,9 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await expect(pick).toContainText('ton profil');
   await expect(fromProfile).toHaveCount(count);
 
-  await advisor.getByLabel('Ton envie').fill('Glen');
+  await advisor.getByRole('searchbox', { name: 'Ton envie' }).fill('Glen');
   await expect(advisor.locator('.advisor-item').filter({ hasText: 'Glen d’Or' }).getByTestId('advisor-kind')).toHaveText('Déjà dans ton carnet');
-  await advisor.getByLabel('Ton envie').fill('');
+  await advisor.getByRole('searchbox', { name: 'Ton envie' }).fill('');
   // Profil retiré : les réglages faits pendant son usage partent avec lui.
   const manual = advisor.locator('.axis-pick:not(.from-profile)').first();
   await manual.getByTitle('Marqué', { exact: true }).click();
