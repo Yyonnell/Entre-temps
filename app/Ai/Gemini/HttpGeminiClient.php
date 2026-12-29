@@ -52,7 +52,8 @@ final class HttpGeminiClient implements GeminiClient
     /**
      * Réponse réduite à ce que l'application lit. Un blocage (invite ou réponse) devient le motif
      * « refusal » ; une réponse coupée, « max_tokens ». Les jetons de réflexion sont facturés comme
-     * des jetons de sortie.
+     * des jetons de sortie. Le relevé n'est complet que si le total annoncé est exactement la somme lue ; un écart est
+     * compté en sortie, au tarif le plus haut, et la réservation reste entière.
      *
      * @param  array<string, mixed>  $json
      */
@@ -61,9 +62,12 @@ final class HttpGeminiClient implements GeminiClient
         $usage = is_array($json['usageMetadata'] ?? null) ? $json['usageMetadata'] : [];
         $in = (int) ($usage['promptTokenCount'] ?? 0);
         $out = (int) ($usage['candidatesTokenCount'] ?? 0) + (int) ($usage['thoughtsTokenCount'] ?? 0);
+        $total = is_int($usage['totalTokenCount'] ?? null) ? $usage['totalTokenCount'] : 0;
+        $complete = $in > 0 && $out > 0 && $total === $in + $out;
+        $out = max($out, $total - $in);
         $served = is_string($json['modelVersion'] ?? null) ? $json['modelVersion'] : $model;
         if (isset($json['promptFeedback']['blockReason'])) {
-            return new ApiReply('refusal', null, $served, $in, $out);
+            return new ApiReply('refusal', null, $served, $in, $out, $complete);
         }
         $candidate = is_array($json['candidates'][0] ?? null) ? $json['candidates'][0] : [];
         $finish = (string) ($candidate['finishReason'] ?? '');
@@ -80,6 +84,6 @@ final class HttpGeminiClient implements GeminiClient
             default => $finish === '' ? null : 'other',
         };
 
-        return new ApiReply($stop, $text, $served, $in, $out);
+        return new ApiReply($stop, $text, $served, $in, $out, $complete);
     }
 }

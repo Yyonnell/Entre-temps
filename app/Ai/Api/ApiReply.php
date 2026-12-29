@@ -11,5 +11,7 @@ final class ApiReply
         public readonly string $model,
         public readonly int $inputTokens,
         public readonly int $outputTokens,
+        /** Relevé de jetons vérifié, complet et cohérent : seule condition pour abaisser une réservation (décision 0080). Jamais supposé. */
+        public readonly bool $usageComplete = false,
     ) {}
 }

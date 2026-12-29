@@ -11,10 +11,11 @@ use Illuminate\Support\Facades\DB;
  * - reservation : borne de coût engagée AVANT l'appel, sous le verrou des écritures ;
  * - release : libération, seulement après un refus certain ;
  * - actual : ajustement vers le coût réel constaté (facture).
+ * - ajustement : après une réponse complète avec son relevé de jetons, réservation ramenée au coût mesuré majoré (0080) ;
  * - mesure : coût mesuré et issue d'un appel, montant engagé nul : indicatif, jamais déduit (décision 0070).
  * Chaque libération et chaque coût réel désigne SA réservation (tentative, `reservation_id`) et en
  * reprend la période (mois) : écrit plus tard, il s'impute à ce mois-là et au jour de cette tentative. Le coût engagé du mois est la somme de sa
- * période ; il ne baisse jamais par suppression d'une bouteille, restauration, annulation ou
+ * période ; hors ajustement, il ne baisse jamais par suppression d'une bouteille, restauration, annulation ou
  * erreur d'envoi incertaine.
  */
 final class AiLedger
@@ -30,10 +31,20 @@ final class AiLedger
         $open = self::openReservation($job);
         // Une libération par réservation, même nulle : elle sort aussi l'envoi du compte de son jour.
         // Jamais après un coût réel : le total de la demande est alors celui de la facture.
-        if (! $open || DB::table('ai_ledger')->where('job_uuid', $job->uuid)->where('entry', 'actual')->exists()) {
+        if (! $open || DB::table('ai_ledger')->where('job_uuid', $job->uuid)->where(fn ($q) => $q->where('entry', 'actual')->orWhere(fn ($q) => $q->where('entry', 'ajustement')->where('reservation_id', $open->id)))->exists()) {
             return;
         }
         self::add($job, 'release', -(float) $open->amount_chf, mb_substr($why, 0, 300), substr((string) $open->period, 0, 10), $open->id);
+    }
+
+    /** Ramène la réservation en cours à $keep ; jamais au-dessus d'elle, et une seule fois. */
+    public static function settle(AiJob $job, float $keep): void
+    {
+        $open = self::openReservation($job);
+        if (! $open || $keep >= (float) $open->amount_chf || DB::table('ai_ledger')->where('reservation_id', $open->id)->whereIn('entry', ['ajustement', 'actual'])->exists()) {
+            return;
+        }
+        self::add($job, 'ajustement', $keep - (float) $open->amount_chf, 'coût mesuré et marge', substr((string) $open->period, 0, 10), $open->id);
     }
 
     /** Coût réel constaté (facture) : l'écriture ramène le total de la demande à ce montant. */
@@ -66,11 +77,13 @@ final class AiLedger
         $calls = DB::table('ai_ledger')->where('entry', 'reservation')->orderByDesc('id')->limit($limit)->get();
         $ends = DB::table('ai_ledger')->whereIn('reservation_id', $calls->pluck('id'))->whereIn('entry', ['release', 'mesure'])->orderBy('id')->get()->keyBy('reservation_id');
 
+        $kept = DB::table('ai_ledger')->whereIn('reservation_id', $calls->pluck('id'))->where('entry', 'ajustement')->pluck('amount_chf', 'reservation_id');
+
         return $calls->map(fn ($c) => [
             'at' => Carbon::parse($c->created_at, config('app.timezone'))->toIso8601String(),
             'usage' => AiUsage::LABELS[$c->usage] ?? $c->usage,
             'outcome' => $ends->get($c->id)?->note ?? 'Aucune réponse connue : montant gardé par prudence.',
-            'reserved_chf' => $ends->get($c->id)?->entry === 'release' ? 0.0 : round((float) $c->amount_chf, 4),
+            'reserved_chf' => $ends->get($c->id)?->entry === 'release' ? 0.0 : round((float) $c->amount_chf + (float) $kept->get($c->id, 0), 4),
             'measured_chf' => isset($ends->get($c->id)->measured_chf) ? (float) $ends->get($c->id)->measured_chf : null,
         ])->values()->all();
     }

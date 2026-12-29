@@ -26,9 +26,6 @@ use Illuminate\Support\Str;
  */
 final class LiveEngine
 {
-    /** Corps envoyé au plus (octets) : évite un envoi anormal ; la borne de coût n'en dépend pas. */
-    public const MAX_BODY_BYTES = 60_000;
-
     public const MAX_OUTPUT_TOKENS = 1500;
 
     public const TIMEOUT_SECONDS = 25;
@@ -79,9 +76,11 @@ final class LiveEngine
         if ($key !== null && is_array($known = $this->recall($key))) {
             return new LiveReply($known, null, 0.0, $key, true);
         }
-        // Image comptée à part : elle entre dans la borne de coût, qui couvre les limites absolues du modèle.
-        if (GeminiApiProvider::textBytes($body) > self::MAX_BODY_BYTES) {
-            return new LiveReply(null, 'Demande trop volumineuse pour le moteur.');
+        // La borne de coût ne vaut que pour un envoi de cette taille au plus.
+        try {
+            GeminiApiProvider::guard($body);
+        } catch (DispatchRefused $e) {
+            return new LiveReply(null, $e->getMessage());
         }
         $bound = GeminiApiProvider::bound();
         // Jamais enregistré comme demande : seul le registre des coûts en garde la trace, sans contenu.
@@ -104,9 +103,7 @@ final class LiveEngine
             return new LiveReply(null, 'Le moteur n’a pas répondu.', $bound);
         }
         $cost = GeminiApiProvider::cost($reply->model, $reply->inputTokens, $reply->outputTokens);
-        if ($cost > $bound) {
-            GeminiApiProvider::overrun($job, $cost);
-        }
+        GeminiApiProvider::settle($job, $reply, $cost);
         $data = $reply->stopReason === 'end_turn' ? json_decode((string) $reply->text, true) : null;
 
         AiLedger::measured($job, $cost, is_array($data) ? 'Réponse reçue.' : 'Réponse inexploitable.');

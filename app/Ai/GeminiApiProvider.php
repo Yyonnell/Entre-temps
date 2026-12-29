@@ -2,6 +2,7 @@
 
 namespace App\Ai;
 
+use App\Ai\Api\ApiReply;
 use App\Ai\Gemini\GeminiClient;
 use App\Ai\Gemini\GeminiLabelRequest;
 use App\Ai\Gemini\GeminiQualityRequest;
@@ -40,10 +41,21 @@ final class GeminiApiProvider implements AiProvider
     /** Texte envoyé au plus par demande en file (octets), image exclue ; vérifié avant l'appel. */
     public const TEXT_BYTES_BOUND = 20_000;
 
-    /** Limites absolues du modèle, en jetons : aucun appel accepté ne peut les dépasser, image et réflexion comprises. */
-    public const MODEL_INPUT_LIMIT = 1_048_576;
+    /**
+     * Entrée au plus d'un appel (décision 0080), vérifiée avant l'envoi : un jeton de texte couvre au moins un octet, donc
+     * 60 000 octets font au plus 60 000 jetons ; une image réduite en compte bien moins de 10 000.
+     */
+    public const MAX_TEXT_BYTES = 60_000;
 
+    public const MAX_IMAGES = 2;
+
+    public const IMAGE_TOKENS_BOUND = 10_000;
+
+    /** Limite absolue de sortie du modèle, en jetons, réflexion comprise : `maxOutputTokens` n'entre pas dans la borne. */
     public const MODEL_OUTPUT_LIMIT = 65_536;
+
+    /** Après une réponse mesurée, montant gardé : le coût mesuré et une marge de moitié (accord de Lionel du 29.12). */
+    public const SETTLE_MARGIN = 1.5;
 
     /** Une seule tentative facturable par demande (pas de repli automatique). */
     public const ATTEMPTS_BOUND = 1;
@@ -124,6 +136,7 @@ final class GeminiApiProvider implements AiProvider
 
                 continue;
             }
+            self::guard($body);
             $reply = $client->generate(GeminiLabelRequest::MODEL, $body);
             $cost = self::cost($reply->model, $reply->inputTokens, $reply->outputTokens);
             $error = match ($reply->stopReason) {
@@ -144,7 +157,7 @@ final class GeminiApiProvider implements AiProvider
                     $error = $e->getMessage();
                 }
             }
-            $this->close($job, $error, $cost);
+            $this->close($job, $error, $cost, $reply);
         }
     }
 
@@ -164,6 +177,7 @@ final class GeminiApiProvider implements AiProvider
 
             return;
         }
+        self::guard($body);
         $reply = $client->generate(GeminiLabelRequest::MODEL, $body);
         $error = $reply->stopReason === 'end_turn' && $reply->text !== null ? null : 'Réponse du moteur inexploitable.';
         if ($error === null) {
@@ -174,7 +188,7 @@ final class GeminiApiProvider implements AiProvider
                 $error = $e->getMessage();
             }
         }
-        $this->close($job, $error, self::cost($reply->model, $reply->inputTokens, $reply->outputTokens));
+        $this->close($job, $error, self::cost($reply->model, $reply->inputTokens, $reply->outputTokens), $reply);
     }
 
     /** Demande close sans aucun appel : réservation libérée. */
@@ -199,27 +213,50 @@ final class GeminiApiProvider implements AiProvider
     }
 
     /**
-     * Coût mesuré (indicatif) : la réservation n'est relevée que s'il la dépasse ; elle n'est jamais abaissée sans
-     * facture (décision 0028).
+     * Coût mesuré : au-dessus de la borne, le registre est relevé et l'IA coupée ; sinon la réservation est ramenée au
+     * coût mesuré et sa marge (décision 0080).
      */
-    private function close(AiJob $job, ?string $error, float $cost): void
+    private function close(AiJob $job, ?string $error, float $cost, ApiReply $reply): void
     {
-        if ($cost > AiLedger::totalFor($job)) {
-            self::overrun($job, $cost);
-        }
+        self::settle($job, $reply, $cost);
         AiLedger::measured($job, $cost, $error ?? 'Réponse reçue.');
         $this->writer->finish($job, $error, $cost, self::NAME);
     }
 
     /**
-     * Coût maximal d'un appel : les limites absolues d'entrée et de sortie du modèle, à son tarif, avec change et marge.
-     * Aucune estimation de jetons (texte, image, structure, réflexion) n'entre dans ce calcul (décision 0065).
+     * Coût maximal d'un appel : l'entrée la plus grande que l'application accepte d'envoyer, et la limite absolue de
+     * sortie du modèle, à son tarif, avec change et marge (décision 0080, qui remplace l'entrée absolue de 0065).
      */
     public static function bound(): float
     {
         [$in, $out] = self::PRICES_USD[GeminiLabelRequest::MODEL];
 
-        return ceil(round(self::chf((self::MODEL_INPUT_LIMIT * $in + self::MODEL_OUTPUT_LIMIT * $out) / 1_000_000) * 1000, 6)) / 1000;
+        return ceil(round(self::chf(((self::MAX_TEXT_BYTES + self::MAX_IMAGES * self::IMAGE_TOKENS_BOUND) * $in + self::MODEL_OUTPUT_LIMIT * $out) / 1_000_000) * 1000, 6)) / 1000;
+    }
+
+    /** @param  array<string, mixed>  $body  refus certain, sans appel, si l'envoi dépasse ce que couvre la borne */
+    public static function guard(array $body): void
+    {
+        $images = 0;
+        foreach ($body['contents'] as $content) {
+            $images += count(array_filter($content['parts'], fn (array $p) => isset($p['inlineData'])));
+        }
+        if ($images > self::MAX_IMAGES || self::textBytes($body) > self::MAX_TEXT_BYTES) {
+            throw new DispatchRefused('Demande trop volumineuse pour le moteur.');
+        }
+    }
+
+    /**
+     * Régularisation d'un appel terminé. Seulement si le fournisseur a rendu une réponse complète avec un relevé d'entrée ET
+     * de sortie dont le total concorde ; sinon (interruption, blocage, relevé absent ou incohérent), toute la réservation reste engagée.
+     */
+    public static function settle(AiJob $job, ApiReply $reply, float $cost): void
+    {
+        if ($cost > self::bound()) {
+            self::overrun($job, $cost);
+        } elseif (in_array($reply->stopReason, ['end_turn', 'max_tokens'], true) && $reply->usageComplete && $reply->inputTokens > 0 && $reply->outputTokens > 0) {
+            AiLedger::settle($job, ceil($cost * self::SETTLE_MARGIN * 10_000) / 10_000);
+        }
     }
 
     /** Un coût mesuré au-dessus de la borne contredit le calcul du plafond : registre relevé et IA coupée aussitôt. */
