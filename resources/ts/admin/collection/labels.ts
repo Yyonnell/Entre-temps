@@ -83,7 +83,7 @@ export interface Research {
   message: string | null;
 }
 
-const KNOWN = ['abv', 'volume_ml', 'age_years', 'vintage', 'bottled_year', 'cask', 'brand', 'country'] as const;
+const KNOWN = ['abv', 'volume_ml', 'age_years', 'vintage', 'bottled_year', 'edition', 'batch', 'cask', 'expression', 'age_statement', 'distillery', 'bottler', 'brand', 'country'] as const;
 
 /** Repères d'édition envoyés avec le nom : ce qui est écrit sur l'étiquette ou saisi, jamais une déduction. */
 export function known(form: BottleForm, filled: Filled, volumeChosen: boolean): Record<string, string | number> {
@@ -104,14 +104,14 @@ export interface Asked {
 }
 export const asked = (form: BottleForm, filled: Filled, volumeChosen: boolean): Asked => ({ name: form.name.trim(), category: form.category, known: known(form, filled, volumeChosen) });
 
-/** Repères qui, saisis après la recherche, désignent peut-être une autre édition que celle cherchée. */
-const EDITION = ['abv', 'age_years', 'vintage', 'bottled_year'] as const;
+/** Repères qui distinguent deux éditions : saisis, corrigés ou effacés après la recherche, ils peuvent désigner une autre bouteille. */
+const EDITION = KNOWN.filter((k) => k !== 'volume_ml' && k !== 'brand' && k !== 'country');
 
 /** La fiche décrit-elle toujours la bouteille cherchée ? Une valeur apportée par la recherche elle-même ne la change pas. */
 export function sameBottle(a: Asked, form: BottleForm, filled: Filled): boolean {
   if (a.name !== form.name.trim() || a.category !== form.category) return false;
   if (Object.entries(a.known).some(([k, v]) => form[k as keyof BottleForm] !== v)) return false;
-  return EDITION.every((k) => k in a.known || form[k] === null || (filled[k]?.value === form[k] && filled[k]?.origin !== 'etiquette'));
+  return EDITION.every((k) => k in a.known || form[k] === null || form[k] === '' || (filled[k]?.value === form[k] && filled[k]?.origin !== 'etiquette'));
 }
 
 /** Retire ce qu'Internet avait apporté et que l'hôte n'a pas corrigé ; les photos et la saisie restent. */

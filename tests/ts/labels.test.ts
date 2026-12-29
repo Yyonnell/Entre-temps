@@ -61,8 +61,9 @@ describe('préremplissage par les photos', () => {
     // Même bouteille tant que rien ne la redéfinit ; sinon, Internet est retiré, la photo et la saisie restent.
     const a = asked(photos.form, photos.filled, false);
     expect(sameBottle(a, r.form, r.filled)).toBe(true);
-    expect(sameBottle(a, { ...r.form, cask: 'Corrigé', nose: 'Mon nez' }, r.filled)).toBe(true);
-    for (const change of [{ name: 'Autre' }, { abv: 46 }, { age_years: 15 }, { category: 'gin' }]) expect(sameBottle(a, { ...r.form, ...change }, r.filled)).toBe(false);
+    expect(sameBottle(a, { ...r.form, nose: 'Mon nez', region: 'Corrigée' }, r.filled)).toBe(true);
+    for (const change of [{ name: 'Autre' }, { category: 'gin' }, { abv: 46 }, { abv: null }, { age_years: 15 }, { age_statement: '15 ans' }, { vintage: 2010 }, { bottled_year: 2024 }, { cask: 'Corrigé' }, { edition: 'Brut' }, { batch: 'L2' }, { expression: 'Réserve' }, { distillery: 'Autre' }, { bottler: 'Autre' }])
+      expect(sameBottle(a, { ...r.form, ...change }, r.filled)).toBe(false);
     const back = withdrawWeb({ ...r.form, abv: 46 }, r.filled);
     expect(back.form).toMatchObject({ name: 'Rhum Fictif 12 ans', abv: 46, volume_ml: 500, region: 'Ma région', cask: null, country: null, story_text: null });
     expect(Object.keys(back.filled).sort()).toEqual(['abv', 'name', 'volume_ml']);

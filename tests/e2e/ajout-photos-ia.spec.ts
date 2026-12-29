@@ -209,6 +209,15 @@ test('recherche sur plusieurs sites : la bouteille reconnue est complétée, sou
   await assist.getByRole('button', { name: 'Compléter avec Internet' }).click();
   await expect(editor.getByLabel('Fût', { exact: true })).toHaveValue('Fût de tokay');
   expect(asked).toMatchObject({ name, known: { abv: 46 } });
+  // Même règle pour un repère inconnu au départ : la saisie reste, le reste d'Internet part, la relance en tient compte.
+  await editor.locator('summary', { hasText: 'Détails techniques' }).click();
+  await editor.getByLabel('Lot (batch)').fill('L2');
+  await expect(assist).toContainText('La bouteille a changé depuis la recherche');
+  await expect(editor.getByLabel('Fût', { exact: true })).toHaveValue('');
+  await expect(editor.getByLabel('Lot (batch)')).toHaveValue('L2');
+  await assist.getByRole('button', { name: 'Compléter avec Internet' }).click();
+  await expect(editor.getByLabel('Fût', { exact: true })).toHaveValue('Fût de tokay');
+  expect(asked).toMatchObject({ known: { abv: 46, batch: 'L2' } });
 
   await editor.getByLabel(/Visible sur la carte/).uncheck();
   await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();

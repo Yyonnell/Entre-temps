@@ -102,7 +102,7 @@ class BottleResearchTest extends TestCase
     /** @param  array<string, mixed>  $data */
     private function search(array $data = []): array
     {
-        return $this->actingAs($this->admin)->postJson('/gestion/api/ia-directe/recherche', $data + ['name' => self::NAME, 'category' => 'rhum', 'known' => ['abv' => 43.5, 'cask' => null]])->assertOk()->json();
+        return $this->actingAs($this->admin)->postJson('/gestion/api/ia-directe/recherche', $data + ['name' => self::NAME, 'category' => 'rhum', 'known' => ['abv' => 43.5, 'cask' => null, 'edition' => 'Fictive', 'batch' => 'L1']])->assertOk()->json();
     }
 
     public function test_several_sites_are_read_and_only_facts_found_in_the_cited_page_are_kept(): void

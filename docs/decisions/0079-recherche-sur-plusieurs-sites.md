@@ -24,7 +24,7 @@ Sources, lues le 29.12 : ai.google.dev/gemini-api/terms, /docs/pricing, /docs/gr
 4. Un second appel tire les faits écrits. Le serveur retrouve chaque valeur dans la page citée, et ne reprend un nez, une bouche, une présentation ou l'anecdote que comme extrait exact, avec l'adresse de sa page. Sinon la valeur est écartée.
    L'extrait cité doit porter la valeur, et sa phrase ne pas nommer une autre édition. Deux pages en désaccord : le champ reste vide. Degré inconnu et sites en désaccord : l'hôte saisit le degré, sans appel facturé.
 5. Seuls les champs vides ou simplement déduits sont complétés. L'étiquette et la saisie de l'hôte priment. L'anecdote attend la validation habituelle.
-6. Photo, nom, catégorie ou repère d'édition changé pendant ou après la recherche : la réponse est ignorée, ou ce qu'elle avait apporté est retiré. La saisie reste.
+6. Photo, nom, catégorie ou repère d'édition (degré, âge, millésime, mise en bouteille, édition, lot, fût, distillerie, embouteilleur) changé pendant ou après la recherche : la réponse est ignorée, ou ce qu'elle avait apporté est retiré. La saisie reste.
 
 ## Coût et garde-fous
 

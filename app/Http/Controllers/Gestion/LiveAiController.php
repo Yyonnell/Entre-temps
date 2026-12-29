@@ -104,7 +104,7 @@ class LiveAiController extends Controller
             'name' => ['required', 'string', 'min:3', 'max:200', 'not_regex:/https?:|www\./i'],
             'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
             // Repères d'édition seulement : ni texte libre, ni prix, ni note.
-            'known' => ['sometimes', 'array:abv,volume_ml,age_years,vintage,bottled_year,cask,brand,country'],
+            'known' => ['sometimes', 'array:abv,volume_ml,age_years,vintage,bottled_year,edition,batch,cask,expression,age_statement,distillery,bottler,brand,country'],
             'known.*' => ['nullable', 'max:200'],
         ]);
         $type = empty($data['category']) ? null : Category::query()->where('slug', $data['category'])->value('name');
