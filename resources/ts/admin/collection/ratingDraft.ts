@@ -10,7 +10,9 @@ const PAUSE = 700;
  */
 export function useRatingDraft(bottleId: string, ratingId: number | undefined, values: RatingDraftValues, restore: (v: RatingDraftValues) => void) {
   const [resumed, setResumed] = useState<string | null>(null);
-  const [status, setStatus] = useState<'idle' | 'saved' | 'failed'>('idle');
+  /** Dernière saisie confirmée par le serveur, et échec de la dernière écriture. */
+  const [kept, setKept] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const json = JSON.stringify(values);
   const start = useRef(json);
   const latest = useRef(json);
@@ -38,10 +40,11 @@ export function useRatingDraft(bottleId: string, ratingId: number | undefined, v
         // Revenu au point de départ : il n'y a plus rien à reprendre.
         if (now === start.current) await api.forgetDraft(bottleId, ratingId);
         else await api.saveDraft(bottleId, JSON.parse(now) as RatingDraftValues, ratingId);
-        setStatus(now === start.current ? 'idle' : 'saved');
+        setKept(now === start.current ? null : now);
+        setFailed(false);
       } catch {
         if (known.current === now) known.current = before;
-        setStatus('failed');
+        setFailed(true);
       }
     });
   }, [bottleId, ratingId]);
@@ -86,7 +89,9 @@ export function useRatingDraft(bottleId: string, ratingId: number | undefined, v
 
   return {
     resumed,
-    status,
+    /** Vrai seulement si ce qui est à l'écran est bien gardé. */
+    kept: kept === json,
+    failed,
     /** Avant d'enregistrer : plus aucune écriture de brouillon, et les précédentes sont terminées. */
     settle: async () => {
       closed.current = true;

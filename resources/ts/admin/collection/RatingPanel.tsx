@@ -238,9 +238,9 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
             Annuler
           </button>
         </div>
-        <p className="muted small rating-kept" aria-live="polite">
-          {draft.status === 'saved' && 'Saisie gardée : vous pouvez fermer et la reprendre plus tard. Rien n’est publié avant « Enregistrer ».'}
-          {draft.status === 'failed' && 'Saisie non gardée pour l’instant (connexion ?) : elle reste à l’écran tant que ce panneau est ouvert.'}
+        <p className="muted small rating-kept">
+          {draft.kept && !draft.failed && 'Saisie gardée : vous pouvez fermer et la reprendre plus tard. Rien n’est publié avant « Enregistrer ».'}
+          {draft.failed && 'Saisie non gardée pour l’instant (connexion ?) : elle reste à l’écran tant que ce panneau est ouvert.'}
         </p>
       </form>
     </div>
