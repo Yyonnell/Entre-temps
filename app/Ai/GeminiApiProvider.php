@@ -248,13 +248,13 @@ final class GeminiApiProvider implements AiProvider
 
     /**
      * Régularisation d'un appel terminé. Seulement si le fournisseur a rendu une réponse complète avec un relevé d'entrée ET
-     * de sortie ; sinon (interruption, blocage, relevé absent), toute la réservation reste engagée.
+     * de sortie dont le total concorde ; sinon (interruption, blocage, relevé absent ou incohérent), toute la réservation reste engagée.
      */
     public static function settle(AiJob $job, ApiReply $reply, float $cost): void
     {
         if ($cost > self::bound()) {
             self::overrun($job, $cost);
-        } elseif (in_array($reply->stopReason, ['end_turn', 'max_tokens'], true) && $reply->inputTokens > 0 && $reply->outputTokens > 0) {
+        } elseif (in_array($reply->stopReason, ['end_turn', 'max_tokens'], true) && $reply->usageComplete && $reply->inputTokens > 0 && $reply->outputTokens > 0) {
             AiLedger::settle($job, ceil($cost * self::SETTLE_MARGIN * 10_000) / 10_000);
         }
     }

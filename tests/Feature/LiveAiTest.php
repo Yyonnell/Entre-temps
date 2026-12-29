@@ -9,6 +9,7 @@ use App\Ai\Api\ApiReply;
 use App\Ai\DispatchRefused;
 use App\Ai\Gemini\GeminiClient;
 use App\Ai\Gemini\GeminiLabelRequest;
+use App\Ai\Gemini\HttpGeminiClient;
 use App\Ai\GeminiApiProvider;
 use App\Ai\Live\LiveEngine;
 use App\Ai\TrialScope;
@@ -541,6 +542,13 @@ class LiveAiTest extends TestCase
             $this->assertGreaterThan(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, $in, $out), $this->spent());
         }
 
+        // Total incohérent, décodé comme une vraie réponse : toute la réserve reste.
+        DB::table('ai_ledger')->delete();
+        $this->reply = fn () => HttpGeminiClient::reply(GeminiLabelRequest::MODEL, ['candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [['text' => '{}']]]]],
+            'usageMetadata' => ['promptTokenCount' => 900, 'candidatesTokenCount' => 50, 'totalTokenCount' => 4000]]);
+        $this->askAsGuest('un rhum')->assertOk();
+        $this->assertEqualsWithDelta(GeminiApiProvider::bound(), $this->spent(), 0.0001);
+
         $this->calls = [];
         DB::table('ai_ledger')->delete();
         $this->admin();
@@ -551,6 +559,21 @@ class LiveAiTest extends TestCase
         $provider->dispatch([$job]);
         $this->assertStringContainsString('trop longue', $job->refresh()->error);
         $this->assertSame([], $this->calls);
+    }
+
+    public function test_a_call_settled_after_midnight_of_the_month_stays_in_its_own_month(): void
+    {
+        $this->travelTo('2027-01-31 23:59:58');
+        $job = new AiJob(['kind' => QualityActions::COMPLETE, 'provider' => GeminiApiProvider::NAME]);
+        $job->uuid = (string) str()->uuid7();
+        AiLedger::reserve($job, 0.148);
+        $this->travelTo('2027-02-01 00:00:05');
+        AiLedger::settle($job, 0.01);
+        $february = AiBudget::summary();
+        $this->assertEqualsWithDelta(0, $february['month_estimated_chf'], 0.0001);
+        $this->assertEqualsWithDelta(0, $february['month_spent_chf'], 0.0001);
+        $this->travelTo('2027-01-31 23:59:59');
+        $this->assertEqualsWithDelta(0.01, AiBudget::summary()['month_estimated_chf'], 0.0001);
     }
 
     public function test_only_the_host_who_opened_the_trial_can_trigger_a_call(): void

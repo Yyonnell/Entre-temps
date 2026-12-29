@@ -223,12 +223,33 @@ class AiGeminiProviderTest extends TestCase
         Http::assertNothingSent();
     }
 
+    /** Revue de la PR 99 : un relevé dont le total ne concorde pas n'abaisse jamais la réservation ; l'écart est compté en sortie. */
+    public function test_an_incoherent_token_report_is_never_taken_as_complete(): void
+    {
+        $read = fn (array $usage) => HttpGeminiClient::reply(GeminiLabelRequest::MODEL, ['candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [['text' => '{}']]]]], 'usageMetadata' => $usage]);
+        $in = ['promptTokenCount' => 1200];
+        // Sans réflexion, le compteur est absent et le total concorde.
+        $r = $read($in + ['candidatesTokenCount' => 80, 'totalTokenCount' => 1280]);
+        $this->assertSame([true, 80], [$r->usageComplete, $r->outputTokens]);
+        foreach ([
+            [$in + ['candidatesTokenCount' => 80, 'totalTokenCount' => 9000], 7800],
+            [$in + ['thoughtsTokenCount' => 300, 'totalTokenCount' => 1580], 380],
+            [$in + ['candidatesTokenCount' => 80], 80],
+            [$in + ['candidatesTokenCount' => 80, 'totalTokenCount' => 1000], 80],
+            [['candidatesTokenCount' => 80, 'totalTokenCount' => 80], 80],
+            [[], 0],
+        ] as [$usage, $out]) {
+            $r = $read($usage);
+            $this->assertSame([false, $out], [$r->usageComplete, $r->outputTokens], (string) json_encode($usage));
+        }
+    }
+
     public function test_http_client_request_and_reply_mapping(): void
     {
         Http::fake([
             'generativelanguage.googleapis.com/*' => Http::sequence()
                 ->push(['candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [['text' => 'réflexion', 'thought' => true], ['text' => '{"readable":true}']]]]],
-                    'usageMetadata' => ['promptTokenCount' => 1200, 'candidatesTokenCount' => 80, 'thoughtsTokenCount' => 300], 'modelVersion' => 'gemini-3.1-flash-lite'])
+                    'usageMetadata' => ['promptTokenCount' => 1200, 'candidatesTokenCount' => 80, 'thoughtsTokenCount' => 300, 'totalTokenCount' => 1580], 'modelVersion' => 'gemini-3.1-flash-lite'])
                 ->push(['error' => ['status' => 'PERMISSION_DENIED']], 403)
                 ->push('erreur', 503)
                 ->push(['promptFeedback' => ['blockReason' => 'SAFETY'], 'usageMetadata' => ['promptTokenCount' => 10]]),
@@ -237,6 +258,7 @@ class AiGeminiProviderTest extends TestCase
 
         $reply = $client->generate(GeminiLabelRequest::MODEL, ['contents' => []]);
         $this->assertSame(['end_turn', '{"readable":true}', 1200, 380], [$reply->stopReason, $reply->text, $reply->inputTokens, $reply->outputTokens]);
+        $this->assertTrue($reply->usageComplete);
         Http::assertSent(fn (Request $r) => $r->hasHeader('x-goog-api-key', 'cle-fictive-de-test')
             && str_ends_with($r->url(), '/models/gemini-3.1-flash-lite:generateContent') && ! str_contains($r->url(), 'cle-fictive'));
 
