@@ -25,8 +25,11 @@ final class BottleReading
 
     public const ORIGINS = [self::LABEL, self::PAGE, self::DEDUCED];
 
-    /** Textes repris seulement s'ils sont écrits sur l'étiquette ou la page : jamais de dégustation imaginée. */
+    /** Textes repris mot pour mot de la page, retrouvés par le serveur : jamais un résumé, dont rien ne prouverait la fidélité. */
     public const TEXTS = ['character', 'description', 'nose', 'palate', 'finish'];
+
+    /** Seuls champs communs à deux éditions voisines : gardés quand l'identité reste à choisir. */
+    private const COMMON = ['brand', 'producer', 'distillery', 'country', 'region'];
 
     /** @var list<string> */
     public const FIELDS = [...LabelRequest::FIELDS, ...self::TEXTS];
@@ -68,16 +71,19 @@ final class BottleReading
 
         $fields = self::fields(is_array($d['fields'] ?? null) ? $d['fields'] : [], $page['text'] ?? '');
         $candidates = LiveText::lines($d['candidats'] ?? null, 4, 200);
+        $sure = count($candidates) <= 1 && ($d['identite_certaine'] ?? false) === true;
         if (count($candidates) > 1 || ($d['identite_certaine'] ?? false) !== true) {
             // Identité ambiguë : le nom est choisi par l'hôte, jamais deviné.
             $candidates = $candidates ?: array_values(array_filter([collect($fields)->firstWhere('field', 'name')['value'] ?? null]));
-            $fields = array_values(array_filter($fields, fn ($f) => $f['field'] !== 'name'));
+            // Degré, fût, âge… peuvent être ceux de l'autre édition : écartés avec lui.
+            $fields = array_values(array_filter($fields, fn ($f) => in_array($f['field'], self::COMMON, true)));
         } else {
             $candidates = [];
         }
         $type = $types->whereNull('parent_id')->firstWhere('slug', $d['type'] ?? null);
-        $sub = $type ? $types->where('parent_id', $type->id)->firstWhere('slug', $d['sous_type'] ?? null) : null;
-        $story = self::story(is_array($d['histoire'] ?? null) ? $d['histoire'] : [], $page['text'] ?? '');
+        $sub = $type && $sure ? $types->where('parent_id', $type->id)->firstWhere('slug', $d['sous_type'] ?? null) : null;
+        $quote = $sure ? self::excerpt($d['histoire']['passage'] ?? null, $page['text'] ?? '', 15) : null;
+        $story = $quote === null ? null : ['title' => null, 'text' => $quote, 'origin' => self::PAGE];
 
         return ['fields' => $fields, 'category' => $type?->slug, 'subcategory' => $sub?->slug, 'candidates' => $candidates, 'story' => $story,
             'message' => $fields === [] && $candidates === [] ? 'Rien d’assez lisible à proposer : saisissez la fiche.' : null] + $empty;
@@ -96,9 +102,11 @@ final class BottleReading
             if ($o === null || ! is_string($f['field'] ?? null) || ! is_string($f['value'] ?? null) || isset($origin[$f['field']])) {
                 continue;
             }
-            // Un texte de dégustation ou de présentation sans origine écrite serait imaginé.
-            if (($o === self::DEDUCED || ($o === self::PAGE && $page === '')) && in_array($f['field'], self::TEXTS, true)) {
-                continue;
+            if (in_array($f['field'], self::TEXTS, true)) {
+                $f['value'] = $o === self::PAGE ? self::excerpt($f['value'], $page) : null;
+                if ($f['value'] === null) {
+                    continue;
+                }
             }
             $origin[$f['field']] = $o;
             $kept[] = ['field' => $f['field'], 'value' => LiveText::clean($f['value'], 1000) ?? '', 'confidence' => $f['confidence'] ?? null, 'seen_on_label' => $o !== self::DEDUCED];
@@ -106,8 +114,8 @@ final class BottleReading
         $items = LabelResponse::parse((string) json_encode(['readable' => true, 'fields' => $kept]), null, self::FIELDS)['items'];
 
         return array_map(function (array $i) use ($origin, $page) {
-            // Une valeur dite « lue sur la page » doit s'y trouver ; sinon (résumé compris) elle n'est plus qu'une déduction.
-            $o = $origin[$i['field']] === self::PAGE && ! self::written($i['field'], (string) $i['value'], $page) ? self::DEDUCED : $origin[$i['field']];
+            // Une valeur dite « lue sur la page » doit s'y trouver ; sinon elle n'est plus qu'une déduction.
+            $o = $origin[$i['field']] === self::PAGE && ! in_array($i['field'], self::TEXTS, true) && ! self::written($i['field'], (string) $i['value'], $page) ? self::DEDUCED : $origin[$i['field']];
 
             return ['field' => $i['field'], 'value' => is_string($i['value']) ? mb_substr($i['value'], 0, self::LIMITS[$i['field']] ?? 160) : $i['value'],
                 'origin' => $o, 'confidence' => $o === self::DEDUCED ? min($i['confidence'], LabelResponse::INFERRED_MAX_CONFIDENCE) : $i['confidence']];
@@ -119,22 +127,19 @@ final class BottleReading
         'description' => 1000, 'nose' => 1000, 'palate' => 1000, 'finish' => 1000];
 
     /**
-     * Anecdote courte, seulement si un passage écrit la porte. Pour la page, le passage cité doit s'y trouver mot pour mot.
-     *
-     * @param  array<mixed>  $s
-     * @return ?array{title: ?string, text: string, origin: string}
+     * Passage cité, tel que la page l'écrit : mêmes mots dans le même ordre, ponctuation et casse de la page. Le texte proposé
+     * est ainsi sa propre preuve ; aucun récit rédigé par le modèle n'est repris.
      */
-    private static function story(array $s, string $page): ?array
+    public static function excerpt(mixed $quote, string $page, int $min = 8): ?string
     {
-        $text = LiveText::clean($s['texte'] ?? null, 600);
-        $quote = LiveText::clean($s['passage'] ?? null, 400);
-        $origin = $s['origine'] ?? null;
-        if ($text === null || $quote === null || mb_strlen($quote) < 15 || ! in_array($origin, [self::LABEL, self::PAGE], true)
-            || ($origin === self::PAGE && ! str_contains(DuplicateFinder::normalize($page), DuplicateFinder::normalize($quote)))) {
+        $quote = LiveText::clean($quote, 600);
+        $words = $quote === null ? [] : preg_split('/[^\p{L}\p{N}]+/u', $quote, -1, PREG_SPLIT_NO_EMPTY);
+        if (! $words || mb_strlen((string) $quote) < $min) {
             return null;
         }
+        $pattern = '/(?<![\p{L}\p{N}])'.implode('[^\p{L}\p{N}]+', array_map(fn (string $w) => preg_quote($w, '/'), $words)).'(?![\p{L}\p{N}])[.!?…»]*/iu';
 
-        return ['title' => LiveText::clean($s['titre'] ?? null, 160), 'text' => $text, 'origin' => $origin];
+        return preg_match($pattern, $page, $m) ? $m[0] : null;
     }
 
     private static function written(string $field, string $value, string $page): bool
@@ -161,12 +166,12 @@ l'étiquette de face ; la seconde, si elle existe, est la contre-étiquette. « 
 choisie : utilise-la seulement si elle parle exactement de cette bouteille et de cette édition.
 - origine = « etiquette » si la valeur est écrite sur une photo, « page » si elle est écrite sur la page, « deduit » si elle en
   découle sans doute raisonnable. N'ajoute rien de mémoire : ce qui n'est pas écrit et ne se déduit pas est omis.
-- description, character, nose, palate, finish : seulement d'après un texte écrit sur l'étiquette ou la page, résumé fidèlement.
+- description, character, nose, palate, finish : seulement un extrait exact et court de la page, recopié mot pour mot, origine
+  « page ». Rien d'après l'étiquette seule, aucun résumé.
 - identite_certaine = false si plusieurs références, éditions ou degrés correspondent ; donne alors leurs noms complets dans
   candidats, et omets les champs qui dépendent du choix. Ne remplace jamais une édition par une autre.
-- histoire : un fait intéressant et propre à cette bouteille, son édition, sa distillerie ou son vieillissement, en deux ou trois
-  phrases, seulement s'il est écrit. passage = l'extrait exact qui le prouve. Ce que la source présente comme une légende ou un
-  usage reste dit comme tel. Sans fait écrit, laisse texte et passage vides, et origine « aucune ».
+- histoire.passage : une à trois phrases entières de la page, recopiées mot pour mot, qui disent un fait intéressant et propre à
+  cette bouteille, son édition, sa distillerie ou son vieillissement. Sans page ou sans fait écrit : chaîne vide.
 - Valeurs en français quand elles se traduisent (pays, région). abv en % vol., volume_ml en ml ; âges et années en nombres entiers.
 - type et sous_type : une clé de « types », ou une chaîne vide.
 - Étiquette illisible : readable = false.
@@ -184,7 +189,7 @@ TXT;
                 'field' => ['type' => 'string', 'enum' => self::FIELDS], 'value' => $text, 'confidence' => ['type' => 'number'],
                 'origine' => ['type' => 'string', 'enum' => self::ORIGINS],
             ])],
-            'histoire' => LiveText::object(['titre' => $text, 'texte' => $text, 'passage' => $text, 'origine' => ['type' => 'string', 'enum' => [self::LABEL, self::PAGE, 'aucune']]]),
+            'histoire' => LiveText::object(['passage' => $text]),
         ]);
     }
 }

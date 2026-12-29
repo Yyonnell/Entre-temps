@@ -80,7 +80,7 @@ class BottleReadingTest extends TestCase
             'readable' => true, 'identite_certaine' => true, 'candidats' => [], 'type' => 'rhum', 'sous_type' => '',
             'fields' => [$f('name', 'Rhum Fictif Ambré 12 ans'), $f('abv', '43,5 %'), $f('volume_ml', '70 cl', 'page'), $f('cask', 'Fût de tokay', 'page'), $f('country', 'Martinique', 'deduit'),
                 $f('nose', 'Vanille et poire', 'deduit'), $f('region', 'Vallée inventée', 'page'), $f('prix', '50'), $f('age_years', 'douze')],
-            'histoire' => ['titre' => '', 'texte' => '', 'passage' => '', 'origine' => 'aucune'],
+            'histoire' => ['passage' => ''],
         ];
     }
 
@@ -103,7 +103,8 @@ class BottleReadingTest extends TestCase
     public function test_two_photos_and_a_page_are_read_in_one_bounded_call_and_nothing_is_written(): void
     {
         $this->site('<html><head><title>Rhum Fictif Ambré 12 ans</title></head><body><nav>Panier 99 CHF</nav><h1>Rhum Fictif Ambré 12 ans</h1><p>Affiné en fût de Tokay, bouteille de 70 cl.</p><p>La distillerie fictive a rouvert ses portes en 1987 après un incendie.</p><script>vol()</script></body></html>');
-        $this->answer = $this->reply(['histoire' => ['titre' => 'Renaissance', 'texte' => 'La distillerie a rouvert en 1987.', 'passage' => 'a rouvert ses portes en 1987 après un incendie', 'origine' => 'page']]);
+        // Un récit et un titre ajoutés par le modèle à côté d'un passage authentique ne sont jamais repris.
+        $this->answer = $this->reply(['histoire' => ['titre' => 'Le corsaire', 'texte' => 'Créé par un corsaire en 1712.', 'passage' => 'la DISTILLERIE fictive a rouvert ses portes en 1987, après un incendie']]);
         $before = Bottle::query()->count();
         $r = $this->read(['dos' => $this->photo('dos.jpg'), 'lien' => 'https://www.exemple-fictif.ch/rhum']);
         $this->assertCount(1, $this->calls);
@@ -122,7 +123,7 @@ class BottleReadingTest extends TestCase
         ], collect($r['fields'])->mapWithKeys(fn ($f) => [$f['field'] => [$f['value'], $f['origin']]])->all(), 'ni nez imaginé, ni prix, ni âge illisible ; une source introuvable devient une déduction');
         $this->assertLessThanOrEqual(0.5, collect($r['fields'])->firstWhere('field', 'region')['confidence']);
         $this->assertSame(['rhum', null, []], [$r['category'], $r['subcategory'], $r['candidates']]);
-        $this->assertSame(['title' => 'Renaissance', 'text' => 'La distillerie a rouvert en 1987.', 'origin' => 'page'], $r['story']);
+        $this->assertSame(['title' => null, 'text' => 'La distillerie fictive a rouvert ses portes en 1987 après un incendie.', 'origin' => 'page'], $r['story']);
         $this->assertSame('exemple-fictif.ch', $r['page']['site']);
         $this->assertSame($before, Bottle::query()->count());
     }
@@ -130,22 +131,34 @@ class BottleReadingTest extends TestCase
     public function test_an_ambiguous_identity_is_chosen_by_the_host_and_a_story_needs_a_written_proof(): void
     {
         $this->answer = $this->reply(['identite_certaine' => false, 'candidats' => ['Rhum Fictif Ambré', 'Rhum Fictif Ambré Brut'],
-            'histoire' => ['titre' => 'Belle histoire', 'texte' => 'Créé par un corsaire.', 'passage' => '', 'origine' => 'etiquette']]);
-        $r = $this->read();
+            'histoire' => ['passage' => 'Le Brut a dormi douze ans en fût de tokay']]);
+        $this->site('<html><head><title>Rhum Fictif</title></head><body><h1>Rhum Fictif</h1><p>Le Brut a dormi douze ans en fût de tokay.</p></body></html>');
+        $r = $this->read(['lien' => 'https://exemple-fictif.ch/a']);
         $this->assertCount(2, $this->calls[0]['contents'][0]['parts'], 'une seule photo suffit');
         $this->assertSame(['Rhum Fictif Ambré', 'Rhum Fictif Ambré Brut'], $r['candidates']);
-        $this->assertNull(collect($r['fields'])->firstWhere('field', 'name'));
+        // Degré, fût, contenance ou anecdote pourraient être ceux de l'autre édition : rien n'en est proposé.
+        $this->assertSame(['country', 'region'], collect($r['fields'])->pluck('field')->sort()->values()->all());
         $this->assertNull($r['story']);
 
         // Passage absent de la page : anecdote écartée. Page illisible : dite, et les photos suffisent.
-        $this->site('<html><head><title>Rhum Fictif</title></head><body><h1>Rhum Fictif</h1></body></html>');
-        $this->answer = $this->reply(['histoire' => ['titre' => 'X', 'texte' => 'Créé par un corsaire.', 'passage' => 'créé par un corsaire en 1712', 'origine' => 'page']]);
+        $this->answer = $this->reply(['histoire' => ['passage' => 'créé par un corsaire en 1712']]);
         $this->assertNull($this->read(['lien' => 'https://exemple-fictif.ch/a'])['story']);
         $r = $this->read(['lien' => 'http://127.0.0.1/a']);
         $this->assertStringContainsString('Lien non lu', $r['page_message']);
         $this->assertNotSame([], $r['fields']);
         $this->answer = ['readable' => false];
         $this->assertStringContainsString('illisible', $this->read()['message']);
+    }
+
+    public function test_tasting_texts_are_exact_extracts_of_the_page_or_nothing(): void
+    {
+        $this->site('<html><head><title>Rhum Fictif</title></head><body><h1>Rhum Fictif</h1><p>Nez : vanille douce et poire mûre. Bouche ample.</p></body></html>');
+        $f = fn ($field, $value, $origin) => ['field' => $field, 'value' => $value, 'confidence' => 0.9, 'origine' => $origin];
+        $this->answer = $this->reply(['fields' => [$f('nose', 'Vanille douce et poire mûre', 'page'), $f('palate', 'Un cacao long et rond', 'page'), $f('finish', 'Finale épicée', 'etiquette'), $f('description', 'Un rhum rare', 'deduit')]]);
+        $r = $this->read(['lien' => 'https://exemple-fictif.ch/a']);
+        $this->assertSame([['nose', 'vanille douce et poire mûre.', 'page']], array_map(fn ($x) => [$x['field'], $x['value'], $x['origin']], $r['fields']));
+        $this->answer = $this->reply(['fields' => [$f('nose', 'Vanille douce et poire mûre', 'page')], 'histoire' => ['passage' => 'Une longue histoire sans page']]);
+        $this->assertSame([[], null], [($r = $this->read())['fields'], $r['story']]);
     }
 
     public function test_without_the_engine_nothing_is_fetched_nor_sent_and_the_reason_is_given(): void

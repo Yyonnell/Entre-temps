@@ -8,14 +8,15 @@ Statut : proposée (retours de Lionel du 29.12, issue 26, commentaires 818152176
 
 - Ni nom ni catégorie à saisir avant l'analyse. Une seule photo suffit. Sans IA, la saisie manuelle est complète et le motif est dit.
 - L'analyse préremplit le formulaire et ne crée rien : relancer ne fait pas de doublon. Une saisie de l'hôte n'est jamais remplacée. Le contrôle des doublons se fait avant et à l'enregistrement.
-- Identité ambiguë : le nom reste vide et l'hôte choisit parmi les références possibles.
+- Identité ambiguë : le nom reste vide et l'hôte choisit parmi les références possibles. Le degré, le fût, l'âge, la contenance et l'anecdote, qui dépendent de l'édition, ne sont alors pas proposés.
+- Photo changée après l'analyse : les suggestions tirées des anciennes photos sont retirées, la saisie de l'hôte reste. Une réponse arrivée après le changement est ignorée.
 - Prix payé, notes et appréciations restent manuels.
 
 ## Origine de chaque valeur
 
-- « Lu sur l'étiquette », « lu sur la page » ou « déduit, à vérifier ». Une valeur dite lue sur la page est recherchée dans son texte par le serveur ; introuvable, elle devient une déduction. Un nez, une bouche ou une description sans texte écrit sont écartés.
+- « Lu sur l'étiquette », « lu sur la page » ou « déduit, à vérifier ». Une valeur dite lue sur la page est recherchée dans son texte par le serveur ; introuvable, elle devient une déduction. Un nez, une bouche ou une description n'est repris que comme extrait exact de la page, retrouvé par le serveur.
 - À l'enregistrement, l'origine des champs laissés tels quels est gardée : « sourcé » pour la page, « estimé » sinon. Un champ corrigé n'en a pas ; un champ vérifié n'est pas rabaissé.
-- Anecdote : seulement si un passage écrit la porte. Le passage cité doit figurer mot pour mot dans la page. Sinon le champ reste vide. Elle n'est montrée aux invités qu'après la validation habituelle.
+- Anecdote : l'extrait exact de la page, avec son lien, jamais un récit rédigé par le modèle ni une citation de l'étiquette, invérifiable ici. Sinon le champ reste vide. Elle n'est montrée aux invités qu'après la validation habituelle.
 
 ## Internet
 

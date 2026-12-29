@@ -14,6 +14,7 @@ export function LabelAssist({
   form,
   filled,
   onReading,
+  onStale,
   onName,
 }: {
   face: File | null;
@@ -21,6 +22,8 @@ export function LabelAssist({
   filled: Filled;
   /** Rend les champs déjà saisis par l'hôte, donc gardés. */
   onReading: (r: Reading) => (keyof BottleForm)[];
+  /** Contre-étiquette changée : les suggestions des anciennes photos sont retirées. */
+  onStale: () => void;
   onName: (name: string) => void;
 }) {
   const { state, active, refresh } = useLiveAi();
@@ -28,7 +31,7 @@ export function LabelAssist({
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ reading: Reading; kept: (keyof BottleForm)[] } | null>(null);
+  const [last, setResult] = useState<{ reading: Reading; kept: (keyof BottleForm)[]; face: File; back: File | null } | null>(null);
   const backUrl = useMemo(() => (back ? URL.createObjectURL(back) : null), [back]);
   useEffect(() => () => void (backUrl && URL.revokeObjectURL(backUrl)), [backUrl]);
 
@@ -40,6 +43,9 @@ export function LabelAssist({
       shownNow.current = null;
     };
   }, [face, back]);
+
+  // Une lecture ne vaut que pour les photos affichées.
+  const result = last && last.face === face && last.back === back ? last : null;
 
   const analyse = async () => {
     if (!face) return;
@@ -53,7 +59,7 @@ export function LabelAssist({
         setError('Une photo a changé pendant l’analyse : relancez-la.');
         return;
       }
-      setResult({ reading, kept: reading.message && reading.fields.length === 0 ? [] : onReading(reading) });
+      setResult({ reading, kept: reading.message && reading.fields.length === 0 ? [] : onReading(reading), face, back });
     } catch (e) {
       setError(httpMessage(e, 'L’analyse n’a pas abouti.'));
     } finally {
@@ -74,7 +80,7 @@ export function LabelAssist({
           {backUrl && <img className="editor-photo-preview" src={backUrl} alt="Aperçu de la contre-étiquette" />}
           <label className="btn">
             {back ? `Contre-étiquette : ${back.name}` : 'Ajouter la contre-étiquette…'}
-            <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setBack(e.target.files?.[0] ?? null)} />
+            <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => (setBack(e.target.files?.[0] ?? null), onStale())} />
           </label>
           <p className="muted small">Elle sert seulement à l’analyse : ni enregistrée, ni publiée.</p>
           <div className="field">
@@ -92,6 +98,11 @@ export function LabelAssist({
       {error && (
         <p className="error" role="alert">
           {error}
+        </p>
+      )}
+      {last && !result && face && !busy && !error && (
+        <p className="muted small" role="status">
+          Photo changée : les suggestions de l’analyse précédente sont retirées, votre saisie est gardée. Relancez l’analyse.
         </p>
       )}
       {result && (
@@ -128,6 +139,15 @@ export function LabelAssist({
             </>
           )}
           {result.kept.length > 0 && <p className="muted small">Votre saisie est gardée : {names(result.kept)}.</p>}
+          {result.reading.story && result.reading.page && form.story_text === result.reading.story.text && (
+            <p className="muted small">
+              Anecdote : extrait mot pour mot de{' '}
+              <a href={result.reading.page.url} target="_blank" rel="noreferrer noopener">
+                {result.reading.page.site}
+              </a>
+              , à valider plus bas.
+            </p>
+          )}
           {!result.reading.story && !result.reading.message && <p className="muted small">Pas d’anecdote : aucun fait écrit à citer.</p>}
         </div>
       )}

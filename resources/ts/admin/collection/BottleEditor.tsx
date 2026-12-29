@@ -5,7 +5,7 @@ import { FicheQuality } from '../qualite/FicheQuality';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { ClassificationPanel } from './ClassificationPanel';
 import { LabelAssist } from './LabelAssist';
-import { origins, prefill, type Filled, type Reading } from './labels';
+import { origins, prefill, withdraw, type Filled, type Reading } from './labels';
 import { ageConflicts, EXPLICIT, type Identity, type Provenance, withAge, withCode, withCountry, withStatement } from './identity';
 import { api, explain, uploadCutout, uploadPhoto, type AdminBottle, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
 import { PhotoTools } from './PhotoTools';
@@ -147,6 +147,8 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   const [filled, setFilled] = useState<Filled>({});
   const [page, setPage] = useState<string | null>(null);
   const [chosen, setChosen] = useState({ category: false, volume: false });
+  // Catégorie d'avant la lecture, rendue si la photo change.
+  const [priorCategory, setPriorCategory] = useState<string | null>(null);
   // Une analyse dure plusieurs secondes : elle complète la saisie telle qu'elle est à sa réponse, pas à son départ.
   const latest = useRef({ form, filled, chosen });
   useEffect(() => {
@@ -221,6 +223,15 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     setForm((f) => (f ? { ...f, ...r.identity } : f));
     setProvenance(r.provenance);
   };
+  const forgetReading = () => {
+    if (!form || (Object.keys(filled).length === 0 && priorCategory === null)) return;
+    const back = withdraw(form, filled);
+    setForm(priorCategory !== null && !chosen.category && priorCategory !== back.category ? { ...back, category: priorCategory, subcategory: null, type_details: {} } : back);
+    setFilled({});
+    setPage(null);
+    setPriorCategory(null);
+    setDuplicates(null);
+  };
   const applyReading = (reading: Reading) => {
     const now = latest.current;
     if (!now.form) return [];
@@ -228,6 +239,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     setForm(r.form);
     setFilled(r.filled);
     setPage(reading.page?.url ?? null);
+    setPriorCategory((c) => c ?? now.form?.category ?? null);
     // Quatrième étape : détourage local, sauf si l'hôte l'a déjà refusé sur cet appareil.
     let refused = false;
     try {
@@ -395,6 +407,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         setProvenance(EXPLICIT);
         setFilled({});
         setPage(null);
+        setPriorCategory(null);
         setChosen({ category: true, volume: false });
         setPhoto(null);
         setTagText('');
@@ -496,7 +509,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           {photoUrl && <img className="editor-photo-preview" src={photoUrl} alt="Aperçu de la photo choisie" />}
           <label className="btn">
             {photo ? `Photo choisie : ${photo.name}` : id ? 'Remplacer la photo…' : 'Choisir une photo…'}
-            <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
+            <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => (setPhoto(e.target.files?.[0] ?? null), forgetReading())} />
           </label>
           {!id && !photo && <p className="muted small">Commencez par l’étiquette de face, ou passez directement à la saisie.</p>}
           <p className="muted small">L’original reste privé ; la carte affiche la bouteille entière, cadrée en 4:5 sans recadrage ni déformation.</p>
@@ -530,7 +543,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           {preview?.failed && <p className="muted small">Bouteille non détourée sur cette photo : la photo d’origine sera utilisée. Un fond plus uni aide.</p>}
         </fieldset>
 
-        {!id && <LabelAssist key={added} face={photo} form={form} filled={filled} onReading={applyReading} onName={(name) => (set('name', name), void checkDuplicates({ ...form, name }))} />}
+        {!id && <LabelAssist key={added} face={photo} form={form} filled={filled} onReading={applyReading} onStale={forgetReading} onName={(name) => (set('name', name), void checkDuplicates({ ...form, name }))} />}
 
         <fieldset className="editor-block">
           <legend>Identification</legend>

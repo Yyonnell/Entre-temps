@@ -9,7 +9,7 @@ export interface Reading {
   category: string | null;
   subcategory: string | null;
   candidates: string[];
-  story: { title: string | null; text: string; origin: 'etiquette' | 'page' } | null;
+  story: { title: string | null; text: string; origin: 'page' } | null;
   page: { url: string; site: string } | null;
   page_message: string | null;
   message: string | null;
@@ -57,6 +57,10 @@ export function prefill(form: BottleForm, filled: Filled, reading: Reading, unto
   }
   return { form: next, filled: now, kept };
 }
+
+/** Photo changée : retire ce que la lecture précédente avait posé et que l'hôte n'a pas corrigé. Sa saisie reste. */
+export const withdraw = (form: BottleForm, filled: Filled): BottleForm =>
+  prefill(form, filled, { fields: [], category: null, subcategory: null, candidates: [], story: null, page: null, page_message: null, message: null }, { category: false, volume: false }).form;
 
 /** Origines à enregistrer : seulement les champs encore tels que l'IA les a posés. L'histoire a sa propre validation. */
 export function origins(form: BottleForm, filled: Filled): Record<string, Origin> {

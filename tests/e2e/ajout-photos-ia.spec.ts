@@ -14,7 +14,7 @@ const READING = {
   category: 'rhum',
   subcategory: null,
   candidates: [] as string[],
-  story: { title: 'Renaissance', text: 'La distillerie fictive a rouvert en 1987.', origin: 'page' },
+  story: { title: null, text: 'La distillerie fictive a rouvert en 1987.', origin: 'page' },
   page: { url: 'https://exemple-fictif.ch/rhum', site: 'exemple-fictif.ch' },
   page_message: null as string | null,
   message: null as string | null,
@@ -132,6 +132,16 @@ test('analyse lente : ce que l’hôte saisit pendant l’attente est gardé ; p
   await expect(editor.getByLabel('Nom *')).toHaveValue('Nom saisi pendant l’attente');
   await expect(editor.getByLabel('Degré (% vol.)')).toHaveValue('51');
   await expect(editor.getByLabel('Catégorie *')).toHaveValue('rhum');
+
+  // Photo changée après l'analyse : les suggestions partent, la saisie reste.
+  await expect(editor.getByLabel('Fût', { exact: true })).toHaveValue('Fût de tokay');
+  await face.setInputFiles('tests/fixtures/gps-fictif.jpg');
+  await expect(assist).toContainText('les suggestions de l’analyse précédente sont retirées');
+  await expect(assist.getByTestId('lecture-resultat')).toHaveCount(0);
+  await expect(editor.getByLabel('Fût', { exact: true })).toHaveValue('');
+  await expect(editor.getByTestId('editeur-histoire').getByLabel('Texte')).toHaveValue('');
+  await expect(editor.getByLabel('Nom *')).toHaveValue('Nom saisi pendant l’attente');
+  await expect(editor.getByLabel('Degré (% vol.)')).toHaveValue('51');
 });
 
 test('détourage : aperçu accepté, publié avec la fiche ; bouteille introuvable, photo d’origine gardée', async ({ page, isMobile }, testInfo) => {

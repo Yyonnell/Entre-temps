@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyForm } from '../../resources/ts/admin/collection/BottleEditor';
-import { origins, prefill, type Reading } from '../../resources/ts/admin/collection/labels';
+import { origins, prefill, withdraw, type Reading } from '../../resources/ts/admin/collection/labels';
 
 const reading = (r: Partial<Reading> = {}): Reading => ({
   fields: [
@@ -32,6 +32,11 @@ describe('préremplissage par les photos', () => {
     expect(r.form).toMatchObject({ abv: 46, volume_ml: 700, category: 'whisky', story_text: 'Mon histoire' });
     expect(r.kept).toEqual(['abv', 'volume_ml']);
     expect(origins({ ...r.form, name: 'Corrigé' }, r.filled)).toEqual({ country: 'deduit' });
+  });
+  it('photo changée : les suggestions sont retirées, la saisie et les corrections restent', () => {
+    const r = prefill({ ...emptyForm(), region: 'Ma région' }, {}, reading(), fresh);
+    const back = withdraw({ ...r.form, abv: 46 }, r.filled);
+    expect(back).toMatchObject({ name: '', abv: 46, volume_ml: 700, country: null, country_code: null, story_text: null, region: 'Ma région' });
   });
   it('une nouvelle lecture remplace la précédente, sans laisser ses restes', () => {
     const first = prefill(emptyForm(), {}, reading(), fresh);
