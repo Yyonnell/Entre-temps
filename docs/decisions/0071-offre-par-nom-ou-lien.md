@@ -1,6 +1,6 @@
 # 0071 — Analyser une offre par son nom ou par un lien, idées de bouteilles
 
-Statut : proposée (mandats du 29.12, issue 26, commentaires 8169324045 et 8169348519 ; essais de Lionel sur TEST). Complète 0024, 0052, 0065 et 0070.
+Statut : proposée (mandats du 29.12, issue 26, commentaires 8169324045 et 8169348519 ; essais de Lionel sur TEST). Complète 0024, 0052, 0065 et 0070. **Complétée par 0074** : la lecture n'est plus limitée à QoQa, et la reconnaissance fait partie du geste « Analyser ».
 
 ## Nom seul
 

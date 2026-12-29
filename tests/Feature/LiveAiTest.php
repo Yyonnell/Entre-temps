@@ -347,7 +347,8 @@ class LiveAiTest extends TestCase
 
     public function test_a_name_alone_gets_estimated_candidates_that_only_use_known_codes(): void
     {
-        $candidate = ['nom' => 'Rhum Fictif Tokaj Cask Finish', 'type' => 'rhum', 'pays' => 'Martinique', 'degre' => 46.2, 'familles' => ['fruite', 'inconnue'], 'intensites' => ['fruite' => 4, 'boise' => 9, 'fume' => null, 'inventé' => 3], 'certitude' => 'moyenne'];
+        $candidate = ['nom' => 'Rhum Fictif Tokaj Cask Finish', 'type' => 'rhum', 'pays' => 'Martinique', 'degre' => 46.2, 'familles' => ['fruite', 'inconnue'], 'intensites' => ['fruite' => 4, 'boise' => 9, 'fume' => null, 'inventé' => 3], 'certitude' => 'moyenne',
+            'caracteristiques' => 'Rhum agricole affiné en fût de Tokaj.', 'qualites' => ['Fruité', 'Vendu 80 CHF', 4], 'vigilance' => ['Édition à <b>vérifier</b>']];
         $this->reply = fn () => ['candidats' => [$candidate, ['nom' => '<b></b>'], ['type' => 'fusée', 'degre' => 400, 'nom' => 'Autre https://pub.exemple.test', 'certitude' => 'certaine'] + $candidate]];
         $url = '/gestion/api/ia-directe/identification';
         $r = $this->admin()->postJson($url, ['name' => 'Rhum Fictif Rokaj, vu par ami@example.com'])->assertOk()->assertJsonPath('message', null)->json();
@@ -356,6 +357,9 @@ class LiveAiTest extends TestCase
         $this->assertEquals(['fruite' => 4], $r['candidates'][0]['axes']);
         $this->assertNotContains('inconnue', $r['candidates'][0]['families']);
         $this->assertSame([null, null, 'Autre', 'faible'], [$r['candidates'][1]['category'], $r['candidates'][1]['abv'], $r['candidates'][1]['name'], $r['candidates'][1]['confidence']]);
+        $this->assertSame(['Rhum agricole affiné en fût de Tokaj.', ['Fruité'], ['Édition à vérifier']], [$r['candidates'][0]['about'], $r['candidates'][0]['qualities'], $r['candidates'][0]['cautions']]);
+        $payload = fn (int $i) => json_decode($this->calls[$i]['contents'][0]['parts'][0]['text'], true);
+        $this->assertArrayNotHasKey('presentation_vendeur', $payload(0));
         $this->assertStringContainsString('à confirmer', $r['source']);
         foreach (['example.com', 'Port Royal', $this->admin->name] as $leak) {
             $this->assertStringNotContainsString($leak, $this->sent(), $leak);
@@ -365,9 +369,13 @@ class LiveAiTest extends TestCase
         $this->assertCount(1, $this->calls);
         $this->reply = fn () => ['candidats' => []];
         $this->admin()->postJson($url, ['name' => 'Bouteille mystère'])->assertJsonPath('candidates', [])->assertJsonPath('message', fn ($m) => str_contains($m, 'ne reconnaît pas'));
+        // Présentation du vendeur : transmise nettoyée, dans le même appel.
+        $this->admin()->postJson($url, ['name' => 'Bouteille mystère', 'about' => 'Affiné, voir https://pub.example.com ou ami@example.com'])->assertOk();
+        $this->assertStringStartsWith('Affiné, voir', $payload(2)['presentation_vendeur']);
+        $this->assertStringNotContainsString('example.com', $this->sent());
         TrialScope::close();
         $this->admin()->postJson($url, ['name' => 'Rhum Fictif Rokaj'])->assertJsonPath('candidates', [])->assertJsonPath('message', fn ($m) => str_contains($m, 'recette'));
-        $this->assertCount(2, $this->calls);
+        $this->assertCount(3, $this->calls);
     }
 
     public function test_a_capture_is_reencoded_read_and_forgotten(): void
@@ -398,7 +406,12 @@ class LiveAiTest extends TestCase
         $this->assertNull($r['ideas'][0]['check'], 'un prix sans source est retiré');
         $this->assertSame([false, true], array_column($r['ideas'], 'owned'));
         $sent = json_decode($this->calls[0]['contents'][0]['parts'][0]['text'], true);
-        $this->assertSame(['Rhum rare', 'Rhum'], [$sent['demande'], $sent['type']]);
+        $this->assertSame(['Rhum rare', 'Rhum', 'selon ses goûts'], [$sent['demande'], $sent['type'], $sent['approche']]);
+        $this->assertArrayNotHasKey('peu_presents_chez_lui', $sent);
+        $this->admin()->postJson($url, ['request' => 'Rhum rare', 'budget_chf' => 150, 'approche' => 'decouvrir'])->assertOk();
+        $sent = json_decode($this->calls[1]['contents'][0]['parts'][0]['text'], true);
+        $this->assertSame('découvrir autre chose', $sent['approche']);
+        $this->assertNotEmpty($sent['peu_presents_chez_lui']);
         foreach (['Port Royal', '/100', E2eSeeder::CANARY_COMMENT, $this->admin->name] as $leak) {
             $this->assertStringNotContainsString($leak, $this->sent(), $leak);
         }

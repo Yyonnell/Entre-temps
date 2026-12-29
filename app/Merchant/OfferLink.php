@@ -10,6 +10,11 @@ final readonly class OfferLink
 {
     private function __construct(public string $merchant, public string $id, public string $locale, public string $url) {}
 
+    public static function isQoqa(string $url): bool
+    {
+        return preg_match('/(?:\A|\.)qoqa\.ch\z/', strtolower((string) parse_url(trim($url), PHP_URL_HOST))) === 1;
+    }
+
     public static function parse(string $url): self
     {
         $url = trim($url);

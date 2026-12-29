@@ -103,8 +103,11 @@ test('offre par lien : lue si le marchand est autorisé, sinon saisie immédiate
   // Site non lu : le vrai serveur refuse sans requête, et la saisie prend le relais.
   await field.fill('https://caviste.exemple.invalid/bouteille-fictive');
   await go.click();
-  await expect(page.getByTestId('offre-adresse')).toContainText('seul QoQa l’est');
-  await expect(go).toBeDisabled();
+  await expect(page.getByTestId('offre-adresse')).toContainText('site public');
+  // Nom écrit dans l'adresse : proposé, jamais analysé d'office.
+  await expect(page.getByLabel('Nom de la bouteille', { exact: true })).toHaveValue('Bouteille fictive');
+  await expect(page.getByTestId('offre-a-confirmer')).toContainText('à vérifier');
+  await expect(page.locator('.advice-result')).toHaveCount(0);
   await page.getByLabel('Nom de la bouteille', { exact: true }).fill('Bouteille fictive du caviste');
   await go.click();
   await expect(page.locator('.advice-result').getByRole('heading', { level: 3 })).toHaveText('Bouteille fictive du caviste');
@@ -134,6 +137,16 @@ test('offre par lien : lue si le marchand est autorisé, sinon saisie immédiate
   await field.fill('Bouteille sans rapport');
   await expect(page.getByLabel('Prix proposé (CHF, facultatif)')).toHaveValue('');
   await expect(page.getByLabel('Catégorie')).toHaveValue('');
+  // Panne du serveur : dite en clair, sans code brut, et la saisie continue.
+  await page.unroute('**/gestion/api/conseils/offre/lien');
+  await page.route('**/gestion/api/conseils/offre/lien', (r) => r.fulfill({ status: 500, json: { message: 'Server Error' } }));
+  await field.fill('https://boutique.exemple.invalid/x');
+  await go.click();
+  await expect(page.getByTestId('offre-adresse')).toContainText('Le serveur a rencontré un problème');
+  await expect(page.getByTestId('offre-adresse')).not.toContainText('500');
+  await page.getByLabel('Nom de la bouteille', { exact: true }).fill('Rhum fictif de secours');
+  await go.click();
+  await expect(page.locator('.advice-result').getByRole('heading', { level: 3 })).toHaveText('Rhum fictif de secours');
   expect(outside).toEqual([]);
   await page.screenshot({ path: `storage/e2e-results/offre-lien-${test.info().project.name}.png`, fullPage: true });
 });
@@ -204,36 +217,62 @@ test('deux offres de suite et un lot : aucun prix, format ou profil ne passe d�
   await expect(wish).toHaveCount(0);
 });
 
-test('nom seul avec l’IA : bouteille confirmée par l’hôte, profil dit estimé, idées de bouteilles sans prix (réponses fictives)', async ({ page }) => {
+test('nom ou lien avec l’IA : un geste, un appel, bouteille confirmée par l’hôte, profil dit estimé, idées de bouteilles sans prix (réponses fictives)', async ({ page }) => {
   await page.route('**/gestion/api/ia-directe', (r) => r.fulfill({ json: { active: true, status: 'disponible', message: 'Moteur réel prêt.', remaining_chf: 4.5 } }));
   let asked = 0;
+  let sure = false;
   await page.route('**/gestion/api/ia-directe/identification', (r) => {
     asked++;
-    return r.fulfill({ json: { source: 'Estimé par IA (Gemini) de mémoire, sans source : à confirmer', message: null, candidates: [{ name: 'Rhum Fictif Tokaj Cask Finish', category: { slug: 'rhum', name: 'Rhum' }, country: 'Martinique', abv: 46.2, families: ['fruite'], axes: { fruite: 4, boise: 3, douceur: 3 }, confidence: 'moyenne' }] } });
+    return r.fulfill({ json: { source: 'Estimé par IA (Gemini) de mémoire, sans source : à confirmer', message: null, candidates: [{ name: 'Rhum Fictif Tokaj Cask Finish', category: { slug: 'rhum', name: 'Rhum' }, country: 'Martinique', abv: 46.2, families: ['fruite'], axes: { fruite: 4, boise: 3, douceur: 3 }, confidence: sure ? 'forte' : 'moyenne', about: 'Rhum agricole affiné en fût de Tokaj.', qualities: ['Fruité net'], cautions: ['Édition à vérifier'] }] } });
   });
   await page.goto('/gestion/sommelier/conseils');
   await page.getByLabel('Nom de la bouteille ou adresse du site marchand').pressSequentially('Rhum Fictif Rokaj');
   expect(asked).toBe(0);
   await page.getByRole('button', { name: 'Analyser', exact: true }).click();
-  await expect(page.locator('.advice-result')).toContainText('À préciser');
-  await page.getByRole('button', { name: 'Reconnaître la bouteille avec l’IA' }).click();
+  // Doute : l'hôte choisit avant l'avis.
   await expect(page.getByTestId('offre-candidats')).toContainText('certitude moyenne');
+  await expect(page.locator('.advice-result')).toHaveCount(0);
   await page.getByRole('button', { name: 'C’est Rhum Fictif Tokaj Cask Finish' }).click();
   const result = page.locator('.advice-result');
   await expect(result.getByRole('heading', { level: 3 })).toHaveText('Rhum Fictif Tokaj Cask Finish');
   await expect(result).not.toContainText('À préciser');
+  await expect(result.getByTestId('offre-avis')).toContainText('affiné en fût de Tokaj');
+  await expect(result.getByTestId('offre-avis')).toContainText('Édition à vérifier');
+  await expect(result.getByTestId('offre-avis')).toContainText('sans source : à confirmer · certitude moyenne');
   await result.getByText('Voir le détail de l’analyse').click();
   await expect(result).toContainText('estimé, non vérifié');
   await page.getByTestId('offre-avancee').locator('> summary').click();
   await expect(page.getByText('estimé, à confirmer').first()).toBeVisible();
   await expect(page.getByLabel('Degré (% vol., facultatif)')).toHaveValue('46.2');
+  // Un prix ajouté ensuite : même bouteille, aucun nouvel appel.
+  await page.getByLabel('Prix proposé (CHF, facultatif)').fill('70');
+  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await expect(result.getByTestId('offre-avis')).toBeVisible();
   expect(asked).toBe(1);
+  // Lien d'un marchand quelconque, bouteille sûre : avis immédiat, prix du lien gardé.
+  sure = true;
+  await page.route('**/gestion/api/conseils/offre/lien', (r) => r.fulfill({ json: { offer: { seller: 'Boutique fictive', url: 'https://boutique.exemple.invalid/x', title: 'x', status: 'en vente', read_at: '2026-12-29T09:00:00+01:00', more: 0, about: 'Un rhum fictif.', sure: true, items: [{ name: 'Rhum Fictif Tokaj', price_chf: 59.9, volume_cl: 70, abv: null, bundle: false }] } } }));
+  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('https://boutique.exemple.invalid/x');
+  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await expect(result.getByTestId('offre-avis')).toContainText('reconnue par l’IA');
+  await expect(page.getByLabel('Prix proposé (CHF, facultatif)')).toHaveValue('59.9');
+  expect(asked).toBe(2);
+  // IA en panne : l'analyse locale continue.
+  await page.unroute('**/gestion/api/ia-directe/identification');
+  await page.route('**/gestion/api/ia-directe/identification', (r) => r.fulfill({ status: 500, json: { message: 'Server Error' } }));
+  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('Autre rhum fictif');
+  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await expect(result.getByRole('heading', { level: 3 })).toHaveText('Autre rhum fictif');
+  await expect(page.getByTestId('offre-candidats')).toContainText('n’a pas pu reconnaître');
   await page.screenshot({ path: `storage/e2e-results/offre-nom-${test.info().project.name}.png`, fullPage: true });
 
   await page.route('**/gestion/api/ia-directe/suggestion', (r) => r.fulfill({ json: { source: 'Idées de l’IA (Gemini) de mémoire, à vérifier : ni prix ni disponibilité', message: null, ideas: [{ name: 'Rhum Fictif Rare', why: 'Fruité comme vous aimez.', check: 'Le millésime.', owned: false }] } }));
   await page.getByRole('button', { name: 'Demander une suggestion' }).click();
   await page.getByLabel('Ce que vous cherchez (facultatif)').fill('Rhum rare');
+  await page.getByRole('button', { name: 'Découvrir autre chose' }).click();
+  const demand = page.waitForRequest('**/gestion/api/ia-directe/suggestion');
   await page.getByRole('button', { name: 'Proposer des bouteilles avec l’IA' }).click();
+  expect((await demand).postDataJSON()).toMatchObject({ approche: 'decouvrir', request: 'Rhum rare' });
   await expect(page.getByTestId('idees-ia')).toContainText('Rhum Fictif Rare');
   await expect(page.getByTestId('idees-ia')).toContainText('ni prix ni disponibilité');
   await page.getByRole('button', { name: 'Proposer des pistes' }).click();
@@ -326,6 +365,12 @@ test('Conseils d’achat : « Demander une suggestion » donne des pistes locale
   await expect(result.getByRole('heading', { name: 'À rechercher' })).toBeVisible();
   await expect(result).toContainText('ce ne sont pas des bouteilles');
   await expect(result.getByRole('link', { name: 'Voir ma liste d’envies' })).toBeVisible();
+  // Changer d'approche efface la réponse ; rien ne part tout seul.
+  await expect(panel.getByRole('button', { name: 'Selon mes goûts' })).toHaveAttribute('aria-pressed', 'true');
+  await panel.getByRole('button', { name: 'Découvrir autre chose' }).click();
+  await expect(result).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Proposer des pistes' }).click();
+  await expect(result.getByRole('heading', { name: 'À explorer' })).toBeVisible();
   expect(outside).toEqual([]);
 });
 

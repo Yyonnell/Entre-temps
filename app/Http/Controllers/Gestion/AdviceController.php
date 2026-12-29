@@ -105,6 +105,7 @@ class AdviceController extends Controller
             'request' => ['nullable', 'string', 'max:500'],
             'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
             'budget_chf' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'approche' => ['nullable', Rule::in(PurchaseSuggestion::APPROACHES)],
         ]);
 
         return response()->json(['suggestion' => PurchaseSuggestion::suggest($data)]);

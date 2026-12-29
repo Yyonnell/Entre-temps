@@ -9,6 +9,17 @@ export class HttpError extends Error {
   }
 }
 
+/** Message lisible d'un échec : jamais un code brut à l'écran. Le texte du serveur n'est repris que pour un refus motivé. */
+export function httpMessage(e: unknown, fallback: string): string {
+  if (!(e instanceof HttpError)) return `${fallback} Vérifiez la connexion, puis réessayez.`;
+  if (e.status === 419 || e.status === 401) return 'Votre session a expiré : rechargez la page, puis reconnectez-vous.';
+  if (e.status === 429) return 'Trop de demandes en peu de temps : réessayez dans une minute.';
+  if (e.status >= 500) return `${fallback} Le serveur a rencontré un problème : votre saisie est gardée à l’écran, vous pouvez réessayer ou continuer sans.`;
+  const errors = e.body.errors as Record<string, string[]> | undefined;
+  const first = errors && Object.values(errors)[0]?.[0];
+  return first ?? (typeof e.body.message === 'string' && e.body.message !== '' ? e.body.message : fallback);
+}
+
 function csrfToken(): string {
   return document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
 }

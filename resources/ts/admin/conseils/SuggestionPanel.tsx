@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import { HttpError, requestJson } from '../../shared/http';
+import { useRef, useState } from 'react';
+import { httpMessage, requestJson } from '../../shared/http';
 import { chf } from '../../shared/money';
 import { LiveAiNote, useLiveAi } from '../ia/live';
 import { navigate } from '../router';
 
 interface Suggestion {
   request: string;
+  approach: 'gouts' | 'decouvrir';
   budget_chf: number | null;
   scope: string;
   basis_note: string;
@@ -33,22 +34,34 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
   const [request, setRequest] = useState('');
   const [category, setCategory] = useState('');
   const [budget, setBudget] = useState('');
+  const [approach, setApproach] = useState<'gouts' | 'decouvrir'>('gouts');
   const [result, setResult] = useState<Suggestion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const [ideas, setIdeas] = useState<Ideas | null>(null);
   const live = useLiveAi();
-  const criteria = () => ({ request: request.trim() || null, category: category || null, budget_chf: budget === '' ? null : Number(budget.replace(',', '.')) });
+  const turn = useRef(0);
+  const criteria = () => ({ request: request.trim() || null, category: category || null, budget_chf: budget === '' ? null : Number(budget.replace(',', '.')), approche: approach });
+  /** Un critère changé rend la réponse affichée caduque ; aucun appel ne part tout seul. */
+  const change = (apply: () => void) => {
+    apply();
+    turn.current++;
+    setIdeas(null);
+    setResult(null);
+    setError(null);
+  };
   /** Bouteilles précises : sur ce geste seulement. */
   const askAi = async () => {
     setBusy(true);
     setError(null);
     setIdeas(null);
+    const mine = ++turn.current;
     try {
-      setIdeas(await requestJson<Ideas>('POST', '/gestion/api/ia-directe/suggestion', criteria()));
+      const r = await requestJson<Ideas>('POST', '/gestion/api/ia-directe/suggestion', criteria());
+      if (mine === turn.current) setIdeas(r);
     } catch (e) {
-      setError(e instanceof HttpError ? e.message : 'Suggestion impossible.');
+      if (mine === turn.current) setError(httpMessage(e, 'Suggestion impossible.'));
     } finally {
       setBusy(false);
       live.refresh();
@@ -58,11 +71,12 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
     setBusy(true);
     setError(null);
     setResult(null);
+    const mine = ++turn.current;
     try {
       const r = await requestJson<{ suggestion: Suggestion }>('POST', '/gestion/api/conseils/suggestion', criteria());
-      setResult(r.suggestion);
+      if (mine === turn.current) setResult(r.suggestion);
     } catch (e) {
-      setError(e instanceof HttpError ? e.message : 'Suggestion impossible.');
+      if (mine === turn.current) setError(httpMessage(e, 'Suggestion impossible.'));
     } finally {
       setBusy(false);
     }
@@ -82,13 +96,28 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
           void submit();
         }}
       >
+        <div className="advice-paths" role="group" aria-label="Approche">
+          {(
+            [
+              ['gouts', 'Selon mes goûts'],
+              ['decouvrir', 'Découvrir autre chose'],
+            ] as const
+          ).map(([key, label]) => (
+            <button key={key} className="btn btn-pill" type="button" aria-pressed={approach === key} onClick={() => change(() => setApproach(key))}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="muted small">
+          {approach === 'gouts' ? 'Au plus près de ce que vous appréciez dans vos évaluations.' : 'Des styles peu présents chez vous, sans aller vers ce que vous appréciez moins.'}
+        </p>
         <label className="field">
           <span>Ce que vous cherchez (facultatif)</span>
-          <textarea rows={2} maxLength={500} value={request} onChange={(e) => setRequest(e.target.value)} placeholder="Un cadeau, un rhum pour l’apéritif…" />
+          <textarea rows={2} maxLength={500} value={request} onChange={(e) => change(() => setRequest(e.target.value))} placeholder="Un cadeau, un rhum pour l’apéritif…" />
         </label>
         <label className="field">
           <span>Catégorie</span>
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
+          <select value={category} onChange={(e) => change(() => setCategory(e.target.value))}>
             <option value="">Toutes</option>
             {categories.map((c) => (
               <option key={c.slug} value={c.slug}>
@@ -99,13 +128,13 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
         </label>
         <label className="field">
           <span>Budget (CHF, facultatif)</span>
-          <input inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} />
+          <input inputMode="decimal" value={budget} onChange={(e) => change(() => setBudget(e.target.value))} />
         </label>
         <button className="btn btn-primary" type="submit" disabled={busy}>
           Proposer des pistes
         </button>{' '}
         {live.active && (
-          <button className="btn" type="button" disabled={busy || (request.trim() === '' && category === '')} onClick={() => void askAi()}>
+          <button className="btn" type="button" disabled={busy} onClick={() => void askAi()}>
             Proposer des bouteilles avec l’IA
           </button>
         )}
@@ -139,7 +168,7 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
           <p className="muted small">
             {result.basis_note} Fiabilité : {result.confidence}.
           </p>
-          <h3>Goûts à rechercher</h3>
+          <h3>{result.approach === 'decouvrir' ? 'À explorer' : 'Goûts à rechercher'}</h3>
           {result.seek.length ? (
             <ul>
               {result.seek.map((x) => (
@@ -147,7 +176,7 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
               ))}
             </ul>
           ) : (
-            <p className="muted">Pas encore de tendance nette dans ce que vous appréciez.</p>
+            <p className="muted">{result.approach === 'decouvrir' ? 'Votre collection couvre déjà tous les styles connus ici.' : 'Pas encore de tendance nette dans ce que vous appréciez : précisez votre demande ou essayez « Découvrir autre chose ».'}</p>
           )}
           {result.avoid.length > 0 && (
             <>
