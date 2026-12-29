@@ -20,13 +20,15 @@ Sources, lues le 29.12 : ai.google.dev/gemini-api/terms, /docs/pricing, /docs/gr
 
 1. Un premier appel lit la face et la contre-étiquette. Identité ambiguë : l'hôte choisit d'abord.
 2. « Chercher aussi la bouteille sur plusieurs sites », cochée, peut être décochée. « Compléter avec Internet » la lance plus tard.
-3. Une recherche, puis trois pages au plus, une par site, lues sous les contrôles de 0074 (robots.txt, adresses publiques, tailles). Une page qui ne porte pas tous les mots distinctifs du nom, ou qui donne d'autres degrés que le sien, est ignorée : ce serait une édition voisine. Un site qui refuse n'est pas lu.
+3. Une recherche, puis trois pages au plus, une par site, lues sous les contrôles de 0074 (robots.txt, adresses publiques, tailles). Le plafond compte aussi les pages lues puis écartées. Seule sert la partie de la page dont le titre porte tout le nom sans annoncer une autre édition ; elle s'arrête au titre d'une autre bouteille. Deux degrés dans cette partie, ou un autre degré que le sien : page ignorée. Un site qui refuse n'est pas lu.
 4. Un second appel tire les faits écrits. Le serveur retrouve chaque valeur dans la page citée, et ne reprend un nez, une bouche, une présentation ou l'anecdote que comme extrait exact, avec l'adresse de sa page. Sinon la valeur est écartée.
+   L'extrait cité doit porter la valeur, et sa phrase ne pas nommer une autre édition. Deux pages en désaccord : le champ reste vide. Degré inconnu et sites en désaccord : l'hôte saisit le degré, sans appel facturé.
 5. Seuls les champs vides ou simplement déduits sont complétés. L'étiquette et la saisie de l'hôte priment. L'anecdote attend la validation habituelle.
+6. Photo, nom, catégorie ou repère d'édition changé pendant ou après la recherche : la réponse est ignorée, ou ce qu'elle avait apporté est retiré. La saisie reste.
 
 ## Coût et garde-fous
 
 - Deux appels au plus par bouteille, chacun réservé comme les autres sous le plafond de CHF 5. Sans page lisible, le second n'a pas lieu. Avec CHF 0.451 réservés par appel, cela fait cinq bouteilles par mois : la proposition de 0077 devient utile.
 - Au plus 200 recherches par mois, comptées ici. Quota atteint, clé refusée ou panne : message clair, la fiche garde ce qui vient des photos.
 - Clé `AI_WEB_SEARCH_KEY` dans `.env`, saisie par Lionel. TEST seulement.
-- Chaque champ garde l'adresse de sa page. Le contenu des pages n'est pas conservé.
+- Chaque champ, anecdote comprise, garde l'adresse de sa page, retrouvée dans « Sources et fiabilité ». Le contenu des pages n'est pas conservé.

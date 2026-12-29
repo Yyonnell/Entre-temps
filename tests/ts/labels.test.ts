@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyForm } from '../../resources/ts/admin/collection/BottleEditor';
-import { complete, known, origins, prefill, sources, withdraw, type Reading, type Research } from '../../resources/ts/admin/collection/labels';
+import { asked, complete, known, origins, prefill, sameBottle, sources, withdraw, withdrawWeb, type Reading, type Research } from '../../resources/ts/admin/collection/labels';
 
 const reading = (r: Partial<Reading> = {}): Reading => ({
   fields: [
@@ -24,7 +24,7 @@ describe('préremplissage par les photos', () => {
   it('remplit la fiche vide, la catégorie et le code pays, sans valider l’histoire', () => {
     const r = prefill(emptyForm(), {}, reading(), fresh);
     expect(r.form).toMatchObject({ name: 'Rhum Fictif 12 ans', abv: 43.5, volume_ml: 500, country: 'France', country_code: 'FR', category: 'rhum', story_text: 'La distillerie a rouvert en 1987.', story_validated: false });
-    expect(origins(r.form, r.filled)).toEqual({ name: 'etiquette', abv: 'etiquette', volume_ml: 'page', country: 'deduit' });
+    expect(origins(r.form, r.filled)).toEqual({ name: 'etiquette', abv: 'etiquette', volume_ml: 'page', country: 'deduit', story_text: 'page' });
   });
   it('garde toute saisie de l’hôte et la signale ; une valeur corrigée perd son origine', () => {
     const mine = { ...emptyForm('whisky'), abv: 46, story_text: 'Mon histoire' };
@@ -55,8 +55,16 @@ describe('préremplissage par les photos', () => {
     };
     const r = complete(photos.form, photos.filled, found, false);
     expect(r.form).toMatchObject({ name: 'Rhum Fictif 12 ans', abv: 43.5, region: 'Ma région', country: 'Martinique', cask: 'Fût de tokay', story_text: 'Rouverte en 1987.', story_validated: false });
-    expect(sources(r.form, r.filled)).toEqual({ country: 'https://un-fictif.ch/a', cask: 'https://deux-fictif.ch/a' });
+    expect(sources(r.form, r.filled)).toEqual({ country: 'https://un-fictif.ch/a', cask: 'https://deux-fictif.ch/a', story_text: 'https://un-fictif.ch/a' });
     expect(origins(r.form, r.filled)).toMatchObject({ abv: 'etiquette', cask: 'page', country: 'page' });
     expect(sources({ ...r.form, cask: 'Corrigé' }, r.filled)).not.toHaveProperty('cask');
+    // Même bouteille tant que rien ne la redéfinit ; sinon, Internet est retiré, la photo et la saisie restent.
+    const a = asked(photos.form, photos.filled, false);
+    expect(sameBottle(a, r.form, r.filled)).toBe(true);
+    expect(sameBottle(a, { ...r.form, cask: 'Corrigé', nose: 'Mon nez' }, r.filled)).toBe(true);
+    for (const change of [{ name: 'Autre' }, { abv: 46 }, { age_years: 15 }, { category: 'gin' }]) expect(sameBottle(a, { ...r.form, ...change }, r.filled)).toBe(false);
+    const back = withdrawWeb({ ...r.form, abv: 46 }, r.filled);
+    expect(back.form).toMatchObject({ name: 'Rhum Fictif 12 ans', abv: 46, volume_ml: 500, region: 'Ma région', cask: null, country: null, story_text: null });
+    expect(Object.keys(back.filled).sort()).toEqual(['abv', 'name', 'volume_ml']);
   });
 });

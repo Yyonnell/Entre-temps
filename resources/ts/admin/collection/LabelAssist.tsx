@@ -15,6 +15,7 @@ export function LabelAssist({
   filled,
   onReading,
   onSearch,
+  searched,
   onStale,
   onName,
 }: {
@@ -24,7 +25,9 @@ export function LabelAssist({
   /** Rend les champs déjà saisis par l'hôte, donc gardés. */
   onReading: (r: Reading) => (keyof BottleForm)[];
   /** Cherche la bouteille nommée sur plusieurs sites et complète le formulaire (décision 0079). */
-  onSearch: () => Promise<Research>;
+  onSearch: (still: () => boolean) => Promise<Research>;
+  /** La fiche décrit toujours la bouteille de la dernière recherche. */
+  searched: boolean;
   /** Contre-étiquette changée : les suggestions des anciennes photos sont retirées. */
   onStale: () => void;
   onName: (name: string) => void;
@@ -34,7 +37,7 @@ export function LabelAssist({
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState<'photos' | 'web' | null>(null);
   const [web, setWeb] = useState(true);
-  const [found, setFound] = useState<Research | null>(null);
+  const [lastFound, setFound] = useState<Research | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [last, setResult] = useState<{ reading: Reading; kept: (keyof BottleForm)[]; face: File; back: File | null } | null>(null);
   const backUrl = useMemo(() => (back ? URL.createObjectURL(back) : null), [back]);
@@ -52,6 +55,8 @@ export function LabelAssist({
   // Une lecture ne vaut que pour les photos affichées.
   const result = last && last.face === face && last.back === back ? last : null;
 
+  // Bouteille changée depuis la recherche : ses sites et son anecdote ne valent plus.
+  const found = searched ? lastFound : null;
   const story = found?.story ?? (result?.reading.story && result.reading.page ? { ...result.reading.story, url: result.reading.page.url } : null);
 
   const analyse = async () => {
@@ -83,7 +88,8 @@ export function LabelAssist({
     setBusy('web');
     setError(null);
     try {
-      setFound(await onSearch());
+      const r = await onSearch(() => shownNow.current?.face === face && shownNow.current?.back === back);
+      if (shownNow.current) setFound(r);
     } catch (e) {
       setError(httpMessage(e, 'La recherche sur Internet n’a pas abouti.') + ' Ce qui vient des photos est gardé.');
     } finally {
@@ -174,7 +180,8 @@ export function LabelAssist({
               Compléter avec Internet
             </button>
           )}
-          {found?.message && <p className="muted small">{found.message}</p>}
+          {lastFound && !found && !lastFound.message && busy === null && <p className="muted small">La bouteille a changé depuis la recherche : ce qu’Internet avait apporté est retiré, votre saisie est gardée.</p>}
+          {lastFound?.message && <p className="muted small">{lastFound.message}</p>}
           {found && found.sources.length > 0 && (
             <p className="muted small" data-testid="sources-trouvees">
               Sites lus :{' '}

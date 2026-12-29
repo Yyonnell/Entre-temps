@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Ai\AiSettings;
 use App\Ai\Api\ApiReply;
 use App\Ai\Gemini\GeminiClient;
-use App\Ai\Label\BottleResearch;
+use App\Ai\Label\EditionSection;
 use App\Ai\TrialScope;
 use App\Merchant\PublicFetch;
 use App\Merchant\WebSearch;
@@ -14,6 +14,7 @@ use App\Models\FieldProvenance;
 use App\Models\User;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
@@ -73,8 +74,8 @@ class BottleResearchTest extends TestCase
         });
         $f = fn ($field, $value, $source, $quote = '') => ['field' => $field, 'value' => $value, 'confidence' => 0.9, 'source' => $source, 'passage' => $quote];
         $this->answer = [
-            'fields' => [$f('cask', 'fût de tokay', 1), $f('region', 'Vallée inventée', 1), $f('nose', 'Vanille et poire.', 2, 'le nez évoque la vanille et la poire mûre'), $f('palate', 'Cacao.', 2, 'des notes de cacao imaginées ici'),
-                $f('abv', '43,5', 1), $f('name', 'Autre rhum', 1), $f('age_years', '12', 9), $f('volume_ml', '70 cl', 2)],
+            'fields' => [$f('cask', 'fût de tokay', 1, 'Affiné en fût de Tokay'), $f('region', 'Vallée inventée', 1, 'Vallée inventée'), $f('nose', 'Vanille et poire.', 2, 'le nez évoque la vanille et la poire mûre'), $f('palate', 'Cacao.', 2, 'des notes de cacao imaginées ici'),
+                $f('abv', '43,5', 1, '43,5 %'), $f('name', 'Autre rhum', 1), $f('age_years', '12', 9), $f('volume_ml', '70 cl', 2, 'Bouteille de 70 cl')],
             'histoire' => ['titre' => 'Renaissance', 'texte' => 'La distillerie a rouvert en 1987.', 'passage' => 'a rouvert ses portes en 1987', 'source' => 2],
         ];
     }
@@ -172,17 +173,70 @@ class BottleResearchTest extends TestCase
         $bottle = Bottle::query()->where('uuid', $id)->firstOrFail();
         $url = fn (string $field) => FieldProvenance::query()->where('bottle_id', $bottle->id)->where('field', $field)->firstOrFail()->sources()->value('url');
         $this->assertSame(['https://un-fictif.ch/rhum', 'https://deux-fictif.ch/rhum', null], [$url('identity.cask'), $url('tasting.nose'), $url('identity.name')]);
+        // L'anecdote garde aussi son adresse, retrouvée à la réouverture de la fiche ; elle n'est jamais « lue sur l'étiquette ».
+        $story = ['name' => 'Avec anecdote', 'story_text' => 'Rouverte en 1987.', 'ai_origins' => ['story_text' => 'page'], 'ai_sources' => ['story_text' => 'https://trois-fictif.ch/rhum']] + $body;
+        $id = $this->postJson('/gestion/api/collection/bottles', $story)->assertCreated()->json('bottle.id');
+        $kept = collect($this->getJson("/gestion/api/collection/bottles/{$id}")->assertOk()->json('bottle.form.sources'))->firstWhere('url', 'https://trois-fictif.ch/rhum');
+        $this->assertSame('Source de l’anecdote', $kept['notes']);
+        $this->assertSame('sourced', FieldProvenance::query()->where('field', 'story.text')->whereHas('sources', fn ($q) => $q->where('url', 'https://trois-fictif.ch/rhum'))->sole()->certainty);
+        $this->postJson('/gestion/api/collection/bottles', ['name' => 'Encore', 'ai_origins' => ['story_text' => 'etiquette']] + $story)->assertUnprocessable();
         $this->postJson('/gestion/api/collection/bottles', ['name' => 'Autre', 'ai_sources' => ['cask' => 'http://un-fictif.ch']] + $body)->assertUnprocessable();
     }
 
-    public function test_a_page_must_name_the_bottle(): void
+    /** Revue de la PR 98 : une page qui présente deux éditions ne prête pas à l'une le fût ou l'anecdote de l'autre. */
+    public function test_a_page_with_two_editions_only_lends_the_section_of_the_right_one(): void
     {
-        $this->assertTrue(BottleResearch::about('Rhum Fictif Ambré 12 ans', 'Le rhum FICTIF ambre, 12 ans d’âge'));
-        $this->assertFalse(BottleResearch::about('Rhum Fictif Ambré 12 ans', 'Le rhum Fictif blanc'));
-        // Édition voisine : mot distinctif absent, ou degré différent.
-        $this->assertFalse(BottleResearch::about('Rhum Fictif Ambré Brut', 'Le rhum Fictif Ambré'));
-        $this->assertFalse(BottleResearch::about('Rhum Fictif Ambré', 'Rhum Fictif Ambré, 40 % vol.', 46.0));
-        $this->assertTrue(BottleResearch::about('Rhum Fictif Ambré', 'Rhum Fictif Ambré, 46,0 % vol. Existe aussi à 40 %.', 46.0));
-        $this->assertFalse(BottleResearch::about('', 'x'));
+        $two = fn (string $a, string $b) => ['un-fictif.ch/robots.txt' => Http::response('', 404), 'api.tavily.com/*' => Http::response(['results' => [['url' => 'https://un-fictif.ch/a']]]),
+            'un-fictif.ch/*' => Http::response("<html><head><title>La gamme Fictif</title></head><body><h1>Rhums Fictif</h1><h2>Rhum Fictif Ambré 12 ans</h2><p>$a</p><h2>Rhum Fictif Ambré 12 ans Brut</h2><p>$b</p></body></html>", 200, ['Content-Type' => 'text/html'])];
+        $f = fn ($field, $value, $quote) => ['field' => $field, 'value' => $value, 'confidence' => 0.9, 'source' => 1, 'passage' => $quote];
+        $this->answer = ['fields' => [$f('cask', 'fût de sherry', 'Affiné en fût de sherry'), $f('volume_ml', '70 cl', 'Bouteille de 70 cl')], 'histoire' => ['passage' => 'Cette cuvée célèbre la réouverture de 1987.', 'source' => 1]];
+        Http::fake($two('Bouteille de 70 cl, 43,5 %.', 'Affiné en fût de sherry, 57 %. Cette cuvée célèbre la réouverture de 1987.'));
+        $r = $this->search();
+        $this->assertStringNotContainsString('sherry', $this->calls[0]['contents'][0]['parts'][0]['text']);
+        $this->assertSame(['volume_ml'], array_column($r['fields'], 'field'));
+        $this->assertNull($r['story']);
+    }
+
+    public function test_contradicting_pages_leave_the_field_and_unknown_editions_are_not_billed(): void
+    {
+        $f = fn ($value, $source, $quote) => ['field' => 'cask', 'value' => $value, 'confidence' => 0.9, 'source' => $source, 'passage' => $quote];
+        $this->answer['fields'] = [$f('fût de tokay', 1, 'Affiné en fût de Tokay'), $f('vanille', 2, 'la vanille')];
+        $this->web(['https://www.un-fictif.ch/a', 'https://deux-fictif.ch/a']);
+        $this->assertSame([], $this->search()['fields']);
+
+        $calls = count($this->calls);
+        Http::swap(new Factory);
+        Http::preventStrayRequests();
+        Http::fake(['*/robots.txt' => Http::response('', 404), 'api.tavily.com/*' => Http::response(['results' => [['url' => 'https://a-fictif.ch/a'], ['url' => 'https://b-fictif.ch/a']]]),
+            'a-fictif.ch/*' => $this->page('Titre 43,5 %.'), 'b-fictif.ch/*' => $this->page('Titre 57 %.')]);
+        $this->assertStringContainsString('plusieurs éditions', $this->search(['known' => []])['message']);
+        $this->assertCount($calls, $this->calls);
+    }
+
+    public function test_at_most_three_pages_are_read_including_the_rejected_ones(): void
+    {
+        $links = array_map(fn (int $i) => "https://site{$i}-fictif.ch/a", range(1, 8));
+        Http::fake(['*/robots.txt' => Http::response('', 404), 'api.tavily.com/*' => Http::response(['results' => array_map(fn ($u) => ['url' => $u], $links)]), '*' => $this->page('Un gin sans rapport.', 'Gin Inventé')]);
+        $this->assertStringContainsString('Aucun site lisible', $this->search()['message']);
+        $this->assertCount(3, Http::recorded(fn (Request $q) => str_ends_with($q->url(), '-fictif.ch/a')));
+        $this->assertSame([], $this->calls);
+    }
+
+    public function test_the_section_of_a_page_belongs_to_one_edition(): void
+    {
+        $page = fn (string ...$titles) => array_map(fn (string $t, int $i) => ['level' => min($i, 2), 'title' => $t, 'text' => "Texte $i."], $titles, array_keys($titles));
+        $of = EditionSection::of(...);
+        $this->assertSame('Le Rhum FICTIF ambre, 12 ans 70 cl Texte 1. Dégustation Texte 2.', $of('Rhum Fictif Ambré 12 ans', [...$page('Boutique', 'Le Rhum FICTIF ambre, 12 ans 70 cl'), ['level' => 2, 'title' => 'Dégustation', 'text' => 'Texte 2.'], ['level' => 2, 'title' => 'Vous aimerez aussi', 'text' => 'Gin.']]));
+        $this->assertNull($of('Rhum Fictif Ambré 12 ans', $page('Rhum Fictif blanc')));
+        $this->assertNull($of('Rhum Fictif Ambré Brut', $page('Rhum Fictif Ambré')));
+        $this->assertNull($of('Rhum Fictif Ambré', $page('Rhum Fictif Ambré Brut')), 'autre édition');
+        $this->assertNull($of('Rhum Fictif', $page('Rhum Fictif 15 ans')), 'autre âge');
+        $this->assertNull($of('Rhum Fictif', [['level' => 0, 'title' => 'Rhum Fictif', 'text' => '40 % vol.']], 46.0));
+        $this->assertNull($of('Rhum Fictif', [['level' => 0, 'title' => 'Rhum Fictif', 'text' => '46 % vol. Existe aussi à 40 %.']], 46.0), 'deux degrés');
+        $this->assertNull($of('', $page('x')));
+
+        $section = 'Le Fictif Ambré est né en 1987. Le Fictif Brut a dormi en fût de sherry.';
+        $this->assertTrue(EditionSection::speaksOf('Rhum Fictif Ambré', 'est né en 1987.', $section));
+        $this->assertFalse(EditionSection::speaksOf('Rhum Fictif Ambré', 'fût de sherry.', $section));
     }
 }

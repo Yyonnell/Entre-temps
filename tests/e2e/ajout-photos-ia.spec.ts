@@ -70,7 +70,7 @@ test('deux photos et une page : une analyse préremplit la fiche, sans toucher �
   await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
   const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([App\\Models\\FieldProvenance::query()->where("bottle_id", $b->id)->orderBy("field")->pluck("certainty", "field"), $b->media()->where("kind", "original")->count(), $b->story_validated_at]); $b->delete();`);
   // Le degré saisi à la main n'a pas d'origine IA ; la contre-étiquette n'est pas gardée.
-  expect(String(out)).toContain('[{"identity.cask":"sourced","identity.country":"estimated","identity.name":"estimated"},1,null]');
+  expect(String(out)).toContain('[{"identity.cask":"sourced","identity.country":"estimated","identity.name":"estimated","story.text":"sourced"},1,null]');
 });
 
 test('identité ambiguë : l’hôte choisit ; IA absente ou en panne : la saisie manuelle reste entière', async ({ page }) => {
@@ -166,7 +166,8 @@ test('détourage : aperçu accepté, publié avec la fiche ; bouteille introuvab
 });
 
 test('recherche sur plusieurs sites : la bouteille reconnue est complétée, sources citées et gardées', async ({ page }, testInfo) => {
-  await page.route('**/ia-directe/etiquettes', (r) => r.fulfill({ json: { ...READING, fields: READING.fields.slice(0, 2), story: null, page: null } }));
+  const name = `Rhum Fictif Web ${testInfo.project.name} ${Date.now()}`;
+  await page.route('**/ia-directe/etiquettes', (r) => r.fulfill({ json: { ...READING, fields: [{ ...READING.fields[0], value: name }, READING.fields[1]], story: null, page: null } }));
   let asked: Record<string, unknown> = {};
   await page.route('**/ia-directe/recherche', (r) => {
     asked = r.request().postDataJSON() as Record<string, unknown>;
@@ -193,13 +194,22 @@ test('recherche sur plusieurs sites : la bouteille reconnue est complétée, sou
   await expect(assist.getByLabel(/Chercher aussi la bouteille sur plusieurs sites/)).toBeChecked();
   await assist.getByRole('button', { name: 'Analyser avec l’IA' }).click();
   await expect(assist.getByTestId('sources-trouvees')).toContainText('Sites lus : un-fictif.ch, deux-fictif.ch.');
-  expect(asked).toMatchObject({ name: 'Rhum Fictif Lu', category: 'rhum', known: { abv: 43.5 } });
+  expect(asked).toMatchObject({ name, category: 'rhum', known: { abv: 43.5 } });
   await expect(editor.getByLabel('Degré (% vol.)')).toHaveValue('43.5');
   await expect(editor.getByTestId('editeur-histoire').getByLabel('Texte')).toHaveValue('La distillerie fictive a rouvert en 1987.');
   await assist.screenshot({ path: `storage/e2e-results/ajout-recherche-${testInfo.project.name}.png` });
 
-  const name = `Rhum Fictif Web ${testInfo.project.name} ${Date.now()}`;
-  await editor.getByLabel('Nom *').fill(name);
+  // Degré corrigé : peut-être une autre édition. Ce qu'Internet avait apporté est retiré, puis cherché de nouveau.
+  await editor.getByLabel('Degré (% vol.)').fill('46');
+  await expect(assist).toContainText('La bouteille a changé depuis la recherche');
+  await expect(assist.getByTestId('sources-trouvees')).toHaveCount(0);
+  await expect(editor.getByLabel('Fût', { exact: true })).toHaveValue('');
+  await expect(editor.getByTestId('editeur-histoire').getByLabel('Texte')).toHaveValue('');
+  await expect(editor.getByLabel('Nom *')).toHaveValue(name);
+  await assist.getByRole('button', { name: 'Compléter avec Internet' }).click();
+  await expect(editor.getByLabel('Fût', { exact: true })).toHaveValue('Fût de tokay');
+  expect(asked).toMatchObject({ name, known: { abv: 46 } });
+
   await editor.getByLabel(/Visible sur la carte/).uncheck();
   await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);

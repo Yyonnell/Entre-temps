@@ -62,11 +62,11 @@ export function prefill(form: BottleForm, filled: Filled, reading: Reading, unto
 export const withdraw = (form: BottleForm, filled: Filled): BottleForm =>
   prefill(form, filled, { fields: [], category: null, subcategory: null, candidates: [], story: null, page: null, page_message: null, message: null }, { category: false, volume: false }).form;
 
-/** Origines à enregistrer : seulement les champs encore tels que l'IA les a posés. L'histoire a sa propre validation. */
+/** Origines à enregistrer : seulement les champs encore tels que l'IA les a posés, anecdote comprise (sa validation reste à part). */
 export function origins(form: BottleForm, filled: Filled): Record<string, Origin> {
   const out: Record<string, Origin> = {};
   for (const [key, f] of Object.entries(filled) as [keyof BottleForm, { value: string | number; origin: Origin }][])
-    if (key !== 'story_text' && key !== 'story_title' && form[key] === f.value) out[key] = f.origin;
+    if (key !== 'story_title' && form[key] === f.value) out[key] = f.origin;
   return out;
 }
 
@@ -96,6 +96,30 @@ export function known(form: BottleForm, filled: Filled, volumeChosen: boolean): 
   return out;
 }
 
+/** Bouteille pour laquelle Internet a été interrogé : nom, catégorie et repères d'édition envoyés. */
+export interface Asked {
+  name: string;
+  category: string;
+  known: Record<string, string | number>;
+}
+export const asked = (form: BottleForm, filled: Filled, volumeChosen: boolean): Asked => ({ name: form.name.trim(), category: form.category, known: known(form, filled, volumeChosen) });
+
+/** Repères qui, saisis après la recherche, désignent peut-être une autre édition que celle cherchée. */
+const EDITION = ['abv', 'age_years', 'vintage', 'bottled_year'] as const;
+
+/** La fiche décrit-elle toujours la bouteille cherchée ? Une valeur apportée par la recherche elle-même ne la change pas. */
+export function sameBottle(a: Asked, form: BottleForm, filled: Filled): boolean {
+  if (a.name !== form.name.trim() || a.category !== form.category) return false;
+  if (Object.entries(a.known).some(([k, v]) => form[k as keyof BottleForm] !== v)) return false;
+  return EDITION.every((k) => k in a.known || form[k] === null || (filled[k]?.value === form[k] && filled[k]?.origin !== 'etiquette'));
+}
+
+/** Retire ce qu'Internet avait apporté et que l'hôte n'a pas corrigé ; les photos et la saisie restent. */
+export function withdrawWeb(form: BottleForm, filled: Filled): { form: BottleForm; filled: Filled } {
+  const pick = (web: boolean) => Object.fromEntries(Object.entries(filled).filter(([, f]) => (f.url !== undefined) === web)) as Filled;
+  return { form: withdraw(form, pick(true)), filled: pick(false) };
+}
+
 /** Complète seulement ce qui est vide ou simplement déduit : ni l'étiquette, ni une saisie ne sont remplacées. */
 export function complete(form: BottleForm, filled: Filled, found: Research, volumeChosen: boolean): { form: BottleForm; filled: Filled } {
   const next = { ...form } as BottleForm & Record<string, unknown>;
@@ -118,8 +142,7 @@ export function complete(form: BottleForm, filled: Filled, found: Research, volu
   return { form: next, filled: now };
 }
 
-export const searchPages = (form: BottleForm, filled: Filled, volumeChosen: boolean): Promise<Research> =>
-  requestJson<Research>('POST', '/gestion/api/ia-directe/recherche', { name: form.name.trim(), category: form.category, known: known(form, filled, volumeChosen) });
+export const searchPages = (a: Asked): Promise<Research> => requestJson<Research>('POST', '/gestion/api/ia-directe/recherche', a);
 
 export async function readLabels(face: File, back: File | null, link: string): Promise<Reading> {
   const body = new FormData();

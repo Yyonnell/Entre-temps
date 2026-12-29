@@ -110,13 +110,16 @@ final class BottleWriter
             if (in_array($bottle->getAttribute($field), [null, ''], true)) {
                 continue;
             }
-            $key = (in_array($field, BottleReading::TEXTS, true) ? 'tasting.' : 'identity.').$field;
+            $key = $field === 'story_text' ? 'story.text' : (in_array($field, BottleReading::TEXTS, true) ? 'tasting.' : 'identity.').$field;
             $row = FieldProvenance::query()->firstOrNew(['bottle_id' => $bottle->id, 'field' => $key]);
             if ($row->certainty === 'verified_by_owner') {
                 continue;
             }
             $page = $pages[$field] ?? $pasted;
             $sourced = $origin === BottleReading::PAGE && $page !== null;
+            if ($field === 'story_text' && ! $sourced) {
+                continue;
+            }
             $row->fill(['certainty' => $sourced ? 'sourced' : 'estimated', 'confidence' => $origin === BottleReading::DEDUCED ? 'low' : 'medium', 'note' => 'Lecture des photos par IA'])->save();
             $kind = $sourced ? $page : 'label';
             $sources[$kind] ??= Source::query()->firstOrCreate(
@@ -124,6 +127,9 @@ final class BottleWriter
                 ['type' => $sourced ? 'other' : 'label', 'retrieved_at' => now()->toDateString()],
             )->id;
             $row->sources()->sync([$sources[$kind]]);
+            if ($field === 'story_text') {
+                Source::query()->whereKey($sources[$kind])->whereNull('notes')->update(['notes' => 'Source de l’anecdote']);
+            }
         }
     }
 
