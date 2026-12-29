@@ -11,14 +11,15 @@ final class Robots
         $groups = [];
         $names = [];
         $open = false;
-        foreach (array_slice(preg_split('/\R/', $txt) ?: [], 0, 5000) as $line) {
+        foreach (preg_split('/\R/', (string) preg_replace('/\A\xEF\xBB\xBF/', '', $txt)) ?: [] as $line) {
             if (! preg_match('/^\s*(user-agent|allow|disallow)\s*:\s*([^#]*)/i', $line, $m)) {
                 continue;
             }
             $key = strtolower($m[1]);
             $value = trim($m[2]);
             if ($key === 'user-agent') {
-                $names = $open ? [...$names, strtolower($value)] : [strtolower($value)];
+                $name = strtolower(trim((string) strtok($value.'/', '/')));
+                $names = $open ? [...$names, $name] : [$name];
                 $open = true;
 
                 continue;
@@ -33,6 +34,8 @@ final class Robots
             if ($rule === '') {
                 continue;
             }
+            // Même écriture que le chemin réellement demandé.
+            $rule = PageLink::encode($rule);
             $regex = '#\A'.str_replace(['\*', '\$'], ['.*', '\z'], preg_quote($rule, '#')).'#';
             $length = strlen($rule);
             if (preg_match($regex, $path) === 1 && ($length > $best[0] || ($length === $best[0] && $allow))) {

@@ -27,11 +27,42 @@ final readonly class PageLink
         if (! preg_match('/\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)\z/', $host) || preg_match('/\.(?:local|localhost|internal|intranet|lan|home|corp|test|invalid|example|onion|arpa)\z/', $host)) {
             throw new OfferUnreadable('Cette adresse ne désigne pas un site public.');
         }
-        $path = ($p['path'] ?? '') === '' ? '/' : $p['path'];
-        $path = (string) preg_replace_callback('/[^\x21-\x7E]/', fn ($m) => rawurlencode($m[0]), $path);
-        $query = isset($p['query']) ? '?'.preg_replace_callback('/[^\x21-\x7E]/', fn ($m) => rawurlencode($m[0]), $p['query']) : '';
+        $path = self::flat(self::encode(($p['path'] ?? '') === '' ? '/' : $p['path']));
+        $query = isset($p['query']) ? '?'.self::encode($p['query']) : '';
 
         return new self('https://'.$host.$path.$query, $host, $path.$query);
+    }
+
+    /**
+     * Écriture unique d'un chemin ou d'une requête : ce qui est comparé à robots.txt est exactement ce qui est demandé.
+     * Un caractère ordinaire n'est jamais codé, les autres le sont toujours, en majuscules.
+     */
+    public static function encode(string $s): string
+    {
+        $s = (string) preg_replace('/%(?![0-9A-Fa-f]{2})/', '%25', $s);
+        $s = (string) preg_replace_callback('/%([0-9A-Fa-f]{2})/', fn ($m) => preg_match('/[A-Za-z0-9._~-]/', $c = chr((int) hexdec($m[1]))) ? $c : strtoupper($m[0]), $s);
+
+        return (string) preg_replace_callback("/[^A-Za-z0-9._~!$&'()*+,;=:@\/?%-]/", fn ($m) => rawurlencode($m[0]), $s);
+    }
+
+    /** « . » et « .. » résolus ici, comme le ferait le transport après le contrôle. */
+    private static function flat(string $path): string
+    {
+        $out = [];
+        $parts = explode('/', ltrim($path, '/'));
+        foreach ($parts as $i => $part) {
+            if ($part === '..') {
+                array_pop($out);
+            }
+            if ($part !== '.' && $part !== '..') {
+                $out[] = $part;
+            } elseif ($i === count($parts) - 1) {
+                $out[] = '';
+            }
+        }
+
+        // Barres de tête réduites à une seule, comme dans la requête envoyée.
+        return '/'.ltrim(implode('/', $out), '/');
     }
 
     /** Adresse d'une redirection, absolue ou relative ; elle repasse ensuite par parse(). */

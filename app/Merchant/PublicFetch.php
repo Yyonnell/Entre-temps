@@ -3,6 +3,7 @@
 namespace App\Merchant;
 
 use GuzzleHttp\Exception\TransferException;
+use GuzzleHttp\Handler\CurlHandler;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
@@ -10,7 +11,7 @@ use Illuminate\Support\Facades\Http;
 
 /**
  * Lecture d'une page publique sur geste de l'hôte (décisions 0071 et 0074). HTTPS seulement, adresses IP toutes
- * publiques et épinglées (pas de seconde résolution) ; chaque redirection repasse tous les contrôles ; ni cookie, ni
+ * publiques et épinglées (pas de seconde résolution), connexion directe par cURL sans aucun proxy, adresse jointe revérifiée ; chaque redirection repasse tous les contrôles ; ni cookie, ni
  * identifiant, ni script ; durée et taille bornées ; robots.txt respecté. Interface (json) : domaine figé ici.
  */
 class PublicFetch
@@ -100,16 +101,34 @@ class PublicFetch
         return mb_scrub($body, 'UTF-8');
     }
 
-    /** Consignes du site ; absentes : lecture permise ; refusées ou en panne : on s'abstient. */
+    /**
+     * Consignes du site. Seule une absence confirmée (404 ou 410) vaut « rien d'interdit » ; une redirection est suivie sous
+     * les mêmes contrôles ; toute autre réponse laisse les consignes inconnues, et la page n'est pas lue.
+     */
     private function robots(string $host): string
     {
-        $response = $this->get('https://'.$host.'/robots.txt', $host, 'text/plain', self::MAX_BYTES);
-        $status = $response->status();
-        if (in_array($status, [401, 403, 429], true) || $status >= 500) {
-            throw new OfferUnreadable('Le site n’a pas permis la lecture de cette page.');
-        }
+        $url = 'https://'.$host.'/robots.txt';
+        for ($i = 0; $i <= self::MAX_REDIRECTS; $i++) {
+            $link = PageLink::parse($url);
+            $response = $this->get($link->url, $link->host, 'text/plain', self::MAX_BYTES);
+            if (in_array($response->status(), [301, 302, 303, 307, 308], true)) {
+                $url = PageLink::resolve($link, (string) $response->header('Location'));
 
-        return $response->ok() ? mb_scrub($response->body(), 'UTF-8') : '';
+                continue;
+            }
+            if (in_array($response->status(), [404, 410], true)) {
+                return '';
+            }
+            $body = $response->body();
+            // Une page web servie à la place du fichier ne dit rien des consignes.
+            if ($response->status() !== 200 || $response->header('Content-Encoding') !== '' || preg_match('/\A(?:\xEF\xBB\xBF)?\s*</', $body)
+                || str_contains(strtolower((string) $response->header('Content-Type')), 'html')) {
+                break;
+            }
+
+            return mb_scrub($body, 'UTF-8');
+        }
+        throw new OfferUnreadable('Les règles de lecture de ce site n’ont pas pu être vérifiées : la page n’est pas lue.');
     }
 
     /** Une requête, et une seule, vers des adresses contrôlées et épinglées. */
@@ -119,11 +138,22 @@ class PublicFetch
         if ($ips === [] || array_filter($ips, fn (string $ip) => ! self::isPublic($ip)) !== []) {
             throw new OfferUnreadable('Le site ne répond pas à une adresse publique : lecture refusée.');
         }
+
+        return $this->send($url, $host, $ips, $accept, $max);
+    }
+
+    /** @param  list<string>  $ips  adresses publiques déjà contrôlées */
+    protected function send(string $url, string $host, array $ips, string $accept, int $max): Response
+    {
         try {
-            $response = Http::withUserAgent(self::AGENT)->accept($accept)->withHeaders(['Accept-Encoding' => 'identity', 'Accept-Language' => 'fr-CH,fr;q=0.9,de;q=0.6,en;q=0.5'])
+            // Transport imposé : le client par défaut pourrait choisir un autre transport, qui ignorerait l'épinglage.
+            $response = Http::setHandler($this->transport())->withUserAgent(self::AGENT)->accept($accept)->withHeaders(['Accept-Encoding' => 'identity', 'Accept-Language' => 'fr-CH,fr;q=0.9,de;q=0.6,en;q=0.5'])
                 ->connectTimeout(4)->timeout(self::TIMEOUT_SECONDS)->withoutRedirecting()->withOptions(self::options($host, $ips, $max))->get($url);
         } catch (ConnectionException|RequestException|TransferException) {
             throw new OfferUnreadable('Le site n’a pas répondu à temps, ou sa réponse est trop volumineuse.');
+        }
+        if (! in_array($this->peer($response), $ips, true)) {
+            throw new OfferUnreadable('La connexion au site n’a pas pu être vérifiée : lecture refusée.');
         }
         if (strlen($response->body()) > $max) {
             throw new OfferUnreadable('La page est trop volumineuse pour être lue.');
@@ -143,6 +173,8 @@ class PublicFetch
     {
         return [
             'cookies' => false,
+            // Vide : aucun proxy, même déclaré dans l'environnement ; il résoudrait le nom à notre place.
+            'proxy' => '',
             'protocols' => ['https'],
             'decode_content' => false,
             'curl' => [CURLOPT_RESOLVE => [$host.':443:'.implode(',', $ips)]],
@@ -152,6 +184,24 @@ class PublicFetch
                 }
             },
         ];
+    }
+
+    /** cURL direct, seul transport qui respecte l'épinglage ; absent de l'hébergement : aucune lecture. */
+    protected function transport(): callable
+    {
+        if (! function_exists('curl_exec') || ! defined('CURLOPT_RESOLVE')) {
+            throw new OfferUnreadable('L’hébergement ne permet pas de lire un lien en sécurité.');
+        }
+
+        return new CurlHandler;
+    }
+
+    /** Adresse réellement jointe, selon cURL ; inconnue : la réponse est refusée. */
+    protected function peer(Response $response): ?string
+    {
+        $ip = $response->handlerStats()['primary_ip'] ?? null;
+
+        return is_string($ip) && $ip !== '' ? $ip : null;
     }
 
     /** @return list<string> */

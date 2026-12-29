@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Merchant\OfferLink;
 use App\Merchant\OfferText;
 use App\Merchant\OfferUnreadable;
+use App\Merchant\PageLink;
 use App\Merchant\PublicFetch;
 use App\Merchant\Robots;
 use App\Models\Bottle;
@@ -13,10 +14,14 @@ use App\Models\OwnerRating;
 use App\Models\User;
 use Database\Seeders\DemoSeeder;
 use GuzzleHttp\Handler\CurlFactory;
+use GuzzleHttp\Handler\CurlHandler;
+use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Psr7\Request as GuzzleRequest;
+use GuzzleHttp\Psr7\Response as GuzzleResponse;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -46,6 +51,11 @@ class OfferTest extends TestCase
             protected function resolve(string $host): array
             {
                 return $this->test->ips;
+            }
+
+            protected function peer(Response $response): ?string
+            {
+                return $this->test->ips[0] ?? null;
             }
         });
     }
@@ -179,11 +189,123 @@ class OfferTest extends TestCase
         $options = PublicFetch::options('exemple-fictif.ch', ['93.184.216.34', '1.1.1.1'], 1000);
         $easy = (new CurlFactory(1))->create(new GuzzleRequest('GET', 'https://exemple-fictif.ch/'), $options + ['headers' => []]);
         $this->assertInstanceOf(\CurlHandle::class, $easy->handle);
-        foreach (['allow_redirects', 'auth', 'cert', 'proxy'] as $k) {
+        foreach (['allow_redirects', 'auth', 'cert'] as $k) {
             $this->assertArrayNotHasKey($k, $options);
         }
         $this->expectException(OfferUnreadable::class);
         ($options['progress'])(0, 1001);
+    }
+
+    /** Lecteur réel, sans réponse fictive de Laravel : seuls le transport et l'adresse jointe peuvent être remplacés. */
+    private function reader(?callable $transport = null, ?string $peer = null): PublicFetch
+    {
+        return new class($transport, $peer) extends PublicFetch
+        {
+            public function __construct(private mixed $with, private ?string $joined) {}
+
+            public function direct(string $url, string $host, array $ips): Response
+            {
+                return $this->send($url, $host, $ips, 'text/html', 1000);
+            }
+
+            public function transport(): callable
+            {
+                return $this->with ?? parent::transport();
+            }
+
+            protected function peer(Response $response): ?string
+            {
+                return $this->joined ?? parent::peer($response);
+            }
+        };
+    }
+
+    /** Revue 1/2 de la PR 93 : le chemin réellement emprunté est épinglé, direct et sans proxy. */
+    public function test_the_real_path_is_pinned_direct_and_refused_without_proof(): void
+    {
+        Http::allowStrayRequests();
+        $proxy = stream_socket_server('tcp://127.0.0.1:0');
+        $names = ['HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy', 'NO_PROXY', 'no_proxy'];
+        $before = array_combine($names, array_map(getenv(...), $names));
+        try {
+            foreach ($names as $n) {
+                putenv(str_contains(strtolower($n), 'no_') ? $n : $n.'=http://'.stream_socket_get_name($proxy, false));
+            }
+            $sent = null;
+            $spy = function ($request, array $options) use (&$sent) {
+                $sent = [$request, $options];
+
+                return Create::promiseFor(new GuzzleResponse(200, [], 'ok'));
+            };
+            $ips = ['93.184.216.34', '1.1.1.1'];
+            $this->assertSame('ok', $this->reader($spy, $ips[1])->direct('https://exemple-fictif.ch/x', 'exemple-fictif.ch', $ips)->body());
+            [$request, $options] = $sent;
+            $this->assertSame(['exemple-fictif.ch:443:93.184.216.34,1.1.1.1'], $options['curl'][CURLOPT_RESOLVE]);
+            $this->assertSame(['', ['https'], false], [$options['proxy'], $options['protocols'], $options['allow_redirects']]);
+            $this->assertInstanceOf(\CurlHandle::class, (new CurlFactory(1))->create($request, $options)->handle, 'options acceptées telles qu’envoyées');
+
+            // Adresse jointe inconnue ou différente de celles contrôlées : la réponse n'est pas lue.
+            foreach ([null, '10.0.0.8'] as $peer) {
+                try {
+                    $this->reader($spy, $peer)->direct('https://exemple-fictif.ch/x', 'exemple-fictif.ch', $ips);
+                    $this->fail('lecture acceptée sans preuve');
+                } catch (OfferUnreadable $e) {
+                    $this->assertStringContainsString('vérifiée', $e->getMessage());
+                }
+            }
+
+            // Vrai transport, sans réseau externe : le nom épinglé sur cette machine ne passe pas par le proxy déclaré.
+            $this->assertInstanceOf(CurlHandler::class, $this->reader()->transport());
+            try {
+                $this->reader()->direct('https://exemple-fictif.ch/', 'exemple-fictif.ch', ['127.0.0.1']);
+                $this->fail('réponse inattendue');
+            } catch (OfferUnreadable) {
+                $this->assertFalse(@stream_socket_accept($proxy, 0), 'aucune connexion au proxy');
+            }
+        } finally {
+            foreach ($before as $n => $v) {
+                putenv($v === false ? $n : "$n=$v");
+            }
+        }
+    }
+
+    /** Revue 1/2 de la PR 93 : consignes inconnues, page non lue ; seule une absence confirmée permet la lecture. */
+    public function test_a_page_is_read_only_when_the_site_rules_are_known(): void
+    {
+        $page = Http::response($this->page('<title>Rhum Fictif Ambré</title>'), 200, ['Content-Type' => 'text/html']);
+        $robots = [
+            'absent' => Http::response('', 404), 'retire' => Http::response('', 410), 'vide' => Http::response('', 200),
+            'renvoi' => Http::response('', 301, ['Location' => 'https://www.renvoi.exemple-fictif.ch/robots.txt']),
+            'interdit' => Http::response('', 302, ['Location' => '/regles.txt']),
+            'interne' => Http::response('', 302, ['Location' => 'https://127.0.0.1/robots.txt']),
+            'boucle' => Http::response('', 302, ['Location' => '/robots.txt']),
+            'sans' => Http::response('', 302), 'refus' => Http::response('', 403), 'erreur' => Http::response('', 400), 'panne' => Http::response('', 503), 'creux' => Http::response('', 204),
+            'web' => Http::response('<!doctype html><title>Accueil</title>', 200, ['Content-Type' => 'text/plain']),
+            'compresse' => Http::response('x', 200, ['Content-Encoding' => 'gzip']),
+        ];
+        Http::fake(['www.renvoi.exemple-fictif.ch/robots.txt' => Http::response("\xEF\xBB\xBFUser-agent: *\nDisallow: /panier"), 'interdit.exemple-fictif.ch/regles.txt' => Http::response("User-agent: *\nDisallow: /rhum")]
+            + collect($robots)->mapWithKeys(fn ($r, $h) => ["{$h}.exemple-fictif.ch/robots.txt" => $r])->all() + ['*.exemple-fictif.ch/rhum-ambre' => $page]);
+        foreach (array_keys($robots) as $host) {
+            $this->travel(61)->seconds();
+            $read = $this->link("https://{$host}.exemple-fictif.ch/rhum-ambre")->assertOk()->json('offer') !== null;
+            $this->assertSame(in_array($host, ['absent', 'retire', 'vide', 'renvoi'], true), $read, $host);
+        }
+        Http::assertSentCount(count($robots) + 1 + 1 + 3 + 4);
+    }
+
+    public function test_the_rules_apply_to_the_path_really_requested(): void
+    {
+        $path = fn (string $u) => PageLink::parse('https://exemple-fictif.ch'.$u)->path;
+        foreach (['/a/../shop/x' => '/shop/x', '/%73hop/./x' => '/shop/x', '/a/%2e%2E/shop/' => '/shop/', '/../..' => '/', '/a/b/..' => '/a/', '/rhum%c3%a9' => '/rhum%C3%A9', '/rhumé?q=é&x=%' => '/rhum%C3%A9?q=%C3%A9&x=%25', '' => '/', '//x' => '/x', '/a/..//x' => '/x'] as $in => $out) {
+            $this->assertSame($out, $path($in), $in);
+            // Rien n'est réécrit après le contrôle.
+            $this->assertSame($out, (new GuzzleRequest('GET', PageLink::parse('https://exemple-fictif.ch'.$in)->url))->getRequestTarget());
+        }
+        $txt = "\xEF\xBB\xBFUser-agent: *\nDisallow: /shop/\nDisallow: /%72hum%c3%a9";
+        foreach (['/a/../shop/x', '/%73hop/x', '/rhumé'] as $u) {
+            $this->assertFalse(Robots::allows($txt, $path($u)), $u);
+        }
+        $this->assertTrue(Robots::allows($txt, $path('/shop/../rhum')));
     }
 
     private function page(string $head, string $body = ''): string

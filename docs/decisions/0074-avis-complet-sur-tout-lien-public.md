@@ -12,8 +12,8 @@ Statut : proposée (retours de Lionel du 29.12, issue 26, commentaires 818081666
 ## Lire un lien public
 
 - Toute page en https d'un vrai nom de domaine, sur le geste de l'hôte et une page à la fois. QoQa reste lu par son interface publique.
-- Chaque adresse, redirection comprise (trois au plus), repasse tous les contrôles : ni adresse IP, ni nom interne, ni port, ni identifiant ; toutes les IP résolues publiques, puis épinglées. Ni cookie, ni script, ni compte. 8 secondes et 3 Mo au plus par requête, dix lectures par minute.
-- `robots.txt` est respecté ; un refus, une vérification anti-robot ou une réponse inattendue arrêtent la lecture. Rien n'est contourné.
+- Chaque adresse, redirection comprise (trois au plus), repasse tous les contrôles : ni adresse IP, ni nom interne, ni port, ni identifiant ; toutes les IP résolues publiques, puis épinglées. Connexion directe par cURL, transport imposé, proxys de l'environnement écartés ; l'adresse réellement jointe est comparée à celles contrôlées, et la réponse est refusée sans cette preuve. Ni cookie, ni script, ni compte. 8 secondes et 3 Mo au plus par requête, dix lectures par minute.
+- `robots.txt` est respecté, sur le chemin normalisé réellement demandé. Seule son absence confirmée (404 ou 410) vaut autorisation ; une redirection est suivie sous les mêmes contrôles ; toute autre réponse laisse les règles inconnues et la page n'est pas lue. Un refus, une vérification anti-robot ou une réponse inattendue arrêtent la lecture. Rien n'est contourné.
 - Seules sont reprises les données que la page publie pour les moteurs (JSON-LD « Product », Open Graph), comme du texte non fiable. Prix en francs suisses unique, sinon inconnu.
 - Page sans fiche produit, ou illisible : le titre ou le nom écrit dans l'adresse est **proposé à la confirmation**, jamais analysé d'office.
 
