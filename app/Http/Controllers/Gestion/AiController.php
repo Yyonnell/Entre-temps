@@ -39,6 +39,8 @@ use RuntimeException;
 /** Saisie assistée : pilotage et coûts (page IA), demandes et propositions (fiche, ajout, contrôle qualité). */
 class AiController extends Controller
 {
+    private const JOBS_PER_PAGE = 50;
+
     public function __construct(private AiDispatcher $dispatcher) {}
 
     public function index(): JsonResponse
@@ -61,12 +63,12 @@ class AiController extends Controller
     }
 
     /**
-     * Demandes d'IA et de contrôle mécanique (décision 0077) : ce qui attend un envoi, une réponse ou une décision, puis
-     * les plus récentes. Lues par les parcours d'origine ; une fiche ou un type au besoin.
+     * Demandes d'IA et de contrôle mécanique (décision 0077) : ce qui attend un envoi, une réponse ou une décision, page par
+     * page et sans limite d'ancienneté, puis à part les dernières closes. Lues par les parcours d'origine.
      */
     public function jobs(Request $request): JsonResponse
     {
-        $data = $request->validate(['bottle' => ['nullable', 'uuid'], 'kind' => ['nullable', Rule::in([...AiJob::KINDS, 'audit'])]]);
+        $data = $request->validate(['bottle' => ['nullable', 'uuid'], 'kind' => ['nullable', Rule::in([...AiJob::KINDS, 'audit'])], 'page' => ['nullable', 'integer', 'min:1', 'max:100000']]);
         $query = AiJob::query()->with(['bottle:id,uuid,name'])->withCount(['proposals as pending' => fn ($q) => $q->where('status', 'proposee')])
             ->when($data['bottle'] ?? null, fn ($q, $id) => $q->whereHas('bottle', fn ($b) => $b->where('uuid', $id)))
             ->when($data['kind'] ?? null, fn ($q, $kind) => $q->where('kind', $kind));
@@ -74,15 +76,23 @@ class AiController extends Controller
             ->map(fn ($p) => is_array($p) ? ($p['ai_job'] ?? null) : null)->filter()->unique()->values()->all();
         $todo = fn ($q) => $q->whereIn('status', AiJob::OPEN)->orWhereIn('uuid', $visuals)
             ->orWhere(fn ($q) => $q->where('status', AiJob::DONE)->whereHas('proposals', fn ($p) => $p->where('status', 'proposee')));
-        $open = (clone $query)->where($todo)->latest('id')->limit(200)->get();
-        $jobs = $open->concat((clone $query)->whereNotIn('id', $open->modelKeys())->latest('id')->limit(10)->get());
+        $total = (clone $query)->where($todo)->count();
+        $pages = max(1, (int) ceil($total / self::JOBS_PER_PAGE));
+        $page = min($pages, (int) ($data['page'] ?? 1));
+        $open = (clone $query)->where($todo)->latest('id')->forPage($page, self::JOBS_PER_PAGE)->get();
+        $jobs = $open->concat((clone $query)->whereNotIn('id', AiJob::query()->select('id')->where($todo))->latest('id')->limit(10)->get());
         $provider = $this->dispatcher->provider();
+        $waiting = (clone $query)->where('status', AiJob::PENDING)->count();
+        $settings = AiSettings::all();
 
         return response()->json([
             'engine' => [
-                'enabled' => AiSettings::all()['enabled'], 'label' => collect(app(AiProviders::class)->describe())->firstWhere('name', $provider->name())['label'] ?? $provider->name(), 'billable' => $provider->billable(),
+                'enabled' => $settings['enabled'], 'label' => collect(app(AiProviders::class)->describe())->firstWhere('name', $provider->name())['label'] ?? $provider->name(), 'billable' => $provider->billable(),
                 'unavailable' => $provider->unavailableReason(), 'estimate_chf' => $provider->billable() ? $provider->estimate(new AiJob(['kind' => AiJob::IDENTIFICATION])) : 0.0,
             ],
+            // En attente dans ce périmètre, et ce qu'un envoi en prendrait vraiment maintenant (envoi groupé, limite du jour).
+            'waiting' => $waiting, 'next' => min($waiting, $settings['batch_size'], max(0, $settings['daily_jobs'] - AiBudget::jobsToday())),
+            'todo_total' => $total, 'page' => $page, 'pages' => $pages,
             'jobs' => $jobs->map(fn (AiJob $j) => [
                 'id' => $j->uuid, 'bottle' => ['id' => $j->bottle->uuid, 'name' => $j->bottle->name], 'kind' => $j->kind, 'status' => $j->status,
                 'provider' => $j->provider, 'estimated_cost_chf' => $j->estimated_cost_chf, 'actual_cost_chf' => $j->actual_cost_chf,
@@ -327,10 +337,11 @@ class AiController extends Controller
 
     public function launch(Request $request): JsonResponse
     {
-        $data = $request->validate(['bottle' => ['nullable', 'uuid']]);
+        // `jobs` : seulement les demandes nées de ce geste ; `bottle` : celles d'une fiche ; sinon, l'envoi global du contrôle qualité.
+        $data = $request->validate(['bottle' => ['nullable', 'uuid'], 'jobs' => ['sometimes', 'required', 'array', 'min:1', 'max:10'], 'jobs.*' => ['required', 'uuid', 'distinct']]);
         $only = isset($data['bottle']) ? Bottle::query()->where('uuid', $data['bottle'])->firstOrFail() : null;
         try {
-            $result = $this->dispatcher->launch($only);
+            $result = $this->dispatcher->launch($only, isset($data['jobs']) ? array_values($data['jobs']) : null);
         } catch (RuntimeException $e) {
             throw ValidationException::withMessages(['launch' => $e->getMessage()]);
         }

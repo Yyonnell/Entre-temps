@@ -39,13 +39,13 @@ export function PhotoBatch({ category, onCreated }: { category: string; onCreate
         headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '' },
         body,
       });
-      const data = (await response.json().catch(() => ({}))) as { created?: { bottle: string }[]; errors?: string[] } & Record<string, unknown>;
+      const data = (await response.json().catch(() => ({}))) as { created?: { bottle: string; job: string }[]; errors?: string[] } & Record<string, unknown>;
       const made = data.created ?? [];
       if (!response.ok && made.length === 0) throw new HttpError(response.status, null, data);
       // Les brouillons existent : un échec de l'envoi ne doit pas inviter à recréer les fiches.
       setFiles([]);
       onCreated();
-      const sent = await requestJson<Launch>('POST', '/gestion/api/ia/envois', {})
+      const sent = await requestJson<Launch>('POST', '/gestion/api/ia/envois', { jobs: made.map((c) => c.job) })
         .then(launchText)
         .catch((e: unknown) => `Lecture non lancée : ${explain(e)}`);
       setCreated({ ids: made.map((c) => c.bottle), message: `${made.length} brouillon(s) créé(s), non publié(s). ${sent} ${(data.errors ?? []).join(' ')}`.trim() });

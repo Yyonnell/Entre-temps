@@ -156,4 +156,40 @@ class AiAuditTest extends TestCase
         $this->assertSame([2, 10], [$jobs->where('todo', true)->count(), $jobs->where('todo', false)->count()]);
         $this->admin()->getJson('/gestion/api/ia')->assertJsonMissingPath('jobs');
     }
+
+    /** Revue 1/2 de la PR 96 : un geste n'envoie que ses demandes, et toute demande active reste accessible. */
+    public function test_a_gesture_sends_only_its_own_requests_and_every_open_one_can_be_reached(): void
+    {
+        AiSettings::put(['enabled' => true, 'batch_size' => 5, 'daily_jobs' => 100]);
+        [$a, $b] = Bottle::query()->orderBy('id')->limit(2)->get()->all();
+        $make = fn (Bottle $x, string $kind = 'verifier') => AiJob::query()->create(['uuid' => (string) Str::uuid7(), 'bottle_id' => $x->id, 'kind' => $kind, 'provider' => 'simule', 'status' => AiJob::PENDING, 'attempts' => 0, 'estimated_cost_chf' => 0]);
+        [$other, $elsewhere] = [$make($a), $make($b)];
+        $id = $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $a->uuid, 'kind' => 'identification'])->assertCreated()->json('id');
+        $send = fn (array $scope) => $this->admin()->postJson('/gestion/api/ia/envois', $scope);
+        $send(['jobs' => [$id]])->assertOk()->assertJsonPath('sent', 1)->assertJsonPath('left', 0);
+        $this->assertSame([AiJob::PENDING, AiJob::PENDING], [$other->refresh()->status, $elsewhere->refresh()->status]);
+        // Liste vide ou mal formée : refusée, jamais prise pour l'envoi global. Déjà envoyée : rien ne repart.
+        $send(['jobs' => []])->assertUnprocessable();
+        $send(['jobs' => null])->assertUnprocessable();
+        $send(['jobs' => ['x']])->assertUnprocessable();
+        $send(['jobs' => [$id]])->assertOk()->assertJsonPath('sent', 0);
+
+        for ($i = 0; $i < 210; $i++) {
+            $make($b);
+        }
+        $list = fn (string $q = '') => $this->admin()->getJson('/gestion/api/ia/demandes'.$q)->assertOk()->json();
+        $first = $list();
+        $this->assertSame([213, 212, 5, 5], [$first['todo_total'], $first['waiting'], $first['next'], $first['pages']]);
+        $seen = collect(range(1, 5))->flatMap(fn (int $p) => collect($list("?page={$p}")['jobs'])->where('todo', true)->pluck('id'));
+        $this->assertSame([213, 213], [$seen->count(), $seen->unique()->count()]);
+        $this->assertTrue($seen->contains($other->uuid));
+        // Aucune active parmi les closes, page trop lointaine ramenée à la dernière, périmètre d'une fiche respecté.
+        $this->assertCount(0, collect($first['jobs'])->where('todo', false));
+        $this->assertSame(5, $list('?page=99')['page']);
+        $this->assertSame([1, 1], [$list("?bottle={$a->uuid}")['waiting'], $list("?bottle={$a->uuid}")['next']]);
+        AiSettings::put(['daily_jobs' => 1]);
+        $this->assertSame(0, $list()['next']);
+        AiSettings::put(['daily_jobs' => 100]);
+        $send([])->assertJsonPath('sent', 5)->assertJsonPath('left', 207);
+    }
 }

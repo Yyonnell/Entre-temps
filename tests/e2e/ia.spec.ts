@@ -43,7 +43,9 @@ test('fiche : lecture demandée, revue et annulation sur place, sans passer par 
   await page.goto('/gestion/collection');
   await page.getByTestId('collection-row').first().locator('.admin-row-open').click();
   const jobs = page.getByTestId('private-panel').getByTestId('ia-demandes');
-  await jobs.getByRole('button', { name: LECTURE }).click();
+  // Le geste ne nomme que sa propre demande : rien d'autre ne part avec elle.
+  const [sent] = await Promise.all([page.waitForRequest('**/gestion/api/ia/envois'), jobs.getByRole('button', { name: LECTURE }).click()]);
+  expect(sent.postDataJSON()).toEqual({ jobs: [expect.any(String)] });
   await expect(jobs.getByRole('status')).toContainText('1 demande(s) envoyée(s)');
   const first = jobs.getByTestId('ia-demande').first();
   await expect(first).toContainText('Terminée');
@@ -61,7 +63,8 @@ test('série par photos : brouillon, propositions et visuel revus dans la fiche'
   await editor.getByRole('button', { name: 'En série' }).click();
   const batch = editor.getByTestId('serie-photos');
   await batch.locator('input[type=file]').setInputFiles('database/seeders/demo/bottle-2.webp');
-  await batch.getByRole('button', { name: 'Créer et lire les étiquettes' }).click();
+  const [sent] = await Promise.all([page.waitForRequest('**/gestion/api/ia/envois'), batch.getByRole('button', { name: 'Créer et lire les étiquettes' }).click()]);
+  expect(sent.postDataJSON()).toEqual({ jobs: [expect.any(String)] });
   await expect(batch.getByRole('status')).toContainText('1 brouillon(s) créé(s), non publié(s). 1 demande(s) envoyée(s)');
   await batch.getByRole('link', { name: 'Revoir le brouillon 1' }).click();
 

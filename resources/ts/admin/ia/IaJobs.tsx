@@ -21,6 +21,12 @@ interface Job {
 
 interface State {
   engine: { enabled: boolean; label: string; billable: boolean; unavailable: string | null; estimate_chf: number };
+  /** En attente ici, et nombre qu'un envoi prendrait maintenant. */
+  waiting: number;
+  next: number;
+  todo_total: number;
+  page: number;
+  pages: number;
   jobs: Job[];
 }
 
@@ -48,7 +54,8 @@ export function IaJobs({ bottle, turn = 0, canRequest = false, onChanged }: { bo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
-  const url = `${base}/demandes${bottle ? `?bottle=${bottle}` : ''}`;
+  const [page, setPage] = useState(1);
+  const url = `${base}/demandes?page=${page}${bottle ? `&bottle=${bottle}` : ''}`;
 
   const load = useCallback(async () => setState(await requestJson<State>('GET', url)), [url]);
   useEffect(() => {
@@ -76,15 +83,14 @@ export function IaJobs({ bottle, turn = 0, canRequest = false, onChanged }: { bo
   };
 
   if (!state) return error && !bottle ? <p role="alert">{error}</p> : null;
-  const { engine } = state;
-  const waiting = state.jobs.filter((j) => j.status === 'en_attente').length;
+  const { engine, waiting, next } = state;
   // La demande en cours de revue garde sa place, même une fois sa dernière décision prise.
   const todo = state.jobs.filter((j) => j.todo || j.id === open);
   const done = state.jobs.filter((j) => !j.todo && j.id !== open);
   const request = canRequest && bottle && engine.enabled && !engine.unavailable && !todo.some((j) => j.kind === 'identification');
   if (bottle && state.jobs.length === 0 && !request) return null;
 
-  const send = () => requestJson<Launch>('POST', `${base}/envois`, bottle ? { bottle } : {}).then(launchText);
+  const send = (scope: { bottle?: string; jobs?: string[] }) => requestJson<Launch>('POST', `${base}/envois`, scope).then(launchText);
   const row = (j: Job) => (
     <li key={j.id} data-testid="ia-demande">
       <p>
@@ -139,11 +145,12 @@ export function IaJobs({ bottle, turn = 0, canRequest = false, onChanged }: { bo
       {!bottle && todo.length === 0 && <p className="muted">Rien à envoyer ni à revoir.</p>}
       {waiting > 0 && (
         <p>
-          <button className="btn btn-primary" type="button" disabled={busy || !engine.enabled || Boolean(engine.unavailable)} onClick={() => void run(send)}>
-            Envoyer {waiting} demande{waiting > 1 ? 's' : ''}
+          <button className="btn btn-primary" type="button" disabled={busy || next === 0 || !engine.enabled || Boolean(engine.unavailable)} onClick={() => void run(() => send(bottle ? { bottle } : {}))}>
+            Envoyer {next} demande{next > 1 ? 's' : ''}
+            {next < waiting && ` sur ${waiting} en attente`}
           </button>{' '}
           <span className="muted small">
-            {!engine.enabled ? 'L’IA est coupée.' : (engine.unavailable ?? `Moteur : ${engine.label}.`)} {(!engine.enabled || engine.unavailable) && <a href="/gestion/ia">IA et budget</a>}
+            {!engine.enabled ? 'L’IA est coupée.' : (engine.unavailable ?? (next === 0 ? 'Limite du jour atteinte.' : `Moteur : ${engine.label}.`))} {(!engine.enabled || engine.unavailable) && <a href="/gestion/ia">IA et budget</a>}
           </span>
         </p>
       )}
@@ -155,8 +162,9 @@ export function IaJobs({ bottle, turn = 0, canRequest = false, onChanged }: { bo
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                await requestJson('POST', `${base}/demandes`, { bottle, kind: 'identification' });
-                return send();
+                // Cette lecture seule : les autres demandes de la fiche attendent leur propre envoi.
+                const { id } = await requestJson<{ id: string }>('POST', `${base}/demandes`, { bottle, kind: 'identification' });
+                return send({ jobs: [id] });
               })
             }
           >
@@ -166,6 +174,19 @@ export function IaJobs({ bottle, turn = 0, canRequest = false, onChanged }: { bo
         </p>
       )}
       {todo.length > 0 && <ul className="ia-jobs">{todo.map(row)}</ul>}
+      {state.pages > 1 && (
+        <nav className="row" aria-label="Demandes à traiter">
+          <button className="btn" type="button" disabled={busy || state.page <= 1} onClick={() => setPage(state.page - 1)}>
+            Plus récentes
+          </button>{' '}
+          <span className="muted small">
+            Page {state.page} sur {state.pages} · {state.todo_total} à traiter
+          </span>{' '}
+          <button className="btn" type="button" disabled={busy || state.page >= state.pages} onClick={() => setPage(state.page + 1)}>
+            Plus anciennes
+          </button>
+        </nav>
+      )}
       {done.length > 0 && (
         <details>
           <summary>Demandes closes récentes ({done.length})</summary>

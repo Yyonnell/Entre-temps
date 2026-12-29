@@ -110,16 +110,24 @@ export function IaPage() {
   };
 
   const real = state?.settings.provider === REAL;
-  /** Allumée pour ce compte : réglage commun et, avec le moteur réel, accord de cet hôte. */
-  const on = Boolean(state?.settings.enabled && (!real || state.trial.mine));
+  /** Moteur réel : l'accord de cet hôte, distinct du réglage commun aux deux hôtes. Moteur simulé : le réglage commun. */
+  const on = Boolean(real ? state?.trial.mine : state?.settings.enabled);
+  const shared = Boolean(state?.settings.enabled);
 
   const turnOn = () =>
     void run(async () => {
       if (!state) return;
-      if (!state.settings.enabled) await requestJson('PUT', `${base}/reglages`, { ...state.settings, enabled: true });
+      // Moteur réel : seul votre accord change, sans toucher au réglage commun, protégé par une confirmation récente.
       if (real) await requestJson('POST', `${base}/recette`, { accord: true });
+      else await requestJson('PUT', `${base}/reglages`, { ...state.settings, enabled: true });
       setAsking(false);
-      return 'IA allumée. Rien ne part sans votre demande.';
+      return real && !shared ? 'Votre accord est enregistré. L’IA reste coupée pour les deux hôtes.' : 'IA allumée. Rien ne part sans votre demande.';
+    });
+  const share = () =>
+    void run(async () => {
+      if (!state) return;
+      await requestJson('PUT', `${base}/reglages`, { ...state.settings, enabled: true });
+      return 'IA rétablie pour les deux hôtes. Chacun garde son propre accord.';
     });
   const turnOff = () =>
     void run(async () => {
@@ -164,7 +172,7 @@ export function IaPage() {
       <div className="plus-block ia-pilot" data-testid="ia-etat" data-status={state.live.status}>
         <div className="ia-switch-row">
           <div>
-            <h2>{STATE[state.live.status]}</h2>
+            <h2>{real && !shared ? 'IA coupée pour les deux hôtes' : STATE[state.live.status]}</h2>
             <p>
               {state.live.message}{' '}
               {IN_SETTINGS.includes(state.live.status) && (
@@ -178,7 +186,17 @@ export function IaPage() {
             <span aria-hidden="true">{on ? 'Oui' : 'Non'}</span>
           </button>
         </div>
-        {on && real && (
+        {real && !shared && (
+          <div className="ia-consent" data-testid="ia-commun">
+            <p>
+              {on ? 'Votre accord est donné, mais le réglage commun est coupé : rien ne part.' : 'Le réglage commun est coupé : rien ne part, même avec votre accord.'} Le rétablir demande une confirmation récente.
+            </p>
+            <button type="button" className="btn" disabled={busy} onClick={share}>
+              Rétablir pour les deux hôtes
+            </button>
+          </div>
+        )}
+        {on && real && shared && (
           <p className="muted small">
             {state.trial.lasting || !state.trial.until
               ? 'Ouverte jusqu’à ce que vous l’éteigniez.'

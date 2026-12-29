@@ -29,11 +29,12 @@ test('moteur réel : boutons absents sans activation, puis lecture affichée san
 });
 
 test('moteur réel : accord demandé avant d’allumer, état et motif visibles', async ({ page }) => {
+  let shared = false;
   const real = async (mine: boolean) => {
     const body = (await (await page.request.get('/gestion/api/ia')).json()) as { settings: object; trial: object; live: object };
     return {
       ...body,
-      settings: { ...body.settings, enabled: true, provider: 'api_gemini' },
+      settings: { ...body.settings, enabled: shared, provider: 'api_gemini' },
       trial: { until: null, mine, hours: 4, lasting: true },
       live: { ...body.live, status: mine ? 'disponible' : 'recette', message: mine ? 'Moteur réel prêt : rien ne part sans votre demande.' : 'L’IA est fermée pour vous.' },
     };
@@ -48,6 +49,20 @@ test('moteur réel : accord demandé avant d’allumer, état et motif visibles'
   });
   await page.goto('/gestion/ia');
   const power = page.getByRole('switch', { name: 'Utiliser l’IA' });
+  // Réglage commun coupé : dit à part, avec son propre geste ; l'accord de l'hôte n'y touche pas.
+  await expect(page.getByTestId('ia-etat')).toContainText('IA coupée pour les deux hôtes');
+  await power.click();
+  await page.getByTestId('ia-accord').getByRole('button', { name: 'J’accepte et j’allume' }).click();
+  await expect(page.getByTestId('ia-commun')).toContainText('Votre accord est donné');
+  await power.click();
+  await expect(power).toHaveAttribute('aria-checked', 'false');
+  expect(sent.splice(0)).toEqual(['POST {"accord":true}', 'DELETE ']);
+  await page.route('**/gestion/api/ia/reglages', async (r) => {
+    shared = (r.request().postDataJSON() as { enabled: boolean }).enabled;
+    await r.fulfill({ json: await real(mine) });
+  });
+  await page.getByRole('button', { name: 'Rétablir pour les deux hôtes' }).click();
+  await expect(page.getByTestId('ia-commun')).toHaveCount(0);
   await expect(page.getByTestId('ia-etat')).toContainText('IA fermée pour vous');
   await power.click();
   const consent = page.getByTestId('ia-accord');
