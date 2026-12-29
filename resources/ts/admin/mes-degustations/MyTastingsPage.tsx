@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { perceptionText } from '../../shared/AromaScales';
-import { api, explain, type HistoryRating, type Meta, type Row } from '../collection/api';
+import { api, explain, type HistoryRating, type Meta, type Rating, type Row, type UnfinishedRating } from '../collection/api';
 import { RatingPanel } from '../collection/RatingPanel';
 import { navigate } from '../router';
 
@@ -17,11 +17,16 @@ export function MyTastingsPage() {
   const [bottles, setBottles] = useState<Row[]>([]);
   const [history, setHistory] = useState<HistoryRating[] | null>(null);
   const [query, setQuery] = useState('');
-  const [rating, setRating] = useState<{ id: string; name: string } | null>(null);
+  const [rating, setRating] = useState<{ id: string; name: string; rating?: Rating } | null>(null);
+  const [unfinished, setUnfinished] = useState<UnfinishedRating[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadHistory = useCallback(() => {
+    api
+      .drafts()
+      .then((r) => setUnfinished(r.drafts))
+      .catch(() => undefined);
     api
       .history()
       .then((r) => setHistory(r.ratings))
@@ -47,6 +52,12 @@ export function MyTastingsPage() {
     if (q.length < 2) return [];
     return bottles.filter((b) => fold([b.name, b.brand, b.category].filter(Boolean).join(' ')).includes(q)).slice(0, 8);
   }, [bottles, query]);
+  /** Reprise ; la modification d'un avis trop ancien pour l'historique affiché se reprend depuis sa fiche. */
+  const resume = (d: UnfinishedRating) => {
+    const known = history?.find((h) => h.id === d.ratingId);
+    if (d.ratingId && !known) return navigate(`/gestion/collection?fiche=${d.bottle.id}`);
+    setRating({ ...d.bottle, rating: known });
+  };
   const open = (id: string) => (e: MouseEvent) => {
     e.preventDefault();
     navigate(`/gestion/collection?fiche=${id}`);
@@ -87,6 +98,27 @@ export function MyTastingsPage() {
       )}
       {query.trim().length >= 2 && found.length === 0 && <p className="muted">Aucune bouteille ne correspond.</p>}
 
+      {unfinished.length > 0 && (
+        <>
+          <h2>À terminer</h2>
+          <ul className="plain-list my-tastings-found" data-testid="evaluations-inachevees">
+            {unfinished.map((d) => (
+              <li key={`${d.bottle.id}-${d.ratingId ?? 0}`}>
+                <span>
+                  <strong>{d.bottle.name}</strong>{' '}
+                  <span className="muted small">
+                    {d.ratingId ? 'modification' : 'évaluation'} commencée, pas encore enregistrée · {new Date(d.savedAt).toLocaleDateString('fr-CH', { timeZone: 'Europe/Zurich' })}
+                  </span>
+                </span>
+                <button className="btn" type="button" onClick={() => resume(d)}>
+                  Reprendre
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
       <h2>Historique</h2>
       {history === null ? (
         <p className="muted">Chargement…</p>
@@ -119,10 +151,16 @@ export function MyTastingsPage() {
 
       {rating && meta && (
         <RatingPanel
+          key={`${rating.id}-${rating.rating?.id ?? 0}`}
           bottle={rating}
+          rating={rating.rating}
           signals={meta.signals}
           axes={meta.axes}
-          onClose={() => setRating(null)}
+          onClose={() => {
+            setRating(null);
+            // La dernière saisie part à la fermeture : la liste est relue juste après.
+            window.setTimeout(loadHistory, 400);
+          }}
           onSaved={() => {
             setNotice(`Évaluation de « ${rating.name} » enregistrée.`);
             setRating(null);

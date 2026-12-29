@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { AromaScales, type Perceptions } from '../../shared/AromaScales';
 import { api, explain, type AdminBottle, type Rating, type SignalCatalogue } from './api';
+import { useRatingDraft } from './ratingDraft';
 import { todayInZurich } from '../../shared/today';
 
 /**
@@ -74,10 +75,31 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
   // Focus initial dans le panneau, y compris en modification détaillée (pas de note globale saisie à la main).
   useEffect(() => (first.current ?? panel.current?.querySelector<HTMLElement>('input, button'))?.focus(), []);
 
+  const draft = useRatingDraft(
+    bottle.id,
+    rating?.id,
+    { rated_on: ratedOn, score, value_for_money: vfm, liked, disliked, perceptions, intent, intent_touched: intentTouched, comment, detailed, detail },
+    (v) => {
+      setRatedOn(v.rated_on ?? '');
+      setScore(v.score ?? '');
+      setVfm(v.value_for_money ?? '');
+      setLiked(v.liked);
+      setDisliked(v.disliked);
+      setPerceptions(v.perceptions);
+      // Intention choisie dans la saisie reprise ; sinon celle de la fiche, peut-être changée depuis.
+      if (v.intent_touched) setIntent(v.intent);
+      setIntentTouched(v.intent_touched);
+      setComment(v.comment ?? '');
+      setDetailed(v.detailed);
+      setDetail(v.detail);
+    },
+  );
+
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
+      await draft.settle();
       const r = await api.rating(
         bottle.id,
         {
@@ -96,9 +118,29 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
       onSaved(r.bottle);
     } catch (e) {
       setError(explain(e));
+      draft.reopen();
     } finally {
       setBusy(false);
     }
+  };
+
+  // Fermer attend que la saisie soit gardée ; en cas d'échec le panneau reste, et un second geste ferme quand même.
+  const [leaving, setLeaving] = useState<'wait' | 'failed' | null>(null);
+  const [notDiscarded, setNotDiscarded] = useState(false);
+  const close = async () => {
+    if (leaving === 'wait' || (leaving === 'failed' && !draft.kept)) return onClose();
+    setNotDiscarded(false);
+    setLeaving('wait');
+    if (await draft.leave()) onClose();
+    else setLeaving('failed');
+  };
+  const cancel = async () => {
+    setLeaving(null);
+    setNotDiscarded(false);
+    setBusy(true);
+    if (await draft.discard()) return onClose();
+    setBusy(false);
+    setNotDiscarded(true);
   };
 
   // Le clavier reste dans le panneau (revue ChatGPT de la PR 62) : aucune touche n'atteint la fiche derrière
@@ -108,7 +150,7 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
     e.stopPropagation();
     if (e.key === 'Escape') {
       e.preventDefault();
-      onClose();
+      void close();
       return;
     }
     if (e.key !== 'Tab' || !panel.current) return;
@@ -141,10 +183,18 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
           <h2 id="evaluer-titre">
             {rating ? 'Modifier mon évaluation' : 'Évaluer'} <span className="rating-bottle">{bottle.name}</span>
           </h2>
-          <button className="round" type="button" aria-label="Fermer" onClick={onClose}>
+          <button className="round" type="button" aria-label="Fermer" onClick={() => void close()}>
             ×
           </button>
         </div>
+        {draft.resumed && (
+          <p className="notice rating-resumed" role="status">
+            <span>Saisie du {new Date(draft.resumed).toLocaleDateString('fr-CH', { timeZone: 'Europe/Zurich' })} reprise, pas encore enregistrée.</span>
+            <button className="btn-link" type="button" onClick={draft.restart}>
+              Recommencer
+            </button>
+          </p>
+        )}
         {error && (
           <p className="error" role="alert">
             {error}
@@ -203,10 +253,25 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
           <button className="btn btn-primary" type="submit" disabled={busy}>
             Enregistrer
           </button>
-          <button className="btn" type="button" onClick={onClose}>
+          <button className="btn" type="button" disabled={busy} onClick={() => void cancel()}>
             Annuler
           </button>
         </div>
+        {leaving === 'failed' && !draft.kept && (
+          <p className="warning small" role="alert">
+            Votre saisie n’a pas pu être gardée. Réessayez en modifiant un champ ou enregistrez ; fermer de nouveau quitte sans garantie de la retrouver.
+          </p>
+        )}
+        {notDiscarded && (
+          <p className="warning small" role="alert">
+            L’abandon n’a pas pu être confirmé (connexion ?). Réessayez « Annuler », ou fermez : la saisie restera à reprendre.
+          </p>
+        )}
+        <p className="muted small rating-kept">
+          {leaving === 'wait' && 'Votre saisie est en cours d’enregistrement… '}
+          {draft.kept && !draft.failed && 'Saisie gardée : vous pouvez fermer et la reprendre plus tard. Rien n’est publié avant « Enregistrer ».'}
+          {draft.failed && 'Saisie non gardée pour l’instant (connexion ?) : elle reste à l’écran tant que ce panneau est ouvert.'}
+        </p>
       </form>
     </div>
   );

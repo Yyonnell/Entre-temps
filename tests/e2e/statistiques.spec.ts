@@ -10,9 +10,14 @@ test('statistiques : quatre onglets, chiffres cliquables vers les fiches, aucune
   await page.locator('.home').getByRole('link', { name: /^Statistiques/ }).click();
   await expect(page.getByRole('heading', { name: 'Statistiques', level: 1 })).toBeVisible();
   const tabs = page.getByRole('tablist', { name: 'Rubriques des statistiques' }).getByRole('tab');
-  await expect(tabs).toHaveText(['Collection', 'Mes goûts', 'Achats', 'Invités']);
+  await expect(tabs).toHaveText(['Ma collection', 'Mes goûts', 'Achats', 'Invités']);
   await expect(page.getByRole('heading', { name: 'Fiches à compléter' })).toHaveCount(0);
   await expect(page.getByText(/simulation/i)).toHaveCount(0);
+
+  // Vue d'ensemble d'abord : quatre chiffres clés, visibles sans défiler, puis la composition.
+  await expect(page.getByTestId('stats-ensemble').locator('.stats-tile')).toHaveCount(4);
+  await expect(page.getByTestId('stats-ensemble')).toBeInViewport({ ratio: 0.9 });
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Composition', 'Évolution', 'Détails']);
 
   // Collection : une tuile ouvre la liste des références, puis une fiche.
   await page.getByRole('button', { name: /Disponibles/ }).first().click();
@@ -32,6 +37,7 @@ test('statistiques : quatre onglets, chiffres cliquables vers les fiches, aucune
   await expect(page.getByRole('tab', { name: 'Mes goûts' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Moyenne /100')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Vue couple' })).toHaveCount(0);
+  await expect(page.getByTestId('stats-radar')).toContainText(/Intensité moyenne|Pas encore assez de données/);
 
   await page.getByRole('tab', { name: 'Achats' }).click();
   await expect(page.getByText('et non une valeur de marché actuelle', { exact: false })).toBeVisible();
@@ -42,4 +48,82 @@ test('statistiques : quatre onglets, chiffres cliquables vers les fiches, aucune
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('statistiques chargées (réponse fictive) : anneau, radar, évolution, montants sur une seule ligne (décision 0072)', async ({ page }) => {
+  const ids = Array.from({ length: 14 }, (_, i) => `00000000-0000-7000-8000-0000000000${String(i + 10)}`);
+  const today = new Date();
+  const ym = (back: number) => new Date(Date.UTC(today.getFullYear(), today.getMonth() - back, 15)).toISOString().slice(0, 7);
+  await page.route('**/gestion/api/statistiques*', async (r) => {
+    const s = await (await r.fetch()).json();
+    s.bottles = Object.fromEntries(ids.map((id, i) => [id, { name: `Référence fictive au nom assez long ${i + 1}`, active: true, onCard: true, thumb: null }]));
+    s.overview = { mean: 84.5, scored: 9, rated: { count: 9, ids: ids.slice(0, 9) }, favorites: { count: 3, ids: ids.slice(0, 3) } };
+    const cats = [['Whisky', 4], ['Rhum', 3], ['Gin', 2], ['Cognac et armagnac', 2], ['Tequila et mezcal', 1], ['Calvados', 1], ['Vermouths et apéritifs', 1]] as const;
+    let at = 0;
+    s.collection.byCategory = cats.map(([label, count]) => ({ label, count, ids: ids.slice(at, (at += count)) }));
+    s.collection.byYear = [{ label: '2022', count: 2, ids: ids.slice(0, 2) }, { label: '2025', count: 5, ids: ids.slice(2, 7) }, { label: 'Non renseigné', count: 7, ids: ids.slice(7), unknown: true }];
+    s.tastes.radar = { min: 3, missing: 1, axes: [['fruite', 'Fruité', 3.4], ['boise', 'Boisé', 4], ['epices', 'Épices', 2.7], ['fume', 'Fumé', 0.7], ['douceur', 'Douceur perçue', 3.1]].map(([key, label, value]) => ({ key, label, value, count: 4 })) };
+    s.tastes.topRated = ids.slice(0, 5).map((id, i) => ({ id, name: s.bottles[id].name, value: 95 - i, host: null }));
+    const m = (back: number, count: number, totalChf: number | null, unpriced = 0) => ({ month: ym(back), count, totalChf, unpriced, ids: ids.slice(0, count) });
+    s.purchases = { ...s.purchases, activeTotalChf: 123456.5, meanPriceChf: 1234.5, activePricedBottles: 12, byMonth: [m(0, 2, 12345.5), m(2, 1, null, 1), m(5, 1, 89.9)], byYear: [{ year: 2026, count: 4, totalChf: 12435.4, unpriced: 1, ids: ids.slice(0, 4) }],
+      history: ids.slice(0, 4).map((id, i) => ({ bottle: { id, name: s.bottles[id].name, active: true }, acquiredOn: '2026-05-01', priceChf: i === 3 ? null : 12345.5, supplier: 'Caviste fictif au nom long' })) };
+    s.guests.comparison = [{ id: ids[0], name: s.bottles[ids[0]].name, guestMean: 4.3, guestCount: 3, hostScore: 88 }];
+    await r.fulfill({ json: s });
+  });
+  const shot = (n: string) => page.screenshot({ path: `storage/e2e-results/stats-${n}-${test.info().project.name}.png`, fullPage: true });
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  /** Chaque montant tient sur une ligne et dans son cadre. */
+  const amounts = async () => {
+    const bad = await page.locator('.amount').evaluateAll((els) =>
+      els.filter((e) => {
+        const range = document.createRange();
+        range.selectNodeContents(e);
+        const lines = new Set([...range.getClientRects()].map((b) => Math.round(b.top)));
+        const box = e.closest('.stats-tile, li')!.getBoundingClientRect();
+        return lines.size > 1 || range.getBoundingClientRect().right > box.right + 1;
+      }).map((e) => e.textContent),
+    );
+    expect(bad).toEqual([]);
+  };
+
+  await page.goto('/gestion/statistiques');
+  const ring = page.getByRole('figure', { name: 'Par catégorie (disponibles)' });
+  await expect(ring.getByRole('button')).toHaveCount(6);
+  await expect(ring).toContainText('Calvados 1, Vermouths et apéritifs 1');
+  await ring.getByRole('button', { name: /^Autres/ }).click();
+  await expect(page.getByTestId('stats-selection').getByRole('listitem')).toHaveCount(2);
+  // Une année sans entrée est un vrai zéro ; les références sans date restent à part.
+  await expect(page.getByRole('button', { name: '2023 : aucune entrée' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '7 références sans achat daté' })).toBeVisible();
+  await fits();
+  await shot('collection');
+
+  await page.getByRole('tab', { name: 'Mes goûts' }).click();
+  await expect(page.getByRole('img', { name: /Mon radar de goûts : .*Boisé 4 sur 5/ })).toBeVisible();
+  await expect(page.getByTestId('stats-radar')).toContainText('1 axe(s) encore trop peu décrit(s)');
+  await fits();
+  await shot('gouts');
+
+  await page.getByRole('tab', { name: 'Achats' }).click();
+  const evolution = page.getByRole('figure', { name: 'Évolution des achats' });
+  await expect(evolution.getByRole('list', { name: 'Achats par mois' }).getByRole('listitem')).toHaveCount(12);
+  await expect(evolution.getByRole('button', { name: /1 achat, prix inconnu/ })).toBeVisible();
+  await evolution.getByRole('button', { name: /89\.90/ }).click();
+  await expect(page.getByTestId('stats-lecture')).toContainText('1 achat, 89.90 CHF');
+  await evolution.getByText('Tous les mois avec achat').click();
+  await amounts();
+  await fits();
+  await shot('achats');
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: size.height });
+  await amounts();
+  await fits();
+  await page.setViewportSize(size);
+  await evolution.getByRole('button', { name: 'Par année' }).click();
+  await expect(evolution.getByRole('button', { name: /^2026 : 4 achats/ })).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Invités' }).click();
+  await expect(page.getByText('Deux échelles différentes', { exact: false })).toBeVisible();
+  await fits();
+  await shot('invites');
 });

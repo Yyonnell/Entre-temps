@@ -203,6 +203,7 @@ function App() {
       openEvent.set(null);
       openCarnetView('accueil');
     }
+    if (next) unfinished.follow(next.identified);
     setIdentityState(next);
   }, [openCarnetView]);
   const refreshIdentity = useCallback(() => {

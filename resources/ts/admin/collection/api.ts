@@ -98,8 +98,30 @@ export interface SignalCatalogue {
 }
 
 /** « Mes dégustations » : une évaluation et sa bouteille. */
-export interface HistoryRating extends Omit<Rating, 'detail20'> {
+export interface HistoryRating extends Rating {
   bottle: { id: string; name: string; category: string | null; status: string };
+}
+
+/** Saisie d'une évaluation, telle qu'à l'écran et même incomplète (décision 0073). */
+export interface RatingDraftValues {
+  rated_on: string;
+  score: string;
+  value_for_money: string;
+  liked: string[];
+  disliked: string[];
+  perceptions: Perceptions;
+  intent: string | null;
+  intent_touched: boolean;
+  comment: string;
+  detailed: boolean;
+  detail: Record<string, string>;
+}
+
+export interface UnfinishedRating {
+  bottle: { id: string; name: string };
+  /** Évaluation en cours de modification ; null : nouvelle évaluation. */
+  ratingId: number | null;
+  savedAt: string;
 }
 
 export interface Acquisition {
@@ -176,6 +198,8 @@ export interface Duplicates {
 
 const base = '/gestion/api/collection';
 
+const draftUrl = (id: string, ratingId?: number) => `${base}/bottles/${id}/brouillon${ratingId ? `?evaluation=${ratingId}` : ''}`;
+
 export const api = {
   list: (status: Status) => requestJson<{ bottles: Row[]; counts: Record<Status, number> }>('GET', `${base}/bottles?status=${status}`),
   get: (id: string) => requestJson<{ bottle: AdminBottle }>('GET', `${base}/bottles/${id}`),
@@ -199,6 +223,10 @@ export const api = {
   refuseCutout: (id: string, source: string) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/detourage/refus`, { source }),
   rating: (id: string, body: unknown, ratingId?: number) =>
     requestJson<{ bottle: AdminBottle }>(ratingId ? 'PUT' : 'POST', `${base}/bottles/${id}/ratings${ratingId ? `/${ratingId}` : ''}`, body),
+  drafts: () => requestJson<{ drafts: UnfinishedRating[] }>('GET', `${base}/evaluations/brouillons`),
+  draft: (id: string, ratingId?: number) => requestJson<{ draft: { values: RatingDraftValues; savedAt: string } | null }>('GET', draftUrl(id, ratingId)),
+  saveDraft: (id: string, values: RatingDraftValues, ratingId?: number) => requestJson<{ savedAt: string }>('PUT', draftUrl(id, ratingId), values, {}, true),
+  forgetDraft: (id: string, ratingId?: number) => requestJson<unknown>('DELETE', draftUrl(id, ratingId), undefined, {}, true),
   history: () => requestJson<{ ratings: HistoryRating[] }>('GET', `${base}/evaluations`),
   ratingCard: (id: string, ratingId: number, hidden: boolean) =>
     requestJson<{ bottle: AdminBottle }>('PUT', `${base}/bottles/${id}/ratings/${ratingId}/carte`, { hidden }),

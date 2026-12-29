@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { LEVEL_LABELS, type Level } from './advisor';
-import { Radar } from './Radar';
+import { Radar } from '../shared/Radar';
 import { isGuestChanged, notebookData, notebookError, profileCorrections, type Correction, type GuestProfile } from './notebook';
 
 const CONFIDENCE: Record<string, string> = {

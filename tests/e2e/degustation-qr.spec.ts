@@ -43,6 +43,15 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await noOverflow(page);
   await page.screenshot({ path: `storage/e2e-results/degustation-seule-${testInfo.project.name}.png`, fullPage: true });
 
+  // Avis commencé sur le verre suivant, page rechargée : la saisie revient, sans avoir été envoyée (décision 0073).
+  const pending = event.getByTestId('verre').nth(1);
+  if ((await pending.getByLabel('Commentaire').count()) === 0) await pending.getByRole('button', { name: /Verre 2/ }).click();
+  await pending.getByLabel('Commentaire').fill('Pas fini');
+  await page.reload();
+  await expect(pending.getByLabel('Commentaire')).toHaveValue('Pas fini');
+  await expect(pending).toContainText('Avis commencé');
+  await pending.getByLabel('Commentaire').fill('');
+
   await page.reload();
   await expect(event.getByRole('heading', { name: title })).toBeVisible();
   // Le premier verre à évaluer est ouvert ; celui qui l'est déjà se rouvre d'un geste.
