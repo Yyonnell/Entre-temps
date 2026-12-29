@@ -1,8 +1,8 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { EMPTY_PREFS, LEVEL_LABELS, MAIN_AXES, MAX_RESULTS, recommend, type Advice, type AdviceKind, type AdvisorPrefs, type AdvisorProfile, type Level } from './advisor';
-import { AskSommelier } from './AskSommelier';
+import { EMPTY_PREFS, LEVEL_LABELS, MAIN_AXES, MAX_RESULTS, recommend, recommendPicks, type Advice, type AdviceKind, type AdvisorPrefs, type AdvisorProfile, type Level } from './advisor';
 import { isGuestChanged, notebookApi, notebookData, notebookError, type Identity } from './notebook';
 import { photoLoaded } from './photo';
+import { useSommelier } from './sommelier';
 import { buildAssociations, buildSynonyms } from './search';
 import type { Catalog } from './types';
 
@@ -110,7 +110,15 @@ function AdviceList({ list, ids, onOpen }: { list: Advice[]; ids: string[]; onOp
             </p>
           )}
           {r.bottle.character && <p className="advisor-character">{r.bottle.character}</p>}
-          {r.matches.length > 0 && <p className="advisor-why">Pourquoi : {r.matches.join(', ')}.</p>}
+          {r.ai ? (
+            r.ai.length > 0 && (
+              <p className="advisor-why" data-testid="raison-ia">
+                Le sommelier IA : {r.ai.join(' ')}
+              </p>
+            )
+          ) : (
+            r.matches.length > 0 && <p className="advisor-why">Pourquoi : {r.matches.join(', ')}.</p>
+          )}
           {r.compromises.length > 0 && <p className="advisor-tradeoff">Compromis : {r.compromises.join(' ; ')}.</p>}
           {r.unknown.length > 0 && <p className="advisor-unknown muted">À savoir : {r.unknown.join(' ; ')}.</p>}
           {r.versus && <p className="advisor-versus muted">{r.versus}</p>}
@@ -168,6 +176,15 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   const result = useMemo(
     () => recommend(suggestable, deferred, catalog.axes, synonyms, familyLabels, applied, associations),
     [suggestable, catalog.axes, deferred, synonyms, familyLabels, applied, associations],
+  );
+  // Sommelier IA (décision 0075) : seuls les critères saisis ici partent. Le profil et le carnet restent sur l'appareil,
+  // où ils filtrent et ordonnent la réponse ; tout changement de critère, d'invité ou de droits efface celle-ci.
+  const aiKey = JSON.stringify([wanted, explore, active !== null, active?.axes ?? null, notebook?.identityRef ?? null, notebook?.identityEpoch ?? 0, notebook?.profileEpoch ?? 0, catalog.ai_advisor ?? false, suggestable.map((b) => b.id)]);
+  const sommelier = useSommelier(aiKey);
+  const answer = catalog.ai_advisor && gate === 'ok' ? sommelier.answer : null;
+  const picks = useMemo(
+    () => (answer?.live ? recommendPicks(answer.recommendations, suggestable, wanted, catalog.axes, synonyms, familyLabels, applied, associations) : null),
+    [answer, suggestable, wanted, catalog.axes, synonyms, familyLabels, applied, associations],
   );
   const latest = useRef(0);
   const epochs = useRef({ identity: 0, profile: 0 });
@@ -280,6 +297,15 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   const ids = result.results.map((r) => r.bottle.id);
   const touched = prefs.text !== '' || prefs.category !== null || Object.keys(wanted.axes).length > 0 || (active !== null && Object.keys(adjusted).length > 0);
 
+  const askable = prefs.text.trim().length >= 3 || prefs.category !== null || Object.keys(wanted.axes).length > 0;
+  const askHint = !catalog.ai_advisor
+    ? catalog.ai_advisor_paused
+      ? 'Le sommelier IA est en pause : les suggestions affichées fonctionnent sans lui. Son état est dans la gestion, « Saisie assistée (IA) ».'
+      : null
+    : !askable
+      ? `Donne-moi une envie, un type ou une intensité.${active ? ' Ton profil n’est pas envoyé à l’IA : il ajuste seulement l’ordre, ici.' : ''}`
+      : null;
+
   // Dégustation à l'aveugle en cours (lot 6e-2) : aucune suggestion, pour ne rien dévoiler ni gâcher la surprise.
   if (catalog.advisor_paused) {
     return (
@@ -317,10 +343,9 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
               autoComplete="off"
             />
           </label>
-          {catalog.ai_advisor && gate !== 'checking' && gate !== 'failed' && <AskSommelier text={prefs.text} category={prefs.category} onOpen={onOpen} />}
           <label className="field">
             <span>Type de spiritueux</span>
-            <select value={prefs.category ?? ''} onChange={(e) => onChange({ ...prefs, category: e.target.value || null })}>
+            <select className={prefs.category ? 'chosen' : undefined} value={prefs.category ?? ''} onChange={(e) => onChange({ ...prefs, category: e.target.value || null })}>
               <option value="">Tous</option>
               {catalog.categories.map((c) => (
                 <option key={c.key} value={c.key}>
@@ -402,10 +427,24 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
               ))}
             </div>
           </fieldset>
+          {(catalog.ai_advisor || catalog.ai_advisor_paused || touched) && (
+            <div className="advisor-actions">
+          {(catalog.ai_advisor || catalog.ai_advisor_paused) && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-testid="demander-sommelier"
+              aria-describedby={askHint ? 'sommelier-aide' : undefined}
+              disabled={!catalog.ai_advisor || gate !== 'ok' || sommelier.busy || answer !== null || !askable}
+              onClick={() => void sommelier.ask({ text: prefs.text, category: prefs.category, axes: wanted.axes })}
+            >
+              {sommelier.busy ? 'Un instant…' : 'Demander au sommelier IA'}
+            </button>
+          )}
           {touched && (
             <button
               type="button"
-              className="btn"
+              className="link-button advisor-reset"
               onClick={() => {
                 onChange(active ? { ...EMPTY_PREFS, axes: prefs.axes } : EMPTY_PREFS);
                 setAdjusted(NONE);
@@ -414,6 +453,13 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
             >
               Réinitialiser
             </button>
+          )}
+              {askHint && (
+                <p className="muted small" id="sommelier-aide">
+                  {askHint}
+                </p>
+              )}
+            </div>
           )}
           <p className="muted advisor-hint">
             Les curseurs indiquent une intensité souhaitée, pas une note de qualité. Le texte comprend les saveurs, origines et noms de la carte, et les
@@ -432,6 +478,31 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
               <button type="button" className="btn" onClick={onRetryGate}>
                 Réessayer
               </button>
+            </div>
+          ) : (
+            <>
+          {sommelier.error && catalog.ai_advisor && (
+            <p className="notice" role="status" data-testid="repli-ia">
+              {sommelier.error} Voici les suggestions calculées sur la carte, sans IA.
+            </p>
+          )}
+          {answer && !answer.live && (
+            <p className="notice" role="status" data-testid="repli-ia">
+              Le sommelier IA n’a pas pu répondre : voici les suggestions calculées sur la carte, sans IA.{answer.engine_note ? ` ${answer.engine_note}` : ''}
+            </p>
+          )}
+          {picks && picks.length === 0 && (
+            <p className="notice" role="status" data-testid="repli-ia">
+              Le sommelier IA n’a rien trouvé qui respecte tous tes critères : voici les suggestions calculées sur la carte, sans IA.
+            </p>
+          )}
+          {picks && picks.length > 0 ? (
+            <div data-testid="conseils-ia">
+              <p className="muted" role="status">
+                {answer?.source}
+                {applied ? ' Ordre ajusté ici selon ton profil, qui n’a pas été envoyé.' : ''}
+              </p>
+              <AdviceList list={picks} ids={picks.map((r) => r.bottle.id)} onOpen={onOpen} />
             </div>
           ) : (
             <>
@@ -474,6 +545,8 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
               <p className="muted">À un niveau près sur tes préférences d’arômes.</p>
               <AdviceList list={result.nearby} ids={result.nearby.map((r) => r.bottle.id)} onOpen={onOpen} />
             </section>
+          )}
+            </>
           )}
             </>
           )}

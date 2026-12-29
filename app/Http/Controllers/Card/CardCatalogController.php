@@ -73,7 +73,7 @@ class CardCatalogController extends Controller
             'advisor_paused' => self::advisorPaused(),
             // Lot 9D, décision 0070 : proposé seulement si le moteur réel peut répondre à cette personne ; sinon, les
             // suggestions locales de « Me conseiller » suffisent.
-            'ai_advisor' => self::aiAdvisor(),
+            ...self::aiAdvisor(),
         ]);
     }
 
@@ -87,7 +87,7 @@ class CardCatalogController extends Controller
         return response()->json([
             'advisor_paused' => self::advisorPaused(),
             'suggestion_exclusions' => self::suggestionExclusions(),
-            'ai_advisor' => self::aiAdvisor(),
+            ...self::aiAdvisor(),
         ]);
     }
 
@@ -101,9 +101,11 @@ class CardCatalogController extends Controller
         if (self::advisorPaused()) {
             return response()->json(['message' => 'Une dégustation à l’aveugle est en cours : je reviens te conseiller juste après.'], 409);
         }
-        $data = $request->validate(['text' => ['required', 'string', 'max:1000'], 'category' => ['nullable', 'string', 'max:80']]);
-        $text = GuestAiAdvisor::sanitize($data['text']);
-        if (mb_strlen($text) < 3) {
+        $data = $request->validate(['text' => ['nullable', 'string', 'max:1000'], 'category' => ['nullable', 'string', 'max:80'], 'axes' => ['nullable', 'array', 'max:20'], 'axes.*' => ['integer', 'between:1,5']]);
+        $text = GuestAiAdvisor::sanitize($data['text'] ?? '');
+        // Intensités choisies ici, pour cette demande : seuls les axes connus passent. Le profil n'est jamais envoyé.
+        $axes = array_intersect_key(array_map(intval(...), $data['axes'] ?? []), Axis::query()->pluck('label', 'key')->all());
+        if (mb_strlen($text) < 3 && $axes === [] && ($data['category'] ?? null) === null) {
             return response()->json(['message' => 'Dis-m’en un peu plus sur ton envie.', 'errors' => ['text' => ['Trop court.']]], 422);
         }
         $day = now()->toDateString();
@@ -137,7 +139,7 @@ class CardCatalogController extends Controller
         $category = isset($data['category']) ? Category::query()->where('slug', $data['category'])->value('name') ?? '' : null;
         $candidates = GuestAiAdvisor::candidates($request, $category);
         $why = null;
-        $live = $advice->forGuest($text, GuestAiAdvisor::allowed($text, $candidates), $why);
+        $live = $advice->forGuest($text, GuestAiAdvisor::allowed($text, $candidates), $why, $axes);
         if ($live !== null) {
             // L'appel a pris du temps : une dégustation a pu commencer ou une référence quitter la carte.
             if (self::advisorPaused()) {
@@ -149,6 +151,7 @@ class CardCatalogController extends Controller
         [, $excluded] = GuestAiAdvisor::parse($text);
 
         return response()->json([
+            'live' => $live !== null,
             'source' => $live !== null ? LiveAdvice::SOURCE : GuestAiAdvisor::SOURCE,
             'understood' => $text,
             'recommendations' => $recommendations,
@@ -159,9 +162,18 @@ class CardCatalogController extends Controller
         ]);
     }
 
-    private static function aiAdvisor(): bool
+    /**
+     * Bouton « Demander au sommelier IA » : actif pour qui peut appeler le moteur ; présent mais inactif, sans motif
+     * technique, pour un hôte connecté dont le moteur est momentanément indisponible ; absent pour un invité.
+     *
+     * @return array{ai_advisor: bool, ai_advisor_paused: bool}
+     */
+    private static function aiAdvisor(): array
     {
-        return config('entretemps.guest_ai.enabled') && app(LiveEngine::class)->state(AiUsage::GUESTS)->available();
+        $on = (bool) config('entretemps.guest_ai.enabled');
+        $ready = $on && app(LiveEngine::class)->state(AiUsage::GUESTS)->available();
+
+        return ['ai_advisor' => $ready, 'ai_advisor_paused' => $on && ! $ready && TrialScope::host() !== null];
     }
 
     public static function advisorPaused(): bool

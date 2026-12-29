@@ -152,6 +152,14 @@ class LiveAiTest extends TestCase
         $this->assertTrue($flag());
         $this->activate(['cap_invites_chf' => 0.1]);
         $this->assertFalse($flag(), 'plafond de l’usage atteint');
+        $paused = fn () => $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $card)->getJson('/api/card/conseil')->assertOk()->json('ai_advisor_paused');
+        $this->assertTrue($paused(), 'l’hôte voit un bouton en pause, pas un bouton disparu');
+        TrialScope::close();
+        $this->assertTrue($paused());
+        auth('web')->logout();
+        $this->assertFalse($paused(), 'un invité n’en voit rien');
+        $this->actingAs($this->admin);
+        TrialScope::open($this->admin);
         $this->activate();
         // Texte de l'invité : jamais retenu, donc un nouvel appel à chaque demande.
         $this->reply = fn () => ['recommendations' => []];
@@ -244,6 +252,19 @@ class LiveAiTest extends TestCase
         $this->assertEqualsWithDelta(GeminiApiProvider::bound(), AiBudget::monthSpent(), 0.0001);
         $this->assertStringNotContainsString('rhum', json_encode($r['calls'], JSON_UNESCAPED_UNICODE));
         $this->assertStringNotContainsString('cle-fictive-de-test', json_encode($r));
+    }
+
+    public function test_the_criteria_chosen_on_the_card_are_sent_without_any_text_or_profile(): void
+    {
+        [, $token] = $this->newLink();
+        $card = $this->openCardSession($token);
+        $this->reply = fn () => ['recommendations' => []];
+        $this->actingAs($this->admin)->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $card)
+            ->postJson('/api/card/conseil/sommelier', ['text' => '', 'axes' => ['fruite' => 4, 'inventé' => 5], 'profil' => ['fume' => 1], 'approche' => 'x'])
+            ->assertOk()->assertJsonPath('live', true);
+        $sent = json_decode($this->calls[0]['contents'][0]['parts'][0]['text'], true);
+        $this->assertSame(['intensites_voulues_sur_5', 'carte'], array_keys($sent));
+        $this->assertSame(['fruite' => 3.75], $sent['intensites_voulues_sur_5']);
     }
 
     public function test_guest_exclusions_are_applied_before_sending(): void

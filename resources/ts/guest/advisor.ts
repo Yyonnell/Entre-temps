@@ -86,6 +86,8 @@ export interface Advice {
   unknown: string[];
   /** Différence principale avec l'alternative suivante, s'il y en a une. */
   versus: string | null;
+  /** Recommandée par le sommelier IA : ses raisons, en tête de la carte. */
+  ai?: string[];
 }
 
 export interface AdviceResult {
@@ -137,6 +139,8 @@ export function recommend(
   familyLabels: Record<string, string> = {},
   profile: AdvisorProfile | null = null,
   associations: SynonymTable = new Map(),
+  /** Références choisies par le sommelier IA : toutes gardées, sans seuil, si elles respectent type et exclusions. */
+  only: ReadonlySet<string> | null = null,
 ): AdviceResult {
   const explore = profile?.explore === true;
   const inCategory = prefs.category ? bottles.filter((b) => b.categoryKey === prefs.category) : bottles;
@@ -290,7 +294,9 @@ export function recommend(
   const score = (s: Scored) => (s.weight === 0 ? 1 : s.total / s.weight);
   const order = (a: Scored, b: Scored) =>
     score(b) - score(a) || b.matches.length - a.matches.length || a.entry.bottle.name.localeCompare(b.entry.bottle.name, 'fr');
-  const ranked = neutral
+  const ranked = only
+    ? scored.filter((s) => only.has(s.entry.bottle.id)).sort(order)
+    : neutral
     ? scored.slice(0, MAX_RESULTS)
     : scored
         .filter((s) => score(s) >= MIN_SCORE && (s.weight === 0 || s.matches.length > 0 || s.unknown.length > 0))
@@ -299,7 +305,7 @@ export function recommend(
   // Voisins : seulement pour des envies d'axe explicites, jamais une inconnue prise pour une correspondance.
   const shown = new Set(ranked);
   const neighbours =
-    neutral || axisPrefs.length === 0
+    only || neutral || axisPrefs.length === 0
       ? []
       : scored
           .filter((s) => !shown.has(s) && s.neighbour && s.unknown.length === 0)
@@ -325,6 +331,37 @@ export function recommend(
     }));
 
   return { results: advice(ranked), considered: pool.length, excluded, ignoredWords, unusableExclusions, neutral, nearby: advice(neighbours) };
+}
+
+/**
+ * Recommandations du sommelier IA replacées dans la carte de l'invité (décision 0075) : mêmes exclusions, type et
+ * « découvrir » que le calcul local. Sans profil, l'ordre de l'IA est gardé ; avec un profil, connu de l'appareil seul,
+ * il est combiné au classement local. Rien n'est ajouté à ce que l'IA a proposé.
+ */
+export function recommendPicks(
+  picks: { id: string; reasons: string[] }[],
+  bottles: PublicBottle[],
+  prefs: AdvisorPrefs,
+  axes: RefItem[],
+  synonyms: SynonymTable = buildSynonyms(),
+  familyLabels: Record<string, string> = {},
+  profile: AdvisorProfile | null = null,
+  associations: SynonymTable = new Map(),
+): Advice[] {
+  const place = new Map(picks.map((p, i) => [p.id, i]));
+  const local = recommend(bottles, prefs, axes, synonyms, familyLabels, profile, associations, new Set(place.keys())).results;
+  const rank = (a: Advice, i: number) => place.get(a.bottle.id)! + (profile ? i : 0);
+  const chosen = local
+    .map((advice, i) => ({ advice, rank: rank(advice, i) }))
+    // À rang égal, le profil tranche (`local` est déjà trié par le classement local).
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, MAX_RESULTS)
+    .map(({ advice }) => advice);
+  return chosen.map((a, i) => ({
+    ...a,
+    ai: picks[place.get(a.bottle.id)!].reasons,
+    versus: chosen[i + 1] ? difference(a.bottle, chosen[i + 1].bottle, axes) : null,
+  }));
 }
 
 /** « Par rapport à X : plus boisé, moins fruité » (axes connus des deux, écart net seulement). */

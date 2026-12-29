@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { difference, EMPTY_PREFS, MAX_RESULTS, recommend } from '../../resources/ts/guest/advisor';
+import { difference, EMPTY_PREFS, MAX_RESULTS, recommend, recommendPicks } from '../../resources/ts/guest/advisor';
 import { buildAssociations, buildSynonyms, indexBottle, search } from '../../resources/ts/guest/search';
 import type { PublicBottle } from '../../resources/ts/guest/types';
 
@@ -285,5 +285,33 @@ describe('Me conseiller : rester dans son profil ou découvrir (décision 0066)'
     const far = { ...profile, explore: true };
     expect(names(recommend(card, { ...EMPTY_PREFS, axes: { fume: 1 } }, AXES, undefined, {}, far))).not.toContain('Dépaysant');
     expect(names(recommend(card, { ...EMPTY_PREFS, text: 'sans tourbe' }, AXES, undefined, {}, far))).not.toContain('Dépaysant');
+  });
+});
+
+describe('Me conseiller : recommandations du sommelier IA replacées dans la carte (décision 0075)', () => {
+  const picks = [
+    { id: 'Rhum léger', reasons: ['Léger et net.'] },
+    { id: 'Tourbé fort', reasons: ['Fumée franche.'] },
+    { id: 'Fruité doux', reasons: ['Fruit mûr.'] },
+    { id: 'Hors carte', reasons: ['Invention.'] },
+  ];
+  const place = (prefs: Parameters<typeof recommend>[1], profile: Parameters<typeof recommend>[5] = null) => recommendPicks(picks, CARD, prefs, AXES, undefined, {}, profile);
+  const ids = (list: ReturnType<typeof place>) => list.map((a) => a.bottle.name);
+
+  it('garde l’ordre de l’IA et ses raisons, même sous le seuil local, sans référence hors carte', () => {
+    const r = place({ ...EMPTY_PREFS, axes: { fruite: 5 } });
+    expect(ids(r)).toEqual(['Rhum léger', 'Tourbé fort', 'Fruité doux']);
+    expect(r[1].ai).toEqual(['Fumée franche.']);
+    expect(r[1].compromises.join(' ')).toContain('Fruité');
+  });
+
+  it('retire ce que le type ou une exclusion écarte', () => {
+    expect(ids(place({ ...EMPTY_PREFS, text: 'sans tourbe', category: 'whisky' }))).toEqual(['Fruité doux']);
+  });
+
+  it('avec un profil : ordre combiné ici ; « découvrir » retire ce qui est déjà au carnet', () => {
+    const profile = { axes: { fruite: 5, douceur: 4 } as const, tasted: new Set(['Rhum léger']) };
+    expect(ids(place(EMPTY_PREFS, profile))[0]).toBe('Fruité doux');
+    expect(ids(place(EMPTY_PREFS, { ...profile, explore: true }))).not.toContain('Rhum léger');
   });
 });
