@@ -76,6 +76,16 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await expect(entries.filter({ hasText: 'Miel et fumée' })).toContainText('Privé', { ignoreCase: true });
 
   // Décision 0067 : le verre servi sans avis attend « À évaluer » ; l'entrée d'origine est complétée, sans doublon.
+  // Retours du 29.12 : les filtres restent sur une ligne, sans débordement, même sur un petit écran.
+  const size = page.viewportSize();
+  for (const width of [320, size?.width ?? 390]) {
+    await page.setViewportSize({ width, height: size?.height ?? 800 });
+    const boxes = await page.locator('.carnet-filter-buttons .btn').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((b) => ({ y: b.y, h: b.height, right: b.right })));
+    expect(boxes).toHaveLength(3);
+    expect(new Set(boxes.map((b) => Math.round(b.y))).size).toBe(1);
+    expect(Math.min(...boxes.map((b) => b.h))).toBeGreaterThanOrEqual(44);
+    expect(Math.max(...boxes.map((b) => b.right))).toBeLessThanOrEqual(width);
+  }
   await page.getByRole('button', { name: 'À évaluer (1)' }).click();
   await expect(entries).toHaveCount(1);
   await expect(entries).toContainText('Kumo Harmony');
@@ -116,6 +126,7 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await shared.getByLabel('Ton adresse e-mail').fill(email);
   await shared.getByLabel('Mot de passe', { exact: true }).fill('souvenirs-de-cave');
   await shared.locator('.carnet').getByRole('button', { name: 'Me connecter' }).click();
+  await expect(shared.locator('.carnet-who')).toBeVisible();
   await carnetPage(shared, 'Mes dégustations organisées');
   finish(second);
   await expect(local.getByRole('heading', { name: second })).toBeVisible();
@@ -136,7 +147,7 @@ test('l’hôte choisit ses invités, compose avec leurs profils, puis coupe l�
   const email = `invitee-${mark}@exemple.invalid`;
   artisan(
     'tinker',
-    `--execute=$g = App\\Models\\Guest::create(['uuid' => (string) Illuminate\\Support\\Str::uuid(), 'email' => '${email}', 'first_name' => 'Zoé${testInfo.project.name}']);` +
+    `--execute=$g = App\\Models\\Guest::create(['uuid' => (string) Illuminate\\Support\\Str::uuid(), 'email' => '${email}', 'first_name' => 'Zoé${mark}']);` +
       ` $g->profile()->create(['enabled' => true, 'shared' => true]); $g->credential()->create(['password' => Illuminate\\Support\\Facades\\Hash::make('secret-de-test-e2e')]);`,
   );
   const admin = await browser.newContext({ baseURL, storageState: ADMIN_STATE });
@@ -145,8 +156,8 @@ test('l’hôte choisit ses invités, compose avec leurs profils, puis coupe l�
   const wizard = desk.getByTestId('preparation');
   await wizard.getByLabel('Nom', { exact: true }).fill(title);
   await wizard.getByRole('button', { name: 'Suivant' }).click();
-  await wizard.getByLabel('Rechercher un invité').fill(`zoe${testInfo.project.name}`);
-  await wizard.getByRole('checkbox', { name: new RegExp(`Zoé${testInfo.project.name} .*profil partagé`) }).last().check();
+  await wizard.getByLabel('Rechercher un invité').fill(`zoe${mark}`);
+  await wizard.getByRole('checkbox', { name: new RegExp(`Zoé${mark} .*profil partagé`) }).last().check();
   await noOverflow(desk);
   await desk.screenshot({ path: `storage/e2e-results/preparation-2-${testInfo.project.name}.png` });
   await wizard.getByRole('button', { name: 'Suivant' }).click();
@@ -170,6 +181,8 @@ test('l’hôte choisit ses invités, compose avec leurs profils, puis coupe l�
   await page.getByLabel('Ton adresse e-mail').fill(email);
   await page.getByLabel('Mot de passe', { exact: true }).fill('secret-de-test-e2e');
   await page.locator('.carnet').getByRole('button', { name: 'Me connecter' }).click();
+  // Connexion terminée : son arrivée ramène à l'accueil du carnet.
+  await expect(page.locator('.carnet-who')).toBeVisible();
   await carnetPage(page, 'Mes dégustations organisées');
   await expect(page.getByTestId('degustations-organisees')).toContainText('invitation');
   await page.getByRole('button', { name: title }).click();

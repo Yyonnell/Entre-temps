@@ -3,61 +3,53 @@ import { HttpError, requestJson } from '../shared/http';
 
 interface Answer {
   source: string;
-  understood: string;
   recommendations: { id: string; name: string; category: string | null; reasons: string[] }[];
+  /** Motif du repli, envoyé à un hôte seulement. */
+  engine_note: string | null;
   note: string;
 }
 
 /**
- * Lot 9D (décision 0051) : envie en langage naturel, suggestions limitées à la carte de ce soir.
- * Rien n'est conservé ; le serveur retire adresses, numéros et liens avant tout traitement.
+ * « Demander au sommelier IA » (décisions 0051 et 0070) : même texte que « Ton envie », envoyé seulement sur ce geste et
+ * si le moteur réel peut répondre. Une réponse ne vaut que pour l'envie qui l'a demandée : dès que le texte ou le type
+ * change, elle disparaît ; pour une envie inchangée, aucune nouvelle demande ne part.
  */
-export function AskSommelier({ onOpen }: { onOpen: (id: string, ids: string[]) => void }) {
-  const [text, setText] = useState('');
-  const [answer, setAnswer] = useState<Answer | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export function AskSommelier({ text, category, onOpen }: { text: string; category: string | null; onOpen: (id: string, ids: string[]) => void }) {
+  const wish = text.trim();
+  const key = `${category ?? ''}|${wish}`;
+  const [done, setDone] = useState<{ key: string; answer?: Answer; error?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const current = done?.key === key ? done : null;
   const ask = async () => {
     setBusy(true);
-    setError(null);
+    let next: { key: string; answer?: Answer; error?: string };
     try {
-      setAnswer(await requestJson<Answer>('POST', '/api/card/conseil/sommelier', { text }));
+      next = { key, answer: await requestJson<Answer>('POST', '/api/card/conseil/sommelier', { text: wish.slice(0, 1000), category }) };
     } catch (e) {
-      setAnswer(null);
-      setError(e instanceof HttpError && typeof e.body.message === 'string' ? e.body.message : 'Je n’arrive pas à répondre pour l’instant.');
+      next = { key, error: e instanceof HttpError && typeof e.body.message === 'string' ? e.body.message : 'Je n’arrive pas à répondre pour l’instant.' };
     } finally {
       setBusy(false);
     }
+    // Rattachée à l'envie envoyée : si elle a changé entre-temps, la réponse ne s'affiche pas.
+    setDone(next);
   };
+  const answer = current?.answer;
   const ids = answer?.recommendations.map((r) => r.id) ?? [];
   return (
-    <section className="advisor-ask" aria-labelledby="demander-sommelier" data-testid="demander-sommelier">
-      <h2 id="demander-sommelier" className="advisor-nearby-title">
-        Demander au sommelier
-      </h2>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void ask();
-        }}
-      >
-        <label className="field">
-          <span>Décris ce qui te ferait plaisir</span>
-          <textarea value={text} maxLength={300} rows={2} placeholder="Par exemple : un rhum doux pour finir la soirée" onChange={(e) => setText(e.target.value)} />
-        </label>
-        <p className="muted small">N’indique ni nom, ni adresse, ni numéro : rien n’est conservé.</p>
-        <button className="btn" type="submit" disabled={busy || text.trim().length < 3}>
-          Demander
-        </button>
-      </form>
-      {error && (
+    <div className="advisor-ask" data-testid="demander-sommelier">
+      <button className="btn" type="button" disabled={busy || wish.length < 3 || answer !== undefined} onClick={() => void ask()}>
+        {busy ? 'Un instant…' : 'Demander au sommelier IA'}
+      </button>
+      {wish.length < 3 && <p className="muted small">Écris d’abord ton envie.</p>}
+      {current?.error && (
         <p className="notice" role="status">
-          {error}
+          {current.error}
         </p>
       )}
       {answer && (
         <div role="status">
           <p className="muted small">{answer.source}</p>
+          {answer.engine_note && <p className="muted small">{answer.engine_note}</p>}
           {answer.recommendations.length > 0 && (
             <ul className="plain-list">
               {answer.recommendations.map((r) => (
@@ -74,6 +66,6 @@ export function AskSommelier({ onOpen }: { onOpen: (id: string, ids: string[]) =
           <p className="muted small">{answer.note}</p>
         </div>
       )}
-    </section>
+    </div>
   );
 }

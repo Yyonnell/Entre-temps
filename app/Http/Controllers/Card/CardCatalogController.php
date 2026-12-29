@@ -4,6 +4,9 @@ namespace App\Http\Controllers\Card;
 
 use App\Advice\GuestAiAdvisor;
 use App\Advice\LiveAdvice;
+use App\Ai\AiUsage;
+use App\Ai\Live\LiveEngine;
+use App\Ai\TrialScope;
 use App\Hosts\CardHosts;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PublicBottleResource;
@@ -68,8 +71,9 @@ class CardCatalogController extends Controller
             'suggestion_exclusions' => self::suggestionExclusions(),
             // Une dégustation à l'aveugle en cours suspend « Me conseiller » (choix du 26.12, sans rien dévoiler).
             'advisor_paused' => self::advisorPaused(),
-            // Lot 9D : « Demander au sommelier » proposé seulement s'il est activé.
-            'ai_advisor' => (bool) config('entretemps.guest_ai.enabled'),
+            // Lot 9D, décision 0070 : proposé seulement si le moteur réel peut répondre à cette personne ; sinon, les
+            // suggestions locales de « Me conseiller » suffisent.
+            'ai_advisor' => self::aiAdvisor(),
         ]);
     }
 
@@ -83,7 +87,7 @@ class CardCatalogController extends Controller
         return response()->json([
             'advisor_paused' => self::advisorPaused(),
             'suggestion_exclusions' => self::suggestionExclusions(),
-            'ai_advisor' => (bool) config('entretemps.guest_ai.enabled'),
+            'ai_advisor' => self::aiAdvisor(),
         ]);
     }
 
@@ -97,7 +101,7 @@ class CardCatalogController extends Controller
         if (self::advisorPaused()) {
             return response()->json(['message' => 'Une dégustation à l’aveugle est en cours : je reviens te conseiller juste après.'], 409);
         }
-        $data = $request->validate(['text' => ['required', 'string', 'max:1000']]);
+        $data = $request->validate(['text' => ['required', 'string', 'max:1000'], 'category' => ['nullable', 'string', 'max:80']]);
         $text = GuestAiAdvisor::sanitize($data['text']);
         if (mb_strlen($text) < 3) {
             return response()->json(['message' => 'Dis-m’en un peu plus sur ton envie.', 'errors' => ['text' => ['Trop court.']]], 422);
@@ -127,16 +131,19 @@ class CardCatalogController extends Controller
             return response()->json(['message' => 'Beaucoup de demandes en même temps : réessaie dans un instant.'], 503);
         }
         if (! $granted) {
-            return response()->json(['message' => 'J’ai beaucoup conseillé aujourd’hui : utilise « Me conseiller » ci-dessus, ou reviens demain.'], 429);
+            return response()->json(['message' => 'J’ai beaucoup conseillé aujourd’hui : utilise les suggestions de « Me conseiller », ou reviens demain.'], 429);
         }
-        $candidates = GuestAiAdvisor::candidates($request);
-        $live = $advice->forGuest($text, GuestAiAdvisor::allowed($text, $candidates));
+        // Type choisi dans « Me conseiller » : il restreint la carte proposée, jamais ne l'élargit.
+        $category = isset($data['category']) ? Category::query()->where('slug', $data['category'])->value('name') ?? '' : null;
+        $candidates = GuestAiAdvisor::candidates($request, $category);
+        $why = null;
+        $live = $advice->forGuest($text, GuestAiAdvisor::allowed($text, $candidates), $why);
         if ($live !== null) {
             // L'appel a pris du temps : une dégustation a pu commencer ou une référence quitter la carte.
             if (self::advisorPaused()) {
                 return response()->json(['message' => 'Une dégustation à l’aveugle est en cours : je reviens te conseiller juste après.'], 409);
             }
-            $candidates = GuestAiAdvisor::allowed($text, GuestAiAdvisor::candidates($request));
+            $candidates = GuestAiAdvisor::allowed($text, GuestAiAdvisor::candidates($request, $category));
         }
         $recommendations = GuestAiAdvisor::validate($live ?? GuestAiAdvisor::simulate($text, $candidates), $candidates);
         [, $excluded] = GuestAiAdvisor::parse($text);
@@ -146,8 +153,15 @@ class CardCatalogController extends Controller
             'understood' => $text,
             'recommendations' => $recommendations,
             'excluded' => $excluded,
-            'note' => $recommendations === [] ? 'Rien sur la carte ne correspond vraiment : essaie d’autres mots, ou « Me conseiller » ci-dessus.' : 'Suggestions tirées de la carte de ce soir uniquement.',
+            // Motif du repli : réglages de l'hôte, donc jamais montré à un invité.
+            'engine_note' => $live === null && $why !== null && TrialScope::allows() ? 'IA non utilisée : '.$why : null,
+            'note' => $recommendations === [] ? 'Rien sur la carte ne correspond vraiment : essaie d’autres mots, ou regarde les suggestions de « Me conseiller ».' : 'Suggestions tirées de la carte de ce soir uniquement.',
         ]);
+    }
+
+    private static function aiAdvisor(): bool
+    {
+        return config('entretemps.guest_ai.enabled') && app(LiveEngine::class)->state(AiUsage::GUESTS)->available();
     }
 
     public static function advisorPaused(): bool

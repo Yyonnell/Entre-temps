@@ -75,6 +75,8 @@ test('en direct : étape synchronisée, avis en cours préservé, révélation, 
   await glass(2).getByRole('button', { name: 'Plus tard' }).click();
   await expect(glass(2).getByLabel('Ton appréciation')).toHaveCount(0);
   await expect(glass(2)).toContainText('À évaluer');
+  // L'ordre a été changé hors de cet écran : l'hôte avance à partir de l'ordre qu'il voit, une fois relu.
+  await expect(step).toContainText('Verre 2 sur 3', { timeout: 15_000 });
   await step.getByRole('button', { name: 'Verre suivant' }).click();
   await expect(glass(3).getByLabel('Ton appréciation')).toBeVisible({ timeout: 15_000 });
 

@@ -82,17 +82,45 @@ test('le logo ramène à la carte depuis une autre rubrique (mandat du 26.12)', 
   await expect(page.locator('article.bottle').first()).toBeVisible();
 });
 
-test('demander au sommelier (lot 9D) : envie libre, suggestions de la carte seulement, rien de privé', async ({ page }) => {
+test('un seul champ « Ton envie » : suggestions locales, puis sommelier IA sur demande seulement', async ({ page }) => {
   await page.goto(artisan('card:link', 'E2E sommelier').replace(/^https?:\/\/[^/]+/, ''));
   await page.getByRole('button', { name: 'Me conseiller' }).click();
+  const wish = page.getByRole('searchbox', { name: 'Ton envie' });
+  await wish.fill('fruité');
+  await expect(page.locator('.advisor-item').first()).toBeVisible();
+  // Sans moteur réel : aucun bouton d'IA, les suggestions locales suffisent.
+  await expect(page.getByTestId('demander-sommelier')).toHaveCount(0);
+
+  await page.route('**/api/card/bottles', async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, json: { ...((await res.json()) as object), ai_advisor: true } });
+  });
+  await page.route('**/api/card/conseil', async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, json: { ...((await res.json()) as object), ai_advisor: true } });
+  });
+  const sent: string[] = [];
+  page.on('request', (r) => r.url().includes('/conseil/sommelier') && sent.push(r.postData() ?? ''));
+  await page.reload();
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
   const ask = page.getByTestId('demander-sommelier');
-  await ask.getByLabel('Décris ce qui te ferait plaisir').fill('Un rhum pour finir la soirée, écris-moi à invite@example.com');
-  await ask.getByRole('button', { name: 'Demander' }).click();
+  const button = ask.getByRole('button', { name: 'Demander au sommelier IA' });
+  await expect(button).toBeDisabled();
+  await wish.pressSequentially('un rhum doux, invite@example.com');
+  expect(sent).toEqual([]);
+  await expect(page.locator('.advisor textarea')).toHaveCount(0);
+  await button.click();
   const answer = ask.getByRole('status');
-  await expect(answer).toContainText('Sommelier simulé');
   await expect(answer).toContainText('Port Royal Réserve');
   await expect(answer).not.toContainText('example.com');
+  expect(sent).toHaveLength(1);
+  // Envie inchangée : pas de seconde demande ; modifiée : la réponse disparaît.
+  await expect(button).toBeDisabled();
   await page.screenshot({ path: `storage/e2e-results/sommelier-invite-${test.info().project.name}.png`, fullPage: true });
+  await wish.fill('un rhum doux');
+  await expect(answer).toHaveCount(0);
+  await expect(button).toBeEnabled();
+  await button.click();
   await ask.getByRole('button', { name: 'Port Royal Réserve' }).click();
   await expect(page.getByRole('heading', { name: 'Port Royal Réserve' }).first()).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

@@ -127,7 +127,7 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
             </>
           )}
         </h1>
-        {compare?.selecting && <p className="muted">Choisis-en 2 à 4, puis touche « Comparer ».</p>}
+        {compare?.selecting && <p className="muted">Choisis-en 2 à 4, puis sélectionne « Comparer ».</p>}
       </div>
 
       <div className="toolbar" role="search">

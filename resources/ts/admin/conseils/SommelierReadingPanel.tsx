@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { requestJson } from '../../shared/http';
-import { useLiveAi } from '../ia/live';
+import { LiveAiNote, useLiveAi } from '../ia/live';
 
 interface Reading {
   context: Record<string, unknown> & { scope: string; basis: number; enough: boolean };
@@ -18,7 +18,7 @@ export function SommelierReadingPanel({ category, subcategory }: { category: str
   // Le composant est monté par profil (clé = portée, voir TastesPage) : changer de filtre repart d'une lecture vide,
   // et une réponse arrivée après ce changement tombe sur l'ancienne instance, démontée (revue ChatGPT 1/2, PR 73).
   const scope = `${category ?? 'global'}/${subcategory ?? ''}`;
-  const ai = useLiveAi();
+  const { state, active: ai, refresh } = useLiveAi();
   const load = async (live: boolean) => {
     setBusy(true);
     setError(null);
@@ -34,6 +34,7 @@ export function SommelierReadingPanel({ category, subcategory }: { category: str
       setError('Lecture indisponible.');
     } finally {
       setBusy(false);
+      if (live) refresh();
     }
   };
   return (
@@ -46,6 +47,7 @@ export function SommelierReadingPanel({ category, subcategory }: { category: str
           Lecture par l’IA
         </button>
       )}
+      <LiveAiNote state={state} />
       {data && (
         <>
           <p className="muted small">{data.reading.source}</p>

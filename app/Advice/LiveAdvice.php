@@ -20,9 +20,10 @@ final class LiveAdvice
 
     /**
      * @param  list<array<string, mixed>>  $candidates  carte autorisée, exclusions de l'invité déjà retirées
+     * @param  ?string  $why  motif du repli, à ne montrer qu'à un hôte
      * @return ?array{recommendations: list<array{id: string, reasons: list<string>}>} null : garder la réponse locale
      */
-    public function forGuest(string $text, array $candidates): ?array
+    public function forGuest(string $text, array $candidates, ?string &$why = null): ?array
     {
         if ($candidates === []) {
             return null;
@@ -41,6 +42,8 @@ final class LiveAdvice
             ['envie' => $text, 'carte' => $rows],
             LiveText::object(['recommendations' => ['type' => 'array', 'maxItems' => GuestAiAdvisor::MAX_RESULTS, 'items' => LiveText::object(['ref' => ['type' => 'string'], 'reasons' => LiveText::list(2)])]]));
         if (! is_array($reply->data['recommendations'] ?? null)) {
+            $why = $reply->why ?? 'Réponse du moteur inexploitable.';
+
             return null;
         }
         $out = [];
@@ -77,16 +80,21 @@ final class LiveAdvice
         $reply = $this->engine->ask(AiUsage::OFFER,
             "Tu aides un collectionneur à juger une bouteille envisagée, et tu le vouvoies. À partir de l'analyse locale, donne un avis nuancé : résumé en deux phrases, points pour, points contre, et ce qu'il reste à vérifier. Ne conclus jamais à une bonne affaire sans relevés de prix. La décision lui appartient.\n".LiveText::RULES,
             self::offerPayload($idea),
-            LiveText::object(['summary' => ['type' => 'string'], 'for' => LiveText::list(4), 'against' => LiveText::list(4), 'unknown' => LiveText::list(4)]));
-
-        return [
-            'source' => 'Avis IA (Gemini), à vérifier : aucune recherche sur le web, aucun achat',
+            LiveText::object(['summary' => ['type' => 'string'], 'for' => LiveText::list(4), 'against' => LiveText::list(4), 'unknown' => LiveText::list(4)]), repeatable: true);
+        $opinion = [
             'summary' => LiveText::clean($reply->data['summary'] ?? null, 500),
             'for' => LiveText::lines($reply->data['for'] ?? null, 4, 220),
             'against' => LiveText::lines($reply->data['against'] ?? null, 4, 220),
             'unknown' => LiveText::lines($reply->data['unknown'] ?? null, 4, 220),
-            'message' => self::message($reply),
         ];
+        // Une réponse sans rien d'utilisable n'est pas un avis, et n'est pas retenue.
+        $useful = array_filter($opinion) !== [];
+        if ($useful) {
+            $this->engine->remember($reply);
+        }
+
+        return ['source' => 'Avis IA (Gemini), à vérifier : aucune recherche sur le web, aucun achat'.self::repeated($reply)] + $opinion
+            + ['message' => $useful ? null : (self::message($reply) ?? 'IA non utilisée : réponse du moteur inexploitable.')];
     }
 
     /**
@@ -105,13 +113,21 @@ final class LiveAdvice
         $reply = $this->engine->ask(AiUsage::PROFILE,
             "Tu rédiges la lecture d'un profil de goûts en spiritueux, en vouvoyant son propriétaire : cinq phrases au plus. Reprends la prudence de chaque conclusion (« nettement », « plutôt », « peut-être »). N'affirme rien qui ne figure pas dans le contexte et ne reprends jamais une conclusion corrigée.\n".LiveText::RULES,
             array_diff_key($context, ['scope' => 1]),
-            LiveText::object(['sentences' => LiveText::list(5)]));
+            LiveText::object(['sentences' => LiveText::list(5)]), repeatable: true);
         $sentences = LiveText::lines($reply->data['sentences'] ?? null, 5, 300);
         if ($sentences === []) {
-            return ['caveats' => array_values(array_filter([self::message($reply) ?? 'Réponse du moteur inexploitable.', ...$local['caveats']]))] + $local;
+            return ['caveats' => array_values(array_filter([self::message($reply) ?? 'IA non utilisée : réponse du moteur inexploitable.', ...$local['caveats']]))] + $local;
         }
 
-        return ['source' => 'Lecture rédigée par IA (Gemini) à partir de vos évaluations, à vérifier', 'sentences' => $sentences, 'caveats' => $local['caveats']];
+        $this->engine->remember($reply);
+
+        return ['source' => 'Lecture rédigée par IA (Gemini) à partir de vos évaluations, à vérifier'.self::repeated($reply), 'sentences' => $sentences, 'caveats' => $local['caveats']];
+    }
+
+    /** Réponse reprise telle quelle : le dire, puisqu'aucun appel n'a eu lieu. */
+    public static function repeated(LiveReply $reply): string
+    {
+        return $reply->repeated ? ' (réponse déjà obtenue, aucun nouvel appel)' : '';
     }
 
     public static function message(LiveReply $reply): ?string

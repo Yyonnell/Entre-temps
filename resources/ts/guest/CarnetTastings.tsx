@@ -118,7 +118,7 @@ export function Tastings({
     <div className="carnet-tastings">
       {data.tastings.length === 0 ? (
         <p className="muted">
-          Ton carnet est vide. Sur une fiche, touche « J’ai dégusté » pour garder le souvenir d’une bouteille, avec ou sans appréciation.
+          Ton carnet est vide. Sur une fiche, sélectionne « J’ai dégusté » pour garder le souvenir d’une bouteille, avec ou sans appréciation.
         </p>
       ) : (
         <>

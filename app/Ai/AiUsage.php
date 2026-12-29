@@ -24,6 +24,14 @@ final class AiUsage
 
     public const PROFILE = 'lecture_profil';
 
+    /** Noms des appels directs, pour les derniers appels de Paramètres › IA. */
+    public const KINDS = [
+        self::GUEST_ADVICE => 'Demander au sommelier',
+        self::OFFER => 'Avis sur une envie',
+        self::ROUTE => 'Composition d’une dégustation',
+        self::PROFILE => 'Lecture du profil',
+    ];
+
     public const LABELS = [
         self::ENRICHMENT => 'Enrichissement des fiches',
         self::SOMMELIER => 'Mon sommelier',

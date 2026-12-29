@@ -10,11 +10,13 @@ use App\Ai\DispatchRefused;
 use App\Ai\Gemini\GeminiClient;
 use App\Ai\Gemini\GeminiLabelRequest;
 use App\Ai\GeminiApiProvider;
+use App\Ai\Live\LiveEngine;
 use App\Ai\TrialScope;
 use App\Models\AiJob;
 use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\Guest;
+use App\Models\Host;
 use App\Models\OwnerRating;
 use App\Models\PurchaseIdea;
 use App\Models\TastingEvent;
@@ -139,6 +141,110 @@ class LiveAiTest extends TestCase
         $this->assertSame('invites', DB::table('ai_ledger')->value('usage'));
     }
 
+    public function test_the_card_offers_the_ai_only_to_the_host_who_can_use_it_and_keeps_the_chosen_type(): void
+    {
+        [, $token] = $this->newLink();
+        $card = $this->openCardSession($token);
+        $flag = fn () => $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $card)->getJson('/api/card/conseil')->assertOk()->json('ai_advisor');
+        $this->assertFalse($flag(), 'un invité garde les suggestions locales');
+        $this->actingAs($this->admin);
+        $this->assertTrue($flag());
+        $this->activate(['cap_invites_chf' => 0.1]);
+        $this->assertFalse($flag(), 'plafond de l’usage atteint');
+        $this->activate();
+        // Texte de l'invité : jamais retenu, donc un nouvel appel à chaque demande.
+        $this->reply = fn () => ['recommendations' => []];
+        $this->askAsGuest('quelque chose de doux')->assertOk()->assertJsonPath('engine_note', null);
+        $this->askAsGuest('quelque chose de doux')->assertOk();
+        $this->assertCount(2, $this->calls);
+        $this->postJson('/api/card/conseil/sommelier', ['text' => 'quelque chose de doux', 'category' => 'rhum'])->assertOk();
+        $types = array_unique(array_column(json_decode($this->calls[2]['contents'][0]['parts'][0]['text'], true)['carte'], 'type'));
+        $this->assertSame(['Rhum'], $types);
+        // Motif du repli dit à l'hôte, jamais à un invité.
+        $this->reply = fn () => throw new DispatchRefused('API Gemini : refus HTTP 403 (PERMISSION_DENIED).');
+        $this->askAsGuest('un rhum')->assertJsonPath('engine_note', fn ($m) => str_contains($m, '403'));
+        $this->askAsGuest('un rhum', host: false)->assertJsonPath('engine_note', null);
+    }
+
+    public function test_the_state_names_the_first_obstacle_without_any_call_or_secret(): void
+    {
+        $state = fn () => $this->admin()->getJson('/gestion/api/ia-directe')->assertOk()->json();
+        $this->assertSame('disponible', $state()['status']);
+        foreach ([['enabled' => false], ['provider' => 'simule'], ['job_cap_chf' => 0], ['daily_jobs' => 0]] as $i => $settings) {
+            $this->activate($settings);
+            $r = $state();
+            $this->assertFalse($r['active']);
+            $this->assertSame(['coupee', 'simule', 'budget', 'jour'][$i], $r['status']);
+        }
+        $this->activate();
+        TrialScope::open((new User)->forceFill(['id' => $this->admin->id + 1000]));
+        $this->assertStringContainsString('autre hôte', $state()['message']);
+        TrialScope::close();
+        $this->assertSame('recette', $state()['status']);
+        $this->assertStringContainsString('fermée', $state()['message']);
+        config(['entretemps.ai.gemini_api_key' => '']);
+        $this->assertSame('verrouille', $state()['status']);
+        $this->assertStringContainsString('absente', $state()['message']);
+        $this->assertSame([], $this->calls);
+    }
+
+    public function test_an_accepted_answer_is_reused_until_the_data_changes_and_never_for_another_host(): void
+    {
+        $idea = $this->idea();
+        $url = '/gestion/api/ia-directe/envies/'.$idea->uuid;
+        $this->reply = fn () => ['summary' => 'Avis nuancé.', 'for' => [], 'against' => [], 'unknown' => []];
+        $this->admin()->postJson($url)->assertOk()->assertJsonPath('source', fn ($s) => ! str_contains($s, 'déjà obtenue'));
+        $this->admin()->postJson($url)->assertOk()->assertJsonPath('summary', 'Avis nuancé.')->assertJsonPath('source', fn ($s) => str_contains($s, 'aucun nouvel appel'));
+        $this->assertCount(1, $this->calls);
+        // Rien de lisible dans le cache.
+        $this->assertStringNotContainsString('nuancé', serialize(DB::table('cache')->get()));
+        // Un prix changé, puis le compte : nouvel appel à chaque fois.
+        $idea->forceFill(['criteria' => ['price_chf' => 95] + $idea->criteria])->save();
+        $this->admin()->postJson($url)->assertOk();
+        $this->assertCount(2, $this->calls);
+        // Recette refermée : même une réponse déjà obtenue n'est plus servie.
+        TrialScope::close();
+        $this->admin()->postJson($url)->assertOk()->assertJsonPath('message', fn ($m) => str_contains($m, 'recette'));
+        // Réponse vide : dite inexploitable, jamais retenue.
+        TrialScope::open($this->admin);
+        $idea->forceFill(['criteria' => ['price_chf' => 96] + $idea->criteria])->save();
+        $this->reply = fn () => ['summary' => '', 'for' => [], 'against' => [], 'unknown' => []];
+        $this->admin()->postJson($url)->assertJsonPath('message', fn ($m) => str_contains($m, 'inexploitable'));
+        $this->admin()->postJson($url)->assertOk();
+        $this->assertCount(4, $this->calls);
+        config(['entretemps.hosts.second_enabled' => true]);
+        $second = User::query()->create(['name' => 'Hôte', 'email' => 'second@test.invalid', 'password' => self::ADMIN_PASSWORD]);
+        $second->forceFill(['two_factor_secret' => encrypt('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'), 'two_factor_confirmed_at' => now()])->save();
+        Host::query()->create(['user_id' => $second->id, 'display_name' => 'Hôte fictif B', 'is_owner' => false]);
+        $keys = [];
+        foreach ([$this->admin, $second] as $user) {
+            $this->actingAs($user);
+            TrialScope::open($user);
+            $this->reply = fn () => ['ok' => 1];
+            $keys[] = $this->app->make(LiveEngine::class)->ask('avis_offre', 's', ['a' => 1], [], repeatable: true)->key;
+        }
+        $this->assertNotContains(null, $keys);
+        $this->assertNotSame($keys[0], $keys[1]);
+    }
+
+    public function test_recent_calls_show_measured_cost_and_the_reason_of_a_refusal(): void
+    {
+        $this->askAsGuest('un rhum doux')->assertOk();
+        $this->reply = fn () => throw new DispatchRefused('API Gemini : refus HTTP 400 (INVALID_ARGUMENT).');
+        $this->askAsGuest('un rhum doux')->assertOk();
+        $r = $this->admin()->getJson('/gestion/api/ia')->assertOk()->json();
+        $this->assertCount(2, $r['calls']);
+        $this->assertStringContainsString('Demander au sommelier · API Gemini : refus HTTP 400', $r['calls'][0]['outcome']);
+        $this->assertEqualsWithDelta(0, $r['calls'][0]['reserved_chf'], 0.0001);
+        $cost = GeminiApiProvider::cost(GeminiLabelRequest::MODEL, 1000, 200);
+        $this->assertEqualsWithDelta($cost, $r['calls'][1]['measured_chf'], 0.0001);
+        $this->assertEqualsWithDelta($cost, $r['usage']['month_measured_chf'], 0.0001);
+        // Le coût mesuré n'allège jamais le montant engagé.
+        $this->assertEqualsWithDelta(GeminiApiProvider::bound(), AiBudget::monthSpent(), 0.0001);
+        $this->assertStringNotContainsString('rhum', json_encode($r['calls'], JSON_UNESCAPED_UNICODE));
+        $this->assertStringNotContainsString('cle-fictive-de-test', json_encode($r));
+    }
+
     public function test_guest_exclusions_are_applied_before_sending(): void
     {
         $this->askAsGuest('Un whisky sans tourbe')->assertOk();
@@ -248,6 +354,10 @@ class LiveAiTest extends TestCase
         $r = $this->admin()->postJson($url, ['nombre' => 3])->assertOk()->json();
         $this->assertSame(LiveRoute::SOURCE, $r['source']);
         $this->assertSame([1, 2, 3], array_column($r['steps'], 'position'));
+        // Même demande : la composition validée est reprise sans nouvel appel ; un autre thème en relance un.
+        $this->assertStringContainsString('aucun nouvel appel', $this->admin()->postJson($url, ['nombre' => 3])->json('source'));
+        $this->assertCount(1, $this->calls);
+        TastingEvent::query()->where('uuid', $id)->update(['theme' => 'Autre thème']);
         $this->reply = fn (array $sent) => ['steps' => $pick($sent, true)];
         $r = $this->admin()->postJson($url, ['nombre' => 3])->assertOk()->json();
         $this->assertNotSame(LiveRoute::SOURCE, $r['source']);

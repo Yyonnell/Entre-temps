@@ -12,7 +12,7 @@ test('activer le moteur simulé, demander une proposition et la consulter', asyn
   await page.goto('/gestion/parametres');
   await page.getByRole('link', { name: /^IA et budget/ }).click();
   await expect(page.getByRole('heading', { name: 'Saisie assistée (IA)', level: 1 })).toBeVisible();
-  await expect(page.getByText(/Engagé : 0,00 CHF/)).toBeVisible();
+  await expect(page.getByText(/Réservé par prudence : 0,00\sCHF/)).toBeVisible();
   // Moteurs interchangeables (décision 0030) : les moteurs réels sont listés, verrouillés.
   await expect(page.locator('.ia-providers')).toContainText(/API Anthropic.*facturable.*verrouillé/);
   await expect(page.locator('.ia-providers')).toContainText(/Tâche Claude Code.*verrouillé/);

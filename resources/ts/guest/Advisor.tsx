@@ -317,6 +317,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
               autoComplete="off"
             />
           </label>
+          {catalog.ai_advisor && gate !== 'checking' && gate !== 'failed' && <AskSommelier text={prefs.text} category={prefs.category} onOpen={onOpen} />}
           <label className="field">
             <span>Type de spiritueux</span>
             <select value={prefs.category ?? ''} onChange={(e) => onChange({ ...prefs, category: e.target.value || null })}>
@@ -340,13 +341,9 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
                       </label>
                     ))}
                   </div>
-                  <p className="muted small">
-                    {use.status === 'on' && use.axes === 0
-                      ? 'Ton profil gustatif est encore vide : note quelques bouteilles pour l’étoffer.'
-                      : explore
-                        ? 'Des bouteilles absentes de ton carnet, qui changent de tes habitudes.'
-                        : 'Tes changements ne valent que pour cette recherche.'}
-                  </p>
+                  {use.status === 'on' && use.axes === 0 && (
+                    <p className="muted small">Ton profil gustatif est encore vide : note quelques bouteilles pour l’étoffer.</p>
+                  )}
                   <button type="button" className="link-button" onClick={() => {
                       setDeclined(identityEpoch);
                       setExplore(false);
@@ -480,7 +477,6 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
           )}
             </>
           )}
-          {catalog.ai_advisor && gate !== 'checking' && gate !== 'failed' && <AskSommelier onOpen={onOpen} />}
         </section>
       </div>
     </div>

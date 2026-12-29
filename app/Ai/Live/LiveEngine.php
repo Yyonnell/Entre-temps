@@ -2,9 +2,7 @@
 
 namespace App\Ai\Live;
 
-use App\Ai\AiBudget;
 use App\Ai\AiLedger;
-use App\Ai\AiSettings;
 use App\Ai\AiUsage;
 use App\Ai\DispatchRefused;
 use App\Ai\Gemini\GeminiClient;
@@ -13,6 +11,10 @@ use App\Ai\GeminiApiProvider;
 use App\Models\AiJob;
 use App\Support\WriteLock;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -33,23 +35,27 @@ final class LiveEngine
 
     public function __construct(private Container $app, private GeminiApiProvider $gemini) {}
 
-    /** Moteur réel choisi et activé, demande venant de l'hôte qui a ouvert la recette. */
-    public function active(): bool
-    {
-        $s = AiSettings::all();
+    /** Durée pendant laquelle une réponse validée est reprise pour des données strictement identiques. */
+    public const REMEMBER_HOURS = 4;
 
-        return $s['enabled'] && $s['provider'] === GeminiApiProvider::NAME && $this->gemini->unavailableReason() === null;
+    /** Moteur utilisable maintenant par la personne connectée, ou premier motif qui l'en empêche (décision 0070). */
+    public function state(string $usage = AiUsage::SOMMELIER): LiveState
+    {
+        return LiveState::for($this->gemini, $usage);
     }
 
     /**
      * @param  string  $kind  type d'appel direct déclaré dans AiUsage
      * @param  array<string, mixed>  $payload  données minimisées, déjà passées par la liste blanche de l'usage
      * @param  array<string, mixed>  $schema
+     * @param  bool  $repeatable  peut reprendre une réponse retenue (jamais pour le texte d'un invité)
      */
-    public function ask(string $kind, string $system, array $payload, array $schema): LiveReply
+    public function ask(string $kind, string $system, array $payload, array $schema, bool $repeatable = false): LiveReply
     {
-        if (! $this->active()) {
-            return new LiveReply(null, 'Moteur réel non activé.');
+        $state = $this->state(AiUsage::forKind($kind));
+        // Budget et nombre du jour : une réponse déjà obtenue reste consultable, un nouvel appel non.
+        if (! $state->available() && ! in_array($state->status, [LiveState::BUDGET, LiveState::DAILY], true)) {
+            return new LiveReply(null, $state->message);
         }
         $body = [
             'systemInstruction' => ['parts' => [['text' => $system]]],
@@ -61,7 +67,14 @@ final class LiveEngine
                 'responseJsonSchema' => $schema,
             ],
         ];
-        $bytes = strlen(json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+        $json = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        // Consignes, données et structure entrent dans le repère, avec le modèle et le compte : le moindre changement
+        // (note, fiche, profil, version des consignes) donne un autre repère, et rien ne passe d'un compte à l'autre.
+        $key = $repeatable ? 'ia-reponse:'.hash('sha256', Auth::guard('web')->id().'|'.$kind.'|'.GeminiLabelRequest::MODEL.'|'.$json) : null;
+        if ($key !== null && is_array($known = $this->recall($key))) {
+            return new LiveReply($known, null, 0.0, $key, true);
+        }
+        $bytes = strlen($json);
         if ($bytes > self::MAX_BODY_BYTES) {
             return new LiveReply(null, 'Demande trop volumineuse pour le moteur.');
         }
@@ -75,10 +88,10 @@ final class LiveEngine
         try {
             $reply = $this->app->make(GeminiClient::class)->generate(GeminiLabelRequest::MODEL, $body, self::TIMEOUT_SECONDS);
         } catch (DispatchRefused $e) {
-            AiLedger::release($job, 'refus certain');
+            AiLedger::release($job, AiLedger::note($job, $e->getMessage()));
             Log::warning('IA : appel refusé.', ['usage' => $kind, 'raison' => $e->getMessage()]);
 
-            return new LiveReply(null, 'Le moteur a refusé la demande.', 0.0);
+            return new LiveReply(null, 'Demande refusée. '.$e->getMessage(), 0.0);
         } catch (\Throwable $e) {
             // Prise en compte inconnue : la réservation reste engagée, aucun nouvel essai.
             Log::warning('IA : issue incertaine.', ['usage' => $kind, 'raison' => $e::class]);
@@ -91,7 +104,26 @@ final class LiveEngine
         }
         $data = $reply->stopReason === 'end_turn' ? json_decode((string) $reply->text, true) : null;
 
-        return is_array($data) ? new LiveReply($data, null, $bound) : new LiveReply(null, 'Réponse du moteur inexploitable.', $bound);
+        AiLedger::measured($job, $cost, is_array($data) ? 'Réponse reçue.' : 'Réponse inexploitable.');
+
+        return is_array($data) ? new LiveReply($data, null, $bound, $key) : new LiveReply(null, 'Réponse du moteur inexploitable.', $bound);
+    }
+
+    /** L'appelant a validé la réponse : elle resservira pour les mêmes données, chiffrée et pour quelques heures. */
+    public function remember(LiveReply $reply): void
+    {
+        if ($reply->key !== null && $reply->data !== null && ! $reply->repeated) {
+            Cache::put($reply->key, Crypt::encrypt($reply->data), now()->addHours(self::REMEMBER_HOURS));
+        }
+    }
+
+    private function recall(string $key): mixed
+    {
+        try {
+            return ($stored = Cache::get($key)) === null ? null : Crypt::decrypt($stored);
+        } catch (DecryptException) {
+            return null;
+        }
     }
 
     /** Contrôle des plafonds et réservation d'un seul tenant, face à toute autre écriture ; motif du refus sinon. */
@@ -101,11 +133,10 @@ final class LiveEngine
             return 'Une restauration est en cours.';
         }
         try {
-            if (AiBudget::jobsToday() >= AiSettings::all()['daily_jobs']) {
-                return 'Nombre de demandes du jour atteint.';
-            }
-            if ($refusal = AiBudget::refusal($this->gemini, $bound, AiUsage::forKind($job->kind))) {
-                return $refusal;
+            // Relu sous le verrou : réglages, recette ou budget ont pu changer.
+            $state = $this->state(AiUsage::forKind($job->kind));
+            if (! $state->available()) {
+                return $state->message;
             }
             AiLedger::reserve($job, $bound);
 

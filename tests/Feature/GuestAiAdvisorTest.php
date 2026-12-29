@@ -121,10 +121,10 @@ class GuestAiAdvisorTest extends TestCase
         $this->ask('un whisky')->assertStatus(429)->assertJsonPath('message', fn ($m) => str_contains($m, 'Me conseiller'));
     }
 
-    public function test_short_text_is_refused_and_flag_is_exposed(): void
+    public function test_short_text_is_refused_and_the_button_needs_a_real_engine(): void
     {
         $this->ask('  a ')->assertUnprocessable();
         $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $this->cookie)
-            ->getJson('/api/card/conseil')->assertOk()->assertJsonPath('ai_advisor', true);
+            ->getJson('/api/card/conseil')->assertOk()->assertJsonPath('ai_advisor', false);
     }
 }
