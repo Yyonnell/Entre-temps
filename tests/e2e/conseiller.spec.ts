@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 import { artisan } from './support';
 
 /** Lot 3 : « Me conseiller » sans compte, classement local (CDC §3.3). */
@@ -92,14 +92,17 @@ test('un seul champ « Ton envie » : suggestions locales, puis sommelier IA sur
   await expect(page.getByTestId('demander-sommelier')).toHaveCount(0);
 
   let state: object = { ai_advisor: true };
-  await page.route('**/api/card/bottles', async (r) => {
-    const res = await r.fetch();
-    await r.fulfill({ response: res, json: { ...((await res.json()) as object), ...state } });
-  });
-  await page.route('**/api/card/conseil', async (r) => {
-    const res = await r.fetch();
-    await r.fulfill({ response: res, json: { ...((await res.json()) as object), ...state } });
-  });
+  const withState = async (r: Route) => {
+    try {
+      const res = await r.fetch();
+      await r.fulfill({ response: res, json: { ...((await res.json()) as object), ...state } });
+    } catch {
+      // Requête de la page précédente, abandonnée par le rechargement : personne n'attend plus sa réponse.
+      await r.abort().catch(() => undefined);
+    }
+  };
+  await page.route('**/api/card/bottles', withState);
+  await page.route('**/api/card/conseil', withState);
   const sent: Record<string, unknown>[] = [];
   let reply: (cards: { id: string; name: string }[]) => object = (cards) => ({
     live: true, source: 'Sommelier IA (réponse fictive)', engine_note: null,
@@ -126,7 +129,9 @@ test('un seul champ « Ton envie » : suggestions locales, puis sommelier IA sur
   await advisor.getByRole('radiogroup', { name: /^Fruité/ }).getByRole('radio', { name: 'Marqué', exact: true }).check();
   await expect(button).toBeEnabled();
   const reset = advisor.getByRole('button', { name: 'Réinitialiser' });
-  expect(Math.abs((await reset.boundingBox())!.y - (await button.boundingBox())!.y)).toBeLessThan(12);
+  // Côte à côte, même si le libellé du bouton tient sur deux lignes avec une police large.
+  const middle = async (l: typeof reset) => ((b) => b.y + b.height / 2)((await l.boundingBox())!);
+  expect(Math.abs((await middle(reset)) - (await middle(button)))).toBeLessThan(12);
   expect(sent).toEqual([]);
   await button.click();
   // Une seule liste : les bouteilles recommandées, dans l'ordre reçu, raisons dans chaque carte.

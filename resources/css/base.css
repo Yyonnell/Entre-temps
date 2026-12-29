@@ -857,7 +857,8 @@ button.stats-tile:hover { border-color: var(--gold); }
 /* Demander au sommelier (lot 9D). */
 /* Actions en fin de critères : la principale en plein contraste, « Réinitialiser » discret à côté. */
 .advisor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; grid-column: 1 / -1; margin: 4px 0 8px; }
-.advisor-actions .btn { white-space: nowrap; padding-inline: 14px; }
+/* Le libellé passe sur deux lignes plutôt que d'envoyer « Réinitialiser » dessous (police large, texte agrandi). */
+.advisor-actions .btn { flex: 1 1 0; min-width: 0; max-width: max-content; padding-inline: 14px; }
 .advisor-actions .btn:disabled { background: var(--surface-2); border-color: var(--line); color: var(--muted); cursor: default; }
 .advisor-actions .advisor-reset { min-height: 44px; color: var(--muted); }
 .advisor-actions p { flex-basis: 100%; margin: 0; }
