@@ -60,6 +60,8 @@ export interface BottleChoice {
 export interface EventsState {
   events: EventSummary[];
   available: BottleChoice[];
+  /** Catégories ayant au moins une référence disponible. */
+  categories: { key: string; label: string; count: number }[];
   levels: string[];
   max_bottles: number;
   guests: GuestChoice[];

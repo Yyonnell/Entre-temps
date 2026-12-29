@@ -13,6 +13,11 @@ const t = (id: string, name: string, tastedOn: string, rating: number | null = n
 });
 
 describe('Mon carnet', () => {
+  it('un verre prévu n’est jamais dit dégusté ni à évaluer', () => {
+    expect(opinionLabel({ ...t('a', 'Glen', '2026-12-24'), planned: true })).toBe('Prévu · pas encore goûté');
+    expect(opinionLabel(t('a', 'Glen', '2026-12-24'))).toBe('À évaluer');
+  });
+
   it('regroupe par date, de la plus récente à la plus ancienne', () => {
     const groups = groupByDate([t('a', 'Glen', '2025-12-20'), t('b', 'Kumo', '2026-12-24'), t('c', 'Rhum', '2025-12-20')]);
     expect(groups.map((g) => g.date)).toEqual(['2026-12-24', '2025-12-20']);

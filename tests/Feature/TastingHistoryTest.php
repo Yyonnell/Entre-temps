@@ -10,11 +10,13 @@ use App\Models\BottleAxisValue;
 use App\Models\Guest;
 use App\Models\GuestSession;
 use App\Models\GuestTasting;
+use App\Models\TastingEvent;
 use App\Models\TastingEventParticipant;
 use App\Models\User;
 use App\Services\CardAccess;
 use App\Services\GuestIdentity;
 use App\Support\RecentAuth;
+use App\Tasting\Participation;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -182,8 +184,8 @@ class TastingHistoryTest extends TestCase
         [$id, $token] = $this->event('Soirée', 'classique');
         $ana = $this->identify('ana@exemple.ch');
         $this->join($ana, $token);
-        // « J'ai dégusté » sur la fiche pendant la soirée, visible des hôtes, puis avis donné dans la dégustation.
-        $this->taste($ana)->assertCreated();
+        // « J'ai dégusté » sur la fiche pendant la soirée : l'entrée prévue devient dégustée, sans doublon ni partage.
+        $this->taste($ana)->assertOk()->assertJsonPath('tasting.planned', false)->assertJsonPath('tasting.isPrivate', true);
         $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/1", ['rating' => 5, 'comment' => 'Pour la soirée'])->assertOk();
         $this->as($ana)->postJson(self::EVENTS."/{$id}/verres/2/carnet")->assertOk();
         $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/2", ['rating' => 3, 'comment' => 'Premier jet'])->assertOk();
@@ -198,14 +200,148 @@ class TastingHistoryTest extends TestCase
         $this->assertSame(['Soirée', 'Soirée'], array_column($list, 'event'));
     }
 
+    /** @return list<array{0: string, 1: bool, 2: ?int}> */
+    private function lines(string $cookie): array
+    {
+        return array_map(fn ($t) => [$t['bottle']['name'], $t['planned'], $t['rating']], $this->notebook($cookie));
+    }
+
+    /** Décision 0076 : le carnet se remplit au début, pas à la fin, et « prévu » n'est jamais « dégusté ». */
+    public function test_the_start_and_a_late_arrival_plan_each_glass_once(): void
+    {
+        $day = $this->today();
+        $id = $this->desk()->postJson(self::DESK, ['title' => 'Soirée', 'mode' => 'classique', 'held_on' => $day])->json('event.id');
+        foreach (['Glen d’Or 18 ans', 'Kumo Harmony'] as $name) {
+            $this->desk()->postJson(self::DESK."/{$id}/bouteilles", ['bottle' => $this->bottle($name)->uuid])->assertCreated();
+        }
+        $token = Str::after($this->desk()->postJson(self::DESK."/{$id}/lien")->json('url'), '#degustation=');
+        [$ana, $ben, $zoe] = array_map(fn ($n) => $this->identify($n.'@exemple.ch'), ['ana', 'ben', 'zoe']);
+        $this->join($ana, $token);
+        $this->desk()->postJson(self::DESK."/{$id}/participants", ['guests' => [Guest::query()->where('email', 'zoe@exemple.ch')->value('uuid')]])->assertCreated();
+        $this->assertSame([], $this->notebook($ana), 'rien avant le début');
+
+        $this->move($id, 'en_cours', 'Soirée', 'classique', $day);
+        $planned = [['Glen d’Or 18 ans', true, null], ['Kumo Harmony', true, null]];
+        $this->assertSame($planned, $this->lines($ana));
+        $this->assertSame([], $this->notebook($zoe), 'invitation jamais ouverte');
+        // Arrivée tardive par le QR, puis invitation ouverte : aussitôt, une seule fois.
+        $this->join($ben, $token);
+        $this->as($zoe)->getJson(self::EVENTS."/{$id}")->assertOk();
+        $this->as($zoe)->getJson(self::EVENTS."/{$id}")->assertOk();
+        $this->move($id, 'en_cours', 'Soirée', 'classique', $day);
+        $this->assertSame([$planned, $planned], [$this->lines($ben), $this->lines($zoe)]);
+        $this->desk()->getJson('/gestion/api/avis')->assertJsonCount(0, 'tastings');
+
+        // Avis : même entrée, désormais dégustée. Pas goûté ou supprimé : le verre sort et ne revient pas.
+        $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/1", ['rating' => 4])->assertOk();
+        $this->as($ben)->putJson(self::EVENTS."/{$id}/verres/2", ['tasted' => false])->assertOk();
+        $this->as($zoe)->deleteJson(self::NOTEBOOK.'/degustations/'.$this->notebook($zoe)[0]['id'])->assertOk();
+        $this->move($id, 'en_cours', 'Soirée', 'classique', $day);
+        $this->assertSame([['Glen d’Or 18 ans', false, 4], $planned[1]], $this->lines($ana));
+        $this->assertSame([$planned[0]], $this->lines($ben));
+        $this->assertSame([$planned[1]], $this->lines($zoe));
+
+        // Bouteille ajoutée en cours, puis retirée : elle suit, sans toucher aux avis.
+        $third = $this->desk()->postJson(self::DESK."/{$id}/bouteilles", ['bottle' => $this->bottle('Port Royal Réserve')->uuid])->assertCreated()->json('event.items.2.item');
+        $this->assertCount(3, $this->notebook($ana));
+        $this->desk()->deleteJson(self::DESK."/{$id}/bouteilles/{$third}")->assertOk();
+        $this->assertCount(2, $this->notebook($ana));
+        // Accès coupé : plus rien n'entre.
+        $cut = collect($this->desk()->getJson(self::DESK."/{$id}")->json('event.people'))->firstWhere('guest', Guest::query()->where('email', 'ben@exemple.ch')->value('uuid'))['id'];
+        $this->desk()->putJson(self::DESK."/{$id}/participants/{$cut}", ['open' => false])->assertOk();
+        $this->desk()->postJson(self::DESK."/{$id}/bouteilles", ['bottle' => $this->bottle('Port Royal Réserve')->uuid])->assertCreated();
+        $this->assertCount(1, $this->notebook($ben));
+    }
+
+    public function test_an_interrupted_event_never_counts_a_glass_nobody_reached(): void
+    {
+        [$id, $token] = $this->event('Soirée', 'classique');
+        $this->desk()->postJson(self::DESK."/{$id}/bouteilles", ['bottle' => $this->bottle('Port Royal Réserve')->uuid])->assertCreated();
+        $ana = $this->identify('ana@exemple.ch');
+        $this->join($ana, $token);
+        $items = array_column($this->desk()->getJson(self::DESK."/{$id}")->json('event.items'), 'item');
+        $this->desk()->putJson(self::DESK."/{$id}/etape", ['item' => $items[1]])->assertOk();
+        $this->move($id, 'terminee', 'Soirée', 'classique');
+        $this->assertSame([['Glen d’Or 18 ans', false, null], ['Kumo Harmony', false, null], ['Port Royal Réserve', true, null]], $this->lines($ana));
+        // Goûté malgré tout : l'invité le dit lui-même.
+        $this->as($ana)->putJson(self::NOTEBOOK.'/degustations/'.$this->notebook($ana)[2]['id'], ['tasted_on' => $this->today(), 'rating' => null])->assertOk()->assertJsonPath('tasting.planned', false);
+    }
+
+    /** Revue 1/2 de la PR 95 : le service est noté verre par verre, jamais déduit de l'ordre. */
+    public function test_a_jump_a_return_and_a_new_order_keep_the_glasses_really_served(): void
+    {
+        [$id, $token] = $this->event('Soirée', 'classique');
+        foreach (['Port Royal Réserve', 'Canne des Îles'] as $name) {
+            $this->desk()->postJson(self::DESK."/{$id}/bouteilles", ['bottle' => $this->bottle($name)->uuid])->assertCreated();
+        }
+        $ana = $this->identify('ana@exemple.ch');
+        $this->join($ana, $token);
+        $phone = TastingEvent::query()->where('uuid', $id)->sole()->devices()->create();
+        $items = array_column($this->desk()->getJson(self::DESK."/{$id}")->json('event.items'), 'item');
+        $step = fn (int $i) => $this->desk()->putJson(self::DESK."/{$id}/etape", ['item' => $items[$i]])->assertOk();
+        // Saut du premier au troisième, puis retour au premier : le deuxième et le quatrième n'ont pas été servis.
+        $step(2);
+        $step(0);
+        // Le quatrième passe en tête : sa nouvelle place ne prouve rien.
+        $this->desk()->putJson(self::DESK."/{$id}/ordre", ['order' => [$items[3], $items[1], $items[2], $items[0]]])->assertOk();
+        $this->move($id, 'terminee', 'Soirée', 'classique');
+        $lines = collect($this->lines($ana))->mapWithKeys(fn ($l) => [$l[0] => $l[1]])->sortKeys()->all();
+        $this->assertSame(['Canne des Îles' => true, 'Glen d’Or 18 ans' => false, 'Kumo Harmony' => true, 'Port Royal Réserve' => false], $lines);
+        // Sans compte : « Enregistrer dans Mon carnet » ne copie que les verres servis.
+        $zoe = Guest::query()->create(['uuid' => (string) Str::uuid7(), 'email' => 'zoe@exemple.ch']);
+        app(Participation::class)->deviceToNotebook($phone->refresh(), $zoe);
+        $this->assertSame(['Glen d’Or 18 ans', 'Port Royal Réserve'], $zoe->tastings()->orderBy('bottle_name')->pluck('bottle_name')->all());
+    }
+
+    public function test_an_event_closed_without_any_served_glass_counts_none_but_an_old_one_keeps_them_all(): void
+    {
+        [$id, $token] = $this->event('Soirée', 'classique');
+        $ana = $this->identify('ana@exemple.ch');
+        $this->join($ana, $token);
+        $this->move($id, 'terminee', 'Soirée', 'classique');
+        $this->assertSame([true, true], array_column($this->lines($ana), 1));
+
+        // Terminée avant que le service soit suivi, accès rétabli ensuite : tous les verres comptent, comme avant.
+        [$old, $oldToken] = $this->event('Ancienne', 'classique', $this->today(-3));
+        $ben = $this->identify('ben@exemple.ch');
+        $this->join($ben, $oldToken);
+        TastingEvent::query()->where('uuid', $old)->update(['status' => 'terminee', 'service_tracked' => false]);
+        $person = $this->desk()->getJson(self::DESK."/{$old}")->json('event.people.0.id');
+        foreach ([false, true] as $open) {
+            $this->desk()->putJson(self::DESK."/{$old}/participants/{$person}", ['open' => $open])->assertOk();
+        }
+        $this->assertSame([false, false], array_column($this->lines($ben), 1));
+    }
+
+    public function test_a_blind_glass_enters_the_notebook_only_once_revealed(): void
+    {
+        [$id, $token] = $this->event();
+        $ana = $this->identify('ana@exemple.ch');
+        $this->join($ana, $token);
+        $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/1", ['rating' => 5])->assertOk();
+        $this->assertSame([], $this->notebook($ana));
+        $this->as($ana)->getJson(self::NOTEBOOK)->assertDontSee('Kumo')->assertDontSee('Soirée');
+        $items = array_column($this->desk()->getJson(self::DESK."/{$id}")->json('event.items'), 'item');
+        $reveal = fn (int $i, bool $on) => $this->desk()->putJson(self::DESK."/{$id}/bouteilles/{$items[$i]}/revelation", ['revealed' => $on])->assertOk();
+        $reveal(0, true);
+        $this->assertSame([['Glen d’Or 18 ans', false, 5]], $this->lines($ana), 'l’avis donné à l’aveugle suit');
+        // Révélation par erreur, masquée de nouveau : le verre encore prévu quitte le carnet, l'avis reste.
+        $reveal(1, true);
+        $this->assertCount(2, $this->notebook($ana));
+        $reveal(1, false);
+        $this->assertCount(1, $this->notebook($ana));
+        $reveal(1, true);
+        $this->assertCount(2, $this->notebook($ana));
+    }
+
     /** Revue 1/2 de la PR 87 : rattacher un verre au carnet ne montre jamais la soirée, ni un avis, avec un nom. */
     public function test_linking_an_event_never_shows_it_to_the_hosts(): void
     {
         [$id, $token] = $this->event('Soirée secrète', 'classique');
         $ana = $this->identify('ana@exemple.ch');
-        $this->join($ana, $token);
         // Entrée déjà montrée aux hôtes, avec son avis.
         $this->taste($ana, ['rating' => 4, 'comment' => 'Déjà montré'])->assertCreated();
+        $this->join($ana, $token);
         $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/1", ['rating' => 1, 'perceptions' => ['fume' => 5]])->assertOk();
         $this->as($ana)->putJson(self::EVENTS."/{$id}/verres/2", ['rating' => 2, 'comment' => 'Entre nous'])->assertOk();
 

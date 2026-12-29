@@ -30,8 +30,7 @@ final class RouteSuggester
     {
         $count = max(self::MIN, min(self::MAX, $count));
         $axisKeys = Axis::query()->pluck('key', 'id');
-        $pool = self::authorised()
-            ->when($category, fn ($q) => $q->whereHas('category', fn ($c) => $c->where('slug', $category)))
+        $pool = self::authorised($category)
             ->with(['category:id,name,slug', 'axisValues'])->get()
             ->map(function (Bottle $b) use ($axisKeys) {
                 $axes = $b->axisValues->whereNotNull('value')->mapWithKeys(fn ($v) => [$axisKeys[$v->axis_id] => (int) $v->value])->all();
@@ -107,20 +106,30 @@ final class RouteSuggester
         if ($held > 0 && $steps !== []) {
             $notes[] = "{$held} référence".($held > 1 ? 's' : '').' plus intense'.($held > 1 ? 's' : '').' que la finale fumée laissée'.($held > 1 ? 's' : '').' de côté, pour que l’intensité ne redescende pas.';
         }
-        if (count($steps) < self::MIN) {
-            $notes[] = 'Trop peu de références autorisées au profil connu pour un parcours ('.self::MIN.' au moins).';
+        $short = null;
+        if ($category !== null && count($steps) < $count) {
+            // Catégorie choisie : jamais complétée par une autre, même s'il manque des bouteilles.
+            $short = $steps === []
+                ? 'Aucune bouteille de cette catégorie n’a une intensité renseignée : aucun parcours possible.'
+                : 'Seulement '.count($steps).' bouteille'.(count($steps) > 1 ? 's' : '').' de cette catégorie au profil connu, pour '.$count.' demandées. Aucune autre catégorie n’est ajoutée.';
+        } elseif (count($steps) < self::MIN) {
+            $short = 'Trop peu de références autorisées au profil connu pour un parcours ('.self::MIN.' au moins).';
             $steps = [];
         } elseif (count($steps) < $count) {
-            $notes[] = 'Parcours plus court que demandé : pas assez de références autorisées au profil connu.';
+            $short = 'Parcours plus court que demandé : pas assez de références autorisées au profil connu.';
         }
 
-        return ['source' => self::SOURCE, 'steps' => $steps, 'notes' => $notes, 'applicable' => $steps !== [] && $event->items()->doesntExist() && $event->status !== 'terminee'];
+        $short !== null && $notes[] = $short;
+
+        // `short` : motif d'un parcours plus court que demandé, vrai aussi quand l'IA choisit les bouteilles.
+        return ['source' => self::SOURCE, 'steps' => $steps, 'notes' => $notes, 'short' => $short, 'applicable' => $steps !== [] && $event->items()->doesntExist() && $event->status !== 'terminee'];
     }
 
     /** Références autorisées : disponibles et validées, comme pour l'ajout manuel. */
-    public static function authorised()
+    public static function authorised(?string $category = null)
     {
-        return Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->whereNull('draft_source');
+        return Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->whereNull('draft_source')
+            ->when($category, fn ($q) => $q->whereHas('category', fn ($c) => $c->where('slug', $category)));
     }
 
     /**

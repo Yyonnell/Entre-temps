@@ -1,6 +1,6 @@
 # 0067 — Historique des dégustations organisées et échelles aromatiques communes
 
-Statut : proposée (mandat du 28.12, issue 26, commentaire 8162655392, points 2 et 3). Complète 0021, 0038, 0056, 0061 et 0062.
+Statut : proposée (mandat du 28.12, issue 26, commentaire 8162655392, points 2 et 3). Complète 0021, 0038, 0056, 0061 et 0062. **Modifiée par 0076** : le carnet se remplit dès le début, et un verre jamais servi reste « prévu ».
 
 ## Une participation devient un souvenir
 

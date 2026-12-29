@@ -84,7 +84,7 @@ class EventAccessController extends Controller
         $participant = $this->readable($request)->first(fn (TastingEventParticipant|TastingEventDevice $p) => $p->event->uuid === $uuid);
         abort_if($participant === null, 404);
         Participation::ensureOpen($participant->event, $participant);
-        $participant instanceof TastingEventParticipant && Participation::arrived($participant);
+        $participant instanceof TastingEventParticipant && $this->participation->arrived($participant);
 
         return $participant;
     }

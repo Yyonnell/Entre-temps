@@ -94,6 +94,8 @@ export interface Tasting {
   perceptions: Perceptions;
   /** Dégustation organisée d'origine. */
   event?: string | null;
+  /** Verre noté au début d'une dégustation organisée : prévu, pas encore dégusté. */
+  planned?: boolean;
   /** Jour où l'avis a été donné, distinct du jour dégusté. */
   reviewedOn?: string | null;
   /** Transmise anonymement avant l'inscription : les hôtes ne la voient jamais avec ton identité. */
@@ -130,7 +132,7 @@ export const isPending = (t: { rating: number | null; comment: string | null; fl
   t.rating === null && !t.comment?.trim() && t.flavors.length === 0 && Object.keys(t.perceptions).length === 0;
 
 /** État d'une dégustation en un mot. */
-export const opinionLabel = (t: Parameters<typeof isPending>[0]): string => (isPending(t) ? 'À évaluer' : t.rating ? RATING_LABELS[t.rating] : 'Dégusté · Sans évaluation');
+export const opinionLabel = (t: Parameters<typeof isPending>[0] & { planned?: boolean }): string => (t.planned ? 'Prévu · pas encore goûté' : isPending(t) ? 'À évaluer' : t.rating ? RATING_LABELS[t.rating] : 'Dégusté · Sans évaluation');
 
 /** Échelle à 5 niveaux (CDC §5), identique à celle du serveur. */
 export const RATING_LABELS: Record<number, string> = {

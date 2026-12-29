@@ -235,7 +235,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
         }
         const axes: AdvisorProfile['axes'] = {};
         for (const a of p.axes) if (a.effective) axes[a.key] = a.effective as Level;
-        const tasted = new Set(data.tastings.map((t) => t.bottle.id).filter((tid): tid is string => tid !== null));
+        const tasted = new Set(data.tastings.filter((t) => !t.planned).map((t) => t.bottle.id).filter((tid): tid is string => tid !== null));
         setUse({ status: 'on', owner: me.ref, at, profile: { axes, tasted }, axes: Object.keys(axes).length });
         return;
       } catch (e) {

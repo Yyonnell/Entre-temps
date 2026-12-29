@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { httpMessage, requestJson } from '../../shared/http';
 import { LiveAiNote, useLiveAi } from '../ia/live';
 
@@ -20,12 +20,22 @@ interface Proposal {
  * Parcours proposé (lot 9F) : suite ordonnée tirée des références autorisées, expliquée étape par étape.
  * Rien n'est écrit sans « Utiliser ce parcours », et jamais par-dessus une sélection existante.
  */
-export function RouteProposal({ url, event, guests, empty, onApplied }: { url: string; event: string; /** Invités ayant Mon carnet, ajoutés à la dégustation. */ guests: number; empty: boolean; onApplied: (event: unknown) => void }) {
+export function RouteProposal({ url, event, guests, categories, empty, onApplied }: { url: string; event: string; categories: { key: string; label: string; count: number }[]; /** Invités ayant Mon carnet, ajoutés à la dégustation. */ guests: number; empty: boolean; onApplied: (event: unknown) => void }) {
   const [count, setCount] = useState(5);
+  const [category, setCategory] = useState('');
   const [profiles, setProfiles] = useState(false);
+  /** Change avec chaque choix : une réponse demandée pour d'autres choix est ignorée. */
+  const choice = useRef(0);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  /** Tout choix modifié retire la proposition affichée ; aucune demande ne part d'elle-même. */
+  const changed = () => {
+    choice.current++;
+    setProposal(null);
+    setMessage(null);
+  };
 
   const { state, active: ai, refresh } = useLiveAi();
 
@@ -33,12 +43,12 @@ export function RouteProposal({ url, event, guests, empty, onApplied }: { url: s
     setBusy(true);
     setMessage(null);
     try {
+      const asked = choice.current;
       const withProfiles = profiles && guests > 0;
-      setProposal(
-        live
-          ? await requestJson<Proposal>('POST', `/gestion/api/ia-directe/degustations/${event}`, { nombre: count, profils: withProfiles })
-          : await requestJson<Proposal>('GET', `${url}/parcours?nombre=${count}${withProfiles ? '&profils=1' : ''}`),
-      );
+      const next = live
+        ? await requestJson<Proposal>('POST', `/gestion/api/ia-directe/degustations/${event}`, { nombre: count, profils: withProfiles, categorie: category || null })
+        : await requestJson<Proposal>('GET', `${url}/parcours?nombre=${count}${withProfiles ? '&profils=1' : ''}${category ? `&categorie=${encodeURIComponent(category)}` : ''}`);
+      if (asked === choice.current) setProposal(next);
     } catch {
       setMessage('Proposition indisponible.');
     } finally {
@@ -51,7 +61,7 @@ export function RouteProposal({ url, event, guests, empty, onApplied }: { url: s
     setBusy(true);
     setMessage(null);
     try {
-      const r = await requestJson<{ event: unknown }>('POST', `${url}/parcours`, { bottles: proposal.steps.map((s) => s.bottle) });
+      const r = await requestJson<{ event: unknown }>('POST', `${url}/parcours`, { bottles: proposal.steps.map((s) => s.bottle), categorie: category || null });
       setProposal(null);
       setMessage('Parcours appliqué : vous pouvez encore le réordonner ou le modifier.');
       onApplied(r.event);
@@ -66,8 +76,31 @@ export function RouteProposal({ url, event, guests, empty, onApplied }: { url: s
     <div className="event-route" data-testid="parcours-propose">
       <p className="muted small">Tiré de vos références disponibles et validées, de la plus douce à la plus intense, le fumé en fin de parcours.</p>
       <label className="field">
+        <span>Catégorie</span>
+        <select
+          value={category}
+          onChange={(e) => {
+            setCategory(e.target.value);
+            changed();
+          }}
+        >
+          <option value="">Tous les spiritueux</option>
+          {categories.map((c) => (
+            <option key={c.key} value={c.key}>
+              {c.label} ({c.count})
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
         <span>Étapes du parcours</span>
-        <select value={count} onChange={(e) => setCount(Number(e.target.value))}>
+        <select
+          value={count}
+          onChange={(e) => {
+            setCount(Number(e.target.value));
+            changed();
+          }}
+        >
           {[3, 4, 5, 6, 7, 8].map((n) => (
             <option key={n} value={n}>
               {n}
@@ -82,7 +115,7 @@ export function RouteProposal({ url, event, guests, empty, onApplied }: { url: s
             checked={profiles}
             onChange={(e) => {
               setProfiles(e.target.checked);
-              setProposal(null);
+              changed();
             }}
           />{' '}
           Tenir compte des profils partagés par mes invités

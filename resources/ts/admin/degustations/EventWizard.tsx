@@ -238,6 +238,7 @@ function BottlesStep({ event, list, busy, run }: { event: HostedEvent; list: Eve
           url={url}
           event={event.id}
           guests={event.people.filter((p) => p.account && p.open).length}
+          categories={list.categories}
           empty={event.items.length === 0}
           onApplied={(ev) => void run(async () => ({ event: ev as HostedEvent }))}
         />

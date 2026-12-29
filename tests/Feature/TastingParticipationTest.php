@@ -194,10 +194,9 @@ class TastingParticipationTest extends TestCase
         $this->admin()->postJson("/gestion/api/degustations/{$id}/revelation-suivante")->assertOk();
         $glen = Bottle::query()->where('name', 'Glen d’Or 18 ans')->value('uuid');
         $this->as($ana)->getJson('/api/card/bottles')->assertOk()->assertJsonPath('suggestion_exclusions', [$glen]);
-        // Ordre changé depuis l'affichage : le repère d'un autre verre est refusé, rien n'entre dans le carnet.
+        // Ordre changé depuis l'affichage : le repère d'un autre verre est refusé. Le verre dévoilé, déjà apprécié, est entré de lui-même (décision 0076).
         $keys = array_column($this->as($ana)->getJson("{$this->base}/{$id}")->assertOk()->json('event.glasses'), 'key');
         $this->as($ana)->postJson("{$this->base}/{$id}/verres/1/carnet", ['glass' => $keys[1]])->assertUnprocessable()->assertJsonValidationErrors('glass');
-        $this->assertSame(0, Guest::query()->where('email', 'ana@exemple.ch')->firstOrFail()->tastings()->count());
         $r = $this->as($ana)->postJson("{$this->base}/{$id}/verres/1/carnet", ['glass' => $keys[0]])->assertOk()->assertJsonPath('event.glasses.0.in_notebook', true);
         $r->assertJsonPath('event.glasses.0.bottle', $glen);
         $this->as($ana)->postJson("{$this->base}/{$id}/verres/1/carnet")->assertOk();

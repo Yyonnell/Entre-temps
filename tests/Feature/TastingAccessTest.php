@@ -240,6 +240,8 @@ class TastingAccessTest extends TestCase
         // Verre encore masqué : rien n'est copié ni dévoilé.
         $this->assertStringNotContainsString('Glen d’Or', $this->device($me, $guest)->postJson($save)->assertOk()->getContent());
         $this->assertSame(0, GuestTasting::query()->count());
+        // L'hôte sert le second verre avant de terminer.
+        $this->desk()->putJson(self::DESK."/{$id}/etape", ['item' => TastingEvent::query()->where('uuid', $id)->sole()->items()->where('position', 2)->value('id')])->assertOk();
         $this->move($id, 'terminee');
         $before = $this->anonymousState();
 

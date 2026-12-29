@@ -32,12 +32,18 @@ class TastingEvent extends Model
 
     protected function casts(): array
     {
-        return ['held_on' => 'date', 'exclude_from_suggestions' => 'boolean', 'access_closed_at' => 'datetime', 'results_shown' => 'boolean'];
+        return ['held_on' => 'date', 'exclude_from_suggestions' => 'boolean', 'access_closed_at' => 'datetime', 'results_shown' => 'boolean', 'service_tracked' => 'boolean'];
     }
 
     public function getRouteKeyName(): string
     {
         return 'uuid';
+    }
+
+    /** Verre servi : noté pendant la soirée ; tous, si la dégustation s'est terminée avant que le service soit suivi (décision 0076). */
+    public function wasServed(TastingEventBottle $item): bool
+    {
+        return $item->served_at !== null || ($this->isFinished() && ! $this->service_tracked);
     }
 
     public function items(): HasMany
