@@ -90,7 +90,7 @@ class SommelierEntriesTest extends TestCase
             ->assertOk()->json('suggestion');
         $this->assertSame('Un rhum pour l’apéritif', $s['request']);
         $this->assertEqualsCanonicalizing(['Rhum envie A', 'Rhum sans prix'], collect($s['wishes'])->pluck('name')->all());
-        $this->assertStringContainsString('aucune bouteille extérieure', $s['limits']);
+        $this->assertStringContainsString('ce ne sont pas des bouteilles', $s['limits']);
         $this->assertNotEmpty($s['basis_note']);
         // Ce que le profil global apprécie moins (le fumé de Sierra de Niebla) est signalé comme piste à éviter.
         $global = $this->actingAs($this->admin)->postJson('/gestion/api/conseils/suggestion', [])->assertOk()->json('suggestion');
