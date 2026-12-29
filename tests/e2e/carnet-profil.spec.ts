@@ -128,7 +128,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
   await expect(advisor.locator('.axis-pick-level').getByText('Sans préférence', { exact: true })).toHaveCount(total);
   await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
-  await expect(advisor.getByTestId('advisor-profile')).toContainText('Tes changements ne valent que pour cette recherche');
+  await expect(advisor.getByTestId('advisor-profile')).not.toContainText('Tes changements ne valent que');
 
   // Les niveaux retenus s'affichent sur les échelles ; les autres restent sur « Peu importe ».
   const fromProfile = advisor.locator('.axis-pick.from-profile');

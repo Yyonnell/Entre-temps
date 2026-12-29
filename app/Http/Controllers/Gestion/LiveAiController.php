@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Gestion;
 
 use App\Advice\LiveAdvice;
 use App\Advice\SommelierReading;
-use App\Ai\AiBudget;
+use App\Ai\AiUsage;
 use App\Ai\Live\LiveEngine;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
@@ -23,12 +23,12 @@ use Illuminate\Validation\Rule;
  */
 class LiveAiController extends Controller
 {
-    /** Ces boutons ne sont proposés que si un appel est possible. */
+    /** Boutons proposés seulement si un appel est possible ; sinon, le motif et où le régler (décision 0070). */
     public function status(LiveEngine $engine): JsonResponse
     {
-        $active = $engine->active();
+        $state = $engine->state();
 
-        return response()->json(['active' => $active, 'remaining_chf' => $active ? AiBudget::summary()['remaining_chf'] : null]);
+        return response()->json(['active' => $state->available()] + $state->toArray(AiUsage::SOMMELIER));
     }
 
     public function reading(Request $request, LiveAdvice $advice): JsonResponse

@@ -43,7 +43,7 @@ function IosSteps() {
   return (
     <ol className="install-steps">
       <li>Ouvre cette page dans Safari.</li>
-      <li>Touche le bouton Partager.</li>
+      <li>Sélectionne le bouton Partager.</li>
       <li>Choisis « Sur l’écran d’accueil ».</li>
     </ol>
   );

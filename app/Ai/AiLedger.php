@@ -3,6 +3,7 @@
 namespace App\Ai;
 
 use App\Models\AiJob;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -10,6 +11,7 @@ use Illuminate\Support\Facades\DB;
  * - reservation : borne de coût engagée AVANT l'appel, sous le verrou des écritures ;
  * - release : libération, seulement après un refus certain ;
  * - actual : ajustement vers le coût réel constaté (facture).
+ * - mesure : coût mesuré et issue d'un appel, montant engagé nul : indicatif, jamais déduit (décision 0070).
  * Chaque libération et chaque coût réel désigne SA réservation (tentative, `reservation_id`) et en
  * reprend la période (mois) : écrit plus tard, il s'impute à ce mois-là et au jour de cette tentative. Le coût engagé du mois est la somme de sa
  * période ; il ne baisse jamais par suppression d'une bouteille, restauration, annulation ou
@@ -42,6 +44,37 @@ final class AiLedger
             $last ? substr((string) $last->period, 0, 10) : now()->startOfMonth()->toDateString(), $last?->id);
     }
 
+    /** Issue d'un appel abouti et coût mesuré par ses jetons : une trace, sans effet sur le montant engagé. */
+    public static function measured(AiJob $job, float $cost, string $note): void
+    {
+        $last = DB::table('ai_ledger')->where('job_uuid', $job->uuid)->where('entry', 'reservation')->orderByDesc('id')->first();
+        self::add($job, 'mesure', 0.0, self::note($job, $note), $last ? substr((string) $last->period, 0, 10) : now()->startOfMonth()->toDateString(), $last?->id, $cost);
+    }
+
+    public static function note(AiJob $job, string $note): string
+    {
+        return mb_substr((AiUsage::KINDS[$job->kind] ?? 'Fiche').' · '.$note, 0, 300);
+    }
+
+    /**
+     * Derniers appels au moteur facturable, sans contenu ni identité : usage, issue, réservé, mesuré.
+     *
+     * @return list<array{at: ?string, usage: string, outcome: string, reserved_chf: float, measured_chf: ?float}>
+     */
+    public static function recent(int $limit = 8): array
+    {
+        $calls = DB::table('ai_ledger')->where('entry', 'reservation')->orderByDesc('id')->limit($limit)->get();
+        $ends = DB::table('ai_ledger')->whereIn('reservation_id', $calls->pluck('id'))->whereIn('entry', ['release', 'mesure'])->orderBy('id')->get()->keyBy('reservation_id');
+
+        return $calls->map(fn ($c) => [
+            'at' => Carbon::parse($c->created_at, config('app.timezone'))->toIso8601String(),
+            'usage' => AiUsage::LABELS[$c->usage] ?? $c->usage,
+            'outcome' => $ends->get($c->id)?->note ?? 'Aucune réponse connue : montant gardé par prudence.',
+            'reserved_chf' => $ends->get($c->id)?->entry === 'release' ? 0.0 : round((float) $c->amount_chf, 4),
+            'measured_chf' => isset($ends->get($c->id)->measured_chf) ? (float) $ends->get($c->id)->measured_chf : null,
+        ])->values()->all();
+    }
+
     /** Total engagé pour une demande (réservations, libérations, coût réel). */
     public static function totalFor(AiJob $job): float
     {
@@ -72,11 +105,11 @@ final class AiLedger
         return DB::table('ai_ledger')->where('job_uuid', $job->uuid)->where('entry', 'reservation')->whereNotIn('id', $released)->orderByDesc('id')->first();
     }
 
-    private static function add(AiJob $job, string $entry, float $amount, ?string $note, string $period, ?int $reservationId): void
+    private static function add(AiJob $job, string $entry, float $amount, ?string $note, string $period, ?int $reservationId, ?float $measured = null): void
     {
         DB::table('ai_ledger')->insert([
             'job_uuid' => $job->uuid, 'provider' => $job->provider, 'usage' => AiUsage::forKind((string) $job->kind), 'entry' => $entry, 'reservation_id' => $reservationId,
-            'amount_chf' => round($amount, 4), 'period' => $period, 'note' => $note, 'created_at' => now(),
+            'amount_chf' => round($amount, 4), 'measured_chf' => $measured === null ? null : round($measured, 4), 'period' => $period, 'note' => $note, 'created_at' => now(),
         ]);
     }
 }

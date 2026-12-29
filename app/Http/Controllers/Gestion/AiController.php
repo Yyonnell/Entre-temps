@@ -8,7 +8,9 @@ use App\Ai\AiLedger;
 use App\Ai\AiPayload;
 use App\Ai\AiProviders;
 use App\Ai\AiSettings;
+use App\Ai\AiUsage;
 use App\Ai\AuditRules;
+use App\Ai\Live\LiveEngine;
 use App\Ai\ProposalApplier;
 use App\Ai\ProposalWriter;
 use App\Ai\SimulatedProvider;
@@ -49,6 +51,9 @@ class AiController extends Controller
             'provider' => ['name' => $provider->name(), 'billable' => $provider->billable(), 'unavailable' => $provider->unavailableReason()],
             'providers' => app(AiProviders::class)->describe(),
             'usage' => AiBudget::summary(),
+            // Décision 0070 : un seul état pour tous les écrans, et l'issue des derniers appels.
+            'live' => app(LiveEngine::class)->state()->toArray(AiUsage::SOMMELIER),
+            'calls' => AiLedger::recent(),
             'trial' => ['until' => TrialScope::until()?->toIso8601String(), 'mine' => TrialScope::allows(), 'hours' => TrialScope::HOURS],
             // Ce qui est envoyé au moteur (lot 6f) : décrit à partir de la liste blanche réelle, AiPayload::FIELDS.
             'payload' => AiPayload::describe(),

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
 import { api, explain, type Meta, type Row } from '../collection/api';
 import { IaReview } from './IaReview';
+import type { LiveState } from './live';
 
 interface Settings {
   enabled: boolean;
@@ -58,6 +59,7 @@ interface State {
   usage: {
     month_spent_chf: number;
     month_estimated_chf: number;
+    month_measured_chf: number;
     monthly_cap_chf: number;
     alert: boolean;
     reached: boolean;
@@ -66,6 +68,8 @@ interface State {
     daily_jobs: number;
     usages: { key: string; label: string; cap_chf: number | null; spent_chf: number }[];
   };
+  live: LiveState;
+  calls: { at: string; usage: string; outcome: string; reserved_chf: number; measured_chf: number | null }[];
   trial: { until: string | null; mine: boolean; hours: number };
   payload: { sent: string[]; photo: string; direct: string[]; never: string[] };
   tokens: { id: number; name: string; last_used_at: string | null; created_at: string }[];
@@ -73,7 +77,18 @@ interface State {
 }
 
 const base = '/gestion/api/ia';
-const chf = (n: number) => `${n.toLocaleString('fr-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} CHF`;
+const chf = (n: number) => `${n.toLocaleString('fr-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0CHF`;
+/** Un appel mesuré coûte souvent une fraction de centime : ne jamais l'afficher comme nul. */
+const fine = (n: number) => (n > 0 && n < 0.01 ? 'moins de 0.01\u00a0CHF' : chf(n));
+
+/** Où agir selon l'obstacle (décision 0070). */
+const FIX: Partial<Record<LiveState['status'], { href: string; label: string }>> = {
+  coupee: { href: '#ia-reglages', label: 'Aller aux réglages' },
+  simule: { href: '#ia-reglages', label: 'Choisir le moteur' },
+  recette: { href: '#ia-recette', label: 'Ouvrir une recette' },
+  budget: { href: '#ia-reglages', label: 'Voir les plafonds' },
+  jour: { href: '#ia-reglages', label: 'Voir la limite du jour' },
+};
 const STATUS: Record<string, string> = {
   en_attente: 'En attente',
   envoye: 'Envoyée',
@@ -203,11 +218,24 @@ export function IaPage() {
         </p>
       )}
 
+      <div className="plus-block" data-testid="ia-etat" data-status={state.live.status}>
+        <h2>{state.live.status === 'disponible' ? 'IA prête' : 'IA indisponible pour l’instant'}</h2>
+        <p>
+          {state.live.message} {FIX[state.live.status] && <a href={FIX[state.live.status]?.href}>{FIX[state.live.status]?.label}</a>}
+        </p>
+        {state.live.status !== 'disponible' && <p className="muted small">Les propositions locales, sans IA, restent utilisables partout.</p>}
+      </div>
+
       <div className="plus-block">
         <h2>Coûts du mois</h2>
         <p>
-          Engagé : <strong>{chf(state.usage.month_spent_chf)}</strong> (dont estimé {chf(state.usage.month_estimated_chf)}, le reste ajusté aux coûts réels saisis) ·
-          plafond {chf(state.usage.monthly_cap_chf)} · demandes envoyées aujourd’hui {state.usage.jobs_today} / {state.usage.daily_jobs}
+          Réservé par prudence : <strong>{chf(state.usage.month_spent_chf)}</strong> · mesuré : <strong data-testid="ia-mesure">{fine(state.usage.month_measured_chf)}</strong>
+        </p>
+        <p className="muted small">
+          Chaque appel réserve son coût maximal avant de partir, et c’est ce montant qui compte pour le plafond. Le coût mesuré est indicatif.
+        </p>
+        <p>
+          Plafond {chf(state.usage.monthly_cap_chf)} · demandes envoyées aujourd’hui {state.usage.jobs_today} / {state.usage.daily_jobs}
         </p>
         <p data-testid="ia-reste">
           Reste ce mois-ci : <strong>{chf(state.usage.remaining_chf)}</strong>
@@ -229,6 +257,22 @@ export function IaPage() {
           {state.provider.billable ? ' — facturable' : ' — non facturable'}.
         </p>
         {state.provider.unavailable && <p role="alert">{state.provider.unavailable}</p>}
+        {state.calls.length > 0 && (
+          <details data-testid="ia-appels">
+            <summary>Derniers appels</summary>
+            <ul>
+              {state.calls.map((c, i) => (
+                <li key={`${c.at}-${i}`}>
+                  {new Date(c.at).toLocaleString('fr-CH', { dateStyle: 'short', timeStyle: 'short' })} · {c.outcome}{' '}
+                  <span className="muted small">
+                    réservé {chf(c.reserved_chf)}
+                    {c.measured_chf !== null && `, mesuré ${fine(c.measured_chf)}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </div>
 
       <details className="plus-block plus-fold" data-testid="ia-donnees">
@@ -256,7 +300,7 @@ export function IaPage() {
         </ul>
       </details>
 
-      <div className="plus-block" data-testid="ia-recette">
+      <div className="plus-block" id="ia-recette" data-testid="ia-recette">
         <h2>Recette du moteur réel</h2>
         {state.trial.until ? (
           <>
@@ -296,7 +340,7 @@ export function IaPage() {
         )}
       </div>
 
-      <form className="plus-block" onSubmit={save}>
+      <form className="plus-block" id="ia-reglages" onSubmit={save}>
         <h2>Réglages</h2>
         <label className="check">
           <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> Activer la saisie assistée

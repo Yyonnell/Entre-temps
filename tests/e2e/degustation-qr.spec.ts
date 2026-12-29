@@ -76,6 +76,16 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await expect(entries.filter({ hasText: 'Miel et fumée' })).toContainText('Privé', { ignoreCase: true });
 
   // Décision 0067 : le verre servi sans avis attend « À évaluer » ; l'entrée d'origine est complétée, sans doublon.
+  // Retours du 29.12 : les filtres restent sur une ligne, sans débordement, même sur un petit écran.
+  const size = page.viewportSize();
+  for (const width of [320, size?.width ?? 390]) {
+    await page.setViewportSize({ width, height: size?.height ?? 800 });
+    const boxes = await page.locator('.carnet-filter-buttons .btn').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((b) => ({ y: b.y, h: b.height, right: b.right })));
+    expect(boxes).toHaveLength(3);
+    expect(new Set(boxes.map((b) => Math.round(b.y))).size).toBe(1);
+    expect(Math.min(...boxes.map((b) => b.h))).toBeGreaterThanOrEqual(44);
+    expect(Math.max(...boxes.map((b) => b.right))).toBeLessThanOrEqual(width);
+  }
   await page.getByRole('button', { name: 'À évaluer (1)' }).click();
   await expect(entries).toHaveCount(1);
   await expect(entries).toContainText('Kumo Harmony');

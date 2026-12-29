@@ -47,7 +47,7 @@ final class GuestAiAdvisor
      *
      * @return list<array<string, mixed>>
      */
-    public static function candidates(Request $request): array
+    public static function candidates(Request $request, ?string $category = null): array
     {
         $excluded = CardCatalogController::suggestionExclusions();
         $keep = ['id', 'name', 'category', 'subcategory', 'country', 'region', 'character', 'tags', 'aromaFamilies', 'axes', 'peat'];
@@ -56,6 +56,7 @@ final class GuestAiAdvisor
             ->orderBy('name')->get()
             ->map(fn (Bottle $b) => (new PublicBottleResource($b))->toArray($request))
             ->reject(fn (array $p) => in_array($p['id'], $excluded, true))
+            ->reject(fn (array $p) => $category !== null && $p['category'] !== $category)
             ->map(function (array $p) use ($keep) {
                 $p = json_decode(json_encode($p), true);
                 // Tourbe (whisky) : code seul, null si inconnue ; jamais confondue avec le fumé.

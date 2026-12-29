@@ -438,7 +438,7 @@ function App() {
   const advisorShown = ready && tab === 'conseil';
   const [advisorGate, setAdvisorGate] = useState<AdvisorGate>('ok');
   const gateSeq = useRef(0);
-  const gateApplied = useRef<{ seq: number; gate: Pick<Catalog, 'advisor_paused' | 'suggestion_exclusions'> } | null>(null);
+  const gateApplied = useRef<{ seq: number; gate: Pick<Catalog, 'advisor_paused' | 'suggestion_exclusions' | 'ai_advisor'> } | null>(null);
   /**
    * Toute revalidation du catalogue complet passe par ici (régulière, premier plan, après 401). Arbitrage avec les
    * vérifications légères : si l'une d'elles a été demandée pendant ou après le départ du catalogue (numéro égal ou
@@ -455,7 +455,7 @@ function App() {
         if (source === 'catalog') {
           // Le catalogue est la vérification la plus récente : les vérifications légères plus anciennes sont ignorées.
           const seq = ++gateSeq.current;
-          gateApplied.current = { seq, gate: { advisor_paused: r.catalog.advisor_paused, suggestion_exclusions: r.catalog.suggestion_exclusions } };
+          gateApplied.current = { seq, gate: { advisor_paused: r.catalog.advisor_paused, suggestion_exclusions: r.catalog.suggestion_exclusions, ai_advisor: r.catalog.ai_advisor } };
           setAdvisorGate('ok');
         }
       }
@@ -465,7 +465,7 @@ function App() {
   const checkGate = useCallback(
     () => {
       const seq = ++gateSeq.current;
-      requestJson<Pick<Catalog, 'advisor_paused' | 'suggestion_exclusions'>>('GET', '/api/card/conseil')
+      requestJson<Pick<Catalog, 'advisor_paused' | 'suggestion_exclusions' | 'ai_advisor'>>('GET', '/api/card/conseil')
         .then((gate) => {
           if (seq !== gateSeq.current) return;
           gateApplied.current = { seq, gate };
@@ -836,7 +836,7 @@ function App() {
           </ul>
           <div className="compare-tray-actions">
             <p className="muted small" role="status">
-              {selected.length === 0 ? 'Touche deux bouteilles' : selected.length === 1 ? 'Encore une bouteille' : ''}
+              {selected.length === 0 ? 'Sélectionne deux bouteilles' : selected.length === 1 ? 'Encore une bouteille' : ''}
             </p>
             {selected.length > 0 ? (
               <button type="button" className="btn" onClick={() => setSelection([])}>

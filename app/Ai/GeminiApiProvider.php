@@ -68,6 +68,19 @@ final class GeminiApiProvider implements AiProvider
 
     public function unavailableReason(): ?string
     {
+        if ($reason = $this->lockedReason()) {
+            return $reason;
+        }
+        if (! TrialScope::allows()) {
+            return 'Aucune recette ouverte par vous : le moteur réel ne reçoit rien.';
+        }
+
+        return null;
+    }
+
+    /** Verrou, environnement ou clé : ce qui ne dépend pas de la recette. */
+    public function lockedReason(): ?string
+    {
         if (config('entretemps.ai.gemini_unlocked') !== true) {
             return 'Moteur « API Gemini » verrouillé jusqu’à la validation de Lionel (facturation à l’usage).';
         }
@@ -76,9 +89,6 @@ final class GeminiApiProvider implements AiProvider
         }
         if ((string) config('entretemps.ai.gemini_api_key') === '') {
             return 'Clé de l’API Gemini absente de l’hébergement (AI_GEMINI_API_KEY).';
-        }
-        if (! TrialScope::allows()) {
-            return 'Aucune recette ouverte par vous : le moteur réel ne reçoit rien.';
         }
 
         return null;
@@ -197,6 +207,7 @@ final class GeminiApiProvider implements AiProvider
         if ($cost > AiLedger::totalFor($job)) {
             self::overrun($job, $cost);
         }
+        AiLedger::measured($job, $cost, $error ?? 'Réponse reçue.');
         $this->writer->finish($job, $error, $cost, self::NAME);
     }
 

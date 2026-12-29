@@ -3,6 +3,7 @@
 namespace App\Tasting;
 
 use App\Advice\GuestAiAdvisor;
+use App\Advice\LiveAdvice;
 use App\Ai\AiUsage;
 use App\Ai\Live\LiveEngine;
 use App\Ai\Live\LiveText;
@@ -40,7 +41,7 @@ final class LiveRoute
         $reply = $this->engine->ask(AiUsage::ROUTE,
             "Tu composes un parcours de dégustation de spiritueux pour un hôte que tu vouvoies. Choisis exactement « nombre » références de la liste, sans répétition. Ordonne-les de la moins à la plus intense (intensite croissante ou égale) ; les références fumées (fume de 3 ou plus) viennent en dernier. Tiens compte du thème. Donne une raison courte par étape.\n".LiveText::RULES,
             array_filter(['nombre' => count($local['steps']), 'theme' => GuestAiAdvisor::sanitize((string) $event->theme), 'references' => $rows], fn ($v) => $v !== '' && $v !== []),
-            LiveText::object(['steps' => ['type' => 'array', 'items' => LiveText::object(['ref' => ['type' => 'string'], 'reason' => ['type' => 'string']])]]));
+            LiveText::object(['steps' => ['type' => 'array', 'items' => LiveText::object(['ref' => ['type' => 'string'], 'reason' => ['type' => 'string']])]]), repeatable: true);
         $steps = [];
         $last = 0;
         $smoky = false;
@@ -57,13 +58,14 @@ final class LiveRoute
             $steps[$r['bottle']->uuid] = ['position' => count($steps) + 1, 'bottle' => $r['bottle']->uuid, 'name' => $r['bottle']->name, 'category' => $r['bottle']->category?->name, 'reason' => $reason];
         }
         if (! $valid) {
-            $local['notes'][] = $reply->data === null ? 'IA non utilisée : '.$reply->why.' Parcours local proposé.' : 'La composition de l’IA ne respectait pas la progression : parcours local proposé.';
+            $local['notes'][] = $reply->data === null ? LiveAdvice::message($reply).' Parcours local proposé.' : 'La composition de l’IA ne respectait pas la progression : parcours local proposé.';
 
             return $local;
         }
 
+        $this->engine->remember($reply);
         $local['notes'] = $tastes !== null ? ['Les goûts de vos invités ne sont jamais envoyés à l’IA : ce parcours n’en tient pas compte.'] : [];
 
-        return ['source' => self::SOURCE, 'steps' => array_values($steps)] + $local;
+        return ['source' => self::SOURCE.LiveAdvice::repeated($reply), 'steps' => array_values($steps)] + $local;
     }
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
-import { useLiveAi } from '../ia/live';
+import { LiveAiNote, useLiveAi } from '../ia/live';
 
 interface Step {
   position: number;
@@ -27,7 +27,7 @@ export function RouteProposal({ url, event, guests, empty, onApplied }: { url: s
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const ai = useLiveAi();
+  const { state, active: ai, refresh } = useLiveAi();
 
   const propose = async (live: boolean) => {
     setBusy(true);
@@ -43,6 +43,7 @@ export function RouteProposal({ url, event, guests, empty, onApplied }: { url: s
       setMessage('Proposition indisponible.');
     } finally {
       setBusy(false);
+      if (live) refresh();
     }
   };
   const apply = async () => {
@@ -95,6 +96,7 @@ export function RouteProposal({ url, event, guests, empty, onApplied }: { url: s
           Composer avec l’IA
         </button>
       )}
+      <LiveAiNote state={state} />
       {message && <p role="status">{message}</p>}
       {proposal && (
         <>

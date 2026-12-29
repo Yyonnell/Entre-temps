@@ -30,7 +30,7 @@ final class AiBudget
         }
         $s = AiSettings::all();
         if ($bound > $s['job_cap_chf']) {
-            return sprintf('Coût maximal %.2f CHF supérieur au plafond par demande (%.2f CHF).', $bound, $s['job_cap_chf']);
+            return sprintf('Le plafond par demande (%.2f CHF) est inférieur au montant réservé par appel (%.2f CHF).', $s['job_cap_chf'], $bound);
         }
         $month = self::monthlyCap();
         if (self::monthSpent() + $bound > $month) {
@@ -45,10 +45,11 @@ final class AiBudget
         return null;
     }
 
-    /** @return array{month_spent_chf: float, month_estimated_chf: float, monthly_cap_chf: float, alert: bool, reached: bool, remaining_chf: float, jobs_today: int, daily_jobs: int, usages: list<array{key: string, label: string, cap_chf: ?float, spent_chf: float}>} */
+    /** @return array{month_spent_chf: float, month_estimated_chf: float, monthly_cap_chf: float, alert: bool, reached: bool, month_measured_chf: float, remaining_chf: float, jobs_today: int, daily_jobs: int, usages: list<array{key: string, label: string, cap_chf: ?float, spent_chf: float}>} */
     public static function summary(): array
     {
         $s = AiSettings::all();
+        $period = now()->startOfMonth()->toDateString();
         $spent = self::monthSpent();
         $month = self::monthlyCap();
 
@@ -60,6 +61,8 @@ final class AiBudget
             'alert' => $month > 0 && $spent >= $month * $s['alert_percent'] / 100,
             // Lot 9A : seconde alerte à 100 % ; montant restant jamais négatif.
             'reached' => $spent >= $month,
+            // Décision 0070 : coût mesuré des réponses reçues, indicatif ; il n'abaisse jamais le montant engagé.
+            'month_measured_chf' => round((float) DB::table('ai_ledger')->where('period', $period)->sum('measured_chf'), 4),
             'remaining_chf' => round(max(0.0, $month - $spent), 2),
             'jobs_today' => self::jobsToday(),
             'daily_jobs' => $s['daily_jobs'],

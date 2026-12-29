@@ -633,6 +633,9 @@ button.stats-tile:hover { border-color: var(--gold); }
 .guests-link p { margin: 0; }
 
 /* Mon carnet (lot 3c) : zone de fiche et chronologie. */
+/* Les trois filtres tiennent sur une ligne, même à 320 px (retours du 29.12) ; la cible tactile garde 44 px de haut. */
+.carnet .carnet-filter-buttons { display: grid; grid-auto-flow: column; grid-auto-columns: auto; justify-content: start; gap: 6px; }
+.carnet .carnet-filter-buttons .btn { min-height: 44px; min-width: 44px; padding: 8px clamp(6px, 2.4vw, 16px); font-size: clamp(12px, 3.6vw, 15px); white-space: nowrap; }
 .notebook-zone .notebook-actions, .carnet-item-actions, .tasting-buttons, .carnet-filter-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .notebook-zone .btn, .carnet-item .btn, .tasting-form .btn { min-height: 44px; }
 .notebook-mine { margin: 0 0 8px; padding-left: 1.1em; }
@@ -848,10 +851,9 @@ button.stats-tile:hover { border-color: var(--gold); }
 .sommelier-reading { display: grid; gap: 8px; margin-top: 12px; }
 .sommelier-reading pre { max-height: 320px; overflow: auto; font-size: 12px; white-space: pre-wrap; background: var(--surface); padding: 8px; border-radius: 8px; }
 /* Demander au sommelier (lot 9D). */
-.advisor-ask { margin-top: 28px; display: grid; gap: 10px; }
-.advisor-ask form { display: grid; gap: 8px; }
-.advisor-ask textarea { width: 100%; }
-.advisor-ask form .btn { justify-self: start; }
+.advisor-ask { display: grid; gap: 8px; grid-column: 1 / -1; width: 100%; margin: -4px 0 4px; }
+.advisor-ask > .btn { justify-self: start; min-height: 44px; white-space: nowrap; }
+.advisor-ask p { margin: 0; }
 
 /* Lot 9E : prix indicatifs d'une envie */
 .price-panel { display: grid; gap: 8px; margin-top: 8px; }
