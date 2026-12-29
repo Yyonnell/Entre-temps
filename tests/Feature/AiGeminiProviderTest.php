@@ -85,7 +85,7 @@ class AiGeminiProviderTest extends TestCase
 
     private function answer(array $data, string $stop = 'end_turn'): ApiReply
     {
-        return new ApiReply($stop, json_encode($data), GeminiLabelRequest::MODEL, 3500, 900);
+        return new ApiReply($stop, json_encode($data), GeminiLabelRequest::MODEL, 3500, 900, true);
     }
 
     private function admin(): static
@@ -235,7 +235,8 @@ class AiGeminiProviderTest extends TestCase
             [$in + ['candidatesTokenCount' => 80, 'totalTokenCount' => 9000], 7800],
             [$in + ['thoughtsTokenCount' => 300, 'totalTokenCount' => 1580], 380],
             [$in + ['candidatesTokenCount' => 80], 80],
-            [$in + ['candidatesTokenCount' => 80, 'totalTokenCount' => 1000], 80],
+            // Total inférieur aux compteurs : relevé inexploitable, la somme lue reste comptée en entier.
+            [$in + ['candidatesTokenCount' => 80, 'thoughtsTokenCount' => 300, 'totalTokenCount' => 1000], 380],
             [['candidatesTokenCount' => 80, 'totalTokenCount' => 80], 80],
             [[], 0],
         ] as [$usage, $out]) {

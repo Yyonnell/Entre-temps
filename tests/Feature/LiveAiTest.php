@@ -80,7 +80,7 @@ class LiveAiTest extends TestCase
         $this->calls[] = $body;
         $reply = ($this->reply)(json_decode($body['contents'][0]['parts'][0]['text'], true));
 
-        return $reply instanceof ApiReply ? $reply : new ApiReply('end_turn', json_encode($reply), GeminiLabelRequest::MODEL, 1000, 200);
+        return $reply instanceof ApiReply ? $reply : new ApiReply('end_turn', json_encode($reply), GeminiLabelRequest::MODEL, 1000, 200, true);
     }
 
     /** @param  array<string, mixed>  $settings */
@@ -536,11 +536,17 @@ class LiveAiTest extends TestCase
         // Blocage ou relevé partiel : toute la réserve reste ; réponse coupée mais mesurée : régularisée.
         foreach ([['refusal', 900, 5, false], ['end_turn', 900, 0, false], [null, 900, 5, false], ['max_tokens', 900, 1500, true]] as [$stop, $in, $out, $settled]) {
             DB::table('ai_ledger')->delete();
-            $this->reply = fn () => new ApiReply($stop, '{}', GeminiLabelRequest::MODEL, $in, $out);
+            $this->reply = fn () => new ApiReply($stop, '{}', GeminiLabelRequest::MODEL, $in, $out, true);
             $this->askAsGuest('un rhum')->assertOk();
             $this->assertSame($settled, $this->spent() < GeminiApiProvider::bound(), (string) $stop);
             $this->assertGreaterThan(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, $in, $out), $this->spent());
         }
+
+        // Relevé non vérifié par le client : jamais régularisé, même plausible.
+        DB::table('ai_ledger')->delete();
+        $this->reply = fn () => new ApiReply('end_turn', '{}', GeminiLabelRequest::MODEL, 900, 50);
+        $this->askAsGuest('un rhum')->assertOk();
+        $this->assertEqualsWithDelta(GeminiApiProvider::bound(), $this->spent(), 0.0001);
 
         // Total incohérent, décodé comme une vraie réponse : toute la réserve reste.
         DB::table('ai_ledger')->delete();
