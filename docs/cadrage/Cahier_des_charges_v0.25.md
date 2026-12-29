@@ -47,6 +47,7 @@ Statut : référentiel fonctionnel en cours de développement. Évolution v0.16 
 - Dégustations : les verres dévoilés entrent dans Mon carnet dès le début, comme « prévus », jamais comptés comme goûtés à tort ; catégorie stricte pour composer un parcours (décision 0076).
 - Page IA : un interrupteur, l'état et son motif, un tableau de bord des coûts et des appels ; sur TEST, l'IA reste ouverte pour l'hôte qui l'a acceptée jusqu'à ce qu'il l'éteigne ; les demandes se traitent dans la fiche, l'ajout en série et le contrôle qualité (décision 0077).
 - Ajouter une bouteille : photo de face, contre-étiquette facultative, une analyse qui préremplit toute la fiche avec l'origine de chaque valeur et une anecdote seulement si elle est écrite, détourage vu avant l'enregistrement ; aucune recherche sur Internet, mais une page collée peut servir de source (décision 0078).
+- Recherche sur plusieurs sites (Tavily, formule gratuite, choix de Lionel du 29.12, TEST seulement) : après les deux photos, l'application cherche le nom de la bouteille, lit elle-même trois pages au plus et complète les champs vides, chacun avec sa source ; ni l'étiquette ni une saisie ne sont remplacées (décision 0079).
 
 **Évolutions v0.24 (mandats du 29.12.2026 après l'essai de la version 461ffd7 sur TEST) :**
 - « Me conseiller » : un seul champ « Ton envie », suggestions locales immédiates, « Demander au sommelier IA » sur demande et seulement si le moteur réel peut répondre (décision 0070) ;

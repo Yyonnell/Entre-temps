@@ -117,7 +117,7 @@ final class BottleReading
             // Une valeur dite « lue sur la page » doit s'y trouver ; sinon elle n'est plus qu'une déduction.
             $o = $origin[$i['field']] === self::PAGE && ! in_array($i['field'], self::TEXTS, true) && ! self::written($i['field'], (string) $i['value'], $page) ? self::DEDUCED : $origin[$i['field']];
 
-            return ['field' => $i['field'], 'value' => is_string($i['value']) ? mb_substr($i['value'], 0, self::LIMITS[$i['field']] ?? 160) : $i['value'],
+            return ['field' => $i['field'], 'value' => self::fit($i['field'], $i['value']),
                 'origin' => $o, 'confidence' => $o === self::DEDUCED ? min($i['confidence'], LabelResponse::INFERRED_MAX_CONFIDENCE) : $i['confidence']];
         }, $items);
     }
@@ -142,7 +142,13 @@ final class BottleReading
         return preg_match($pattern, $page, $m) ? $m[0] : null;
     }
 
-    private static function written(string $field, string $value, string $page): bool
+    /** Valeur ramenée à la longueur admise par la fiche. */
+    public static function fit(string $field, mixed $value): mixed
+    {
+        return is_string($value) ? mb_substr($value, 0, self::LIMITS[$field] ?? 160) : $value;
+    }
+
+    public static function written(string $field, string $value, string $page): bool
     {
         $hay = ' '.DuplicateFinder::normalize($page).' ';
         if (in_array($field, ['abv', 'volume_ml', 'age_years', 'vintage', 'bottled_year'], true)) {

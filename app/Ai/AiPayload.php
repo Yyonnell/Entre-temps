@@ -54,6 +54,7 @@ final class AiPayload
                 'Parcours : thème et références disponibles, jamais les goûts des invités',
                 'Offre à analyser : le nom de la bouteille et la présentation publique du vendeur si un lien a été lu, ou la capture d’écran que vous choisissez, réencodée sans métadonnées',
                 'Ajout d’une bouteille : les photos de face et de contre-étiquette, réencodées sans métadonnées, et le texte public de la page dont vous collez le lien',
+                'Recherche sur Internet : le nom et le type de la bouteille partent au moteur de recherche ; l’IA lit ensuite le texte public des pages trouvées, avec les repères d’édition de la fiche',
                 'Suggestion d’achat : votre demande, le budget et vos tendances de goût, et pour « Découvrir autre chose » les styles peu présents chez vous, sans vos bouteilles',
             ],
             'never' => [

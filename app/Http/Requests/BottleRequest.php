@@ -69,9 +69,13 @@ class BottleRequest extends FormRequest
             'sources.*.retrieved_at' => ['nullable', 'date'],
             'sources.*.notes' => ['nullable', 'string', 'max:2000'],
             // Champs préremplis par la lecture des photos et laissés tels quels (décision 0078) : leur origine est gardée.
-            'ai_origins' => ['sometimes', 'array:'.implode(',', BottleReading::FIELDS)],
+            'ai_origins' => ['sometimes', 'array:'.implode(',', [...BottleReading::FIELDS, 'story_text'])],
+            // L'anecdote vient toujours d'une page citée.
+            'ai_origins.story_text' => [Rule::in([BottleReading::PAGE])],
             'ai_origins.*' => [Rule::in(BottleReading::ORIGINS)],
             'ai_page' => ['nullable', 'url:https', 'max:500'],
+            'ai_sources' => ['sometimes', 'array:'.implode(',', [...BottleReading::FIELDS, 'story_text'])],
+            'ai_sources.*' => ['url:https', 'max:500'],
             // Création malgré une référence identique déjà présente (choix explicite de Lionel).
             'confirm_duplicate' => ['boolean'],
         ] + collect($axisKeys)->mapWithKeys(fn ($k) => ["axes.{$k}" => ['array']])->all();

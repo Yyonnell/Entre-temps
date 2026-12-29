@@ -34,6 +34,7 @@ final class AiUsage
         self::CAPTURE => 'Lecture d’une capture',
         self::SUGGEST => 'Suggestion d’achat',
         self::LABELS_READ => 'Lecture des étiquettes',
+        self::WEB_READ => 'Lecture de pages sur une bouteille',
     ];
 
     /** Offre et suggestions (décision 0071). */
@@ -45,6 +46,9 @@ final class AiUsage
 
     /** Ajout d'une bouteille par photo (décision 0078) : enrichissement des fiches, en un appel direct. */
     public const LABELS_READ = 'lecture_etiquettes';
+
+    /** Pages trouvées sur Internet (décision 0079). */
+    public const WEB_READ = 'lecture_pages';
 
     public const LABELS = [
         self::ENRICHMENT => 'Enrichissement des fiches',

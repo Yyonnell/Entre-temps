@@ -5,7 +5,7 @@ import { FicheQuality } from '../qualite/FicheQuality';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { ClassificationPanel } from './ClassificationPanel';
 import { LabelAssist } from './LabelAssist';
-import { origins, prefill, withdraw, type Filled, type Reading } from './labels';
+import { asked as askedFor, complete, origins, prefill, sameBottle, searchPages, sources, withdraw, withdrawWeb, type Asked, type Filled, type Reading } from './labels';
 import { ageConflicts, EXPLICIT, type Identity, type Provenance, withAge, withCode, withCountry, withStatement } from './identity';
 import { api, explain, uploadCutout, uploadPhoto, type AdminBottle, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
 import { PhotoTools } from './PhotoTools';
@@ -149,7 +149,10 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   const [chosen, setChosen] = useState({ category: false, volume: false });
   // Catégorie d'avant la lecture, rendue si la photo change.
   const [priorCategory, setPriorCategory] = useState<string | null>(null);
+  // Bouteille cherchée sur Internet (décision 0079), tant que la fiche la décrit encore.
+  const [searched, setSearched] = useState<Asked | null>(null);
   // Une analyse dure plusieurs secondes : elle complète la saisie telle qu'elle est à sa réponse, pas à son départ.
+  // La recherche sur Internet (décision 0079), qui la suit, part de cet état aussi.
   const latest = useRef({ form, filled, chosen });
   useEffect(() => {
     latest.current = { form, filled, chosen };
@@ -217,17 +220,40 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
 
   if (!form) return null;
 
+  // Nom, degré ou autre repère changé depuis la recherche : ce qu'elle avait apporté parlait peut-être d'une autre édition.
+  if (searched && !sameBottle(searched, form, filled)) {
+    const back = withdrawWeb(form, filled);
+    setForm(back.form);
+    setFilled(back.filled);
+    setSearched(null);
+  }
+
   const set = <K extends keyof BottleForm>(key: K, value: BottleForm[K]) => setForm((f) => (f ? { ...f, [key]: value } : f));
   const identity = (step: (i: Identity, p: Provenance) => { identity: Identity; provenance: Provenance }) => {
     const r = step(form, provenance);
     setForm((f) => (f ? { ...f, ...r.identity } : f));
     setProvenance(r.provenance);
   };
+  const searchWeb = async (still: () => boolean) => {
+    const start = latest.current;
+    if (!start.form) throw new Error('Fiche fermée.');
+    const asked = askedFor(start.form, start.filled, start.chosen.volume);
+    const found = await searchPages(asked);
+    const now = latest.current;
+    // Photo, nom ou repère d'édition changé pendant la recherche : le résultat parle peut-être d'une autre bouteille.
+    if (!now.form || !still() || !sameBottle(asked, now.form, now.filled)) return { ...found, fields: [], story: null, sources: [], message: 'La bouteille a changé pendant la recherche : relancez-la.' };
+    const r = complete(now.form, now.filled, found, now.chosen.volume);
+    setForm(r.form);
+    setFilled(r.filled);
+    setSearched(asked);
+    return found;
+  };
   const forgetReading = () => {
     if (!form || (Object.keys(filled).length === 0 && priorCategory === null)) return;
     const back = withdraw(form, filled);
     setForm(priorCategory !== null && !chosen.category && priorCategory !== back.category ? { ...back, category: priorCategory, subcategory: null, type_details: {} } : back);
     setFilled({});
+    setSearched(null);
     setPage(null);
     setPriorCategory(null);
     setDuplicates(null);
@@ -236,8 +262,11 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     const now = latest.current;
     if (!now.form) return [];
     const r = prefill(now.form, now.filled, reading, { category: !now.chosen.category, volume: !now.chosen.volume });
+    // La recherche part aussitôt après, avant que l'écran soit redessiné.
+    latest.current = { ...now, form: r.form, filled: r.filled };
     setForm(r.form);
     setFilled(r.filled);
+    setSearched(null);
     setPage(reading.page?.url ?? null);
     setPriorCategory((c) => c ?? now.form?.category ?? null);
     // Quatrième étape : détourage local, sauf si l'hôte l'a déjà refusé sur cet appareil.
@@ -362,7 +391,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     let note: string | undefined;
     try {
       // « Garder en brouillon » : la fiche est enregistrée hors carte, retrouvable dans la Collection.
-      const payload = { ...form, published: asDraft ? false : form.published, tags: tagText.split(',').map((t) => t.trim()).filter(Boolean), ...(id ? {} : { ai_origins: origins(form, filled), ai_page: page }) };
+      const payload = { ...form, published: asDraft ? false : form.published, tags: tagText.split(',').map((t) => t.trim()).filter(Boolean), ...(id ? {} : { ai_origins: origins(form, filled), ai_page: page, ai_sources: sources(form, filled) }) };
       const target = id ?? createdId;
       // Avec une photo, une fiche pas encore publiée le reste tant que la photo n'est pas enregistrée :
       // un échec d'envoi ne publie jamais une fiche incomplète. Une fiche déjà publiée reste publiée,
@@ -406,6 +435,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         setBaseline(snap(fresh, ''));
         setProvenance(EXPLICIT);
         setFilled({});
+        setSearched(null);
         setPage(null);
         setPriorCategory(null);
         setChosen({ category: true, volume: false });
@@ -543,7 +573,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           {preview?.failed && <p className="muted small">Bouteille non détourée sur cette photo : la photo d’origine sera utilisée. Un fond plus uni aide.</p>}
         </fieldset>
 
-        {!id && <LabelAssist key={added} face={photo} form={form} filled={filled} onReading={applyReading} onStale={forgetReading} onName={(name) => (set('name', name), void checkDuplicates({ ...form, name }))} />}
+        {!id && <LabelAssist key={added} face={photo} form={form} filled={filled} onReading={applyReading} onStale={forgetReading} onSearch={searchWeb} searched={searched !== null} onName={(name) => (set('name', name), void checkDuplicates({ ...form, name }))} />}
 
         <fieldset className="editor-block">
           <legend>Identification</legend>
@@ -836,6 +866,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
                 <button className="link-button" type="button" onClick={() => set('sources', form.sources.filter((_, j) => j !== i))}>
                   Retirer
                 </button>
+                {s.notes && <span className="muted small">{s.notes}</span>}
               </div>
             ))}
             <button

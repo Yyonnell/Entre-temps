@@ -16,7 +16,12 @@ final class PageText
 
     public function __construct(private PublicFetch $fetch) {}
 
-    /** @return array{url: string, site: string, text: string} */
+    public function reads(): int
+    {
+        return $this->fetch->reads;
+    }
+
+    /** @return array{url: string, site: string, text: string, blocks: list<array{level: int, title: string, text: string}>} */
     public function read(string $url): array
     {
         $page = $this->fetch->page(PageLink::parse($url)->url);
@@ -24,10 +29,50 @@ final class PageText
         // Refuse aussi une page de vérification ou sans contenu reconnaissable.
         PageOffer::shape($page['html'], $link);
 
-        return ['url' => $link->url, 'site' => (string) preg_replace('/\Awww\./', '', $link->host), 'text' => self::extract($page['html'])];
+        return ['url' => $link->url, 'site' => (string) preg_replace('/\Awww\./', '', $link->host), 'text' => self::extract($page['html']), 'blocks' => self::blocks($page['html'])];
     }
 
     public static function extract(string $html): string
+    {
+        $x = self::visible($html);
+        $lines = [];
+        foreach ($x?->query('//body//text()') ?: [] as $t) {
+            $lines[] = $t->nodeValue;
+        }
+
+        return self::plain($lines, self::MAX);
+    }
+
+    /**
+     * Le même texte découpé par titres, le titre de la page en tête (niveau 0) : dit de quelle bouteille parle un passage.
+     *
+     * @return list<array{level: int, title: string, text: string}>
+     */
+    public static function blocks(string $html): array
+    {
+        $x = self::visible($html);
+        $blocks = [['level' => 0, 'title' => preg_match('#<title[^>]*>(.*?)</title>#is', $html, $m) ? [$m[1]] : [], 'text' => []]];
+        $open = null;
+        foreach ($x?->query('//body//text()') ?: [] as $t) {
+            $heading = $x->query('ancestor::*[self::h1 or self::h2 or self::h3 or self::h4 or self::h5 or self::h6][1]', $t)->item(0);
+            if ($heading !== null && ($open === null || ! $heading->isSameNode($open))) {
+                $open = $heading;
+                $blocks[] = ['level' => (int) substr($heading->nodeName, 1), 'title' => [], 'text' => []];
+            }
+            $blocks[count($blocks) - 1][$heading === null ? 'text' : 'title'][] = $t->nodeValue;
+        }
+
+        return array_map(fn (array $b) => ['level' => $b['level'], 'title' => self::plain($b['title'], 300), 'text' => self::plain($b['text'], self::MAX)], $blocks);
+    }
+
+    /** @param  list<?string>  $parts */
+    private static function plain(array $parts, int $max): string
+    {
+        return (string) LiveText::clean(html_entity_decode(implode(' ', $parts), ENT_QUOTES | ENT_HTML5, 'UTF-8'), $max);
+    }
+
+    /** Page sans menu, script ni formulaire. */
+    private static function visible(string $html): ?DOMXPath
     {
         $dom = new DOMDocument;
         $previous = libxml_use_internal_errors(true);
@@ -35,17 +80,13 @@ final class PageText
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
         if (! $ok) {
-            return '';
+            return null;
         }
         $x = new DOMXPath($dom);
         foreach (iterator_to_array($x->query('//script|//style|//noscript|//template|//svg|//nav|//header|//footer|//form|//aside|//head') ?: []) as $n) {
             $n->parentNode?->removeChild($n);
         }
-        $lines = [];
-        foreach ($x->query('//body//text()') ?: [] as $t) {
-            $lines[] = $t->nodeValue;
-        }
 
-        return (string) LiveText::clean(html_entity_decode(implode(' ', $lines), ENT_QUOTES | ENT_HTML5, 'UTF-8'), self::MAX);
+        return $x;
     }
 }

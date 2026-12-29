@@ -89,7 +89,7 @@ final class BottleWriter
             }
 
             if (! empty($data['ai_origins'])) {
-                self::origins($bottle, $data['ai_origins'], $data['ai_page'] ?? null);
+                self::origins($bottle, $data['ai_origins'], $data['ai_page'] ?? null, $data['ai_sources'] ?? []);
             }
 
             return $bottle->refresh();
@@ -101,27 +101,35 @@ final class BottleWriter
      * valeur que l'hôte a vérifiée garde sa certitude.
      *
      * @param  array<string, string>  $origins
+     * @param  array<string, string>  $pages  adresse propre à un champ (décision 0079) ; sinon la page collée
      */
-    private static function origins(Bottle $bottle, array $origins, ?string $page): void
+    private static function origins(Bottle $bottle, array $origins, ?string $pasted, array $pages): void
     {
         $sources = [];
         foreach ($origins as $field => $origin) {
             if (in_array($bottle->getAttribute($field), [null, ''], true)) {
                 continue;
             }
-            $key = (in_array($field, BottleReading::TEXTS, true) ? 'tasting.' : 'identity.').$field;
+            $key = $field === 'story_text' ? 'story.text' : (in_array($field, BottleReading::TEXTS, true) ? 'tasting.' : 'identity.').$field;
             $row = FieldProvenance::query()->firstOrNew(['bottle_id' => $bottle->id, 'field' => $key]);
             if ($row->certainty === 'verified_by_owner') {
                 continue;
             }
+            $page = $pages[$field] ?? $pasted;
             $sourced = $origin === BottleReading::PAGE && $page !== null;
+            if ($field === 'story_text' && ! $sourced) {
+                continue;
+            }
             $row->fill(['certainty' => $sourced ? 'sourced' : 'estimated', 'confidence' => $origin === BottleReading::DEDUCED ? 'low' : 'medium', 'note' => 'Lecture des photos par IA'])->save();
-            $kind = $sourced ? 'page' : 'label';
+            $kind = $sourced ? $page : 'label';
             $sources[$kind] ??= Source::query()->firstOrCreate(
                 ['bottle_id' => $bottle->id, 'url' => $sourced ? $page : null, 'title' => $sourced ? mb_substr((string) preg_replace('/\Awww\./', '', (string) parse_url($page, PHP_URL_HOST)), 0, 200) : 'Étiquette de la bouteille'],
                 ['type' => $sourced ? 'other' : 'label', 'retrieved_at' => now()->toDateString()],
             )->id;
             $row->sources()->sync([$sources[$kind]]);
+            if ($field === 'story_text') {
+                Source::query()->whereKey($sources[$kind])->whereNull('notes')->update(['notes' => 'Source de l’anecdote']);
+            }
         }
     }
 

@@ -29,6 +29,9 @@ class PublicFetch
     /** Nom honnête et générique : aucune donnée personnelle. */
     public const AGENT = 'Lecture-offre/1.0';
 
+    /** Pages web réellement demandées (hors robots.txt et redirections), pour borner une recherche sur plusieurs sites. */
+    public int $reads = 0;
+
     /** @return array<string, mixed> */
     public function json(string $host, string $path): array
     {
@@ -68,8 +71,10 @@ class PublicFetch
             if (! Robots::allows($robots[$link->host], $link->path)) {
                 throw new OfferUnreadable('Ce site demande que cette page ne soit pas lue automatiquement.');
             }
+            $this->reads++;
             $response = $this->get($link->url, $link->host, 'text/html,application/xhtml+xml', self::MAX_PAGE_BYTES);
             if ($response->redirect()) {
+                $this->reads--;
                 $url = PageLink::resolve($link, (string) $response->header('Location'));
 
                 continue;
