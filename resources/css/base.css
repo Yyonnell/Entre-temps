@@ -1206,3 +1206,5 @@ html:has(.wizard) { scroll-padding-bottom: calc(80px + env(safe-area-inset-botto
 .stats-compare dt { color: var(--muted); font-size: 12px; }
 .stats-compare dd { margin: 0; font-variant-numeric: tabular-nums; }
 .stats-radar { max-width: 620px; }
+.rating-kept { min-height: 1.4em; margin: 6px 0 0; }
+.rating-resumed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }

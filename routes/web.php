@@ -17,6 +17,7 @@ use App\Http\Controllers\Gestion\Collection\BulkController;
 use App\Http\Controllers\Gestion\Collection\ClassificationController;
 use App\Http\Controllers\Gestion\Collection\CutoutController;
 use App\Http\Controllers\Gestion\Collection\OwnerDataController;
+use App\Http\Controllers\Gestion\Collection\RatingDraftController;
 use App\Http\Controllers\Gestion\Collection\ReferenceController;
 use App\Http\Controllers\Gestion\CutoutModelController;
 use App\Http\Controllers\Gestion\ExportController;
@@ -188,6 +189,11 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('bottles/{bottle}/detourage/refus', [CutoutController::class, 'refuse']);
             // « Mes dégustations » (lot 7b) : historique de mes évaluations, toutes bouteilles confondues.
             Route::get('evaluations', [OwnerDataController::class, 'history']);
+            // Évaluations inachevées (décision 0073) : privées à leur auteur, jamais publiées.
+            Route::get('evaluations/brouillons', [RatingDraftController::class, 'index']);
+            Route::get('bottles/{bottle}/brouillon', [RatingDraftController::class, 'show']);
+            Route::put('bottles/{bottle}/brouillon', [RatingDraftController::class, 'update'])->middleware('throttle:120,1,brouillon-evaluation');
+            Route::delete('bottles/{bottle}/brouillon', [RatingDraftController::class, 'destroy']);
             Route::post('bottles/{bottle}/ratings', [OwnerDataController::class, 'storeRating']);
             Route::put('bottles/{bottle}/ratings/{rating}', [OwnerDataController::class, 'updateRating']);
             Route::delete('bottles/{bottle}/ratings/{rating}', [OwnerDataController::class, 'destroyRating']);

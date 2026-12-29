@@ -69,3 +69,44 @@ test('fiche : les flèches dans le panneau d’évaluation ne changent pas de bo
   await expect(page.getByRole('heading', { name: 'Glen d’Or 18 ans', level: 2 })).toBeVisible();
   await expect(page.getByTestId('private-panel')).toContainText('83/100');
 });
+
+test('évaluation inachevée : gardée sans être enregistrée, reprise après rechargement, abandonnée sur « Annuler » (décision 0073)', async ({ page }) => {
+  const quick = page.getByTestId('evaluation-rapide');
+  const start = async () => {
+    await page.getByLabel('Évaluer une bouteille').fill('sylve');
+    await page.getByTestId('recherche-evaluation').getByRole('button', { name: '★ Évaluer' }).first().click();
+  };
+  await page.goto('/gestion/mes-degustations');
+  const history = page.getByTestId('historique-evaluations');
+  await expect(history.locator('li').first()).toBeVisible();
+  const count = await history.locator('li').count();
+  await start();
+  await quick.getByLabel('Plaisir global sur 100').fill('77');
+  await quick.getByRole('group', { name: 'J’ai apprécié (facultatif)' }).getByRole('button', { name: 'Équilibre' }).click();
+  await expect(quick).toContainText('Saisie gardée');
+  // L'application est coupée au milieu de la saisie : rien n'est publié, tout se retrouve.
+  await page.reload();
+  const waiting = page.getByTestId('evaluations-inachevees').getByRole('listitem').filter({ hasText: 'Sylve Botanique' });
+  await expect(waiting).toContainText('pas encore enregistrée');
+  await expect(history.locator('li')).toHaveCount(count);
+  await waiting.getByRole('button', { name: 'Reprendre' }).click();
+  await expect(quick.getByLabel('Plaisir global sur 100')).toHaveValue('77');
+  await expect(quick.getByRole('button', { name: 'Équilibre' }).first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(quick.getByRole('status')).toContainText('pas encore enregistrée');
+  await page.screenshot({ path: `storage/e2e-results/evaluation-reprise-${test.info().project.name}.png` });
+
+  // Coupure réseau : dit clairement, la saisie reste à l'écran.
+  await page.route('**/brouillon', (r) => (r.request().method() === 'PUT' ? r.abort() : r.continue()));
+  await quick.getByLabel('Plaisir global sur 100').fill('78');
+  await expect(quick).toContainText('Saisie non gardée pour l’instant');
+  await page.unroute('**/brouillon');
+  await quick.getByLabel('Impressions (facultatif)').fill('Suite');
+  await expect(quick).toContainText('Saisie gardée');
+
+  await quick.getByRole('button', { name: 'Annuler' }).click();
+  await expect(quick).toHaveCount(0);
+  await expect(waiting).toHaveCount(0);
+  await page.reload();
+  await expect(history.locator('li')).toHaveCount(count);
+  await expect(waiting).toHaveCount(0);
+});

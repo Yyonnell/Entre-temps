@@ -11,6 +11,7 @@ use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\OwnerBottleNote;
 use App\Models\OwnerRating;
+use App\Models\RatingDraft;
 use App\Support\Perceptions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,6 +43,7 @@ class OwnerDataController extends Controller
                 'bottle' => ['id' => $r->bottle->uuid, 'name' => $r->bottle->name, 'category' => $r->bottle->category?->name, 'status' => $r->bottle->status],
                 'ratedOn' => $r->rated_on?->toDateString(),
                 'score100' => $r->score_100,
+                'detail20' => $r->detail_20,
                 'valueForMoney10' => $r->value_for_money,
                 'likedSignals' => $r->liked_signals ?? [],
                 'dislikedSignals' => $r->disliked_signals ?? [],
@@ -56,6 +58,7 @@ class OwnerDataController extends Controller
         $data = $this->validateRating($request);
         $bottle->ownerRatings()->create($data + ['host_id' => CurrentHost::get()->ratingKey()]);
         $this->saveIntent($request, $bottle);
+        $this->forgetDraft($request, $bottle);
         AuditLog::record('owner_rating.created', $bottle);
 
         return $this->fresh($bottle);
@@ -66,6 +69,7 @@ class OwnerDataController extends Controller
         abort_unless($rating->bottle_id === $bottle->id && CurrentHost::get()->owns($rating), 404);
         $rating->update($this->validateRating($request));
         $this->saveIntent($request, $bottle);
+        $this->forgetDraft($request, $bottle, $rating->id);
         AuditLog::record('owner_rating.updated', $bottle);
 
         return $this->fresh($bottle);
@@ -86,6 +90,7 @@ class OwnerDataController extends Controller
     {
         abort_unless($rating->bottle_id === $bottle->id && CurrentHost::get()->owns($rating), 404);
         $rating->delete();
+        RatingDraft::query()->where('rating_id', $rating->id)->delete();
         AuditLog::record('owner_rating.deleted', $bottle);
 
         return $this->fresh($bottle);
@@ -184,6 +189,12 @@ class OwnerDataController extends Controller
         if ($request->exists('repurchase_intent')) {
             CurrentHost::get()->saveNote($bottle, ['repurchase_intent' => $request->input('repurchase_intent')]);
         }
+    }
+
+    /** La saisie en cours est devenue un avis : son brouillon disparaît avec elle (décision 0073). */
+    private function forgetDraft(Request $request, Bottle $bottle, int $rating = 0): void
+    {
+        RatingDraft::query()->where(['user_id' => $request->user()->id, 'bottle_id' => $bottle->id, 'rating_id' => $rating])->delete();
     }
 
     private function validateAcquisition(Request $request): array

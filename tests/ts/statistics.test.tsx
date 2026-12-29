@@ -12,6 +12,7 @@ const bar = (label: string, count: number, ids: string[], unknown = false) => ({
 function stats(over: { scope?: 'moi' | 'couple'; mean?: number | null; purchases?: object; byCountry?: object[]; byCategory?: object[] } = {}) {
   return {
     bottles: { b1: { name: 'Référence fictive', active: true, onCard: true } },
+    overview: { mean: null, scored: 0, rated: kpi(), favorites: kpi() },
     collection: {
       kpis: { active: kpi(1, ['b1']), finished: kpi(), onCard: kpi(1, ['b1']), unpublished: kpi() },
       byCategory: [bar('Whisky', 1, ['b1'])],

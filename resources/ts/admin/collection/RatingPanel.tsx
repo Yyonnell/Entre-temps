@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { AromaScales, type Perceptions } from '../../shared/AromaScales';
 import { api, explain, type AdminBottle, type Rating, type SignalCatalogue } from './api';
+import { useRatingDraft } from './ratingDraft';
 import { todayInZurich } from '../../shared/today';
 
 /**
@@ -74,10 +75,31 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
   // Focus initial dans le panneau, y compris en modification détaillée (pas de note globale saisie à la main).
   useEffect(() => (first.current ?? panel.current?.querySelector<HTMLElement>('input, button'))?.focus(), []);
 
+  const draft = useRatingDraft(
+    bottle.id,
+    rating?.id,
+    { rated_on: ratedOn, score, value_for_money: vfm, liked, disliked, perceptions, intent, intent_touched: intentTouched, comment, detailed, detail },
+    (v) => {
+      setRatedOn(v.rated_on ?? '');
+      setScore(v.score ?? '');
+      setVfm(v.value_for_money ?? '');
+      setLiked(v.liked);
+      setDisliked(v.disliked);
+      setPerceptions(v.perceptions);
+      // Intention choisie dans la saisie reprise ; sinon celle de la fiche, peut-être changée depuis.
+      if (v.intent_touched) setIntent(v.intent);
+      setIntentTouched(v.intent_touched);
+      setComment(v.comment ?? '');
+      setDetailed(v.detailed);
+      setDetail(v.detail);
+    },
+  );
+
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
+      await draft.settle();
       const r = await api.rating(
         bottle.id,
         {
@@ -96,6 +118,7 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
       onSaved(r.bottle);
     } catch (e) {
       setError(explain(e));
+      draft.reopen();
     } finally {
       setBusy(false);
     }
@@ -145,6 +168,14 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
             ×
           </button>
         </div>
+        {draft.resumed && (
+          <p className="notice rating-resumed" role="status">
+            Saisie reprise ({new Date(draft.resumed).toLocaleDateString('fr-CH', { timeZone: 'Europe/Zurich' })}), pas encore enregistrée.{' '}
+            <button className="btn-link" type="button" onClick={draft.restart}>
+              Recommencer
+            </button>
+          </p>
+        )}
         {error && (
           <p className="error" role="alert">
             {error}
@@ -203,10 +234,14 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
           <button className="btn btn-primary" type="submit" disabled={busy}>
             Enregistrer
           </button>
-          <button className="btn" type="button" onClick={onClose}>
+          <button className="btn" type="button" onClick={() => (draft.discard(), onClose())}>
             Annuler
           </button>
         </div>
+        <p className="muted small rating-kept" aria-live="polite">
+          {draft.status === 'saved' && 'Saisie gardée : vous pouvez fermer et la reprendre plus tard. Rien n’est publié avant « Enregistrer ».'}
+          {draft.status === 'failed' && 'Saisie non gardée pour l’instant (connexion ?) : elle reste à l’écran tant que ce panneau est ouvert.'}
+        </p>
       </form>
     </div>
   );

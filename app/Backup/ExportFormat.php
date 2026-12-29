@@ -65,6 +65,7 @@ final class ExportFormat
         'guest_credentials' => 'mots de passe des invités (empreintes) : vidés à la restauration, à rechoisir par lien e-mail',
         'tasting_event_links' => 'liens de participation aux dégustations (empreintes de jetons) : vidés à la restauration, à recréer',
         'tasting_event_sessions' => 'appareils admis aux dégustations par QR (empreintes) : vidés à la restauration, à rouvrir par un nouveau QR',
+        'rating_drafts' => 'évaluations inachevées, liées à un compte et à l\'état de la collection : vidées à la restauration',
         'ai_ledger' => 'registre des coûts IA : conservé tel quel à la restauration (jamais effacé, plafonds durables)',
     ];
 
@@ -77,7 +78,7 @@ final class ExportFormat
      */
     public const CLEARED_WHEN_ABSENT = ['guest_profiles', 'guest_favorites', 'guest_tastings', 'guests', 'purchase_ideas', 'tasting_event_bottles', 'tasting_events', 'tasting_event_participants', 'tasting_event_ratings', 'tasting_event_devices', 'tasting_event_device_ratings', 'host_bottle_notes', 'hosts', 'taste_feedback', 'anonymous_reviews'];
 
-    public const PURGED_ON_RESTORE = ['ai_proposals', 'ai_jobs', 'guest_passkeys', 'guest_sessions', 'guest_login_links', 'guest_credentials', 'tasting_event_links', 'tasting_event_sessions'];
+    public const PURGED_ON_RESTORE = ['rating_drafts', 'ai_proposals', 'ai_jobs', 'guest_passkeys', 'guest_sessions', 'guest_login_links', 'guest_credentials', 'tasting_event_links', 'tasting_event_sessions'];
 
     /**
      * Tables obligatoires dans un export de version 1 (liste figée) : une archive qui en omet
