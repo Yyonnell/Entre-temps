@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Advice\GuestAiAdvisor;
 use App\Ai\AiBudget;
 use App\Ai\AiLedger;
 use App\Ai\AiSettings;
@@ -15,7 +16,9 @@ use App\Ai\Live\LiveEngine;
 use App\Ai\TrialScope;
 use App\Models\AiJob;
 use App\Models\AuditLog;
+use App\Models\Axis;
 use App\Models\Bottle;
+use App\Models\BottleAxisValue;
 use App\Models\Guest;
 use App\Models\Host;
 use App\Models\OwnerRating;
@@ -23,6 +26,7 @@ use App\Models\PurchaseIdea;
 use App\Models\TastingEvent;
 use App\Models\User;
 use App\Quality\QualityActions;
+use App\Services\GuestIdentity;
 use App\Support\RecentAuth;
 use App\Support\WriteLock;
 use App\Tasting\LiveRoute;
@@ -140,7 +144,8 @@ class LiveAiTest extends TestCase
             $this->assertStringNotContainsString((string) $leak, $this->sent(), (string) $leak);
         }
         $this->assertGreaterThan(0, $this->spent());
-        $this->assertSame('invites', DB::table('ai_ledger')->value('usage'));
+        // Demandé par l'hôte : à son titre, jamais sur la part des invités (décision 0081).
+        $this->assertSame('sommelier', DB::table('ai_ledger')->value('usage'));
     }
 
     public function test_the_card_offers_the_ai_only_to_the_host_who_can_use_it_and_keeps_the_chosen_type(): void
@@ -152,6 +157,8 @@ class LiveAiTest extends TestCase
         $this->actingAs($this->admin);
         $this->assertTrue($flag());
         $this->activate(['cap_invites_chf' => 0.1]);
+        $this->assertTrue($flag(), 'le plafond des invités ne concerne pas l’hôte');
+        $this->activate(['cap_sommelier_chf' => 0.1]);
         $this->assertFalse($flag(), 'plafond de l’usage atteint');
         $paused = fn () => $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $card)->getJson('/api/card/conseil')->assertOk()->json('ai_advisor_paused');
         $this->assertTrue($paused(), 'l’hôte voit un bouton en pause, pas un bouton disparu');
@@ -161,7 +168,7 @@ class LiveAiTest extends TestCase
         $this->assertFalse($paused(), 'un invité n’en voit rien');
         $this->actingAs($this->admin);
         TrialScope::open($this->admin);
-        $this->activate();
+        $this->activate(['cap_sommelier_chf' => null]);
         // Texte de l'invité : jamais retenu, donc un nouvel appel à chaque demande.
         $this->reply = fn () => ['recommendations' => []];
         $this->askAsGuest('quelque chose de doux')->assertOk()->assertJsonPath('engine_note', null);
@@ -256,7 +263,7 @@ class LiveAiTest extends TestCase
         $this->assertStringNotContainsString('cle-fictive-de-test', json_encode($r));
     }
 
-    public function test_the_criteria_chosen_on_the_card_are_sent_without_any_text_or_profile(): void
+    public function test_the_criteria_chosen_on_the_card_are_sent_without_any_other_field(): void
     {
         [, $token] = $this->newLink();
         $card = $this->openCardSession($token);
@@ -267,6 +274,184 @@ class LiveAiTest extends TestCase
         $sent = json_decode($this->calls[0]['contents'][0]['parts'][0]['text'], true);
         $this->assertSame(['intensites_voulues_sur_5', 'carte'], array_keys($sent));
         $this->assertSame(['fruite' => 3.75], $sent['intensites_voulues_sur_5']);
+    }
+
+    /** Décision 0081 : IA de la carte pour les invités, choisie par un hôte, sans rien qui identifie. */
+    public function test_guests_use_the_engine_only_once_a_host_opened_it_to_them(): void
+    {
+        $this->assertSame(['test'], config('entretemps.ai.guests_environments'));
+        $this->admin()->postJson('/gestion/api/ia/invites', ['accord' => true])->assertNotFound();
+        config(['entretemps.ai.lasting_opening_environments' => ['testing'], 'entretemps.ai.guests_environments' => ['testing']]);
+        $open = fn (bool $yes = true) => $this->admin()->postJson('/gestion/api/ia/invites', ['accord' => $yes]);
+        // L'hôte doit utiliser l'IA lui-même, et accepter expressément.
+        $open()->assertUnprocessable();
+        TrialScope::open($this->admin);
+        $open(false)->assertUnprocessable();
+        $this->askAsGuest('un rhum', host: false)->assertOk()->assertJsonPath('live', false);
+        $this->assertSame([], $this->calls);
+
+        $open()->assertOk()->assertJsonPath('guests', ['allowed' => true, 'on' => true, 'active' => true]);
+        $this->reply = fn (array $sent) => ['recommendations' => [['ref' => $sent['carte'][0]['ref'], 'reasons' => ['Fruité.']]]];
+        // Les demandes des hôtes déjà épuisées pour la journée ne privent pas la carte, et inversement.
+        $this->activate(['daily_jobs' => 0]);
+        $this->askAsGuest('un rhum', host: false)->assertOk()->assertJsonPath('live', true)->assertJsonPath('engine_note', null);
+        $this->assertCount(1, $this->calls);
+        $this->assertSame(0, AiLedger::attemptsToday());
+        $this->getJson('/api/card/conseil')->assertOk()->assertJsonPath('ai_advisor', true);
+        // Un réglage enregistré ailleurs ne ferme ni n'ouvre rien.
+        $this->admin()->putJson('/gestion/api/ia/reglages', ['guests_enabled' => false] + AiSettings::all())->assertOk()->assertJsonPath('guests.on', true);
+
+        // Plafond des invités atteint : l'hôte garde l'IA, l'invité ses suggestions locales, sans motif.
+        $this->activate(['cap_invites_chf' => 0.1]);
+        $this->askAsGuest('un rhum', host: false)->assertOk()->assertJsonPath('live', false)->assertJsonPath('engine_note', null);
+        $this->getJson('/api/card/conseil')->assertJsonPath('ai_advisor', false)->assertJsonPath('ai_advisor_paused', false);
+        $this->activate();
+        // Coupure par l'hôte, puis dernier accord d'hôte retiré : aussitôt fermé.
+        $this->admin()->deleteJson('/gestion/api/ia/invites')->assertOk()->assertJsonPath('guests.active', false);
+        $this->askAsGuest('un rhum', host: false)->assertJsonPath('live', false);
+        $open()->assertOk();
+        $this->admin()->deleteJson('/gestion/api/ia/recette')->assertOk()->assertJsonPath('guests', ['allowed' => true, 'on' => true, 'active' => false]);
+        $this->askAsGuest('un rhum', host: false)->assertJsonPath('live', false);
+        $this->assertCount(1, $this->calls);
+        $this->app['auth']->forgetGuards();
+        $this->postJson('/gestion/api/ia/invites', ['accord' => true])->assertUnauthorized();
+    }
+
+    public function test_a_guest_request_carries_tastes_but_nothing_that_identifies(): void
+    {
+        config(['entretemps.ai.lasting_opening_environments' => ['testing'], 'entretemps.ai.guests_environments' => ['testing']]);
+        TrialScope::open($this->admin);
+        AiSettings::put(['guests_enabled' => true]);
+        $this->reply = fn () => ['recommendations' => []];
+        [$guest, $ask] = $this->guestWithTastes();
+        $guest->update(['first_name' => 'rose']);
+        $ask(['text' => 'Rose veut un rhum aux notes de rose, je m’appelle camille Durand un peu fumé, je suis Alex et je suis amateur de gin, invitee@example.test',
+            'profile' => true, 'explore' => true, 'name' => 'Rose', 'email' => 'invitee@example.test', 'notes' => ['secret']])->assertOk();
+        $sent = json_decode($this->calls[0]['contents'][0]['parts'][0]['text'], true);
+        $this->assertSame(['envie', 'gouts_habituels_sur_5', 'approche', 'carte'], array_keys($sent));
+        $this->assertSame('[retiré] veut un rhum aux notes de rose, je m’appelle [retiré] un peu fumé, je suis [retiré] et je suis amateur de gin, [retiré]', $sent['envie']);
+        $this->assertSame(['fruite' => 3.75], $sent['gouts_habituels_sur_5']);
+        $this->assertSame('découvrir autre chose', $sent['approche']);
+        // Les goûts seuls suffisent ; des niveaux envoyés par la page sont refusés.
+        $ask(['text' => '', 'profile' => true])->assertOk()->assertJsonPath('live', true);
+        $ask(['text' => '', 'profile' => ['fruite' => 4]])->assertUnprocessable();
+        $this->assertStringNotContainsString('invitee', $this->sent().json_encode(DB::table('ai_ledger')->get()));
+    }
+
+    /** Revue de la PR 100 : l'accord de partage est relu dans le carnet ouvert, à chaque demande. */
+    public function test_tastes_leave_only_from_a_notebook_shared_right_now(): void
+    {
+        config(['entretemps.ai.lasting_opening_environments' => ['testing'], 'entretemps.ai.guests_environments' => ['testing']]);
+        TrialScope::open($this->admin);
+        AiSettings::put(['guests_enabled' => true]);
+        $this->reply = fn () => ['recommendations' => []];
+        [$guest, $ask] = $this->guestWithTastes();
+        $wish = ['text' => 'un rhum', 'axes' => ['boise' => 2], 'profile' => true];
+        $tastes = function (array $data = [], ?string $ref = null) use ($ask, $wish) {
+            $ask($data + $wish, $ref)->assertOk()->assertJsonPath('live', true);
+            $sent = json_decode(end($this->calls)['contents'][0]['parts'][0]['text'], true);
+            // Les intensités saisies pour la demande restent utilisables dans tous les cas.
+            $this->assertArrayHasKey('boise', $sent['intensites_voulues_sur_5'] ?? []);
+
+            return $sent['gouts_habituels_sur_5'] ?? null;
+        };
+        $this->assertSame(['fruite' => 3.75], $tastes());
+        // Sans le signe, axe réglé ou écarté pour cette demande, page restée sur le carnet d'une autre personne.
+        $this->assertNull($tastes(['profile' => false]));
+        $this->assertNull($tastes(['axes' => ['boise' => 2, 'fruite' => 1]]));
+        $this->assertNull($tastes(['skip' => ['fruite']]));
+        $this->assertNull($tastes([], 'autre-carnet'));
+        // Partage retiré sur un autre appareil : la page affichée croit encore pouvoir s'en servir.
+        $guest->profile()->update(['shared' => false]);
+        $this->assertNull($tastes());
+        $guest->profile()->update(['shared' => true, 'enabled' => false]);
+        $this->assertNull($tastes());
+        $ask(['text' => '', 'profile' => true])->assertUnprocessable();
+        // Carnet sans réglage (antérieur au partage), puis Mon carnet coupé.
+        $guest->profile()->delete();
+        $this->assertNull($tastes());
+        $guest->profile()->create(['enabled' => true, 'shared' => true]);
+        $this->assertSame(['fruite' => 3.75], $tastes());
+        config(['entretemps.guest.notebook' => false]);
+        $this->assertNull($tastes());
+    }
+
+    public function test_known_first_names_are_removed_whatever_their_spelling(): void
+    {
+        foreach (['Chloé', 'Jean-Marc', 'Rose', 'Aimé', 'Łukasz'] as $i => $name) {
+            Guest::query()->create(['uuid' => (string) str()->uuid7(), 'email' => "invite{$i}@example.test", 'first_name' => $name]);
+        }
+        foreach (['Chloé', 'chloé', 'CHLOÉ', 'chLoe', "Chloe\u{0301}", "CHLOE\u{0301}", "ch\u{200B}lo\u{00AD}é", 'Ｃｈｌｏé', 'jean-marc', 'Jean Marc', 'JEAN‑MARC', 'jeanmarc', 'Rose', 'ROSE', 'rosE', 'lukasz', 'ŁUKASZ'] as $written) {
+            $this->assertSame('pour [retiré], un rhum', GuestAiAdvisor::anonymize("pour {$written}, un rhum"), $written);
+        }
+        // Mots courants en minuscules et mots plus longs : l'envie reste lisible.
+        $wish = 'j’aime les notes de rose, un rosé ou des roses, et l’œillet boisé';
+        $this->assertSame($wish, GuestAiAdvisor::anonymize($wish));
+
+        $this->askAsGuest('chloé et JEAN MARC veulent un rhum')->assertOk();
+        $this->assertSame('[retiré] et [retiré] veulent un rhum', json_decode($this->calls[0]['contents'][0]['parts'][0]['text'], true)['envie']);
+    }
+
+    public function test_hosts_and_guests_on_the_card_never_use_each_others_quotas(): void
+    {
+        config(['entretemps.ai.lasting_opening_environments' => ['testing'], 'entretemps.ai.guests_environments' => ['testing'], 'entretemps.guest_ai.per_day' => 1]);
+        TrialScope::open($this->admin);
+        AiSettings::put(['guests_enabled' => true]);
+        $this->reply = fn () => ['recommendations' => []];
+        [, $token] = $this->newLink();
+        $card = $this->openCardSession($token);
+        $ask = function (bool $host) use ($card) {
+            RateLimiter::clear('conseil-sommelier');
+            $this->travel(61)->seconds();
+            $host ? $this->actingAs($this->admin) : $this->app['auth']->forgetGuards();
+
+            return $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $card)->postJson('/api/card/conseil/sommelier', ['text' => 'un rhum']);
+        };
+        // L'hôte ne prend pas la place d'un invité, et sa demande compte dans les siennes.
+        $ask(true)->assertOk()->assertJsonPath('live', true);
+        $this->assertSame([1, 1], [AiLedger::attemptsToday(), DB::table('ai_ledger')->where('entry', 'reservation')->where('usage', 'sommelier')->count()]);
+        $ask(false)->assertOk()->assertJsonPath('live', true);
+        $this->assertSame(1, AiLedger::attemptsToday());
+        // Quota des invités épuisé : l'hôte demande encore. Son propre nombre du jour atteint : l'invité aussi, s'il lui en reste.
+        $ask(false)->assertStatus(429);
+        $ask(true)->assertOk()->assertJsonPath('live', true);
+        config(['entretemps.guest_ai.per_day' => 2]);
+        $this->activate(['daily_jobs' => 2]);
+        $ask(true)->assertOk()->assertJsonPath('live', false)->assertJsonPath('engine_note', fn ($m) => str_contains((string) $m, 'demandes du jour'));
+        $ask(false)->assertOk()->assertJsonPath('live', true);
+        // Plafond des invités atteint : sans effet pour l'hôte. Plafond mensuel : commun aux deux.
+        config(['entretemps.guest_ai.per_day' => 50]);
+        $this->activate(['cap_invites_chf' => 0]);
+        $ask(false)->assertOk()->assertJsonPath('live', false);
+        $ask(true)->assertOk()->assertJsonPath('live', true);
+        $this->activate(['monthly_cap_chf' => 0.1]);
+        $ask(true)->assertOk()->assertJsonPath('live', false);
+        $ask(false)->assertOk()->assertJsonPath('live', false);
+    }
+
+    /** @return array{0: Guest, 1: \Closure} invité qui partage son profil (fruité marqué), et ses demandes depuis la carte */
+    private function guestWithTastes(): array
+    {
+        config(['entretemps.guest.notebook' => true]);
+        $guest = Guest::query()->create(['uuid' => (string) str()->uuid7(), 'email' => 'invitee@example.test', 'first_name' => 'Camille']);
+        $guest->profile()->create(['enabled' => true, 'shared' => true]);
+        $bottle = Bottle::query()->onCard()->firstOrFail();
+        BottleAxisValue::query()->where('bottle_id', $bottle->id)->delete();
+        BottleAxisValue::query()->insert(['bottle_id' => $bottle->id, 'axis_id' => Axis::query()->where('key', 'fruite')->value('id'), 'value' => 4, 'certainty' => 'sourced']);
+        $guest->tastings()->create(['uuid' => (string) str()->uuid7(), 'bottle_id' => $bottle->id, 'bottle_name' => $bottle->name, 'client_key' => (string) str()->uuid7(), 'tasted_on' => now()->toDateString(), 'rating' => 5]);
+        [$notebook] = app(GuestIdentity::class)->openSession($guest);
+        [, $token] = $this->newLink();
+        $card = $this->openCardSession($token);
+        $this->app['auth']->forgetGuards();
+
+        return [$guest, function (array $data, ?string $ref = null) use ($guest, $notebook, $card) {
+            Cache::flush();
+            RateLimiter::clear('conseil-sommelier');
+            $this->travel(61)->seconds();
+
+            return $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $card)->withUnencryptedCookie(config('entretemps.guest.cookie'), $notebook)
+                ->postJson('/api/card/conseil/sommelier', $data, ['X-Carnet-Ref' => $ref ?? $guest->interfaceRef()]);
+        }];
     }
 
     public function test_guest_exclusions_are_applied_before_sending(): void

@@ -43,12 +43,13 @@ Statut : référentiel fonctionnel en cours de développement. Évolution v0.16 
 
 **Évolutions v0.25 (retours de Lionel du 29.12.2026 au matin, issue 26) :**
 - Conseils d'achat : un nom ou le lien public de n'importe quel marchand suffit ; un seul geste reconnaît la bouteille et donne un avis complet ; aucune panne de lecture ne bloque l'hôte ; « Selon mes goûts » ou « Découvrir autre chose » pour une suggestion (décision 0074).
-- Me conseiller : « Demander au sommelier IA » en fin de critères, qui suit tous les critères choisis et ne transmet jamais le profil ; une seule liste de bouteilles ; bouton « en pause » plutôt qu'absent pour un hôte (décision 0075).
+- Me conseiller : « Demander au sommelier IA » en fin de critères, qui suit tous les critères choisis ; une seule liste de bouteilles ; bouton « en pause » plutôt qu'absent pour un hôte (décision 0075).
 - Dégustations : les verres dévoilés entrent dans Mon carnet dès le début, comme « prévus », jamais comptés comme goûtés à tort ; catégorie stricte pour composer un parcours (décision 0076).
 - Page IA : un interrupteur, l'état et son motif, un tableau de bord des coûts et des appels ; sur TEST, l'IA reste ouverte pour l'hôte qui l'a acceptée jusqu'à ce qu'il l'éteigne ; les demandes se traitent dans la fiche, l'ajout en série et le contrôle qualité (décision 0077).
 - Ajouter une bouteille : photo de face, contre-étiquette facultative, une analyse qui préremplit toute la fiche avec l'origine de chaque valeur et une anecdote seulement si elle est écrite, détourage vu avant l'enregistrement ; aucune recherche sur Internet, mais une page collée peut servir de source (décision 0078).
 - Recherche sur plusieurs sites (Tavily, formule gratuite, choix de Lionel du 29.12, TEST seulement) : après les deux photos, l'application cherche le nom de la bouteille, lit elle-même trois pages au plus et complète les champs vides, chacun avec sa source ; ni l'étiquette ni une saisie ne sont remplacées (décision 0079).
 - Budget de l'IA : chaque appel réserve au plus CHF 0.15, puis garde son coût mesuré et une marge de moitié ; plafond de CHF 5 par mois inchangé (décision 0080).
+- IA de la carte pour les invités : choix séparé d'un hôte, fermé par défaut, TEST seulement ; suggestions sans IA toujours affichées d'abord ; envie, choix et goûts envoyés sans nom, e-mail, avis ni dates (décision 0081). Remplace le moteur simulé et l'interdiction d'envoi des goûts prévus jusqu'ici.
 
 **Évolutions v0.24 (mandats du 29.12.2026 après l'essai de la version 461ffd7 sur TEST) :**
 - « Me conseiller » : un seul champ « Ton envie », suggestions locales immédiates, « Demander au sommelier IA » sur demande et seulement si le moteur réel peut répondre (décision 0070) ;

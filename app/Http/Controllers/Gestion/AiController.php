@@ -56,6 +56,8 @@ class AiController extends Controller
             'live' => app(LiveEngine::class)->state()->toArray(AiUsage::SOMMELIER),
             'calls' => AiLedger::recent(),
             'trial' => ['until' => TrialScope::until()?->toIso8601String(), 'mine' => TrialScope::allows(), 'hours' => TrialScope::HOURS, 'lasting' => TrialScope::lasting()],
+            // IA de la carte pour les invités (décision 0081) : proposée ici, choisie, effectivement utilisable.
+            'guests' => ['allowed' => TrialScope::guestsAllowed(), 'on' => AiSettings::all()['guests_enabled'], 'active' => (bool) config('entretemps.guest_ai.enabled') && AiSettings::all()['enabled'] && TrialScope::guests()],
             // Ce qui est envoyé au moteur (lot 6f) : décrit à partir de la liste blanche réelle, AiPayload::FIELDS.
             'payload' => AiPayload::describe(),
             'tokens' => AiToken::query()->whereNull('revoked_at')->latest('id')->get(['id', 'name', 'last_used_at', 'created_at']),
@@ -138,6 +140,31 @@ class AiController extends Controller
     {
         TrialScope::close($request->user());
         AuditLog::record('ai.trial_closed');
+
+        return $this->index();
+    }
+
+    /** IA de la carte ouverte aux invités (décision 0081) : seulement par un hôte qui utilise lui-même l'IA. */
+    public function openGuests(Request $request): JsonResponse
+    {
+        $request->validate(['accord' => ['required', 'accepted']]);
+        abort_unless(TrialScope::guestsAllowed(), 404);
+        if (! config('entretemps.guest_ai.enabled')) {
+            throw ValidationException::withMessages(['accord' => 'Le sommelier de la carte est coupé sur ce serveur (GUEST_AI_ADVISOR).']);
+        }
+        if (! TrialScope::allows()) {
+            throw ValidationException::withMessages(['accord' => 'Allumez d’abord l’IA pour vous.']);
+        }
+        AiSettings::put(['guests_enabled' => true]);
+        AuditLog::record('ai.guests_opened');
+
+        return $this->index();
+    }
+
+    public function closeGuests(): JsonResponse
+    {
+        AiSettings::put(['guests_enabled' => false]);
+        AuditLog::record('ai.guests_closed');
 
         return $this->index();
     }

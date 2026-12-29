@@ -47,8 +47,9 @@ final class AiPayload
             'photo' => 'Une photo de la bouteille, pour lire l’étiquette : l’original privé de préférence, sinon le visuel validé. Les photos sont réencodées dès leur téléversement, sans métadonnées (ni position GPS, ni appareil).',
             // Appels directs du moteur réel (décision 0065) : seulement si l'API Gemini est choisie et activée.
             'direct' => [
-                'Seulement quand vous avez allumé l’IA, et à votre demande : un invité ou l’autre hôte ne déclenche aucun envoi',
-                'Demander au sommelier : l’envie que vous écrivez depuis la carte, sans adresse, numéro ni lien, et les fiches visibles de la carte',
+                'Seulement quand vous avez allumé l’IA, et à votre demande : l’autre hôte ne déclenche aucun envoi en votre nom',
+                'Demander au sommelier, sur la carte : l’envie écrite, sans adresse, numéro ni lien, le type et les intensités choisis, les goûts du profil si la personne s’en sert (des niveaux de 1 à 5), et les fiches visibles de la carte',
+                'La même chose pour vos invités, seulement si vous leur ouvrez l’IA : jamais leur nom, leur e-mail, leurs avis ni leurs dates',
                 'Avis sur une envie : référence, prix vu, critères saisis et verdict de l’analyse locale, sans vos notes ni vos bouteilles',
                 'Lecture de votre profil : les tendances et les totaux affichés à l’écran, jamais vos commentaires ni vos bouteilles',
                 'Parcours : thème et références disponibles, jamais les goûts des invités',
@@ -58,7 +59,7 @@ final class AiPayload
                 'Suggestion d’achat : votre demande, le budget et vos tendances de goût, et pour « Découvrir autre chose » les styles peu présents chez vous, sans vos bouteilles',
             ],
             'never' => [
-                'Identité des invités, leurs carnets, goûts, avis et adresses e-mail',
+                'Identité des invités, adresses e-mail, avis, commentaires et historique de leur carnet',
                 'Prix d’achat, fournisseurs, dates et commentaires d’acquisition',
                 'Vos notes et commentaires tels que vous les avez écrits, le détail de vos favoris et intentions de rachat',
                 'Valeur de la collection et prix de marché de vos fiches',

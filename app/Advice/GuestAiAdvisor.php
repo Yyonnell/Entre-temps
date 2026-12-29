@@ -47,6 +47,18 @@ final class GuestAiAdvisor
     }
 
     /**
+     * Avant l'envoi au moteur réel (décision 0081) : retire les prénoms connus de Mon carnet (voir FirstNames) et le nom de qui se présente.
+     * Le reste du texte ne peut pas être garanti sans nom.
+     */
+    public static function anonymize(string $text): string
+    {
+        $text = FirstNames::remove($text);
+        $text = (string) preg_replace('/\b((?i:je m[’\']appelle|mon (?:pré)?nom (?:est|c[’\']est)|moi c[’\']est))\s+[\p{L}’\'-]+(?:\s+\p{Lu}[\p{L}’\'-]+)*/u', '$1 [retiré]', $text);
+
+        return (string) preg_replace('/\b([Jj]e suis|[Ii]ci)\s+\p{Lu}[\p{L}’\'-]+(?:\s+\p{Lu}[\p{L}’\'-]+)*/u', '$1 [retiré]', $text);
+    }
+
+    /**
      * Projection minimale de la carte autorisée, issue de la liste blanche publique.
      *
      * @return list<array<string, mixed>>

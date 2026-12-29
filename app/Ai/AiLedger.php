@@ -128,11 +128,11 @@ final class AiLedger
         }, range($months - 1, 0));
     }
 
-    /** Envois tentés aujourd'hui : réservations du jour, moins les libérations de CES réservations. */
+    /** Envois des hôtes tentés aujourd'hui : réservations du jour, moins les libérations de CES réservations. La carte a ses quotas. */
     public static function attemptsToday(): int
     {
         $start = now()->startOfDay();
-        $today = DB::table('ai_ledger')->where('entry', 'reservation')->where('created_at', '>=', $start)->pluck('id');
+        $today = DB::table('ai_ledger')->where('entry', 'reservation')->where('usage', '<>', AiUsage::GUESTS)->where('created_at', '>=', $start)->pluck('id');
         $released = DB::table('ai_ledger')->where('entry', 'release')->whereIn('reservation_id', $today)->count();
 
         return max(0, $today->count() - $released);

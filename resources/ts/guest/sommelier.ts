@@ -11,11 +11,17 @@ export interface SommelierAnswer {
   engine_note: string | null;
 }
 
-/** Ce qui part sur le geste « Demander au sommelier IA » : les envies saisies ici, jamais le profil ni le carnet. */
+/** Ce qui part sur le geste « Demander au sommelier IA » (décision 0081) : jamais un nom, une adresse, un avis ni une date. */
 export interface SommelierWish {
   text: string;
   category: string | null;
   axes: Partial<Record<string, Level>>;
+  /** Se servir du profil : le serveur relit lui-même les goûts du carnet ouvert, s'il est partagé. */
+  profile?: boolean;
+  /** Axes du profil que la personne a réglés ou écartés pour cette recherche. */
+  skip?: string[];
+  /** S'écarter volontairement de ces goûts. */
+  explore?: boolean;
 }
 
 type Done = { key: string; answer?: SommelierAnswer; error?: string };
@@ -30,13 +36,13 @@ export function useSommelier(key: string) {
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const ask = useCallback(
-    async (wish: SommelierWish) => {
+    async (wish: SommelierWish, notebookRef: string | null = null) => {
       if (running.current) return;
       running.current = true;
       setBusy(true);
       let next: Done;
       try {
-        next = { key, answer: await requestJson<SommelierAnswer>('POST', '/api/card/conseil/sommelier', { ...wish, text: wish.text.trim().slice(0, 1000) }) };
+        next = { key, answer: await requestJson<SommelierAnswer>('POST', '/api/card/conseil/sommelier', { ...wish, text: wish.text.trim().slice(0, 1000) }, notebookRef === null ? {} : { 'X-Carnet-Ref': notebookRef }) };
       } catch (e) {
         next = { key, error: e instanceof HttpError && e.status < 500 && typeof e.body.message === 'string' ? e.body.message : 'Je n’arrive pas à joindre le sommelier IA pour l’instant.' };
       }

@@ -137,6 +137,31 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   expect(await advisor.locator('.axis-pick').count()).toBeGreaterThan(count);
   await expect(advisor.locator('.axis-pick:not(.from-profile)').first().getByLabel('Peu importe')).toBeChecked();
   await page.screenshot({ path: `storage/e2e-results/conseil-profil-${testInfo.project.name}.png`, fullPage: true });
+  // Sommelier IA (décision 0081) : la page envoie un signe et le repère du carnet affiché, jamais les niveaux du profil.
+  const wishes: { body: unknown; notebook: string | undefined }[] = [];
+  await page.route('**/api/card/conseil', async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, json: { ...((await res.json()) as object), ai_advisor: true } });
+  });
+  await page.route('**/api/card/conseil/sommelier', async (r) => {
+    wishes.push({ body: r.request().postDataJSON(), notebook: r.request().headers()['x-carnet-ref'] });
+    await r.fulfill({ json: { live: false, source: 'x', recommendations: [], engine_note: null } });
+  });
+  const revisit = async () => {
+    await page.getByRole('button', { name: 'La carte' }).click();
+    await page.getByRole('button', { name: 'Me conseiller' }).click();
+  };
+  await revisit();
+  await advisor.getByRole('button', { name: 'Demander au sommelier IA' }).click();
+  await expect.poll(() => wishes.length).toBe(1);
+  expect(wishes[0]!.body).toEqual({ text: '', category: null, axes: {}, profile: true, skip: [], explore: false });
+  expect(wishes[0]!.notebook).toMatch(/^[0-9a-f]{16}$/);
+  await page.unroute('**/api/card/conseil');
+  await page.unroute('**/api/card/conseil/sommelier');
+  await revisit();
+  await expect(advisor.getByRole('button', { name: 'Demander au sommelier IA' })).toHaveCount(0);
+  await expect(fromProfile.first()).toContainText('ton profil');
+
   // Un changement ne vaut que pour cette recherche : « Peu importe », puis un autre niveau, puis retour au profil.
   const key = await fromProfile.first().getAttribute('data-axis');
   const pick = advisor.locator(`.axis-pick[data-axis="${key}"]`);

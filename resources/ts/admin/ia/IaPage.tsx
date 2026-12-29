@@ -36,6 +36,8 @@ interface State {
   live: LiveState;
   calls: { at: string; usage: string; outcome: string; reserved_chf: number; measured_chf: number | null }[];
   trial: { until: string | null; mine: boolean; hours: number; lasting: boolean };
+  /** IA de la carte pour les invités (décision 0081). */
+  guests: { allowed: boolean; on: boolean; active: boolean };
   payload: { sent: string[]; photo: string; direct: string[]; never: string[] };
   tokens: { id: number; name: string; last_used_at: string | null; created_at: string }[];
 }
@@ -67,6 +69,7 @@ export function IaPage() {
   const [busy, setBusy] = useState(false);
   // Accord demandé au moment d'ouvrir le moteur réel, jamais présumé.
   const [asking, setAsking] = useState(false);
+  const [askingGuests, setAskingGuests] = useState(false);
   const [technical, setTechnical] = useState(false);
 
   const load = useCallback(async () => {
@@ -136,6 +139,12 @@ export function IaPage() {
       if (real) await requestJson('DELETE', `${base}/recette`);
       else await requestJson('PUT', `${base}/reglages`, { ...state.settings, enabled: false });
       return 'IA éteinte pour vous : plus aucun envoi.';
+    });
+  const setGuests = (open: boolean) =>
+    void run(async () => {
+      await requestJson(open ? 'POST' : 'DELETE', `${base}/invites`, open ? { accord: true } : undefined);
+      setAskingGuests(false);
+      return open ? 'IA ouverte aux invités de la carte.' : 'IA fermée aux invités : ils gardent les suggestions sans IA.';
     });
 
   if (!state || !form) return <section className="plus">{error ? <p role="alert">{error}</p> : <p>Chargement…</p>}</section>;
@@ -207,7 +216,7 @@ export function IaPage() {
         {asking && !on && (
           <div className="ia-consent" data-testid="ia-accord">
             <p>
-              Vos données utiles (fiches, photos, envies, tendances de goût) partiront chez Google, seulement à vos demandes. Jamais celles des invités. Cet accord vaut pour vous
+              Vos données utiles (fiches, photos, envies, tendances de goût) partiront chez Google, seulement à vos demandes. Pour les invités, c’est un choix séparé. Cet accord vaut pour vous
               seul, {state.trial.lasting ? 'jusqu’à ce que vous l’éteigniez' : `pendant ${state.trial.hours} heures`}.
             </p>
             <div className="row">
@@ -221,6 +230,52 @@ export function IaPage() {
           </div>
         )}
       </div>
+
+      {real && state.guests.allowed && (
+        <div className="plus-block ia-pilot" data-testid="ia-invites">
+          <div className="ia-switch-row">
+            <div>
+              <h2>IA pour les invités</h2>
+              <p>
+                {state.guests.active
+                  ? 'Vos invités peuvent demander conseil au sommelier IA depuis la carte. Les suggestions sans IA restent affichées d’abord.'
+                  : state.guests.on
+                    ? 'Choisie, mais en attente : elle ne répond aux invités que si l’IA d’un hôte est allumée.'
+                    : 'Fermée : les invités gardent les suggestions de la carte, sans IA.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={state.guests.on}
+              aria-label="Ouvrir l’IA aux invités"
+              className="ia-switch"
+              disabled={busy || (!on && !state.guests.on)}
+              onClick={() => (state.guests.on ? setGuests(false) : setAskingGuests(!askingGuests))}
+            >
+              <span aria-hidden="true">{state.guests.on ? 'Oui' : 'Non'}</span>
+            </button>
+          </div>
+          {!on && !state.guests.on && <p className="muted small">Allumez d’abord l’IA pour vous.</p>}
+          {askingGuests && on && !state.guests.on && (
+            <div className="ia-consent" data-testid="ia-accord-invites">
+              <p>
+                À leur demande seulement, l’envie écrite par vos invités, leurs choix et les goûts de leur profil s’ils s’en servent partiront chez Google. Jamais leur nom, leur e-mail,
+                leurs avis ni leurs dates. Un nom reconnu dans l’envie est retiré, sans garantie pour un texte libre. Leurs demandes comptent dans votre plafond mensuel
+                {state.settings.cap_invites_chf === null ? '' : `, pour CHF ${state.settings.cap_invites_chf.toFixed(2)} au plus`}.
+              </p>
+              <div className="row">
+                <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setGuests(true)}>
+                  J’accepte et j’ouvre aux invités
+                </button>
+                <button type="button" className="btn" onClick={() => setAskingGuests(false)}>
+                  Annuler
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <IaDashboard usage={state.usage} calls={state.calls} />
 

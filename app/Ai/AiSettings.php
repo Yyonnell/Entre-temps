@@ -34,9 +34,11 @@ final class AiSettings
         'cap_sommelier_chf' => null,
         // Priorité aux hôtes (lot 9A) : les usages invités ne prennent au plus que cette part du budget.
         'cap_invites_chf' => 1.0,
+        // Moteur réel ouvert aux invités de la carte (décision 0081) : choix exprès d'un hôte, jamais par défaut.
+        'guests_enabled' => false,
     ];
 
-    /** @return array{enabled: bool, provider: string, monthly_cap_chf: float, job_cap_chf: float, alert_percent: int, daily_jobs: int, batch_size: int, max_attempts: int, cap_enrichissement_chf: ?float, cap_sommelier_chf: ?float, cap_invites_chf: ?float} */
+    /** @return array{enabled: bool, provider: string, monthly_cap_chf: float, job_cap_chf: float, alert_percent: int, daily_jobs: int, batch_size: int, max_attempts: int, cap_enrichissement_chf: ?float, cap_sommelier_chf: ?float, cap_invites_chf: ?float, guests_enabled: bool} */
     public static function all(): array
     {
         $stored = Setting::query()->find('ia')?->value;
@@ -54,6 +56,7 @@ final class AiSettings
             'cap_enrichissement_chf' => self::optionalCap($v['cap_enrichissement_chf']),
             'cap_sommelier_chf' => self::optionalCap($v['cap_sommelier_chf']),
             'cap_invites_chf' => self::optionalCap($v['cap_invites_chf']),
+            'guests_enabled' => (bool) $v['guests_enabled'],
         ];
     }
 

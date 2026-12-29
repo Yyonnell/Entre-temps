@@ -36,15 +36,22 @@ test('moteur réel : accord demandé avant d’allumer, état et motif visibles'
       ...body,
       settings: { ...body.settings, enabled: shared, provider: 'api_gemini' },
       trial: { until: null, mine, hours: 4, lasting: true },
+      guests: { allowed: true, on: guests, active: guests && mine },
       live: { ...body.live, status: mine ? 'disponible' : 'recette', message: mine ? 'Moteur réel prêt : rien ne part sans votre demande.' : 'L’IA est fermée pour vous.' },
     };
   };
   let mine = false;
+  let guests = false;
   const sent: string[] = [];
   await page.route('**/gestion/api/ia', async (r) => r.fulfill({ json: await real(mine) }));
   await page.route('**/gestion/api/ia/recette', async (r) => {
     sent.push(`${r.request().method()} ${r.request().postData() ?? ''}`);
     mine = r.request().method() === 'POST';
+    await r.fulfill({ json: await real(mine) });
+  });
+  await page.route('**/gestion/api/ia/invites', async (r) => {
+    sent.push(`invites ${r.request().method()} ${r.request().postData() ?? ''}`);
+    guests = r.request().method() === 'POST';
     await r.fulfill({ json: await real(mine) });
   });
   await page.goto('/gestion/ia');
@@ -66,13 +73,25 @@ test('moteur réel : accord demandé avant d’allumer, état et motif visibles'
   await expect(page.getByTestId('ia-etat')).toContainText('IA fermée pour vous');
   await power.click();
   const consent = page.getByTestId('ia-accord');
-  await expect(consent).toContainText('Jamais celles des invités');
+  await expect(consent).toContainText('Pour les invités, c’est un choix séparé');
   expect(sent).toEqual([]);
   await consent.getByRole('button', { name: 'J’accepte et j’allume' }).click();
   await expect(power).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('ia-etat')).toContainText('jusqu’à ce que vous l’éteigniez');
+  // Invités : choix séparé, avec son propre accord ; il ne change rien pour l'hôte.
+  const forGuests = page.getByRole('switch', { name: 'Ouvrir l’IA aux invités' });
+  await forGuests.click();
+  await expect(page.getByTestId('ia-accord-invites')).toContainText('Jamais leur nom, leur e-mail');
+  await page.screenshot({ path: `storage/e2e-results/ia-invites-${test.info().project.name}.png`, fullPage: true });
+  expect(sent).toHaveLength(1);
+  await page.getByTestId('ia-accord-invites').getByRole('button', { name: 'J’accepte et j’ouvre aux invités' }).click();
+  await expect(forGuests).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('ia-invites')).toContainText('Vos invités peuvent demander conseil');
   // Éteindre ne demande rien.
   await power.click();
   await expect(power).toHaveAttribute('aria-checked', 'false');
-  expect(sent).toEqual(['POST {"accord":true}', 'DELETE ']);
+  await expect(page.getByTestId('ia-invites')).toContainText('en attente');
+  await forGuests.click();
+  await expect(forGuests).toHaveAttribute('aria-checked', 'false');
+  expect(sent).toEqual(['POST {"accord":true}', 'invites POST {"accord":true}', 'DELETE ', 'invites DELETE ']);
 });

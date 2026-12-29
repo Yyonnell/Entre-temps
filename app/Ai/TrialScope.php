@@ -10,8 +10,8 @@ use Illuminate\Support\Facades\Cache;
 
 /**
  * Ouverture du moteur réel (décisions 0065 et 0077) : fermée par défaut, ouverte par un hôte qui accepte que SES données
- * utiles partent chez le fournisseur. Elle ne vaut que pour ses propres demandes : ni un invité, ni l'autre hôte ne peut
- * déclencher un appel. Les données des invités ne partent jamais.
+ * utiles partent chez le fournisseur. Elle ne vaut que pour ses propres demandes : l'autre hôte ne peut pas
+ * déclencher un appel. Un invité non plus, sauf si un hôte ouvre expressément l'IA de la carte (guests(), décision 0081).
  *
  * Deux modes, choisis par la configuration (`entretemps.ai.lasting_opening_environments`) : quelques heures (par défaut), ou jusqu'à la
  * coupure par l'hôte, chacun ayant alors son propre accord.
@@ -66,6 +66,22 @@ final class TrialScope
         return self::lasting()
             ? User::query()->whereKey($host->id)->whereNotNull('ai_opened_at')->exists()
             : self::until() !== null && $host->id === (Cache::get(self::KEY)['user'] ?? 0);
+    }
+
+    /**
+     * IA de la carte ouverte aux invités (décision 0081) : environnement permis, choix d'un hôte, et accord durable encore
+     * actif d'au moins un hôte. Quand plus aucun hôte n'utilise l'IA, les invités ne l'ont plus non plus.
+     */
+    public static function guests(): bool
+    {
+        return self::guestsAllowed() && AiSettings::all()['guests_enabled']
+            && User::query()->whereNotNull('ai_opened_at')->get()->contains(fn (User $u) => $u->hasConfirmedTwoFactor() && CurrentHost::allows($u));
+    }
+
+    /** L'ouverture aux invités existe dans cet environnement. */
+    public static function guestsAllowed(): bool
+    {
+        return self::lasting() && in_array(app()->environment(), (array) config('entretemps.ai.guests_environments'), true);
     }
 
     /** Hôte connecté avec double authentification, en gestion comme sur la carte ; null pour un invité. */
