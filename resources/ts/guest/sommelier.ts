@@ -11,11 +11,15 @@ export interface SommelierAnswer {
   engine_note: string | null;
 }
 
-/** Ce qui part sur le geste « Demander au sommelier IA » : les envies saisies ici, jamais le profil ni le carnet. */
+/** Ce qui part sur le geste « Demander au sommelier IA » (décision 0081) : jamais un nom, une adresse, un avis ni une date. */
 export interface SommelierWish {
   text: string;
   category: string | null;
   axes: Partial<Record<string, Level>>;
+  /** Goûts du profil, seulement si la personne s'en sert ici : un niveau par axe, rien d'autre. */
+  profile?: Partial<Record<string, Level>>;
+  /** S'écarter volontairement de ces goûts. */
+  explore?: boolean;
 }
 
 type Done = { key: string; answer?: SommelierAnswer; error?: string };

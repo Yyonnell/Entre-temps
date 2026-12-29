@@ -494,6 +494,7 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .ia-switch[aria-checked='true'] { padding: 0 40px 0 14px; border-color: var(--gold); background: #4a3b22; }
 .ia-switch[aria-checked='true']::before { left: auto; right: 5px; background: var(--gold); }
 .ia-consent { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ia-consent .row { display: flex; flex-wrap: wrap; gap: 10px; }
 .ia-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 12px 0; }
 .ia-tiles > div { padding: 10px 12px; border-radius: 8px; background: var(--surface-2); }
 .ia-tiles dt { font-size: 14px; color: var(--muted); }

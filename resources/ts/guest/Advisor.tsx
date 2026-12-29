@@ -36,7 +36,7 @@ interface Props {
 type ProfileUse =
   | { status: 'off' }
   | { status: 'loading' }
-  | { status: 'on'; owner: string; at: { identity: number; profile: number }; profile: AdvisorProfile; axes: number }
+  | { status: 'on'; owner: string; at: { identity: number; profile: number }; profile: AdvisorProfile; axes: number; shared: boolean }
   | { status: 'withdrawn' }
   | { status: 'login' }
   | { status: 'inactive' }
@@ -177,9 +177,9 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
     () => recommend(suggestable, deferred, catalog.axes, synonyms, familyLabels, applied, associations),
     [suggestable, catalog.axes, deferred, synonyms, familyLabels, applied, associations],
   );
-  // Sommelier IA (décision 0075) : seuls les critères saisis ici partent. Le profil et le carnet restent sur l'appareil,
-  // où ils filtrent et ordonnent la réponse ; tout changement de critère, d'invité ou de droits efface celle-ci.
-  const aiKey = JSON.stringify([wanted, explore, active !== null, active?.axes ?? null, notebook?.identityRef ?? null, notebook?.identityEpoch ?? 0, notebook?.profileEpoch ?? 0, catalog.ai_advisor ?? false, suggestable.map((b) => b.id)]);
+  // Sommelier IA (décisions 0075 et 0081) : partent les critères saisis ici et, si la personne se sert de son profil, ses
+  // goûts par axe. Le carnet reste sur l'appareil, où il filtre et ordonne la réponse ; tout changement de critère, d'invité ou de droits efface celle-ci.
+  const aiKey = JSON.stringify([wanted, explore, active !== null, active?.axes ?? null, use.status === 'on' && use.shared, notebook?.identityRef ?? null, notebook?.identityEpoch ?? 0, notebook?.profileEpoch ?? 0, catalog.ai_advisor ?? false, suggestable.map((b) => b.id)]);
   const sommelier = useSommelier(aiKey);
   const answer = catalog.ai_advisor && gate === 'ok' ? sommelier.answer : null;
   const picks = useMemo(
@@ -236,7 +236,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
         const axes: AdvisorProfile['axes'] = {};
         for (const a of p.axes) if (a.effective) axes[a.key] = a.effective as Level;
         const tasted = new Set(data.tastings.filter((t) => !t.planned).map((t) => t.bottle.id).filter((tid): tid is string => tid !== null));
-        setUse({ status: 'on', owner: me.ref, at, profile: { axes, tasted }, axes: Object.keys(axes).length });
+        setUse({ status: 'on', owner: me.ref, at, profile: { axes, tasted }, axes: Object.keys(axes).length, shared: p.shared });
         return;
       } catch (e) {
         if (id !== latest.current) return;
@@ -297,13 +297,16 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   const ids = result.results.map((r) => r.bottle.id);
   const touched = prefs.text !== '' || prefs.category !== null || Object.keys(wanted.axes).length > 0 || (active !== null && Object.keys(adjusted).length > 0);
 
-  const askable = prefs.text.trim().length >= 3 || prefs.category !== null || Object.keys(wanted.axes).length > 0;
+  // Partage du profil coupé : il sert toujours ici, mais ses goûts ne partent pas (décision 0081).
+  const tastes = use.status === 'on' && use.shared ? (applied?.axes ?? {}) : {};
+  const withTastes = Object.keys(tastes).length > 0;
+  const askable = prefs.text.trim().length >= 3 || prefs.category !== null || Object.keys(wanted.axes).length > 0 || withTastes;
   const askHint = !catalog.ai_advisor
     ? catalog.ai_advisor_paused
       ? 'Le sommelier IA est en pause : les suggestions affichées fonctionnent sans lui. Son état est dans la gestion, « Saisie assistée (IA) ».'
       : null
     : !askable
-      ? `Donne-moi une envie, un type ou une intensité.${active ? ' Ton profil n’est pas envoyé à l’IA : il ajuste seulement l’ordre, ici.' : ''}`
+      ? 'Donne-moi une envie, un type ou une intensité.'
       : null;
 
   // Dégustation à l'aveugle en cours (lot 6e-2) : aucune suggestion, pour ne rien dévoiler ni gâcher la surprise.
@@ -436,7 +439,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
               data-testid="demander-sommelier"
               aria-describedby={askHint ? 'sommelier-aide' : undefined}
               disabled={!catalog.ai_advisor || gate !== 'ok' || sommelier.busy || answer !== null || !askable}
-              onClick={() => void sommelier.ask({ text: prefs.text, category: prefs.category, axes: wanted.axes })}
+              onClick={() => void sommelier.ask({ text: prefs.text, category: prefs.category, axes: wanted.axes, ...(withTastes ? { profile: tastes, explore } : {}) })}
             >
               {sommelier.busy ? 'Un instant…' : 'Demander au sommelier IA'}
             </button>
@@ -500,7 +503,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
             <div data-testid="conseils-ia">
               <p className="muted" role="status">
                 {answer?.source}
-                {applied ? ' Ordre ajusté ici selon ton profil, qui n’a pas été envoyé.' : ''}
+                {applied ? ' Ordre ajusté ici selon ton profil.' : ''}
               </p>
               <AdviceList list={picks} ids={picks.map((r) => r.bottle.id)} onOpen={onOpen} />
             </div>

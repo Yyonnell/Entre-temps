@@ -9,7 +9,7 @@ use App\Ai\GeminiApiProvider;
 use App\Ai\TrialScope;
 
 /**
- * État du moteur réel pour l'hôte connecté (décision 0070), dit au même endroit pour tous les écrans : utilisable, ou
+ * État du moteur réel pour la personne connectée (décision 0070), dit au même endroit pour tous les écrans : utilisable, ou
  * le premier motif qui l'en empêche. Lecture seule : ni appel, ni réservation, ni secret.
  */
 final readonly class LiveState
@@ -40,13 +40,14 @@ final readonly class LiveState
             $s['provider'] !== GeminiApiProvider::NAME => new self(self::SIMULATED, 'Le moteur choisi ne répond pas en direct : seul « API Gemini » le fait.'),
             // Verrou, environnement ou clé : le motif exact vient du moteur ; sinon, seule la recette manque.
             $gemini->lockedReason() !== null => new self(self::LOCKED, (string) $gemini->lockedReason()),
-            ! TrialScope::allows() => new self(self::TRIAL, match (true) {
+            ! TrialScope::allows() && ! ($usage === AiUsage::GUESTS && TrialScope::guests()) => new self(self::TRIAL, match (true) {
                 TrialScope::until() !== null => 'L’IA a été ouverte par l’autre hôte : vos demandes restent locales.',
                 TrialScope::lasting() => 'L’IA est fermée pour vous : elle s’ouvre dans la page « IA et budget ».',
                 default => 'L’IA est fermée (elle se referme seule après '.TrialScope::HOURS.' heures).',
             }),
             ($refusal = AiBudget::refusal($gemini, GeminiApiProvider::bound(), $usage)) !== null => new self(self::BUDGET, $refusal),
-            AiBudget::jobsToday() >= $s['daily_jobs'] => new self(self::DAILY, 'Le nombre de demandes du jour est atteint ('.$s['daily_jobs'].').'),
+            // Les demandes des invités ont leurs propres quotas (guest_ai) : elles n'entament pas celles des hôtes.
+            ($usage !== AiUsage::GUESTS || TrialScope::allows()) && AiBudget::jobsToday() >= $s['daily_jobs'] => new self(self::DAILY, 'Le nombre de demandes du jour est atteint ('.$s['daily_jobs'].').'),
             default => new self(self::AVAILABLE, 'Moteur réel prêt : rien ne part sans votre demande.'),
         };
     }

@@ -38,8 +38,8 @@ return [
         'cookie' => 'et_carnet',
     ],
 
-    // Lot 9D (décision 0051) : « Demander au sommelier » côté invités. Désactivé par défaut ; moteur simulé tant que
-    // l'IA réelle n'est pas activée. Quotas anti-abus par session de carte et pour toute la carte, par jour.
+    // Lot 9D (décision 0051) : « Demander au sommelier » côté invités. Désactivé par défaut ; moteur réel
+    // seulement si un hôte l'a ouvert aux invités (décision 0081). Quotas anti-abus par session de carte et pour toute la carte, par jour.
     'guest_ai' => [
         'enabled' => (bool) env('GUEST_AI_ADVISOR', false),
         'per_session_per_day' => max(1, (int) env('GUEST_AI_PER_SESSION_PER_DAY', 10)),
@@ -90,6 +90,8 @@ return [
         // Décision 0077 : l'IA reste ouverte pour l'hôte qui l'a acceptée, jusqu'à ce qu'il la coupe, sans nouvelle
         // confirmation. TEST seulement, accord de Lionel du 29.12. Ailleurs : ouverture de quelques heures (0065).
         'lasting_opening_environments' => ['test'],
+        // Décision 0081 : environnements où un hôte peut ouvrir l'IA à ses invités. TEST seulement (Lionel, 29.12).
+        'guests_environments' => ['test'],
         'gemini_api_key' => env('AI_GEMINI_API_KEY', ''),
         // Recherche de pages sur une bouteille (décision 0079) : service choisi par Lionel le 29.12. Sans clé, fermée. TEST
         // seulement. Clé d'un compte Tavily gratuit, sans moyen de paiement, dans .env.

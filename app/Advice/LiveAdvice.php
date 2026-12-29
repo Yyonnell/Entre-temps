@@ -26,10 +26,11 @@ final class LiveAdvice
     /**
      * @param  list<array<string, mixed>>  $candidates  carte autorisée, exclusions de l'invité déjà retirées
      * @param  ?string  $why  motif du repli, à ne montrer qu'à un hôte
-     * @param  array<string, int>  $levels  intensités choisies pour cette demande (1 à 5), jamais celles du profil
+     * @param  array<string, int>  $levels  intensités choisies pour cette demande (1 à 5)
+     * @param  array<string, int>  $tastes  goûts du profil (1 à 5) si la personne s'en sert, sans rien qui l'identifie (décision 0081)
      * @return ?array{recommendations: list<array{id: string, reasons: list<string>}>} null : garder la réponse locale
      */
-    public function forGuest(string $text, array $candidates, ?string &$why = null, array $levels = []): ?array
+    public function forGuest(string $text, array $candidates, ?string &$why = null, array $levels = [], array $tastes = [], bool $explore = false): ?array
     {
         if ($candidates === []) {
             return null;
@@ -44,8 +45,10 @@ final class LiveAdvice
                 'caractere' => $c['character'] ?? null, 'mots' => $c['tags'] ?? [], 'aromes' => $c['aromaFamilies'] ?? [], 'intensites_sur_5' => $axes, 'tourbe' => $c['peat'] ?? null], fn ($v) => $v !== null && $v !== []);
         }
         $reply = $this->engine->ask(AiUsage::GUEST_ADVICE,
-            "Tu es le sommelier d'une carte privée de spiritueux et tu tutoies l'invité. Choisis de trois à huit références variées de la liste « carte » qui répondent à son « envie » et à ses « intensites_voulues_sur_5 » (0 = absent), la meilleure d'abord, avec une ou deux raisons courtes tirées de la fiche. Respecte toute exclusion. Sans texte, fie-toi aux intensités ou au seul type présent. Si rien ne convient, renvoie une liste vide.\n".LiveText::RULES,
-            array_filter(['envie' => $text, 'intensites_voulues_sur_5' => array_map(fn (int $l) => GuestAiAdvisor::LEVELS[$l], $levels), 'carte' => $rows]),
+            "Tu es le sommelier d'une carte privée de spiritueux et tu tutoies l'invité. Choisis de trois à huit références variées de la liste « carte » qui répondent à son « envie » et à ses « intensites_voulues_sur_5 » (0 = absent), la meilleure d'abord, avec une ou deux raisons courtes tirées de la fiche. « gouts_habituels_sur_5 » décrit ses goûts : avec l'approche « rester proche de ses goûts », sers-t'en pour choisir ; avec « découvrir autre chose », écarte-t'en volontairement. Son envie et les intensités voulues passent avant ses goûts. Respecte toute exclusion. Sans texte, fie-toi aux intensités, aux goûts ou au seul type présent. Si rien ne convient, renvoie une liste vide.\n".LiveText::RULES,
+            array_filter(['envie' => $text, 'intensites_voulues_sur_5' => array_map(fn (int $l) => GuestAiAdvisor::LEVELS[$l], $levels),
+                'gouts_habituels_sur_5' => array_map(fn (int $l) => GuestAiAdvisor::LEVELS[$l], $tastes),
+                'approche' => $tastes === [] ? null : ($explore ? 'découvrir autre chose' : 'rester proche de ses goûts'), 'carte' => $rows]),
             LiveText::object(['recommendations' => ['type' => 'array', 'maxItems' => GuestAiAdvisor::MAX_RESULTS, 'items' => LiveText::object(['ref' => ['type' => 'string'], 'reasons' => LiveText::list(2)])]]));
         if (! is_array($reply->data['recommendations'] ?? null)) {
             $why = $reply->why ?? 'Réponse du moteur inexploitable.';

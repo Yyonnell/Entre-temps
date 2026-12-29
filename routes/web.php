@@ -345,6 +345,9 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('recette', [AiController::class, 'openTrial'])->middleware(ConfirmTimedOpening::class);
             // Refermer ne demande aucune confirmation : c'est l'arrêt immédiat.
             Route::delete('recette', [AiController::class, 'closeTrial']);
+            // IA de la carte pour les invités (décision 0081) : accord exprès d'un hôte, coupure immédiate.
+            Route::post('invites', [AiController::class, 'openGuests'])->middleware(ConfirmTimedOpening::class);
+            Route::delete('invites', [AiController::class, 'closeGuests']);
             Route::post('envois', [AiController::class, 'launch'])->middleware('throttle:10,1,ia-envois');
             Route::post('demandes/{job}/annulation', [AiController::class, 'cancel'])->whereUuid('job');
             Route::post('photos', [AiController::class, 'photos'])->middleware('throttle:10,1,ia-photos');

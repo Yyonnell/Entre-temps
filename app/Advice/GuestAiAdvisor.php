@@ -5,6 +5,7 @@ namespace App\Advice;
 use App\Http\Controllers\Card\CardCatalogController;
 use App\Http\Resources\PublicBottleResource;
 use App\Models\Bottle;
+use App\Models\Guest;
 use App\Reference\ReferenceMatcher;
 use Illuminate\Http\Request;
 
@@ -44,6 +45,23 @@ final class GuestAiAdvisor
         $t = (string) preg_replace('/[\x00-\x1F\x7F<>]+/u', ' ', $t);
 
         return mb_substr(trim((string) preg_replace('/\s+/u', ' ', $t)), 0, self::MAX_TEXT);
+    }
+
+    /**
+     * Avant l'envoi au moteur réel (décision 0081) : retire les prénoms connus de Mon carnet et le nom de qui se présente.
+     * Le reste du texte ne peut pas être garanti sans nom.
+     */
+    public static function anonymize(string $text): string
+    {
+        $names = Guest::query()->whereNotNull('first_name')->pluck('first_name')->map(fn ($n) => trim((string) $n))->filter(fn (string $n) => mb_strlen($n) >= 2)->unique();
+        foreach ($names->sortByDesc(fn (string $n) => mb_strlen($n)) as $name) {
+            // Avec sa majuscule seulement : « rose » ou « olive » en minuscules restent des arômes.
+            $written = mb_strtoupper(mb_substr($name, 0, 1)).mb_substr($name, 1);
+            $text = (string) preg_replace('/(?<![\p{L}\p{N}])(?:'.preg_quote($written, '/').'|'.preg_quote(mb_strtoupper($name), '/').')(?![\p{L}\p{N}])/u', '[retiré]', $text);
+        }
+        $text = (string) preg_replace('/\b((?i:je m[’\']appelle|mon (?:pré)?nom (?:est|c[’\']est)|moi c[’\']est))\s+[\p{L}’\'-]+(?:\s+\p{Lu}[\p{L}’\'-]+)*/u', '$1 [retiré]', $text);
+
+        return (string) preg_replace('/\b([Jj]e suis|[Ii]ci)\s+\p{Lu}[\p{L}’\'-]+(?:\s+\p{Lu}[\p{L}’\'-]+)*/u', '$1 [retiré]', $text);
     }
 
     /**
