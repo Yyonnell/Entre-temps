@@ -132,24 +132,26 @@ final class LiveAdvice
     }
 
     /**
-     * Bouteilles plausibles pour un nom seul (décision 0071). Le modèle répond de mémoire, sans source : tout est estimé,
+     * Bouteilles plausibles pour un nom, avec la présentation du vendeur si un lien a été lu (décisions 0071 et 0074), et
+     * un avis général sur chacune, en un seul appel. L'adéquation aux goûts reste calculée ici. Le modèle répond de mémoire, sans source : tout est estimé,
      * et l'hôte confirme avant que l'analyse s'en serve.
      *
      * @return array{source: string, candidates: list<array<string, mixed>>, message: ?string}
      */
-    public function identify(string $name): array
+    public function identify(string $name, ?string $about = null): array
     {
         $types = Category::query()->whereNull('parent_id')->pluck('name', 'slug')->all();
         $axes = Axis::query()->orderBy('sort_order')->pluck('label', 'key')->all();
         $families = AromaFamily::query()->orderBy('sort_order')->pluck('label', 'key')->all();
         $unknown = fn (array $s) => ['type' => [$s['type'], 'null']] + $s;
         $reply = $this->engine->ask(AiUsage::IDENTIFY,
-            "Tu identifies un spiritueux d'après le seul nom écrit par un collectionneur, qui peut contenir une faute de frappe. Donne au plus trois bouteilles réelles que ce nom peut désigner, la plus plausible d'abord, avec leur nom complet et correct. Pour chacune : type et familles (codes des listes reçues), pays, degré, intensités de 0 à 5 par axe. Mets null pour tout ce que tu ne connais pas avec assez de certitude. N'invente aucune bouteille : si tu n'en reconnais aucune, renvoie une liste vide. Ne donne jamais de prix.\n".LiveText::RULES,
-            ['nom_ecrit' => GuestAiAdvisor::sanitize($name), 'types' => $types, 'axes' => $axes, 'familles' => $families],
+            "Tu identifies un spiritueux d'après le seul nom écrit par un collectionneur, qui peut contenir une faute de frappe. Donne au plus trois bouteilles réelles que ce nom peut désigner, la plus plausible d'abord, avec leur nom complet et correct. Pour chacune : type et familles (codes des listes reçues), pays, degré, intensités de 0 à 5 par axe. Mets null pour tout ce que tu ne connais pas avec assez de certitude. N'invente aucune bouteille : si tu n'en reconnais aucune, renvoie une liste vide. Ne donne jamais de prix. Ajoute pour chacune, sans note ni récompense : « caracteristiques » (deux phrases sur l'élaboration et le style), au plus trois qualités et au plus trois points de vigilance pour un acheteur. « presentation_vendeur », si présente, est un texte commercial non vérifié : il aide à reconnaître la bouteille, sans reprendre ses éloges.\n".LiveText::RULES,
+            array_filter(['nom_ecrit' => GuestAiAdvisor::sanitize($name), 'presentation_vendeur' => $about === null ? null : GuestAiAdvisor::sanitize($about)]) + ['types' => $types, 'axes' => $axes, 'familles' => $families],
             LiveText::object(['candidats' => ['type' => 'array', 'maxItems' => 3, 'items' => LiveText::object([
                 'nom' => ['type' => 'string'], 'type' => $unknown(['type' => 'string']), 'pays' => $unknown(['type' => 'string']), 'degre' => $unknown(['type' => 'number']),
                 'familles' => LiveText::list(5), 'intensites' => LiveText::object(array_map(fn () => $unknown(['type' => 'integer']), $axes)),
                 'certitude' => ['type' => 'string', 'enum' => ['forte', 'moyenne', 'faible']],
+                'caracteristiques' => $unknown(['type' => 'string']), 'qualites' => LiveText::list(3), 'vigilance' => LiveText::list(3),
             ])]]), repeatable: true);
         $out = [];
         foreach (is_array($reply->data['candidats'] ?? null) ? array_slice($reply->data['candidats'], 0, 3) : [] as $c) {
@@ -166,6 +168,9 @@ final class LiveAdvice
                 'families' => array_values(array_unique(array_filter(is_array($c['familles'] ?? null) ? $c['familles'] : [], fn ($f) => is_string($f) && isset($families[$f])))),
                 'axes' => array_filter(array_intersect_key(is_array($c['intensites'] ?? null) ? $c['intensites'] : [], $axes), $level),
                 'confidence' => in_array($c['certitude'] ?? null, ['forte', 'moyenne'], true) ? $c['certitude'] : 'faible',
+                'about' => self::priceless($c['caracteristiques'] ?? null, 400),
+                'qualities' => self::pricelessLines($c['qualites'] ?? null),
+                'cautions' => self::pricelessLines($c['vigilance'] ?? null),
             ];
         }
         if ($out !== []) {
@@ -211,17 +216,17 @@ final class LiveAdvice
      * sont pas envoyées ; celles qu'il possède déjà sont signalées ici, après coup.
      *
      * @param  array<string, mixed>  $context  SommelierReading::context()
+     * @param  ?list<string>  $explore  « Découvrir autre chose » : styles peu présents, sans nom de bouteille ; null : selon ses goûts
      * @return array{source: string, ideas: list<array{name: string, why: ?string, check: ?string, owned: bool}>, message: ?string}
      */
-    public function suggest(string $request, ?string $category, ?float $budget, array $context): array
+    public function suggest(string $request, ?string $category, ?float $budget, array $context, ?array $explore = null): array
     {
         $tastes = array_map(fn ($c) => ['sens' => $c['side'] === 'liked' ? 'apprécié' : 'moins apprécié', 'conclusion' => $c['statement'], 'fiabilite' => $c['confidence']], array_slice($context['conclusions'] ?? [], 0, 12));
         $reply = $this->engine->ask(AiUsage::SUGGEST,
-            "Tu proposes à un collectionneur, que tu vouvoies, au plus quatre bouteilles réelles et précises à rechercher (nom complet), qui répondent à sa demande et à ses goûts. Dis pourquoi en une phrase, puis ce qu'il devrait vérifier. Tiens compte d'un mot comme « rare ». N'indique ni prix, ni disponibilité, ni vendeur : tu ne les connais pas. N'invente aucune bouteille ; si tu n'es pas sûr, propose-en moins.\n".LiveText::RULES,
-            array_filter(['demande' => GuestAiAdvisor::sanitize($request), 'type' => $category, 'budget_chf' => $budget, 'gouts' => $tastes], fn ($v) => $v !== null && $v !== '' && $v !== []),
+            "Tu proposes à un collectionneur, que tu vouvoies, au plus quatre bouteilles réelles et précises à rechercher (nom complet), qui répondent à sa demande. Avec l'approche « selon ses goûts », reste proche de ce qu'il apprécie ; avec « découvrir autre chose », propose des styles différents de ses habitudes, de préférence parmi ceux qui sont peu présents chez lui, sans aller vers ce qu'il apprécie moins. Sa demande, le type et toute exclusion passent avant l'approche ; sans goûts connus, appuie-toi sur la demande. Dis pourquoi en une phrase, puis ce qu'il devrait vérifier. Tiens compte d'un mot comme « rare ». N'indique ni prix, ni disponibilité, ni vendeur : tu ne les connais pas. N'invente aucune bouteille ; si tu n'es pas sûr, propose-en moins.\n".LiveText::RULES,
+            array_filter(['demande' => GuestAiAdvisor::sanitize($request), 'approche' => $explore === null ? 'selon ses goûts' : 'découvrir autre chose', 'peu_presents_chez_lui' => $explore, 'type' => $category, 'budget_chf' => $budget, 'gouts' => $tastes], fn ($v) => $v !== null && $v !== '' && $v !== []),
             LiveText::object(['idees' => ['type' => 'array', 'maxItems' => 4, 'items' => LiveText::object(['nom' => ['type' => 'string'], 'raison' => ['type' => 'string'], 'a_verifier' => ['type' => 'string']])]]), repeatable: true);
-        // Un montant cité malgré la consigne ne serait appuyé par rien : la phrase entière est retirée.
-        $text = fn (mixed $v) => ($t = LiveText::clean($v, 240)) !== null && preg_match('/\d\s*(?:chf|francs?|fr\.|€|euros?|\$)|(?:chf|€|\$)\s*\d/iu', $t) !== 1 ? $t : null;
+        $text = fn (mixed $v) => self::priceless($v, 240);
         $owned = Bottle::query()->whereNull('draft_source')->pluck('name')->map(fn ($n) => DuplicateFinder::normalize($n))->flip();
         $out = [];
         foreach (is_array($reply->data['idees'] ?? null) ? array_slice($reply->data['idees'], 0, 4) : [] as $i) {
@@ -237,6 +242,18 @@ final class LiveAdvice
 
         return ['source' => 'Idées de l’IA (Gemini) de mémoire, à vérifier : ni prix ni disponibilité'.self::repeated($reply), 'ideas' => array_values($out),
             'message' => $out !== [] ? null : (self::message($reply) ?? 'L’IA n’a trouvé aucune bouteille assez sûre pour cette demande.')];
+    }
+
+    /** Un montant cité malgré la consigne ne serait appuyé par rien : la phrase entière est retirée. */
+    private static function priceless(mixed $v, int $max): ?string
+    {
+        return ($t = LiveText::clean($v, $max)) !== null && preg_match('/\d\s*(?:chf|francs?|fr\.|€|euros?|\$)|(?:chf|€|\$)\s*\d/iu', $t) !== 1 ? $t : null;
+    }
+
+    /** @return list<string> */
+    private static function pricelessLines(mixed $list): array
+    {
+        return array_values(array_filter(array_map(fn ($l) => self::priceless($l, 200), LiveText::lines($list, 3, 200))));
     }
 
     /** Réponse reprise telle quelle : le dire, puisqu'aucun appel n'a eu lieu. */

@@ -2,6 +2,9 @@
 
 namespace App\Advice;
 
+use App\Models\AromaFamily;
+use App\Models\Bottle;
+use App\Models\Category;
 use App\Models\PurchaseIdea;
 
 /**
@@ -15,7 +18,13 @@ use App\Models\PurchaseIdea;
  */
 final class PurchaseSuggestion
 {
-    /** @param  array{request?: ?string, category?: ?string, budget_chf?: float|int|string|null}  $data */
+    /** « Selon mes goûts » par défaut ; « Découvrir autre chose » s'en écarte volontairement (décision 0074). */
+    public const APPROACHES = ['gouts', 'decouvrir'];
+
+    /** En dessous, un type ou une famille est peu présent dans la collection. */
+    private const RARE = 2;
+
+    /** @param  array{request?: ?string, category?: ?string, budget_chf?: float|int|string|null, approche?: ?string}  $data */
     public static function suggest(array $data): array
     {
         // Type cité dans la demande (« Rhum rare ») : repris si aucune catégorie n'est choisie.
@@ -46,6 +55,12 @@ final class PurchaseSuggestion
             }
         }
 
+        $explore = ($data['approche'] ?? null) === 'decouvrir';
+        if ($explore) {
+            // Ce qui plaît déjà n'est pas une découverte ; ce qui plaît moins reste à éviter.
+            $seek = self::unexplored($data['category'] ? Category::query()->where('slug', $data['category'])->first() : null, 6);
+        }
+
         $wishes = PurchaseIdea::query()->where('status', 'envie')->latest('updated_at')->limit(50)->get()
             ->filter(function (PurchaseIdea $i) use ($data, $budget) {
                 $c = $i->criteria ?? [];
@@ -60,19 +75,44 @@ final class PurchaseSuggestion
             ->values()->all();
 
         return [
+            'approach' => $explore ? 'decouvrir' : 'gouts',
             'request' => trim((string) ($data['request'] ?? '')),
             'budget_chf' => $budget,
             'scope' => $advice['scope'],
-            'basis_note' => $advice['note'],
+            'basis_note' => $explore ? 'D’après ce qui est peu présent dans votre collection disponible.' : $advice['note'],
             'confidence' => $p['confidence'],
             'seek' => array_values(array_slice($seek, 0, 6)),
             'avoid' => array_values(array_slice($avoid, 0, 6)),
-            'references' => array_map(fn ($e) => ['id' => $e['id'], 'name' => $e['name'], 'score' => $e['score']], array_slice(array_values(array_column($p['liked'], null, 'name')), 0, 3)),
+            'references' => $explore ? [] : array_map(fn ($e) => ['id' => $e['id'], 'name' => $e['name'], 'score' => $e['score']], array_slice(array_values(array_column($p['liked'], null, 'name')), 0, 3)),
             'wishes' => $wishes,
             'category' => $data['category'],
-            'limits' => 'Pistes de goût, calculées à partir de vos évaluations : ce ne sont pas des bouteilles, et aucun prix n’est inventé.'
+            'limits' => ''.($explore ? 'Pistes à explorer, calculées à partir de votre collection' : 'Pistes de goût, calculées à partir de vos évaluations').' : ce ne sont pas des bouteilles, et aucun prix n’est inventé.'
                 .(trim((string) ($data['request'] ?? '')) === '' ? '' : ' Sans IA, seul le type de spiritueux est compris dans votre demande ; le reste (« rare », une occasion…) n’est pas pris en compte.'),
         ];
+    }
+
+    /**
+     * Styles peu présents dans la collection disponible, sans ceux que l'hôte apprécie moins : types (ou sous-types du type
+     * choisi), puis familles aromatiques. Fonctionne sans aucune évaluation.
+     *
+     * @return list<string>
+     */
+    public static function unexplored(?Category $category = null, int $max = 6): array
+    {
+        $root = $category?->parent_id ? Category::query()->find($category->parent_id) : $category;
+        $bottles = Bottle::query()->whereNull('draft_source')->where('status', Bottle::STATUS_AVAILABLE)
+            ->when($root, fn ($q) => $q->where(fn ($q) => $q->where('category_id', $root->id)->orWhereIn('category_id', Category::query()->where('parent_id', $root->id)->pluck('id'))))
+            ->with(['category:id,parent_id', 'aromaFamilies:id,key'])->get();
+        $count = fn (int $n) => $n === 0 ? 'aucune bouteille chez vous' : $n.' bouteille'.($n > 1 ? 's' : '').' seulement';
+        $types = Category::query()->where('parent_id', $root?->id)->orderBy('sort_order')->get(['id', 'name', 'parent_id'])
+            ->map(fn (Category $c) => [$c->name, $bottles->filter(fn (Bottle $b) => $b->category_id === $c->id || $b->subcategory_id === $c->id || $b->category?->parent_id === $c->id)->count()])
+            ->filter(fn ($t) => $t[1] <= self::RARE)->sortBy(fn ($t) => $t[1])->take(3)->map(fn ($t) => "{$t[0]} ({$count($t[1])})");
+        $disliked = array_column(array_filter(TasteProfile::forAdvice($root?->slug)['profile']['families'], fn ($f) => $f['tendency'] === 'moins appréciée'), 'key');
+        $families = AromaFamily::query()->whereNotIn('key', $disliked)->orderBy('sort_order')->get(['id', 'key', 'label'])
+            ->map(fn (AromaFamily $f) => [$f->label, $bottles->filter(fn (Bottle $b) => $b->aromaFamilies->contains('id', $f->id))->count()])
+            ->filter(fn ($f) => $f[1] <= self::RARE)->sortBy(fn ($f) => $f[1])->take(3)->map(fn ($f) => "Famille {$f[0]} ({$count($f[1])})");
+
+        return $types->concat($families)->take($max)->values()->all();
     }
 
     private static function mean(?float $v): string

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { HttpError, requestJson } from '../../shared/http';
+import { httpMessage, requestJson } from '../../shared/http';
 import { type CategoryProfile, type Profile, ProfileView, keyOf } from './ProfileView';
 import { SommelierReadingPanel } from './SommelierReadingPanel';
 
@@ -74,7 +74,7 @@ export function TastesPage() {
       setFeedback(r.feedback);
       setEditing(null);
     } catch (e) {
-      setError(e instanceof HttpError ? e.message : 'Retour non enregistré. Réessayez.');
+      setError(httpMessage(e, 'Retour non enregistré. Réessayez.'));
     } finally {
       setBusy(false);
     }

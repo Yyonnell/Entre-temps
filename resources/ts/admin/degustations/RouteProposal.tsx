@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { HttpError, requestJson } from '../../shared/http';
+import { httpMessage, requestJson } from '../../shared/http';
 import { LiveAiNote, useLiveAi } from '../ia/live';
 
 interface Step {
@@ -56,7 +56,7 @@ export function RouteProposal({ url, event, guests, empty, onApplied }: { url: s
       setMessage('Parcours appliqué : vous pouvez encore le réordonner ou le modifier.');
       onApplied(r.event);
     } catch (e) {
-      setMessage(e instanceof HttpError ? e.message : 'Action impossible.');
+      setMessage(httpMessage(e, 'Action impossible.'));
     } finally {
       setBusy(false);
     }

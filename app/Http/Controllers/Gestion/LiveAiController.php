@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Gestion;
 
 use App\Advice\LiveAdvice;
 use App\Advice\OfferIdentity;
+use App\Advice\PurchaseSuggestion;
 use App\Advice\SommelierReading;
 use App\Ai\AiUsage;
 use App\Ai\Live\LiveEngine;
@@ -56,9 +57,9 @@ class LiveAiController extends Controller
     /** Nom seul (décision 0071) : bouteilles plausibles, à confirmer par l'hôte. */
     public function identify(Request $request, LiveAdvice $advice): JsonResponse
     {
-        $data = $request->validate(['name' => ['required', 'string', 'min:3', 'max:200', 'not_regex:/^\s*(https?:|www\.)/i']]);
+        $data = $request->validate(['name' => ['required', 'string', 'min:3', 'max:200', 'not_regex:/^\s*(https?:|www\.)/i'], 'about' => ['nullable', 'string', 'max:600']]);
 
-        return response()->json($advice->identify(trim($data['name'])));
+        return response()->json($advice->identify(trim($data['name']), $data['about'] ?? null));
     }
 
     /** Capture d'une page marchande : lue puis oubliée, jamais enregistrée. */
@@ -81,6 +82,7 @@ class LiveAiController extends Controller
             'request' => ['nullable', 'string', 'max:500'],
             'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
             'budget_chf' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'approche' => ['nullable', Rule::in(PurchaseSuggestion::APPROACHES)],
         ]);
         $slug = $data['category'] ?? OfferIdentity::category((string) ($data['request'] ?? ''))['slug'] ?? null;
         $chosen = $slug ? Category::query()->where('slug', $slug)->firstOrFail() : null;
@@ -88,7 +90,8 @@ class LiveAiController extends Controller
         $context = SommelierReading::context($type);
 
         return response()->json($advice->suggest((string) ($data['request'] ?? ''), $chosen?->name, isset($data['budget_chf']) ? (float) $data['budget_chf'] : null,
-            $context['conclusions'] === [] ? SommelierReading::context() : $context));
+            $context['conclusions'] === [] ? SommelierReading::context() : $context,
+            ($data['approche'] ?? null) === 'decouvrir' ? PurchaseSuggestion::unexplored($type) : null));
     }
 
     public function route(Request $request, TastingEvent $event, LiveRoute $route): JsonResponse
