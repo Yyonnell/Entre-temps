@@ -87,6 +87,9 @@ return [
         'gemini_environments' => ['test'],
         // Plafond mensuel absolu des moteurs facturés (CHF) : le réglage de l'écran ne peut que l'abaisser.
         'monthly_ceiling_chf' => 5.0,
+        // Décision 0077 : l'IA reste ouverte pour l'hôte qui l'a acceptée, jusqu'à ce qu'il la coupe, sans nouvelle
+        // confirmation. TEST seulement, accord de Lionel du 29.12. Ailleurs : ouverture de quelques heures (0065).
+        'lasting_opening_environments' => ['test'],
         'gemini_api_key' => env('AI_GEMINI_API_KEY', ''),
         // Change USD → CHF des bornes de coût, figé et prudent (jamais en dessous de 1).
         'api_usd_chf' => 1.0,

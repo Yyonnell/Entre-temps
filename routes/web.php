@@ -36,6 +36,7 @@ use App\Http\Controllers\Gestion\RestoreController;
 use App\Http\Controllers\Gestion\StatisticsController;
 use App\Http\Controllers\Gestion\TastingEventController;
 use App\Http\Controllers\MediaController;
+use App\Http\Middleware\ConfirmTimedOpening;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -337,6 +338,9 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         Route::prefix('ia')->group(function () {
             Route::get('/', [AiController::class, 'index']);
             Route::post('demandes', [AiController::class, 'request'])->middleware('throttle:30,1,ia-demandes');
+            // Demandes en cours et propositions à revoir, affichées dans la fiche, l'ajout et le contrôle qualité (décision 0077).
+            Route::get('demandes', [AiController::class, 'jobs']);
+            Route::post('recette', [AiController::class, 'openTrial'])->middleware(ConfirmTimedOpening::class);
             // Refermer ne demande aucune confirmation : c'est l'arrêt immédiat.
             Route::delete('recette', [AiController::class, 'closeTrial']);
             Route::post('envois', [AiController::class, 'launch'])->middleware('throttle:10,1,ia-envois');
@@ -353,7 +357,6 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('brouillons/{bottle}/sortie-simulation', [AiController::class, 'leaveSimulation'])->whereUuid('bottle');
             Route::middleware('password.confirm')->group(function () {
                 Route::put('reglages', [AiController::class, 'updateSettings']);
-                Route::post('recette', [AiController::class, 'openTrial']);
                 Route::put('demandes/{job}/cout-reel', [AiController::class, 'actualCost'])->whereUuid('job');
                 Route::post('jetons', [AiController::class, 'createToken']);
                 Route::post('jetons/{token}/revocation', [AiController::class, 'revokeToken'])->whereNumber('token');

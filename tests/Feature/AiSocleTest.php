@@ -118,9 +118,10 @@ class AiSocleTest extends TestCase
         $this->assertSame($before, $bottle->fresh()->getRawOriginal());
 
         $this->admin()->getJson('/gestion/api/ia')->assertOk()
-            ->assertJsonPath('jobs.0.proposals.0.source_label', SimulatedProvider::SOURCE)
             ->assertJsonPath('usage.month_spent_chf', 0)
             ->assertJsonPath('provider.billable', false);
+        $this->admin()->getJson('/gestion/api/ia/demandes')->assertOk()->assertJsonPath('jobs.0.pending', 5);
+        $this->admin()->getJson("/gestion/api/ia/demandes/{$first}")->assertJsonPath('proposals.0.source_label', SimulatedProvider::SOURCE);
     }
 
     public function test_daily_limit_and_batch_size_are_enforced(): void

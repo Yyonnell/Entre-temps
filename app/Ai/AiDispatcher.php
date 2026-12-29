@@ -42,11 +42,14 @@ final class AiDispatcher
     }
 
     /**
-     * Envoie les demandes en attente, dans la limite du jour et d'un envoi groupé.
+     * Envoie les demandes en attente, dans la limite du jour et d'un envoi groupé. Un geste qui crée ses demandes les nomme :
+     * lui seul part, jamais ce qui attendait déjà ailleurs.
      *
+     * @param  ?Bottle  $only  demandes de cette fiche seulement
+     * @param  ?list<string>  $uuids  ces demandes seulement ; une liste vide n'envoie rien
      * @return array{sent: int, failed: int, left: int, message: ?string}
      */
-    public function launch(): array
+    public function launch(?Bottle $only = null, ?array $uuids = null): array
     {
         $s = AiSettings::all();
         if (! $s['enabled']) {
@@ -57,7 +60,8 @@ final class AiDispatcher
             throw new RuntimeException($reason);
         }
         $room = max(0, $s['daily_jobs'] - AiBudget::jobsToday());
-        $pending = AiJob::query()->where('status', AiJob::PENDING)->orderBy('id');
+        $pending = AiJob::query()->where('status', AiJob::PENDING)->when($only, fn ($q) => $q->where('bottle_id', $only->id))
+            ->when($uuids !== null, fn ($q) => $q->whereIn('uuid', $uuids))->orderBy('id');
         if ($room === 0) {
             return ['sent' => 0, 'failed' => 0, 'left' => (clone $pending)->count(), 'message' => 'Limite du jour atteinte ('.$s['daily_jobs'].' demandes).'];
         }

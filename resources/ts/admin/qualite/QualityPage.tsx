@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
 import { chf } from '../../shared/money';
+import { IaJobs } from '../ia/IaJobs';
 
 type Severity = 'a_corriger' | 'a_verifier' | 'info';
 
@@ -74,6 +75,8 @@ export function QualityPage() {
   const [estimation, setEstimation] = useState<{ data: Estimation; bottles: string[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Relit la liste des demandes après une préparation ou un contrôle mécanique.
+  const [turn, setTurn] = useState(0);
 
   // Estimation sans appel au moteur, puis préparation des demandes pour cette estimation précise (lot 6g).
   const estimate = async (action: Action, bottles: string[]) => {
@@ -97,7 +100,8 @@ export function QualityPage() {
         bottles: estimation.bottles,
         estimate_chf: estimation.data.total_chf,
       });
-      setNotice(`${r.prepared} demande(s) préparée(s). L’envoi se lance dans Paramètres › IA ; chaque proposition reste à valider.`);
+      setNotice(`${r.prepared} demande(s) préparée(s) : envoyez-les ci-dessous ; chaque proposition reste à valider.`);
+      setTurn((t) => t + 1);
       setEstimation(null);
       setSelected([]);
     } catch (e) {
@@ -105,6 +109,20 @@ export function QualityPage() {
       // Estimation périmée (coût ou fiches changés) : la nouvelle est présentée pour validation.
       const fresh = e instanceof HttpError && e.status === 409 ? (e.body.estimation as Estimation | undefined) : undefined;
       if (fresh) setEstimation({ data: fresh, bottles: estimation.bottles });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Corrections mécaniques (espaces, mention d'âge) : règles locales et gratuites, chacune à valider. */
+  const mechanical = async () => {
+    setBusy(true);
+    try {
+      const r = await requestJson<{ audited: number; with_proposals: number }>('POST', '/gestion/api/ia/audit', {});
+      setNotice(r.with_proposals === 0 ? `${r.audited} fiche(s) contrôlée(s) : aucune correction mécanique.` : `${r.with_proposals} fiche(s) avec des corrections à revoir ci-dessous.`);
+      setTurn((t) => t + 1);
+    } catch (e) {
+      setNotice(errText(e, 'Contrôle impossible.'));
     } finally {
       setBusy(false);
     }
@@ -182,6 +200,12 @@ export function QualityPage() {
             Tout sélectionner
           </button>
         </div>
+        <p>
+          <button type="button" className="btn" disabled={busy} onClick={() => void mechanical()}>
+            Chercher les corrections mécaniques
+          </button>{' '}
+          <span className="muted small">Gratuit, sans IA : espaces superflus et mention d’âge, sur toutes les fiches.</span>
+        </p>
         {notice && (
           <p role="status" data-testid="actions-notice">
             {notice}
@@ -200,7 +224,7 @@ export function QualityPage() {
                 {estimation.data.usage.left_chf !== null ? ` ; ${estimation.data.usage.label} : ${chf(estimation.data.usage.left_chf)}` : ''}.
               </p>
             )}
-            {!estimation.data.enabled && <p className="muted">La saisie assistée est désactivée dans Paramètres › IA : aucune demande ne peut être préparée.</p>}
+            {!estimation.data.enabled && <p className="muted">La saisie assistée est désactivée (IA et budget) : aucune demande ne peut être préparée.</p>}
             {estimation.data.warnings.map((w) => (
               <p key={w} className="muted small">
                 {w}
@@ -223,6 +247,11 @@ export function QualityPage() {
             </div>
           </div>
         )}
+      </div>
+
+      <div className="plus-block" data-testid="propositions">
+        <h2>À envoyer et à revoir</h2>
+        <IaJobs turn={turn} onChanged={load} />
       </div>
 
       {items.length > 0 && (

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { HttpError } from '../../shared/http';
+import { PhotoBatch } from '../ia/PhotoBatch';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { ClassificationPanel } from './ClassificationPanel';
@@ -413,6 +414,8 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
             ))}
           </ul>
         )}
+
+        {!id && series && <PhotoBatch category={form.category} onCreated={() => setChanged(true)} />}
 
         {/* Lot 8a : photo et identification en tête, le reste en sections repliables, sans doublon visuel. */}
         <fieldset className="editor-block">

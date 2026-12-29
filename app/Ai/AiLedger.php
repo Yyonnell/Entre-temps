@@ -87,6 +87,34 @@ final class AiLedger
             ->when($usage, fn ($q) => $q->where('usage', $usage))->sum('amount_chf');
     }
 
+    /** Appels d'un mois : réservations, moins celles rendues après un refus certain. */
+    public static function calls(string $period, ?string $usage = null): int
+    {
+        $q = fn (string $entry) => DB::table('ai_ledger')->where('period', $period)->where('entry', $entry)->when($usage, fn ($q) => $q->where('usage', $usage))->count();
+
+        return max(0, $q('reservation') - $q('release'));
+    }
+
+    /** Coût mesuré d'un mois, indicatif. */
+    public static function measuredIn(string $period, ?string $usage = null): float
+    {
+        return round((float) DB::table('ai_ledger')->where('period', $period)->when($usage, fn ($q) => $q->where('usage', $usage))->sum('measured_chf'), 4);
+    }
+
+    /** @return list<array{month: string, reserved_chf: float, measured_chf: float, calls: int}> du plus ancien au mois courant */
+    public static function history(int $months): array
+    {
+        return array_map(function (int $back) {
+            $period = now()->startOfMonth()->subMonths($back)->toDateString();
+
+            return [
+                'month' => substr($period, 0, 7),
+                'reserved_chf' => round((float) DB::table('ai_ledger')->where('period', $period)->sum('amount_chf'), 2),
+                'measured_chf' => self::measuredIn($period), 'calls' => self::calls($period),
+            ];
+        }, range($months - 1, 0));
+    }
+
     /** Envois tentés aujourd'hui : réservations du jour, moins les libérations de CES réservations. */
     public static function attemptsToday(): int
     {
