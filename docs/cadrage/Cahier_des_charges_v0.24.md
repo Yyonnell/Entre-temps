@@ -45,7 +45,9 @@ Statut : référentiel fonctionnel en cours de développement. Évolution v0.16 
 - « Me conseiller » : un seul champ « Ton envie », suggestions locales immédiates, « Demander au sommelier IA » sur demande et seulement si le moteur réel peut répondre (décision 0070) ;
 - IA : état unique avec motif et chemin vers le réglage, coûts réservés et mesurés, réponses validées reprises sans nouvel appel ;
 - textes d'aide allégés, filtres de « Mes dégustations » sur une ligne ;
-- Conseils d'achat : offre analysée par son nom seul, un lien QoQa ou une capture, valeurs lues, estimées et inconnues distinguées ; idées de bouteilles par l'IA, sans prix (décision 0071).
+- Conseils d'achat : offre analysée par son nom seul, un lien QoQa ou une capture, valeurs lues, estimées et inconnues distinguées ; idées de bouteilles par l'IA, sans prix (décision 0071) ;
+- statistiques : vue d'ensemble dans « Ma collection », anneau, radar et évolution ; montants en CHF toujours sur une ligne (décision 0072) ;
+- évaluations inachevées gardées et reprises, jamais publiées avant « Enregistrer » (décision 0073).
 
 **Évolutions v0.22 (mandat groupé du 28.12.2026, après retour sur TEST) :**
 - barre fixe des invités (La carte, Comparer, Me conseiller, Mon carnet), Mon carnet en tuiles avec réglages à part, bandeau de compte facultatif, installation de la carte sur l'écran d'accueil (décision 0057) ;
