@@ -1,17 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { requestJson } from '../../shared/http';
+import { chf } from '../../shared/money';
+import { Radar } from '../../shared/Radar';
+import { todayInZurich } from '../../shared/today';
+import { type Bar, Bars, type Column, Columns, type Open, Ring } from './charts';
 
 interface Kpi {
   count: number;
   ids?: string[];
-}
-interface Bar {
-  label: string;
-  count: number;
-  ids: string[];
-  unknown?: boolean;
-  /** Mesure (moyenne…) : 0 est une vraie valeur, affichée ; sinon `count` est un effectif et 0 = rien à montrer. */
-  measured?: boolean;
 }
 interface Ranked {
   id: string;
@@ -28,7 +24,8 @@ interface Period {
 }
 
 interface Stats {
-  bottles: Record<string, { name: string; active: boolean; onCard: boolean }>;
+  bottles: Record<string, { name: string; active: boolean; onCard: boolean; thumb: string | null }>;
+  overview: { mean: number | null; scored: number; rated: Kpi; favorites: Kpi };
   collection: {
     kpis: { active: Kpi; finished: Kpi; onCard: Kpi; unpublished: Kpi };
     byCategory: Bar[];
@@ -44,6 +41,8 @@ interface Stats {
     kpis: { rated: Kpi; favorites: Kpi; repurchaseYes: Kpi; repurchaseMaybe: Kpi; repurchaseNo: Kpi };
     mean: number | null;
     scored: number;
+    /** Absent en vue couple : un profil reste individuel. */
+    radar: { min: number; axes: { key: string; label: string; value: number; count: number }[]; missing: number } | null;
     buckets: Bar[];
     liked: Bar[];
     disliked: Bar[];
@@ -80,13 +79,13 @@ interface Stats {
 
 type Tab = 'collection' | 'gouts' | 'achats' | 'invites';
 const TABS: [Tab, string][] = [
-  ['collection', 'Collection'],
+  ['collection', 'Ma collection'],
   ['gouts', 'Mes goûts'],
   ['achats', 'Achats'],
   ['invites', 'Invités'],
 ];
 
-const chf = (n: number) => new Intl.NumberFormat('fr-CH', { style: 'currency', currency: 'CHF' }).format(n);
+const decimal = (n: number) => String(n).replace('.', ',');
 const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('fr-CH');
 const month = (ym: string) => new Date(`${ym}-15T12:00:00`).toLocaleDateString('fr-CH', { month: 'short', year: 'numeric' });
 const fiche = (id: string) => `/gestion/collection?fiche=${id}`;
@@ -98,7 +97,7 @@ interface Selection {
 }
 
 /**
- * Statistiques visuelles (lot 8c, CDC v0.19 §7) : quatre onglets privés. Chaque chiffre clé et chaque barre
+ * Statistiques visuelles (lot 8c, CDC v0.19 §7 ; hiérarchie : décision 0072) : quatre onglets privés. Chaque chiffre clé et chaque barre
  * ouvre la liste des références concernées. Une donnée absente est montrée à part, jamais comme un zéro.
  */
 export function StatisticsPage() {
@@ -172,8 +171,6 @@ export function StatisticsPage() {
   );
 }
 
-type Open = (title: string, ids: string[] | undefined, reviews?: boolean) => void;
-
 function Tile({ label, kpi, open, hint }: { label: string; kpi: Kpi; open: Open; hint?: string }) {
   const clickable = (kpi.ids?.length ?? 0) > 0;
   const body = (
@@ -192,37 +189,13 @@ function Tile({ label, kpi, open, hint }: { label: string; kpi: Kpi; open: Open;
   );
 }
 
-/** Barres horizontales (une seule série) : libellé, barre proportionnelle, valeur ; « Non renseigné » à part. */
-function Bars({ title, rows, open, empty, format }: { title: string; rows: Bar[]; open: Open; empty: string; format?: (r: Bar) => string }) {
-  // Une ligne « Non renseigné » reste visible (avec ses références) même si rien d'autre n'est connu ;
-  // une mesure égale à 0 est une valeur, distincte d'une absence de mesure (ligne absente).
-  const visible = rows.filter((r) => (r.unknown ? r.count > 0 || r.ids.length > 0 : r.measured || r.count > 0));
-  const known = visible.filter((r) => !r.unknown);
-  const max = Math.max(1, ...visible.map((r) => r.count));
-  return (
-    <figure className="stats-chart" aria-label={title}>
-      <figcaption>{title}</figcaption>
-      {known.length === 0 && <p className="muted small">{empty}</p>}
-      {visible.length > 0 && (
-        <ul className="stats-bars">
-          {visible.map((r) => (
-              <li key={r.label} className={r.unknown ? 'unknown' : undefined}>
-                <button type="button" onClick={() => open(`${title} · ${r.label}`, r.ids)} title={`${r.label} : ${format ? format(r) : r.count}`}>
-                  <span className="stats-bar-label">{r.label}</span>
-                  <span className="stats-bar-track" aria-hidden="true">
-                    <span className="stats-bar-fill" style={{ width: `${(r.count / max) * 100}%` }} />
-                  </span>
-                  <span className="stats-bar-value">{format ? format(r) : r.count}</span>
-                </button>
-              </li>
-          ))}
-        </ul>
-      )}
-    </figure>
-  );
+/** Miniature de la fiche ; sans visuel, un emplacement neutre garde l'alignement. */
+function Thumb({ s, id }: { s: Stats; id: string }) {
+  const url = s.bottles[id]?.thumb;
+  return url ? <img className="stats-thumb" src={url} alt="" loading="lazy" /> : <span className="stats-thumb" aria-hidden="true" />;
 }
 
-function RankedList({ title, rows, unit, empty }: { title: string; rows: Ranked[]; unit: string; empty: string }) {
+function RankedList({ s, title, rows, unit, empty }: { s: Stats; title: string; rows: Ranked[]; unit: string; empty: string }) {
   return (
     <div className="stats-chart">
       <h3>{title}</h3>
@@ -232,12 +205,14 @@ function RankedList({ title, rows, unit, empty }: { title: string; rows: Ranked[
         <ol className="stats-ranked">
           {rows.map((r, i) => (
             <li key={`${r.id}-${r.host ?? ''}-${i}`}>
-              <a href={fiche(r.id)}>{r.name}</a>
-              <span>
-                {String(r.value).replace('.', ',')}
+              <Thumb s={s} id={r.id} />
+              <span className="stats-ranked-name">
+                <a href={fiche(r.id)}>{r.name}</a>
+                {(r.host || r.count !== undefined) && <span className="muted small">{[r.host, r.count !== undefined && `${r.count} avis`].filter(Boolean).join(' · ')}</span>}
+              </span>
+              <span className="stats-ranked-value">
+                {decimal(r.value)}
                 {unit}
-                {r.host && <span className="muted small"> · {r.host}</span>}
-                {r.count !== undefined && <span className="muted small"> · {r.count} avis</span>}
               </span>
             </li>
           ))}
@@ -249,22 +224,65 @@ function RankedList({ title, rows, unit, empty }: { title: string; rows: Ranked[
 
 function CollectionTab({ s, open }: { s: Stats; open: Open }) {
   const c = s.collection;
+  const o = s.overview;
+  const guests = s.guests.kpis;
   return (
     <>
-      <div className="stats-tiles">
-        <Tile label="Disponibles" kpi={c.kpis.active} open={open} />
-        <Tile label="Sur la carte" kpi={c.kpis.onCard} open={open} />
-        <Tile label="Non publiées" kpi={c.kpis.unpublished} open={open} />
-        <Tile label="Terminées" kpi={c.kpis.finished} open={open} />
+      <div className="stats-tiles key" data-testid="stats-ensemble">
+        <Tile label="Disponibles" kpi={c.kpis.active} open={open} hint={`${c.kpis.onCard.count} sur la carte`} />
+        <div className="stats-tile">
+          <strong>{o.mean === null ? '—' : decimal(o.mean)}</strong>
+          <span>Ma moyenne /100</span>
+          <span className="muted small">{o.mean === null ? 'aucune note pour l’instant' : `${o.scored} référence(s) notée(s)`}</span>
+        </div>
+        <Tile label="Mes favoris" kpi={o.favorites} open={open} />
+        <Tile label="Dégustations d’invités" kpi={guests.tastings} open={(t, ids) => open(t, ids, true)} hint={s.guests.notebookEnabled ? undefined : 'Mon carnet non activé'} />
       </div>
+      <h2 className="stats-section">Composition</h2>
       <div className="stats-grid">
-        <Bars title="Par catégorie (disponibles)" rows={c.byCategory} open={open} empty="Aucune référence disponible." />
+        <Ring title="Par catégorie (disponibles)" rows={c.byCategory} open={open} empty="Aucune référence disponible." />
         <Bars title="Par origine (disponibles)" rows={c.byCountry} open={open} empty="Aucune origine renseignée." />
         <Bars title="Par âge (disponibles)" rows={c.byAge} open={open} empty="Aucun âge renseigné." />
         <Bars title="Par famille aromatique (disponibles)" rows={c.byFamily} open={open} empty="Aucune famille renseignée." />
-        <Bars title="Entrées par année (premier achat daté)" rows={c.byYear} open={open} empty="Aucun achat daté : l’évolution n’est pas encore calculable." />
+      </div>
+      <h2 className="stats-section">Évolution</h2>
+      <EntriesByYear rows={c.byYear} open={open} />
+      <h2 className="stats-section">Détails</h2>
+      <div className="stats-tiles">
+        <Tile label="Sur la carte" kpi={c.kpis.onCard} open={open} />
+        <Tile label="Non publiées" kpi={c.kpis.unpublished} open={open} />
+        <Tile label="Terminées" kpi={c.kpis.finished} open={open} />
+        <Tile label="Évaluées par moi" kpi={o.rated} open={open} />
       </div>
     </>
+  );
+}
+
+const references = (n: number) => `${n} référence${n > 1 ? 's' : ''}`;
+
+/** Nouvelles références par année ; une année sans entrée est un vrai zéro, une référence sans achat daté reste à part. */
+function EntriesByYear({ rows, open }: { rows: Bar[]; open: Open }) {
+  const title = 'Entrées par année (premier achat daté)';
+  const known = rows.filter((r) => !r.unknown);
+  const undated = rows.find((r) => r.unknown);
+  const years = known.map((r) => Number(r.label));
+  const from = Math.min(...years);
+  const span = known.length > 0 ? Math.max(...years) - from + 1 : 0;
+  const listed = span <= 15 ? Array.from({ length: span }, (_, i) => from + i) : years;
+  const columns: Column[] = listed.map((y) => {
+    const r = known.find((k) => Number(k.label) === y);
+    return { key: String(y), label: String(y), name: String(y), value: r?.count ?? 0, text: r ? references(r.count) : 'aucune entrée', ids: r?.ids ?? [] };
+  });
+  return (
+    <figure className="stats-chart" aria-label={title}>
+      <figcaption>{title}</figcaption>
+      {columns.length === 0 ? <p className="muted small">Aucun achat daté : l’évolution n’est pas encore calculable.</p> : <Columns title={title} columns={columns} open={open} format={String} />}
+      {undated && undated.count > 0 && (
+        <button type="button" className="btn-link stats-more" onClick={() => open(`${title} · Non renseigné`, undated.ids)}>
+          {references(undated.count)} sans achat daté
+        </button>
+      )}
+    </figure>
   );
 }
 
@@ -286,24 +304,44 @@ function TastesTab({ s, open, couple, setCouple }: { s: Stats; open: Open; coupl
       )}
       {pending && <p aria-live="polite">Chargement…</p>}
       {!pending && t.scope === 'couple' && <p className="muted small">Vue couple : dernières évaluations de {t.hosts.join(' et ')}, réunies ; chaque note reste celle de son auteur.</p>}
-      {!pending && <TastesFigures t={t} open={open} />}
+      {!pending && <TastesFigures s={s} open={open} />}
     </>
   );
 }
 
-function TastesFigures({ t, open }: { t: Stats['tastes']; open: Open }) {
+function TastesFigures({ s, open }: { s: Stats; open: Open }) {
+  const t = s.tastes;
   return (
     <>
       <div className="stats-tiles">
         <Tile label="Références évaluées" kpi={t.kpis.rated} open={open} />
         <div className="stats-tile">
-          <strong>{t.mean === null ? '—' : String(t.mean).replace('.', ',')}</strong>
+          <strong>{t.mean === null ? '—' : decimal(t.mean)}</strong>
           <span>Moyenne /100</span>
           <span className="muted small">{t.mean === null ? 'Aucune note pour l’instant' : `Dernière note de ${t.scored} évaluation(s)`}</span>
         </div>
         <Tile label="Favoris" kpi={t.kpis.favorites} open={open} />
         <Tile label="À racheter" kpi={t.kpis.repurchaseYes} open={open} hint={`peut-être : ${t.kpis.repurchaseMaybe.count} · non : ${t.kpis.repurchaseNo.count}`} />
       </div>
+      {t.radar && (
+        <figure className="stats-chart stats-radar" aria-label="Mon radar de goûts" data-testid="stats-radar">
+          <figcaption>Mon radar de goûts</figcaption>
+          {t.radar.axes.length >= 3 ? (
+            <>
+              <Radar title="Mon radar de goûts" points={t.radar.axes} />
+              <p className="muted small">
+                Intensité moyenne (sur 5) des références que vous appréciez : {t.radar.axes.map((a) => `${a.label} ${decimal(a.value)}`).join(', ')}.
+                {t.radar.missing > 0 && ` ${t.radar.missing} axe(s) encore trop peu décrit(s), non dessiné(s).`}
+              </p>
+            </>
+          ) : (
+            <p className="muted small">
+              Pas encore assez de données : il faut au moins trois axes décrits chacun par {t.radar.min} références appréciées ({t.radar.axes.length} pour l’instant). Notez vos bouteilles et complétez
+              leur profil pour voir le radar.
+            </p>
+          )}
+        </figure>
+      )}
       <div className="stats-grid">
         <Bars title="Répartition de la dernière note" rows={t.buckets} open={open} empty="Aucune note pour l’instant." />
         <Bars
@@ -311,12 +349,12 @@ function TastesFigures({ t, open }: { t: Stats['tastes']; open: Open }) {
           rows={t.byCategory.map((c) => ({ label: c.label, count: c.mean, ids: c.ids, measured: true }))}
           open={open}
           empty="Aucune note pour l’instant."
-          format={(r) => `${String(r.count).replace('.', ',')}/100 · ${t.byCategory.find((c) => c.label === r.label)?.rated ?? 0} réf.`}
+          format={(r) => `${decimal(r.count)}/100 · ${t.byCategory.find((c) => c.label === r.label)?.rated ?? 0} réf.`}
         />
         <Bars title="Ce que j’apprécie (signaux)" rows={t.liked} open={open} empty="Aucun signal positif enregistré." />
         <Bars title="Ce qui me gêne (signaux)" rows={t.disliked} open={open} empty="Aucun signal négatif enregistré." />
-        <RankedList title="Les mieux notées" rows={t.topRated} unit="/100" empty="Aucune note pour l’instant." />
-        <RankedList title="Meilleur rapport qualité-prix" rows={t.bestValue} unit="/10" empty="Aucun rapport qualité-prix renseigné." />
+        <RankedList s={s} title="Les mieux notées" rows={t.topRated} unit="/100" empty="Aucune note pour l’instant." />
+        <RankedList s={s} title="Meilleur rapport qualité-prix" rows={t.bestValue} unit="/10" empty="Aucun rapport qualité-prix renseigné." />
       </div>
     </>
   );
@@ -325,12 +363,11 @@ function TastesFigures({ t, open }: { t: Stats['tastes']; open: Open }) {
 function PurchasesTab({ s, open }: { s: Stats; open: Open }) {
   const p = s.purchases;
   const total = (x: Period) => (x.totalChf === null ? 'prix inconnu' : chf(x.totalChf) + (x.unpriced > 0 ? ` (partiel : ${x.unpriced} sans prix)` : ''));
-  const months = [...p.byMonth].reverse().map((m) => ({ label: month(m.month), count: m.count, ids: m.ids, period: m }));
   return (
     <>
-      <div className="stats-tiles">
+      <div className="stats-tiles amounts">
         <div className="stats-tile">
-          <strong>{p.activeTotalChf === null ? '—' : chf(p.activeTotalChf)}</strong>
+          <strong className="amount">{p.activeTotalChf === null ? '—' : chf(p.activeTotalChf)}</strong>
           <span>Coût d’achat saisi (disponibles)</span>
           <span className="muted small" data-testid="stats-active-total-hint">
             {p.activeTotalChf === null
@@ -346,7 +383,7 @@ function PurchasesTab({ s, open }: { s: Stats; open: Open }) {
           <span className="muted small">{p.undated > 0 ? `dont ${p.undated} sans date` : 'tous datés'}</span>
         </div>
         <div className="stats-tile">
-          <strong>{p.meanPriceChf === null ? '—' : chf(p.meanPriceChf)}</strong>
+          <strong className="amount">{p.meanPriceChf === null ? '—' : chf(p.meanPriceChf)}</strong>
           <span>Prix moyen</span>
           <span className="muted small">{p.meanPriceChf === null ? 'Aucun prix saisi' : `sur ${p.pricedCount} achat(s) avec prix`}</span>
         </div>
@@ -355,39 +392,89 @@ function PurchasesTab({ s, open }: { s: Stats; open: Open }) {
         Somme des prix d’achat que vous avez saisis, et non une valeur de marché actuelle. Tous achats confondus, terminées comprises :{' '}
         {p.allTotalChf === null ? 'aucun prix saisi' : chf(p.allTotalChf) + (p.unpricedCount > 0 ? ` (partiel : ${p.unpricedCount} achat(s) sans prix)` : '')}.
       </p>
-      <div className="stats-grid">
-        <Bars
-          title="Achats par mois"
-          rows={months}
-          open={open}
-          empty="Aucun achat daté."
-          format={(r) => `${r.count} · ${total(months.find((m) => m.label === r.label)!.period)}`}
-        />
-        <Bars
-          title="Achats par année"
-          rows={p.byYear.map((y) => ({ label: String(y.year), count: y.count, ids: y.ids }))}
-          open={open}
-          empty="Aucun achat daté."
-          format={(r) => `${r.count} · ${total(p.byYear.find((y) => String(y.year) === r.label)!)}`}
-        />
-      </div>
+      <PurchaseEvolution p={p} open={open} total={total} />
       <h3>Historique des achats</h3>
       {p.history.length === 0 ? (
         <p className="muted">Aucun achat enregistré. Ajoutez-en depuis la fiche d’une référence.</p>
       ) : (
-        <ul className="stats-history">
+        <ul className="stats-purchases">
           {p.history.map((h, i) => (
             <li key={`${h.bottle.id}-${i}`}>
-              <span>{h.acquiredOn ? day(h.acquiredOn) : 'Date inconnue'}</span> · <a href={fiche(h.bottle.id)}>{h.bottle.name}</a>
-              {!h.bottle.active && ' (terminée)'}
-              {h.priceChf !== null && ` · ${chf(h.priceChf)}`}
-              {h.supplier && ` · ${h.supplier}`}
+              <Thumb s={s} id={h.bottle.id} />
+              <span className="stats-ranked-name">
+                <a href={fiche(h.bottle.id)}>{h.bottle.name}</a>
+                <span className="muted small">
+                  {[h.acquiredOn ? day(h.acquiredOn) : 'Date inconnue', h.supplier, !h.bottle.active && 'terminée'].filter(Boolean).join(' · ')}
+                </span>
+              </span>
+              <span className={h.priceChf === null ? 'muted small' : 'amount'}>{h.priceChf === null ? 'prix inconnu' : chf(h.priceChf)}</span>
             </li>
           ))}
         </ul>
       )}
       {p.history.length >= p.historyLimit && <p className="muted">Les {p.historyLimit} achats les plus récents sont affichés.</p>}
     </>
+  );
+}
+
+type PurchaseTotal = (x: Period) => string;
+
+/** Douze derniers mois ou toutes les années : même graphique, coût d'achat saisi. Les tableaux gardent chaque valeur en clair. */
+function PurchaseEvolution({ p, open, total }: { p: Stats['purchases']; open: Open; total: PurchaseTotal }) {
+  const [by, setBy] = useState<'mois' | 'annee'>('mois');
+  const text = (x: Period | undefined) => (x ? `${x.count} achat${x.count > 1 ? 's' : ''}, ${total(x)}` : 'aucun achat');
+  // Un mois sans achat vaut 0 ; un mois dont aucun prix n'est saisi reste inconnu.
+  const value = (x: Period | undefined) => (x ? x.totalChf : 0);
+  const [year, now] = todayInZurich().split('-').map(Number);
+  const months: Column[] = Array.from({ length: 12 }, (_, i) => {
+    const index = year * 12 + now - 12 + i;
+    const key = `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+    const m = p.byMonth.find((x) => x.month === key);
+    const initial = new Date(`${key}-15T12:00:00`).toLocaleDateString('fr-CH', { month: 'narrow' });
+    return { key, label: initial, sub: i === 0 || index % 12 === 0 ? String(Math.floor(index / 12)) : undefined, name: month(key), value: value(m), text: text(m), ids: m?.ids ?? [] };
+  });
+  const known = [...p.byYear].reverse();
+  const years: Column[] = known.map((y) => ({ key: String(y.year), label: String(y.year), name: String(y.year), value: value(y), text: text(y), ids: y.ids }));
+  const rows = by === 'mois' ? p.byMonth.map((m) => ({ key: m.month, name: month(m.month), x: m as Period })) : p.byYear.map((y) => ({ key: String(y.year), name: String(y.year), x: y as Period }));
+  const title = by === 'mois' ? 'Achats par mois' : 'Achats par année';
+  const recent = months.some((m) => m.ids.length > 0);
+  return (
+    <figure className="stats-chart" aria-label="Évolution des achats">
+      <figcaption>Évolution des achats (coût saisi)</figcaption>
+      {p.byYear.length === 0 ? (
+        <p className="muted small">Aucun achat daté.</p>
+      ) : (
+        <>
+          <div className="stats-scope" role="group" aria-label="Période">
+            <button type="button" aria-pressed={by === 'mois'} onClick={() => setBy('mois')}>
+              12 derniers mois
+            </button>
+            <button type="button" aria-pressed={by === 'annee'} onClick={() => setBy('annee')}>
+              Par année
+            </button>
+          </div>
+          {by === 'mois' && !recent ? (
+            <p className="muted small">Aucun achat daté ces douze derniers mois : voir « Par année ».</p>
+          ) : (
+            <Columns key={by} title={title} columns={by === 'mois' ? months : years} open={open} format={chf} />
+          )}
+          <details className="stats-details">
+            <summary>{by === 'mois' ? 'Tous les mois avec achat' : 'Toutes les années avec achat'}</summary>
+            <ul className="stats-purchases plain">
+              {rows.map((r) => (
+                <li key={r.key}>
+                  <button type="button" className="btn-link" onClick={() => open(`${title} · ${r.name}`, r.x.ids)}>
+                    {r.name}
+                  </button>
+                  <span className="muted small">{r.x.count} achat{r.x.count > 1 ? 's' : ''}{r.x.totalChf !== null && r.x.unpriced > 0 && `, dont ${r.x.unpriced} sans prix`}</span>
+                  <span className={r.x.totalChf === null ? 'muted small' : 'amount'}>{r.x.totalChf === null ? 'prix inconnu' : chf(r.x.totalChf)}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </>
+      )}
+    </figure>
   );
 }
 
@@ -404,8 +491,8 @@ function GuestsTab({ s, open }: { s: Stats; open: Open }) {
       </div>
       <div className="stats-grid">
         <Bars title="Appréciations des invités" rows={g.ratings} open={(t, ids) => open(t, ids, true)} empty="Aucune appréciation d’invité." />
-        <RankedList title="Les plus dégustées" rows={g.mostTasted} unit=" fois" empty="Aucune dégustation d’invité." />
-        <RankedList title="Les plus appréciées (moyenne sur 5, dès deux avis)" rows={g.mostLiked} unit="/5" empty="Pas encore deux avis sur une même référence." />
+        <RankedList s={s} title="Les plus dégustées" rows={g.mostTasted} unit=" fois" empty="Aucune dégustation d’invité." />
+        <RankedList s={s} title="Les plus appréciées (moyenne sur 5, dès deux avis)" rows={g.mostLiked} unit="/5" empty="Pas encore deux avis sur une même référence." />
       </div>
       {g.unrated > 0 && <p className="muted small">{g.unrated} dégustation(s) sans appréciation, non comptée(s) dans les moyennes.</p>}
       <div className="stats-chart">
@@ -413,28 +500,27 @@ function GuestsTab({ s, open }: { s: Stats; open: Open }) {
         {g.comparison.length === 0 ? (
           <p className="muted small">Comparaison disponible dès trois avis d’invités sur une référence que vous avez notée.</p>
         ) : (
-          <table className="stats-table">
-            <thead>
-              <tr>
-                <th scope="col">Référence</th>
-                <th scope="col">Invités (sur 5)</th>
-                <th scope="col">Ma note (sur 100)</th>
-              </tr>
-            </thead>
-            <tbody>
+          <>
+            <p className="muted small">Deux échelles différentes, montrées côte à côte sans conversion.</p>
+            <ul className="stats-compare">
               {g.comparison.map((c) => (
-                <tr key={c.id}>
-                  <th scope="row">
-                    <a href={fiche(c.id)}>{c.name}</a>
-                  </th>
-                  <td>
-                    {String(c.guestMean).replace('.', ',')} ({c.guestCount} avis)
-                  </td>
-                  <td>{c.hostScore}</td>
-                </tr>
+                <li key={c.id}>
+                  <Thumb s={s} id={c.id} />
+                  <a href={fiche(c.id)}>{c.name}</a>
+                  <dl>
+                    <div>
+                      <dt>Invités ({c.guestCount} avis)</dt>
+                      <dd>{decimal(c.guestMean)}/5</dd>
+                    </div>
+                    <div>
+                      <dt>Ma note</dt>
+                      <dd>{c.hostScore}/100</dd>
+                    </div>
+                  </dl>
+                </li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+          </>
         )}
       </div>
     </>

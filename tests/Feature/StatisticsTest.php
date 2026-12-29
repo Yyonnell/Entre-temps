@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Acquisition;
+use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\Guest;
 use App\Models\GuestTasting;
@@ -246,7 +247,38 @@ class StatisticsTest extends TestCase
         $this->assertEquals(80.0, $t['mean']);
         $this->assertSame(1, $t['kpis']['rated']['count'], 'une référence, notée par les deux');
         $this->assertSame(['Hôte principal', 'Hôte fictif B'], array_column($t['topRated'], 'host'));
+        // Un profil reste individuel, et la vue d'ensemble garde les chiffres de l'hôte connecté.
+        $this->assertNull($t['radar']);
+        $this->assertEquals(70.0, $this->actingAs($second)->getJson(self::URL.'?vue=couple')->assertOk()->json('overview.mean'));
         $this->actingAs($second)->getJson(self::URL.'?vue=tous')->assertUnprocessable();
+    }
+
+    public function test_overview_and_radar_only_use_known_data(): void
+    {
+        $admin = $this->makeAdmin();
+        $s = $this->actingAs($admin)->getJson(self::URL)->assertOk()->json();
+        $this->assertNull($s['overview']['mean'], 'aucune note : inconnue, pas zéro');
+        $this->assertSame(0, $s['overview']['favorites']['count']);
+        $this->assertSame([], $s['tastes']['radar']['axes']);
+        $this->assertSame(Axis::query()->count(), $s['tastes']['radar']['missing']);
+
+        $axis = Axis::query()->orderBy('sort_order')->firstOrFail();
+        $other = Axis::query()->orderBy('sort_order')->skip(1)->firstOrFail();
+        foreach (Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->orderBy('id')->take(3)->get() as $i => $b) {
+            $b->axisValues()->delete();
+            $b->axisValues()->create(['axis_id' => $axis->id, 'value' => [0, 3, 4][$i]]);
+            if ($i < 2) {
+                $b->axisValues()->create(['axis_id' => $other->id, 'value' => 5]);
+            }
+            OwnerRating::query()->create(['bottle_id' => $b->id, 'rated_on' => '2026-05-01', 'score_100' => 90]);
+        }
+        $s = $this->actingAs($admin)->getJson(self::URL)->assertOk()->json();
+        $this->assertEquals(90, $s['overview']['mean']);
+        $this->assertSame(3, $s['overview']['rated']['count']);
+        // Un niveau 0 (absent) est une valeur ; un axe décrit par deux références seulement n'est pas dessiné.
+        $this->assertSame([$axis->key], array_column($s['tastes']['radar']['axes'], 'key'));
+        $this->assertEquals(2.3, $s['tastes']['radar']['axes'][0]['value']);
+        $this->assertSame(Axis::query()->count() - 1, $s['tastes']['radar']['missing']);
     }
 
     public function test_nothing_from_the_dashboard_reaches_the_card(): void

@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers\Gestion;
 
+use App\Advice\TasteProfile;
 use App\Advice\TastingSignals;
 use App\Hosts\CurrentHost;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\AdminBottleResource;
 use App\Models\AnonymousReview;
+use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\GuestFavorite;
 use App\Models\GuestTasting;
@@ -21,7 +24,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Statistiques visuelles (lot 8c, CDC v0.19 §7) : quatre onglets privés, en lecture seule (Collection,
+ * Statistiques visuelles (lot 8c, CDC v0.19 §7) : quatre onglets privés, en lecture seule (Ma collection,
  * Mes goûts, Achats, Invités). Chaque chiffre clé et chaque barre renvoie la liste des références
  * concernées (identifiants) pour ouvrir les fiches. Une donnée absente est comptée à part, jamais comme
  * un zéro ; aucun volume consommé n'est déduit. Les fiches à compléter (Contrôle qualité) et les
@@ -38,6 +41,9 @@ class StatisticsController extends Controller
     /** Lignes des palmarès (mieux notées, meilleur rapport qualité-prix, invités). */
     private const TOP = 5;
 
+    /** Références appréciées et décrites nécessaires pour dessiner un axe du radar (décision 0072). */
+    private const RADAR_MIN = 3;
+
     private static function real(Builder $q, string $table = 'bottles'): Builder
     {
         return $q->where(fn ($w) => $w->whereNull($table.'.draft_source')->orWhere($table.'.draft_source', '<>', Bottle::DRAFT_SIMULATION));
@@ -49,15 +55,21 @@ class StatisticsController extends Controller
 
         /** @var Collection<int, Bottle> $bottles */
         $bottles = Bottle::query()->where(fn ($w) => $w->whereNull('draft_source')->orWhere('draft_source', '<>', Bottle::DRAFT_SIMULATION))
-            ->with(['category:id,name,sort_order', 'aromaFamilies:id,key,label,sort_order'])
+            ->with(['category:id,name,sort_order', 'aromaFamilies:id,key,label,sort_order', 'media'])
             ->orderBy('name')->get(['id', 'uuid', 'name', 'status', 'published_at', 'category_id', 'country', 'age_years', 'age_statement']);
+
+        $tastes = $this->tastes($bottles, $scope);
+        // Vue d'ensemble : toujours les chiffres de l'hôte connecté, même si la vue couple est ouverte dans « Mes goûts ».
+        $mine = $tastes['scope'] === 'moi' ? $tastes : $this->tastes($bottles, 'moi');
 
         return response()->json([
             'bottles' => $bottles->mapWithKeys(fn (Bottle $b) => [$b->uuid => [
                 'name' => $b->name, 'active' => $b->status === Bottle::STATUS_AVAILABLE, 'onCard' => $b->isOnCard(),
+                'thumb' => AdminBottleResource::thumb($b),
             ]]),
             'collection' => $this->collection($bottles),
-            'tastes' => $this->tastes($bottles, $scope),
+            'overview' => ['mean' => $mine['mean'], 'scored' => $mine['scored'], 'rated' => $mine['kpis']['rated'], 'favorites' => $mine['kpis']['favorites']],
+            'tastes' => $tastes,
             'purchases' => $this->purchases(),
             'guests' => $this->guests($bottles),
         ]);
@@ -193,11 +205,30 @@ class StatisticsController extends Controller
 
                 return ['label' => $label, 'count' => $in->count(), 'ids' => $uuids($in)];
             })->values()->all(),
+            'radar' => $hosts->count() > 1 ? null : self::radar(),
             'liked' => $signals('liked_signals', TastingSignals::POSITIVE),
             'disliked' => $signals('disliked_signals', TastingSignals::NEGATIVE),
             'byCategory' => $byCategory,
             'topRated' => $top($scored, 'score_100'),
             'bestValue' => $top($latest->whereNotNull('value_for_money'), 'value_for_money'),
+        ];
+    }
+
+    /**
+     * Profil des références appréciées par l'hôte connecté : même calcul que « Mes goûts » du sommelier. Un axe n'y
+     * figure qu'à partir de trois références qui le décrivent ; les autres sont comptés, jamais dessinés à zéro.
+     *
+     * @return array{min: int, axes: list<array{key: string, label: string, value: float, count: int}>, missing: int}
+     */
+    private static function radar(): array
+    {
+        $axes = collect(TasteProfile::build()['axes']);
+        $known = $axes->filter(fn ($a) => count($a['liked']) >= self::RADAR_MIN);
+
+        return [
+            'min' => self::RADAR_MIN,
+            'axes' => $known->map(fn ($a) => ['key' => $a['key'], 'label' => $a['label'], 'value' => $a['liked_mean'], 'count' => count($a['liked'])])->values()->all(),
+            'missing' => Axis::query()->count() - $known->count(),
         ];
     }
 
