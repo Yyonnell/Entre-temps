@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
+import { chf } from '../../shared/money';
 import { type Analysis, AnalysisDetails } from './AnalysisView';
 import { LiveAiNote, useLiveAi } from '../ia/live';
 import { OfferOpinion } from './OfferOpinion';
@@ -88,7 +89,7 @@ export function Wishlist({ version, categories }: { version: number; categories:
               <strong>{i.name}</strong>
               <span className="muted">
                 {STATUS[i.status]} · analysée le {when(i.analysedAt)}
-                {i.criteria.price_chf !== null ? ` · prix vu ${i.criteria.price_chf} CHF (non vérifié)` : ''}
+                {i.criteria.price_chf !== null ? ` · prix vu ${chf(i.criteria.price_chf)} (non vérifié)` : ''}
               </span>
               <p>{i.analysis.verdict}</p>
               <details>

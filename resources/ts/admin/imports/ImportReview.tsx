@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { explain } from '../collection/api';
+import { chf } from '../../shared/money';
 import {
   api,
   FIELD_LABELS,
@@ -477,7 +478,7 @@ function ItemPanel({ batchId, kind, item, categories, review, set, position, onP
         <section className="fiche-section" aria-labelledby="private">
           <h3 id="private">Notes personnelles à rattacher</h3>
           <ul className="plain-list">
-            {item.private.marketPriceChf !== null && <li>Prix du marché suisse estimé : CHF {item.private.marketPriceChf}</li>}
+            {item.private.marketPriceChf !== null && <li>Prix du marché suisse estimé : {chf(item.private.marketPriceChf)}</li>}
             {item.private.ratings > 0 && <li>{item.private.ratings} évaluation(s)</li>}
             {item.private.acquisitions > 0 && <li>{item.private.acquisitions} achat(s)</li>}
             {item.private.favorite && <li>Favori</li>}

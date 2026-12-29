@@ -52,6 +52,8 @@ final class AiPayload
                 'Avis sur une envie : référence, prix vu, critères saisis et verdict de l’analyse locale, sans vos notes ni vos bouteilles',
                 'Lecture de votre profil : les tendances et les totaux affichés à l’écran, jamais vos commentaires ni vos bouteilles',
                 'Parcours : thème et références disponibles, jamais les goûts des invités',
+                'Offre à analyser : le nom de la bouteille, ou la capture d’écran que vous choisissez, réencodée sans métadonnées',
+                'Suggestion d’achat : votre demande, le budget et vos tendances de goût, sans vos bouteilles',
             ],
             'never' => [
                 'Identité des invités, leurs carnets, goûts, avis et adresses e-mail',

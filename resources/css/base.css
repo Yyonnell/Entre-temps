@@ -1130,3 +1130,17 @@ html:has(.wizard) { scroll-padding-bottom: calc(80px + env(safe-area-inset-botto
 .live-step > .btn-primary { width: 100%; justify-content: center; margin-bottom: 8px; }
 .live-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .live-nav .btn { justify-content: center; }
+
+/* Montants : jamais coupés, chiffres alignés (retours du 29.12). */
+.amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Analyser une offre (décision 0071). */
+.offer-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.offer-capture { cursor: pointer; position: relative; }
+.offer-capture:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
+.offer-identity, .offer-read { display: grid; gap: 8px; justify-items: start; margin: 0 0 12px; }
+.offer-identity p, .offer-read p { margin: 0; }
+.offer-read .btn { text-align: left; }
+.origin { color: var(--muted); grid-column: 1 / -1; }
+.origin.guessed { color: var(--gold); }
+.ia-note { margin: 6px 0; }

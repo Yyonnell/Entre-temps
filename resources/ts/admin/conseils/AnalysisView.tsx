@@ -4,8 +4,10 @@ export interface Analysis {
   goal: string | null;
   reasons: string[];
   counter: string[];
+  /** Profil de la bouteille repris d'une estimation, non vérifié. */
+  estimated?: boolean;
   identity: { status: string; note: string };
-  dimensions: { affinite: { level: string; confidence: string; scope?: string; basis?: string }; complementarite: string; diversification?: string; qualite: string; prix: string };
+  dimensions: { affinite: { level: string; confidence: string; scope?: string; basis?: string; category_note?: string | null; bottle_profile?: boolean }; complementarite: string; diversification?: string; qualite: string; prix: string };
   similar: { id: string; name: string; category: string | null; similarity: number; active: boolean; score: number | null }[];
   missing: string[];
 }
@@ -24,7 +26,23 @@ export function AnalysisSummary({ analysis: a }: { analysis: Analysis }) {
       <div>
         <dt>Adéquation à vos goûts</dt>
         <dd>
-          <strong>{cap(d.affinite.level)}</strong> <span className="muted small">(confiance du profil : {d.affinite.confidence})</span>
+          {d.affinite.level === 'inconnue' ? (
+            <>
+              <strong>{d.affinite.bottle_profile === false ? 'À préciser' : 'Inconnue'}</strong>{' '}
+              <span className="muted small">
+                {d.affinite.bottle_profile === false ? 'Le goût de cette bouteille n’est pas connu.' : 'Vos évaluations ne permettent pas encore de comparer.'}
+              </span>
+            </>
+          ) : (
+            <>
+              <strong>{cap(d.affinite.level)}</strong>{' '}
+              <span className="muted small">
+                (fiabilité de vos goûts : {d.affinite.confidence}
+                {a.estimated ? ' ; bouteille estimée' : ''})
+              </span>
+            </>
+          )}
+          {d.affinite.category_note && <span className="muted small"> Repère : {d.affinite.category_note}</span>}
         </dd>
       </div>
       <div>

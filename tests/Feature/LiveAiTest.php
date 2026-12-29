@@ -27,6 +27,7 @@ use App\Support\WriteLock;
 use App\Tasting\LiveRoute;
 use Database\Seeders\E2eSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -342,6 +343,68 @@ class LiveAiTest extends TestCase
             $this->assertStringNotContainsString($leak, $this->sent(), $leak);
         }
         $this->assertSame($before, $idea->fresh()->getAttributes());
+    }
+
+    public function test_a_name_alone_gets_estimated_candidates_that_only_use_known_codes(): void
+    {
+        $candidate = ['nom' => 'Rhum Fictif Tokaj Cask Finish', 'type' => 'rhum', 'pays' => 'Martinique', 'degre' => 46.2, 'familles' => ['fruite', 'inconnue'], 'intensites' => ['fruite' => 4, 'boise' => 9, 'fume' => null, 'inventé' => 3], 'certitude' => 'moyenne'];
+        $this->reply = fn () => ['candidats' => [$candidate, ['nom' => '<b></b>'], ['type' => 'fusée', 'degre' => 400, 'nom' => 'Autre https://pub.exemple.test', 'certitude' => 'certaine'] + $candidate]];
+        $url = '/gestion/api/ia-directe/identification';
+        $r = $this->admin()->postJson($url, ['name' => 'Rhum Fictif Rokaj, vu par ami@example.com'])->assertOk()->assertJsonPath('message', null)->json();
+        $this->assertCount(2, $r['candidates']);
+        $this->assertSame('rhum', $r['candidates'][0]['category']['slug']);
+        $this->assertEquals(['fruite' => 4], $r['candidates'][0]['axes']);
+        $this->assertNotContains('inconnue', $r['candidates'][0]['families']);
+        $this->assertSame([null, null, 'Autre', 'faible'], [$r['candidates'][1]['category'], $r['candidates'][1]['abv'], $r['candidates'][1]['name'], $r['candidates'][1]['confidence']]);
+        $this->assertStringContainsString('à confirmer', $r['source']);
+        foreach (['example.com', 'Port Royal', $this->admin->name] as $leak) {
+            $this->assertStringNotContainsString($leak, $this->sent(), $leak);
+        }
+        // Même nom : aucun nouvel appel. Recette fermée : motif clair, aucun appel.
+        $this->admin()->postJson($url, ['name' => 'Rhum Fictif Rokaj, vu par ami@example.com'])->assertOk();
+        $this->assertCount(1, $this->calls);
+        $this->reply = fn () => ['candidats' => []];
+        $this->admin()->postJson($url, ['name' => 'Bouteille mystère'])->assertJsonPath('candidates', [])->assertJsonPath('message', fn ($m) => str_contains($m, 'ne reconnaît pas'));
+        TrialScope::close();
+        $this->admin()->postJson($url, ['name' => 'Rhum Fictif Rokaj'])->assertJsonPath('candidates', [])->assertJsonPath('message', fn ($m) => str_contains($m, 'recette'));
+        $this->assertCount(2, $this->calls);
+    }
+
+    public function test_a_capture_is_reencoded_read_and_forgotten(): void
+    {
+        $this->reply = fn () => ['nom' => 'Gin <i>Fictif</i>', 'prix_chf' => 49.9, 'format_cl' => 70, 'degre' => 500, 'vendeur' => 'Boutique fictive', 'lot' => false];
+        $file = UploadedFile::fake()->image('capture.png', 2400, 1200);
+        $before = [Bottle::query()->count(), DB::table('media')->count()];
+        $r = $this->admin()->post('/gestion/api/ia-directe/capture', ['image' => $file], ['Accept' => 'application/json'])->assertOk()->json();
+        $this->assertEquals(['name' => 'Gin Fictif', 'price_chf' => 49.9, 'volume_cl' => 70, 'abv' => null, 'bundle' => false], $r['item']);
+        $image = $this->calls[0]['contents'][0]['parts'][1]['inlineData'];
+        $this->assertSame('image/jpeg', $image['mimeType']);
+        $this->assertSame(1600, getimagesizefromstring(base64_decode($image['data']))[0]);
+        $this->assertSame($before, [Bottle::query()->count(), DB::table('media')->count()], 'rien n’est enregistré');
+        $this->assertGreaterThanOrEqual(GeminiApiProvider::bound(), $this->spent());
+        $this->admin()->post('/gestion/api/ia-directe/capture', ['image' => UploadedFile::fake()->create('x.png', 3, 'image/png')], ['Accept' => 'application/json'])->assertUnprocessable();
+        $this->assertCount(1, $this->calls);
+    }
+
+    public function test_purchase_ideas_carry_no_price_and_owned_bottles_stay_here(): void
+    {
+        $this->reply = fn () => ['idees' => [
+            ['nom' => 'Rhum Fictif Rare', 'raison' => 'Fruité comme vous aimez.', 'a_verifier' => 'Vendu environ 120 CHF.'],
+            ['nom' => 'Port Royal Réserve', 'raison' => 'Rond.', 'a_verifier' => 'Le millésime.'], ['nom' => 'rhum fictif rare', 'raison' => 'doublon', 'a_verifier' => ''],
+        ]];
+        $url = '/gestion/api/ia-directe/suggestion';
+        $r = $this->admin()->postJson($url, ['request' => 'Rhum rare', 'budget_chf' => 150])->assertOk()->json();
+        $this->assertSame(['Rhum Fictif Rare', 'Port Royal Réserve'], array_column($r['ideas'], 'name'));
+        $this->assertNull($r['ideas'][0]['check'], 'un prix sans source est retiré');
+        $this->assertSame([false, true], array_column($r['ideas'], 'owned'));
+        $sent = json_decode($this->calls[0]['contents'][0]['parts'][0]['text'], true);
+        $this->assertSame(['Rhum rare', 'Rhum'], [$sent['demande'], $sent['type']]);
+        foreach (['Port Royal', '/100', E2eSeeder::CANARY_COMMENT, $this->admin->name] as $leak) {
+            $this->assertStringNotContainsString($leak, $this->sent(), $leak);
+        }
+        $this->app['auth']->forgetGuards();
+        $this->flushSession();
+        $this->postJson($url, ['request' => 'x'])->assertUnauthorized();
     }
 
     public function test_a_route_out_of_order_is_replaced_by_the_local_one(): void

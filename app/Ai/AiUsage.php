@@ -30,7 +30,17 @@ final class AiUsage
         self::OFFER => 'Avis sur une envie',
         self::ROUTE => 'Composition d’une dégustation',
         self::PROFILE => 'Lecture du profil',
+        self::IDENTIFY => 'Identification d’une offre',
+        self::CAPTURE => 'Lecture d’une capture',
+        self::SUGGEST => 'Suggestion d’achat',
     ];
+
+    /** Offre et suggestions (décision 0071). */
+    public const IDENTIFY = 'identification_offre';
+
+    public const CAPTURE = 'capture_offre';
+
+    public const SUGGEST = 'suggestion_achat';
 
     public const LABELS = [
         self::ENRICHMENT => 'Enrichissement des fiches',
@@ -49,7 +59,7 @@ final class AiUsage
     {
         return match ($kind) {
             self::GUEST_ADVICE => self::GUESTS,
-            self::OFFER, self::ROUTE, self::PROFILE => self::SOMMELIER,
+            self::OFFER, self::ROUTE, self::PROFILE, self::IDENTIFY, self::CAPTURE, self::SUGGEST => self::SOMMELIER,
             default => self::ENRICHMENT,
         };
     }

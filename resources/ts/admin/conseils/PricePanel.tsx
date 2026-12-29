@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
+import { chf } from '../../shared/money';
 import { todayInZurich } from '../../shared/today';
 
 export interface PriceObservation {
@@ -67,7 +68,7 @@ export function PricePanel({ ideaId, name, prices, onChange }: { ideaId: string;
         <ul className="price-list">
           {prices.observations.map((o) => (
             <li key={o.id}>
-              {o.amount_chf.toFixed(2)} CHF{o.volume_cl ? ` (${o.volume_cl} cl)` : ' (format inconnu)'} · {o.merchant} · relevé le {day(o.observed_on)}
+              {chf(o.amount_chf)}{o.volume_cl ? ` (${o.volume_cl} cl)` : ' (format inconnu)'} · {o.merchant} · relevé le {day(o.observed_on)}
               {!o.fresh && <span className="badge-incomplete">ancien</span>}
               {o.origin === 'engine' && <span className="muted"> · proposé par le moteur, accepté</span>}
               {o.source_url && (
@@ -158,7 +159,7 @@ export function PricePanel({ ideaId, name, prices, onChange }: { ideaId: string;
             <ul>
               {research.proposals.map((p) => (
                 <li key={`${p.merchant}-${p.observed_on}-${p.amount_chf}`}>
-                  {p.amount_chf.toFixed(2)} CHF · {p.merchant} · {day(p.observed_on)}{' '}
+                  {chf(p.amount_chf)} · {p.merchant} · {day(p.observed_on)}{' '}
                   <button
                     type="button"
                     className="btn"

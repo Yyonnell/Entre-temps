@@ -1,0 +1,91 @@
+/** D'où vient une valeur ; une saisie de l'hôte l'emporte toujours et n'est jamais remplacée. */
+export type Origin = 'saisi' | 'nom' | 'maison' | 'fiche' | 'offre' | 'capture' | 'estime';
+export type Field = 'category' | 'abv' | 'price' | 'volume' | 'profile';
+export interface Form {
+  offer: string;
+  /** Nom de la bouteille quand le champ principal contient une adresse. */
+  name: string;
+  category: string;
+  axes: Record<string, number>;
+  families: string[];
+  abv: string;
+  price: string;
+  volume: string;
+  origin: Partial<Record<Field, Origin>>;
+  /** Offre d'un lot : son montant est montré à part, jamais comme prix d'une bouteille. */
+  lot: { price: number | null } | null;
+}
+
+export const EMPTY: Form = { offer: '', name: '', category: '', axes: {}, families: [], abv: '', price: '', volume: '', origin: {}, lot: null };
+export const number = (v: string) => (v.trim() === '' ? null : Number(v.replace(/['’\s]/g, '').replace(',', '.')));
+
+const FIELDS: Field[] = ['category', 'abv', 'price', 'volume', 'profile'];
+/** Ce qui tient à l'offre ou à l'hôte ; le reste (nom, fiche, estimation) se déduit du nom. */
+const OWN: Origin[] = ['saisi', 'offre', 'capture'];
+
+const read = (f: Form, k: Field): Partial<Form> => (k === 'profile' ? { axes: f.axes, families: f.families } : { [k]: f[k] });
+
+/** Ne garde que les valeurs des origines données. */
+function only(f: Form, origins: Origin[]): Form {
+  const next: Form = { ...EMPTY, offer: f.offer, name: f.name, lot: f.lot };
+  for (const k of FIELDS) {
+    const o = f.origin[k];
+    if (o && origins.includes(o)) Object.assign(next, read(f, k), { origin: { ...next.origin, [k]: o } });
+  }
+  return next;
+}
+
+/** Même bouteille, nom corrigé ou confirmé : la saisie et ce que dit l'offre restent, ce qui venait du nom est relu. */
+export const sameBottle = (f: Form): Form => only(f, OWN);
+
+/** Avant une nouvelle identification : l'estimation précédente ne se mélange pas à la suivante. */
+export const withoutEstimate = (f: Form): Form => only(f, ['saisi', 'nom', 'maison', 'fiche', 'offre', 'capture']);
+
+/** Autre bouteille : rien de la précédente ne reste, même saisi. Avant toute analyse, la saisie attend son nom. */
+export const otherBottle = (f: Form, described: boolean): Form => ({ ...(described ? { ...EMPTY, offer: f.offer, name: f.name } : only(f, ['saisi'])), lot: null });
+
+/** Reprise demandée par l'hôte : complète seulement ce qui n'a pas été renseigné depuis. */
+export function takeBack(f: Form, previous: Form): Form {
+  const next: Form = { ...f, origin: { ...f.origin }, lot: f.lot ?? previous.lot };
+  const kept = sameBottle(previous);
+  for (const k of FIELDS) {
+    if (!f.origin[k] && kept.origin[k]) {
+      Object.assign(next, read(kept, k));
+      next.origin[k] = kept.origin[k];
+    }
+  }
+  return next;
+}
+export const hasOwn = (f: Form) => f.lot !== null || Object.keys(sameBottle(f).origin).length > 0;
+
+/** Article lu : pour un lot, le montant et le format restent à part et le prix d'une bouteille reste inconnu. */
+export function readItem(f: Form, item: { price_chf: number | null; volume_cl: number | null; abv: number | null; bundle: boolean }, origin: 'offre' | 'capture'): Form {
+  if (!item.bundle) return fill({ ...f, lot: null }, { price: item.price_chf, volume: item.volume_cl, abv: item.abv }, origin);
+  const next = fill({ ...f, lot: { price: item.price_chf } }, { abv: item.abv }, origin);
+  // Un montant saisi avant la lecture et égal à celui du lot était celui du lot.
+  if (item.price_chf !== null && number(next.price) === item.price_chf) {
+    next.price = '';
+    delete next.origin.price;
+  }
+  return next;
+}
+
+/** Complète sans jamais remplacer une saisie ; une valeur absente reste inconnue. */
+export function fill(f: Form, v: { category?: string | null; abv?: number | null; price?: number | null; volume?: number | null; axes?: Record<string, number>; families?: string[] }, origin: Origin, categoryOrigin: Origin = origin): Form {
+  const next: Form = { ...f, origin: { ...f.origin } };
+  // Une estimation ne remplace jamais ce qui est écrit dans le nom, sur l'offre ou dans une fiche.
+  const free = (k: Field) => {
+    const current = f.origin[k];
+    return current !== 'saisi' && (origin !== 'estime' || current === undefined || current === 'estime' || current === 'maison');
+  };
+  if (v.category && free('category')) [next.category, next.origin.category] = [v.category, categoryOrigin];
+  if (v.abv != null && free('abv')) [next.abv, next.origin.abv] = [String(v.abv), origin];
+  if (v.price != null && free('price')) [next.price, next.origin.price] = [String(v.price), origin];
+  if (v.volume != null && free('volume')) [next.volume, next.origin.volume] = [String(v.volume), origin];
+  if ((Object.keys(v.axes ?? {}).length > 0 || (v.families ?? []).length > 0) && free('profile')) {
+    next.axes = v.axes ?? {};
+    next.families = v.families ?? [];
+    next.origin.profile = origin;
+  }
+  return next;
+}
