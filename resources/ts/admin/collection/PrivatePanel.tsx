@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { perceptionText } from '../../shared/AromaScales';
+import { IaJobs } from '../ia/IaJobs';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { api, explain, type AdminBottle, type Rating } from './api';
 import { chf } from '../../shared/money';
@@ -186,6 +187,7 @@ export function PrivatePanel({ bottle: b, onRate, onEdit, signalLabels, axes, on
         </section>
       )}
       <FicheQuality id={b.id} version={b} onEdit={onEdit} />
+      <IaJobs bottle={b.id} canRequest={b.photos.length > 0} onChanged={() => void run(() => api.get(b.id))} />
 
       <DeleteSection bottle={b} onDeleted={onDeleted} />
     </div>

@@ -72,7 +72,7 @@ final class GeminiApiProvider implements AiProvider
             return $reason;
         }
         if (! TrialScope::allows()) {
-            return 'Aucune recette ouverte par vous : le moteur réel ne reçoit rien.';
+            return 'Vous n’avez pas ouvert l’IA : le moteur réel ne reçoit rien.';
         }
 
         return null;

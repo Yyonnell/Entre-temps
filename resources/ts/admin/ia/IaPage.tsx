@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { HttpError, requestJson } from '../../shared/http';
-import { chf } from '../../shared/money';
-import { api, explain, type Meta, type Row } from '../collection/api';
-import { IaReview } from './IaReview';
+import { requestJson } from '../../shared/http';
+import { explain } from '../collection/api';
+import { IaDashboard, type Usage } from './IaDashboard';
 import type { LiveState } from './live';
 
 interface Settings {
@@ -22,30 +21,6 @@ interface Settings {
 type UsageCapKey = 'cap_enrichissement_chf' | 'cap_sommelier_chf' | 'cap_invites_chf';
 const usageCapKey = (usage: string) => `cap_${usage}_chf` as UsageCapKey;
 
-interface Proposal {
-  field: string;
-  value: string | number;
-  source_label: string;
-  source_url: string | null;
-  confidence: number;
-  is_estimate: boolean;
-  status: string;
-}
-
-interface Job {
-  id: string;
-  bottle: { id: string; name: string };
-  kind: string;
-  status: string;
-  provider: string;
-  attempts: number;
-  estimated_cost_chf: number;
-  actual_cost_chf: number | null;
-  error: string | null;
-  created_at: string;
-  proposals: Proposal[];
-}
-
 interface ProviderInfo {
   name: string;
   label: string;
@@ -57,66 +32,42 @@ interface State {
   settings: Settings;
   provider: { name: string; billable: boolean; unavailable: string | null };
   providers: ProviderInfo[];
-  usage: {
-    month_spent_chf: number;
-    month_estimated_chf: number;
-    month_measured_chf: number;
-    monthly_cap_chf: number;
-    alert: boolean;
-    reached: boolean;
-    remaining_chf: number;
-    jobs_today: number;
-    daily_jobs: number;
-    usages: { key: string; label: string; cap_chf: number | null; spent_chf: number }[];
-  };
+  usage: Usage;
   live: LiveState;
   calls: { at: string; usage: string; outcome: string; reserved_chf: number; measured_chf: number | null }[];
-  trial: { until: string | null; mine: boolean; hours: number };
+  trial: { until: string | null; mine: boolean; hours: number; lasting: boolean };
   payload: { sent: string[]; photo: string; direct: string[]; never: string[] };
   tokens: { id: number; name: string; last_used_at: string | null; created_at: string }[];
-  jobs: Job[];
 }
 
 const base = '/gestion/api/ia';
-/** Un appel mesuré coûte souvent une fraction de centime : ne jamais l'afficher comme nul. */
-const fine = (n: number) => (n > 0 && n < 0.01 ? 'moins de 0.01\u00a0CHF' : chf(n));
-
-/** Où agir selon l'obstacle (décision 0070). */
-const FIX: Partial<Record<LiveState['status'], { href: string; label: string }>> = {
-  coupee: { href: '#ia-reglages', label: 'Aller aux réglages' },
-  simule: { href: '#ia-reglages', label: 'Choisir le moteur' },
-  recette: { href: '#ia-recette', label: 'Ouvrir une recette' },
-  budget: { href: '#ia-reglages', label: 'Voir les plafonds' },
-  jour: { href: '#ia-reglages', label: 'Voir la limite du jour' },
-};
-const STATUS: Record<string, string> = {
-  en_attente: 'En attente',
-  envoye: 'Envoyée',
-  en_cours: 'En cours',
-  termine: 'Terminée',
-  echec: 'Échec',
-  annule: 'Annulée',
-};
+const REAL = 'api_gemini';
 const providerLabel = (p: ProviderInfo) => `${p.label}${p.unavailable ? ' — indisponible' : ''}`;
 
-/** Plus › IA (lot 2a) : interrupteur, moteur, plafonds de coût, jeton de la tâche, file des demandes et propositions. */
-/** Libellé du type de demande (identification, audit, actions qualité du lot 6g). */
-const KIND: Record<string, string> = { identification: 'identification', audit: 'audit', completer: 'compléter', verifier: 'vérifier', ameliorer: 'améliorer' };
+/** Libellé court de l'état effectif, à côté de l'interrupteur. */
+const STATE: Record<LiveState['status'], string> = {
+  disponible: 'IA prête',
+  coupee: 'IA coupée',
+  simule: 'Moteur simulé',
+  verrouille: 'Moteur indisponible',
+  recette: 'IA fermée pour vous',
+  budget: 'Budget atteint',
+  jour: 'Limite du jour atteinte',
+};
+/** Seuls ces obstacles se règlent dans les réglages techniques. */
+const IN_SETTINGS: LiveState['status'][] = ['simule', 'budget', 'jour'];
 
+/** IA et budget (décision 0077) : piloter et suivre. Les demandes se traitent dans la fiche, l'ajout et le contrôle qualité. */
 export function IaPage() {
   const [state, setState] = useState<State | null>(null);
   const [form, setForm] = useState<Settings | null>(null);
-  const [bottles, setBottles] = useState<Row[]>([]);
-  const [bottle, setBottle] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [meta, setMeta] = useState<Meta | null>(null);
-  const [category, setCategory] = useState('');
-  const [files, setFiles] = useState<File[]>([]);
-  const [open, setOpen] = useState<string | null>(null);
-  const [agreed, setAgreed] = useState(false);
+  // Accord demandé au moment d'ouvrir le moteur réel, jamais présumé.
+  const [asking, setAsking] = useState(false);
+  const [technical, setTechnical] = useState(false);
 
   const load = useCallback(async () => {
     const s = await requestJson<State>('GET', base);
@@ -126,14 +77,11 @@ export function IaPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([requestJson<State>('GET', base), api.list('available'), api.meta()])
-      .then(([s, list, m]) => {
+    requestJson<State>('GET', base)
+      .then((s) => {
         if (cancelled) return;
         setState(s);
         setForm(s.settings);
-        setBottles(list.bottles);
-        setMeta(m);
-        setCategory(m.categories.find((c) => c.parent === null)?.key ?? '');
       })
       .catch((e: unknown) => !cancelled && setError(explain(e)));
     return () => {
@@ -161,27 +109,25 @@ export function IaPage() {
     if (form) void run(async () => (await requestJson('PUT', `${base}/reglages`, form), 'Réglages enregistrés.'));
   };
 
-  const sendPhotos = () =>
+  const real = state?.settings.provider === REAL;
+  /** Allumée pour ce compte : réglage commun et, avec le moteur réel, accord de cet hôte. */
+  const on = Boolean(state?.settings.enabled && (!real || state.trial.mine));
+
+  const turnOn = () =>
     void run(async () => {
-      const body = new FormData();
-      files.forEach((f) => body.append('photos[]', f));
-      body.append('category', category);
-      const response = await fetch(`${base}/photos`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          Accept: 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-          'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
-        },
-        body,
-      });
-      const data = (await response.json().catch(() => ({}))) as { created?: unknown[]; errors?: string[] } & Record<string, unknown>;
-      if (!response.ok && !(data.created && data.created.length)) throw new HttpError(response.status, null, data);
-      setFiles([]);
-      const sent = await requestJson<{ sent: number; left: number; message: string | null }>('POST', `${base}/envois`);
-      const errors = data.errors?.length ? ` ${data.errors.join(' ')}` : '';
-      return `${data.created?.length ?? 0} brouillon(s) créé(s), ${sent.sent} analyse(s) lancée(s), ${sent.left} en attente.${sent.message ? ` ${sent.message}` : ''}${errors}`;
+      if (!state) return;
+      if (!state.settings.enabled) await requestJson('PUT', `${base}/reglages`, { ...state.settings, enabled: true });
+      if (real) await requestJson('POST', `${base}/recette`, { accord: true });
+      setAsking(false);
+      return 'IA allumée. Rien ne part sans votre demande.';
+    });
+  const turnOff = () =>
+    void run(async () => {
+      if (!state) return;
+      // Moteur réel : votre accord est retiré aussitôt, sans confirmation. Sinon, le réglage commun est coupé.
+      if (real) await requestJson('DELETE', `${base}/recette`);
+      else await requestJson('PUT', `${base}/reglages`, { ...state.settings, enabled: false });
+      return 'IA éteinte pour vous : plus aucun envoi.';
     });
 
   if (!state || !form) return <section className="plus">{error ? <p role="alert">{error}</p> : <p>Chargement…</p>}</section>;
@@ -203,10 +149,7 @@ export function IaPage() {
   return (
     <section className="plus ia" aria-labelledby="ia-titre">
       <h1 id="ia-titre">Saisie assistée (IA)</h1>
-      <p className="muted">
-        L’IA ne fait que <strong>proposer</strong> : rien n’est modifié ni publié sans votre validation. L’ajout manuel reste complet sans IA. Aucune
-        identité d’invité, aucun prix d’achat ni aucun commentaire personnel n’est transmis.
-      </p>
+      <p className="muted">L’IA propose, vous décidez : rien n’est modifié ni publié sans votre validation.</p>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -218,132 +161,62 @@ export function IaPage() {
         </p>
       )}
 
-      <div className="plus-block" data-testid="ia-etat" data-status={state.live.status}>
-        <h2>{state.live.status === 'disponible' ? 'IA prête' : 'IA indisponible pour l’instant'}</h2>
-        <p>
-          {state.live.message} {FIX[state.live.status] && <a href={FIX[state.live.status]?.href}>{FIX[state.live.status]?.label}</a>}
-        </p>
-        {state.live.status !== 'disponible' && <p className="muted small">Les propositions locales, sans IA, restent utilisables partout.</p>}
+      <div className="plus-block ia-pilot" data-testid="ia-etat" data-status={state.live.status}>
+        <div className="ia-switch-row">
+          <div>
+            <h2>{STATE[state.live.status]}</h2>
+            <p>
+              {state.live.message}{' '}
+              {IN_SETTINGS.includes(state.live.status) && (
+                <a href="#ia-reglages" onClick={() => setTechnical(true)}>
+                  Voir les réglages
+                </a>
+              )}
+            </p>
+          </div>
+          <button type="button" role="switch" aria-checked={on} aria-label="Utiliser l’IA" className="ia-switch" disabled={busy} onClick={() => (on ? turnOff() : real ? setAsking(!asking) : turnOn())}>
+            <span aria-hidden="true">{on ? 'Oui' : 'Non'}</span>
+          </button>
+        </div>
+        {on && real && (
+          <p className="muted small">
+            {state.trial.lasting || !state.trial.until
+              ? 'Ouverte jusqu’à ce que vous l’éteigniez.'
+              : `Ouverte jusqu’à ${new Date(state.trial.until).toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' })}, puis refermée seule.`}
+          </p>
+        )}
+        {!on && <p className="muted small">Les propositions locales, sans IA, restent utilisables partout.</p>}
+        {asking && !on && (
+          <div className="ia-consent" data-testid="ia-accord">
+            <p>
+              Vos données utiles (fiches, photos, envies, tendances de goût) partiront chez Google, seulement à vos demandes. Jamais celles des invités. Cet accord vaut pour vous
+              seul, {state.trial.lasting ? 'jusqu’à ce que vous l’éteigniez' : `pendant ${state.trial.hours} heures`}.
+            </p>
+            <div className="row">
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={turnOn}>
+                J’accepte et j’allume
+              </button>
+              <button type="button" className="btn" onClick={() => setAsking(false)}>
+                Annuler
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      <div className="plus-block">
-        <h2>Coûts du mois</h2>
-        <p>
-          Réservé par prudence : <strong>{chf(state.usage.month_spent_chf)}</strong> · mesuré : <strong data-testid="ia-mesure">{fine(state.usage.month_measured_chf)}</strong>
-        </p>
-        <p className="muted small">
-          Chaque appel réserve son coût maximal avant de partir, et c’est ce montant qui compte pour le plafond. Le coût mesuré est indicatif.
-        </p>
-        <p>
-          Plafond {chf(state.usage.monthly_cap_chf)} · demandes envoyées aujourd’hui {state.usage.jobs_today} / {state.usage.daily_jobs}
-        </p>
-        <p data-testid="ia-reste">
-          Reste ce mois-ci : <strong>{chf(state.usage.remaining_chf)}</strong>
-        </p>
-        {state.usage.reached ? (
-          <p role="alert">Plafond mensuel atteint : plus aucun envoi facturable ce mois-ci.</p>
-        ) : (
-          state.usage.alert && <p role="alert">Seuil d’alerte atteint : aucun envoi facturable au-delà du plafond.</p>
-        )}
-        <ul data-testid="ia-usages">
-          {state.usage.usages.map((u) => (
-            <li key={u.key}>
-              {u.label} : {chf(u.spent_chf)} · {u.cap_chf === null ? 'pas de plafond propre (plafond global)' : `plafond ${chf(u.cap_chf)}`}
-            </li>
-          ))}
-        </ul>
+      <IaDashboard usage={state.usage} calls={state.calls} />
+
+      <details className="plus-block plus-fold" id="ia-reglages" open={technical} onToggle={(e) => setTechnical(e.currentTarget.open)}>
+        <summary>
+          <h2>Réglages techniques</h2>
+        </summary>
         <p>
           Moteur actuel : {state.providers.find((p) => p.name === state.settings.provider)?.label ?? state.settings.provider}
           {state.provider.billable ? ' — facturable' : ' — non facturable'}.
         </p>
-        {state.provider.unavailable && <p role="alert">{state.provider.unavailable}</p>}
-        {state.calls.length > 0 && (
-          <details data-testid="ia-appels">
-            <summary>Derniers appels</summary>
-            <ul>
-              {state.calls.map((c, i) => (
-                <li key={`${c.at}-${i}`}>
-                  {new Date(c.at).toLocaleString('fr-CH', { dateStyle: 'short', timeStyle: 'short' })} · {c.outcome}{' '}
-                  <span className="muted small">
-                    réservé {chf(c.reserved_chf)}
-                    {c.measured_chf !== null && `, mesuré ${fine(c.measured_chf)}`}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-      </div>
-
-      <details className="plus-block plus-fold" data-testid="ia-donnees">
-        <summary>
-          <h2>Ce qui est envoyé au moteur</h2>
-        </summary>
-        <p className="muted">Pour chaque demande, et seulement lorsque vous l’envoyez :</p>
-        <ul>
-          {state.payload.sent.map((f) => (
-            <li key={f}>{f}</li>
-          ))}
-        </ul>
-        <p className="muted">{state.payload.photo}</p>
-        <h3>Avec le moteur « API Gemini » seulement</h3>
-        <ul>
-          {state.payload.direct.map((f) => (
-            <li key={f}>{f}</li>
-          ))}
-        </ul>
-        <h3>Jamais envoyé</h3>
-        <ul>
-          {state.payload.never.map((f) => (
-            <li key={f}>{f}</li>
-          ))}
-        </ul>
-      </details>
-
-      <div className="plus-block" id="ia-recette" data-testid="ia-recette">
-        <h2>Recette du moteur réel</h2>
-        {state.trial.until ? (
-          <>
-            <p>
-              Ouverte jusqu’à <strong>{new Date(state.trial.until).toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' })}</strong>. {state.trial.mine ? 'Vos données utiles partent à chacune de vos demandes, jamais celles des invités.' : 'Ouverte par l’autre hôte : vos demandes restent locales.'}
-            </p>
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() => void run(async () => (await requestJson('DELETE', `${base}/recette`), 'Recette refermée : plus aucun envoi au moteur réel.'))}
-            >
-              Refermer maintenant
-            </button>
-          </>
-        ) : (
-          <>
-            <p className="muted">Fermée : le moteur « API Gemini » ne reçoit rien. Elle se referme seule après {state.trial.hours} heures.</p>
-            <label className="check">
-              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> J’accepte que mes données utiles (fiches, photos, envies, tendances de goût) soient envoyées à Google, sans aucune donnée d’invité
-            </label>
-            <button
-              type="button"
-              className="btn"
-              disabled={busy || !agreed}
-              onClick={() =>
-                void run(async () => {
-                  await requestJson('POST', `${base}/recette`, { accord: true });
-                  setAgreed(false);
-                  return 'Recette ouverte.';
-                })
-              }
-            >
-              Ouvrir une recette
-            </button>
-          </>
-        )}
-      </div>
-
-      <form className="plus-block" id="ia-reglages" onSubmit={save}>
-        <h2>Réglages</h2>
+        <form onSubmit={save}>
         <label className="check">
-          <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> Activer la saisie assistée
+          <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> Activer la saisie assistée pour les deux hôtes
         </label>
         <label className="field">
           <span>Moteur</span>
@@ -396,145 +269,38 @@ export function IaPage() {
         <button className="btn" type="submit" disabled={busy}>
           Enregistrer
         </button>
-      </form>
+        </form>
+      </details>
 
-      <div className="plus-block">
-        <h2>Ajouter par photo</h2>
-        <p className="muted">
-          Une fiche-brouillon privée par photo (10 au plus), jamais publiée automatiquement, puis une analyse pour chacune. Vous validez ensuite chaque champ et le
-          visuel.
-        </p>
-        <label className="field">
-          <span>Photos des bouteilles</span>
-          <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple onChange={(e) => setFiles(Array.from(e.target.files ?? []).slice(0, 10))} />
-        </label>
-        <label className="field">
-          <span>Catégorie provisoire</span>
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
-            {(meta?.categories ?? [])
-              .filter((c) => c.parent === null)
-              .map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.label}
-                </option>
-              ))}
-          </select>
-        </label>
-        <button className="btn btn-primary" type="button" disabled={busy || files.length === 0 || !category || !state.settings.enabled} onClick={sendPhotos}>
-          Créer {files.length || ''} brouillon(s) et analyser
-        </button>
-      </div>
+      <details className="plus-block plus-fold" data-testid="ia-donnees">
+        <summary>
+          <h2>Ce qui est envoyé au moteur</h2>
+        </summary>
+        <p className="muted">Pour chaque demande, et seulement lorsque vous l’envoyez :</p>
+        <ul>
+          {state.payload.sent.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+        </ul>
+        <p className="muted">{state.payload.photo}</p>
+        <h3>Avec le moteur « API Gemini » seulement</h3>
+        <ul>
+          {state.payload.direct.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+        </ul>
+        <h3>Jamais envoyé</h3>
+        <ul>
+          {state.payload.never.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+        </ul>
+      </details>
 
-      <div className="plus-block">
-        <h2>Audit qualité</h2>
-        <p>
-          Contrôle gratuit et immédiat de toutes les fiches, sans IA : seules des corrections mécaniques sont proposées (espaces superflus, mention d’âge déduite de l’âge
-          saisi). Chacune se valide dans sa revue ; rien n’est modifié sans vous.
-        </p>
-        <button
-          className="btn"
-          type="button"
-          disabled={busy}
-          onClick={() =>
-            void run(async () => {
-              const r = await requestJson<{ audited: number; with_proposals: number }>('POST', `${base}/audit`, {});
-              return `${r.audited} fiche(s) contrôlée(s) : ${r.with_proposals} avec des corrections à revoir (liste des demandes).`;
-            })
-          }
-        >
-          Lancer l’audit
-        </button>
-      </div>
-
-      <div className="plus-block">
-        <h2>Demandes</h2>
-        <div className="ia-request">
-          <label className="field">
-            <span>Bouteille à analyser</span>
-            <select value={bottle} onChange={(e) => setBottle(e.target.value)}>
-              <option value="">Choisir…</option>
-              {bottles.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            className="btn"
-            type="button"
-            disabled={busy || !bottle || !state.settings.enabled}
-            onClick={() => void run(async () => (await requestJson('POST', `${base}/demandes`, { bottle, kind: 'identification' }), 'Demande ajoutée à la file.'))}
-          >
-            Ajouter à la file
-          </button>
-          <button
-            className="btn btn-primary"
-            type="button"
-            disabled={busy || !state.settings.enabled}
-            onClick={() =>
-              void run(async () => {
-                const r = await requestJson<{ sent: number; failed: number; left: number; message: string | null }>('POST', `${base}/envois`);
-                return `${r.sent} demande(s) envoyée(s), ${r.left} en attente${r.failed ? `, ${r.failed} en échec` : ''}.${r.message ? ` ${r.message}` : ''}`;
-              })
-            }
-          >
-            Lancer l’envoi
-          </button>
-        </div>
-        {state.jobs.length === 0 ? (
-          <p>Aucune demande.</p>
-        ) : (
-          <ul className="ia-jobs">
-            {state.jobs.map((j) => (
-              <li key={j.id}>
-                <p>
-                  <strong>{j.bottle.name}</strong> · {KIND[j.kind] ?? j.kind} · {STATUS[j.status] ?? j.status} · {j.provider} · estimé {chf(j.estimated_cost_chf)}
-                  {j.actual_cost_chf !== null && ` · réel ${chf(j.actual_cost_chf)}`}
-                  {['en_attente', 'envoye', 'en_cours'].includes(j.status) && (
-                    <>
-                      {' '}
-                      <button
-                        className="btn"
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void run(async () => void (await requestJson('POST', `${base}/demandes/${j.id}/annulation`)))}
-                      >
-                        Annuler
-                      </button>
-                    </>
-                  )}
-                </p>
-                {j.error && <p className="ia-error">{j.error}</p>}
-                {j.proposals.length > 0 && (
-                  <p>
-                    {j.proposals.filter((p) => p.status === 'proposee').length} proposition(s) en attente sur {j.proposals.length}{' '}
-                    <button className="btn" type="button" aria-expanded={open === j.id} onClick={() => setOpen(open === j.id ? null : j.id)}>
-                      {open === j.id ? 'Fermer la revue' : 'Revoir'}
-                    </button>
-                  </p>
-                )}
-                {open === j.id && (
-                  <IaReview
-                    id={j.id}
-                    onChanged={() => void load()}
-                    onNext={() => {
-                      const next = state.jobs.find((x) => x.id !== j.id && x.status === 'termine' && x.proposals.some((p) => p.status === 'proposee'));
-                      setOpen(next?.id ?? null);
-                    }}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        <p>
-          <small>Accepter une proposition l’écrit dans la fiche avec sa source ; la fiche n’est jamais publiée automatiquement.</small>
-        </p>
-      </div>
-
-      <div className="plus-block">
-        <h2>Jeton de la tâche</h2>
+      <details className="plus-block plus-fold" data-testid="ia-jeton" open={token !== null || undefined}>
+        <summary>
+          <h2>Jeton de la tâche</h2>
+        </summary>
         <p>
           Le jeton permet à la tâche externe de lire les demandes envoyées et d’y déposer des propositions, rien d’autre. Il n’est affiché qu’une fois ; en créer un nouveau
           révoque l’ancien.
@@ -566,7 +332,7 @@ export function IaPage() {
         >
           Créer un jeton
         </button>
-      </div>
+      </details>
     </section>
   );
 }

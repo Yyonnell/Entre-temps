@@ -28,15 +28,36 @@ test('moteur réel : boutons absents sans activation, puis lecture affichée san
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test('recette du moteur réel : fermée par défaut, attestation exigée', async ({ page }) => {
+test('moteur réel : accord demandé avant d’allumer, état et motif visibles', async ({ page }) => {
+  const real = async (mine: boolean) => {
+    const body = (await (await page.request.get('/gestion/api/ia')).json()) as { settings: object; trial: object; live: object };
+    return {
+      ...body,
+      settings: { ...body.settings, enabled: true, provider: 'api_gemini' },
+      trial: { until: null, mine, hours: 4, lasting: true },
+      live: { ...body.live, status: mine ? 'disponible' : 'recette', message: mine ? 'Moteur réel prêt : rien ne part sans votre demande.' : 'L’IA est fermée pour vous.' },
+    };
+  };
+  let mine = false;
+  const sent: string[] = [];
+  await page.route('**/gestion/api/ia', async (r) => r.fulfill({ json: await real(mine) }));
+  await page.route('**/gestion/api/ia/recette', async (r) => {
+    sent.push(`${r.request().method()} ${r.request().postData() ?? ''}`);
+    mine = r.request().method() === 'POST';
+    await r.fulfill({ json: await real(mine) });
+  });
   await page.goto('/gestion/ia');
-  await expect(page.getByTestId('ia-etat')).toContainText('IA indisponible pour l’instant');
-  await page.getByTestId('ia-etat').getByRole('link', { name: 'Aller aux réglages' }).click();
-  await expect(page.locator('#ia-reglages')).toBeInViewport();
-  const trial = page.getByTestId('ia-recette');
-  await expect(trial).toContainText('Fermée');
-  const open = trial.getByRole('button', { name: 'Ouvrir une recette' });
-  await expect(open).toBeDisabled();
-  await trial.getByRole('checkbox').check();
-  await expect(open).toBeEnabled();
+  const power = page.getByRole('switch', { name: 'Utiliser l’IA' });
+  await expect(page.getByTestId('ia-etat')).toContainText('IA fermée pour vous');
+  await power.click();
+  const consent = page.getByTestId('ia-accord');
+  await expect(consent).toContainText('Jamais celles des invités');
+  expect(sent).toEqual([]);
+  await consent.getByRole('button', { name: 'J’accepte et j’allume' }).click();
+  await expect(power).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('ia-etat')).toContainText('jusqu’à ce que vous l’éteigniez');
+  // Éteindre ne demande rien.
+  await power.click();
+  await expect(power).toHaveAttribute('aria-checked', 'false');
+  expect(sent).toEqual(['POST {"accord":true}', 'DELETE ']);
 });

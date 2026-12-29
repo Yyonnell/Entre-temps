@@ -125,7 +125,7 @@ class AiGeminiProviderTest extends TestCase
         $this->app->detectEnvironment(fn () => 'production');
         $this->assertStringContainsString('TEST seulement', (string) $this->app->make(GeminiApiProvider::class)->unavailableReason());
         $this->app->detectEnvironment(fn () => 'test');
-        $this->assertStringContainsString('Aucune recette ouverte', (string) $this->app->make(GeminiApiProvider::class)->unavailableReason());
+        $this->assertStringContainsString('Vous n’avez pas ouvert l’IA', (string) $this->app->make(GeminiApiProvider::class)->unavailableReason());
         TrialScope::open($this->admin);
         $this->assertNull($this->app->make(GeminiApiProvider::class)->unavailableReason());
         $this->app->detectEnvironment(fn () => 'testing');

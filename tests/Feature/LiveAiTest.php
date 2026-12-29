@@ -213,7 +213,7 @@ class LiveAiTest extends TestCase
         $this->assertCount(2, $this->calls);
         // Recette refermée : même une réponse déjà obtenue n'est plus servie.
         TrialScope::close();
-        $this->admin()->postJson($url)->assertOk()->assertJsonPath('message', fn ($m) => str_contains($m, 'recette'));
+        $this->admin()->postJson($url)->assertOk()->assertJsonPath('message', fn ($m) => str_contains($m, 'fermée'));
         // Réponse vide : dite inexploitable, jamais retenue.
         TrialScope::open($this->admin);
         $idea->forceFill(['criteria' => ['price_chf' => 96] + $idea->criteria])->save();
@@ -395,7 +395,7 @@ class LiveAiTest extends TestCase
         $this->assertStringStartsWith('Affiné, voir', $payload(2)['presentation_vendeur']);
         $this->assertStringNotContainsString('example.com', $this->sent());
         TrialScope::close();
-        $this->admin()->postJson($url, ['name' => 'Rhum Fictif Rokaj'])->assertJsonPath('candidates', [])->assertJsonPath('message', fn ($m) => str_contains($m, 'recette'));
+        $this->admin()->postJson($url, ['name' => 'Rhum Fictif Rokaj'])->assertJsonPath('candidates', [])->assertJsonPath('message', fn ($m) => str_contains($m, 'fermée'));
         $this->assertCount(3, $this->calls);
     }
 
@@ -568,6 +568,45 @@ class LiveAiTest extends TestCase
         $this->admin()->postJson('/gestion/api/ia/recette', ['accord' => true])->assertOk()->assertJsonPath('trial.mine', true);
         $this->actingAs($this->admin)->deleteJson('/gestion/api/ia/recette')->assertOk()->assertJsonPath('trial.until', null);
         $this->assertSame([], $this->calls);
+    }
+
+    /** Décision 0077 : ouverture durable, propre à chaque hôte, sans nouvelle confirmation, et coupée aussitôt. */
+    public function test_a_lasting_opening_belongs_to_one_host_and_stops_at_once(): void
+    {
+        TrialScope::close();
+        $open = fn (User $u) => $this->actingAs($u)->withSession([RecentAuth::CONFIRMED => 0])->postJson('/gestion/api/ia/recette', ['accord' => true]);
+        $state = fn (User $u) => $this->actingAs($u)->getJson('/gestion/api/ia')->assertOk()->json('live.status');
+        // Accord de Lionel pour TEST seulement ; ailleurs, confirmation récente et quelques heures.
+        $this->assertSame(['test'], config('entretemps.ai.lasting_opening_environments'));
+        $open($this->admin)->assertStatus(423);
+
+        config(['entretemps.ai.lasting_opening_environments' => ['testing'], 'entretemps.hosts.second_enabled' => true]);
+        $second = User::query()->create(['name' => 'Hôte', 'email' => 'second@test.invalid', 'password' => self::ADMIN_PASSWORD]);
+        $second->forceFill(['two_factor_secret' => encrypt('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'), 'two_factor_confirmed_at' => now()])->save();
+        Host::query()->create(['user_id' => $second->id, 'display_name' => 'Hôte fictif B', 'is_owner' => false]);
+        $this->actingAs($this->admin)->postJson('/gestion/api/ia/recette', ['accord' => false])->assertUnprocessable();
+        $open($this->admin)->assertOk()->assertJsonPath('trial', ['until' => null, 'mine' => true, 'hours' => TrialScope::HOURS, 'lasting' => true]);
+        $this->travel(40)->days();
+        $this->assertSame(['disponible', 'recette'], [$state($this->admin), $state($second)]);
+
+        // Un invité et l'autre hôte ne déclenchent rien ; le plafond, l'interrupteur et la clé restent contrôlés.
+        $this->reply = fn () => ['recommendations' => []];
+        auth('web')->logout();
+        $this->askAsGuest('un rhum', host: false)->assertOk();
+        $this->assertSame([], $this->calls);
+        $this->activate(['job_cap_chf' => 0]);
+        $this->assertSame('budget', $state($this->admin->fresh()));
+        $this->activate(['enabled' => false]);
+        $this->assertSame('coupee', $state($this->admin->fresh()));
+        $this->activate();
+
+        // Chacun son accord ; l'un coupe, l'autre reste ouvert.
+        $open($second)->assertOk();
+        $this->actingAs($this->admin->fresh())->deleteJson('/gestion/api/ia/recette')->assertOk()->assertJsonPath('trial.mine', false);
+        $this->assertSame(['recette', 'disponible'], [$state($this->admin->fresh()), $state($second->fresh())]);
+        // Mode durable refermé par la configuration : les accords durables ne valent plus rien.
+        config(['entretemps.ai.lasting_opening_environments' => ['test']]);
+        $this->assertSame('recette', $state($second->fresh()));
     }
 
     public function test_guest_profiles_never_leave_even_as_an_average(): void

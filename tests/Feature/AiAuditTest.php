@@ -130,4 +130,30 @@ class AiAuditTest extends TestCase
         $this->assertNull($draft->fresh()->published_at);
         $this->assertSame(Bottle::DRAFT_SIMULATION, $draft->fresh()->draft_source);
     }
+
+    /** Décision 0077 : les demandes se lisent et s'envoient depuis leur parcours d'origine ; aucune n'est perdue. */
+    public function test_requests_are_listed_and_sent_from_their_own_bottle(): void
+    {
+        AiSettings::put(['enabled' => true]);
+        [$a, $b] = Bottle::query()->orderBy('id')->limit(2)->get()->all();
+        foreach ([$a, $b] as $x) {
+            $this->admin()->postJson('/gestion/api/ia/demandes', ['bottle' => $x->uuid, 'kind' => 'identification'])->assertCreated();
+        }
+        $list = fn (string $q = '') => $this->admin()->getJson('/gestion/api/ia/demandes'.$q)->assertOk();
+        $this->assertCount(2, $list()->json('jobs'));
+        $list("?bottle={$a->uuid}")->assertJsonCount(1, 'jobs')->assertJsonPath('jobs.0.status', 'en_attente')->assertJsonPath('jobs.0.todo', true)->assertJsonPath('engine.billable', false);
+        $list('?kind=audit')->assertJsonCount(0, 'jobs');
+        $this->admin()->postJson('/gestion/api/ia/envois', ['bottle' => $a->uuid])->assertJsonPath('sent', 1)->assertJsonPath('left', 0);
+        $list("?bottle={$b->uuid}")->assertJsonPath('jobs.0.status', 'en_attente');
+        $pending = $list("?bottle={$a->uuid}")->assertJsonPath('jobs.0.todo', true)->json('jobs.0.pending');
+        $this->assertGreaterThan(0, $pending);
+
+        // Une ancienne demande encore à revoir reste accessible, même suivie de beaucoup d'autres closes.
+        for ($i = 0; $i < 15; $i++) {
+            AiJob::query()->create(['uuid' => (string) Str::uuid7(), 'bottle_id' => $b->id, 'kind' => 'identification', 'provider' => 'simule', 'status' => AiJob::CANCELLED, 'attempts' => 1, 'estimated_cost_chf' => 0]);
+        }
+        $jobs = collect($list()->json('jobs'));
+        $this->assertSame([2, 10], [$jobs->where('todo', true)->count(), $jobs->where('todo', false)->count()]);
+        $this->admin()->getJson('/gestion/api/ia')->assertJsonMissingPath('jobs');
+    }
 }
