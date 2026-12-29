@@ -33,6 +33,7 @@ final class AiUsage
         self::IDENTIFY => 'Identification d’une offre',
         self::CAPTURE => 'Lecture d’une capture',
         self::SUGGEST => 'Suggestion d’achat',
+        self::LABELS_READ => 'Lecture des étiquettes',
     ];
 
     /** Offre et suggestions (décision 0071). */
@@ -41,6 +42,9 @@ final class AiUsage
     public const CAPTURE = 'capture_offre';
 
     public const SUGGEST = 'suggestion_achat';
+
+    /** Ajout d'une bouteille par photo (décision 0078) : enrichissement des fiches, en un appel direct. */
+    public const LABELS_READ = 'lecture_etiquettes';
 
     public const LABELS = [
         self::ENRICHMENT => 'Enrichissement des fiches',

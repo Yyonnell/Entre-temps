@@ -48,10 +48,10 @@ final class LiveEngine
      * @param  string  $kind  type d'appel direct déclaré dans AiUsage
      * @param  array<string, mixed>  $payload  données minimisées, déjà passées par la liste blanche de l'usage
      * @param  array<string, mixed>  $schema
-     * @param  ?string  $jpeg  image déjà réencodée sans métadonnées, jointe après les données
+     * @param  string|list<string>|null  $jpeg  image(s) déjà réencodée(s) sans métadonnées, jointe(s) après les données
      * @param  bool  $repeatable  peut reprendre une réponse retenue (jamais pour le texte d'un invité)
      */
-    public function ask(string $kind, string $system, array $payload, array $schema, bool $repeatable = false, ?string $jpeg = null): LiveReply
+    public function ask(string $kind, string $system, array $payload, array $schema, bool $repeatable = false, string|array|null $jpeg = null, int $maxOutput = self::MAX_OUTPUT_TOKENS): LiveReply
     {
         $state = $this->state(AiUsage::forKind($kind));
         // Budget et nombre du jour : une réponse déjà obtenue reste consultable, un nouvel appel non.
@@ -59,14 +59,14 @@ final class LiveEngine
             return new LiveReply(null, $state->message);
         }
         $parts = [['text' => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)]];
-        if ($jpeg !== null) {
-            $parts[] = ['inlineData' => ['mimeType' => 'image/jpeg', 'data' => base64_encode($jpeg)]];
+        foreach ((array) $jpeg as $image) {
+            $parts[] = ['inlineData' => ['mimeType' => 'image/jpeg', 'data' => base64_encode($image)]];
         }
         $body = [
             'systemInstruction' => ['parts' => [['text' => $system]]],
             'contents' => [['role' => 'user', 'parts' => $parts]],
             'generationConfig' => [
-                'maxOutputTokens' => self::MAX_OUTPUT_TOKENS,
+                'maxOutputTokens' => $maxOutput,
                 'thinkingConfig' => ['thinkingLevel' => 'minimal'],
                 'responseMimeType' => 'application/json',
                 'responseJsonSchema' => $schema,

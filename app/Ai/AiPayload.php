@@ -47,12 +47,13 @@ final class AiPayload
             'photo' => 'Une photo de la bouteille, pour lire l’étiquette : l’original privé de préférence, sinon le visuel validé. Les photos sont réencodées dès leur téléversement, sans métadonnées (ni position GPS, ni appareil).',
             // Appels directs du moteur réel (décision 0065) : seulement si l'API Gemini est choisie et activée.
             'direct' => [
-                'Seulement pendant une recette que vous avez ouverte, et à votre demande : un invité ou l’autre hôte ne déclenche aucun envoi',
+                'Seulement quand vous avez allumé l’IA, et à votre demande : un invité ou l’autre hôte ne déclenche aucun envoi',
                 'Demander au sommelier : l’envie que vous écrivez depuis la carte, sans adresse, numéro ni lien, et les fiches visibles de la carte',
                 'Avis sur une envie : référence, prix vu, critères saisis et verdict de l’analyse locale, sans vos notes ni vos bouteilles',
                 'Lecture de votre profil : les tendances et les totaux affichés à l’écran, jamais vos commentaires ni vos bouteilles',
                 'Parcours : thème et références disponibles, jamais les goûts des invités',
                 'Offre à analyser : le nom de la bouteille et la présentation publique du vendeur si un lien a été lu, ou la capture d’écran que vous choisissez, réencodée sans métadonnées',
+                'Ajout d’une bouteille : les photos de face et de contre-étiquette, réencodées sans métadonnées, et le texte public de la page dont vous collez le lien',
                 'Suggestion d’achat : votre demande, le budget et vos tendances de goût, et pour « Découvrir autre chose » les styles peu présents chez vous, sans vos bouteilles',
             ],
             'never' => [

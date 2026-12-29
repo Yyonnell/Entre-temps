@@ -2,11 +2,13 @@
 
 namespace App\Support;
 
+use App\Ai\Label\BottleReading;
 use App\Models\AromaFamily;
 use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\BottleAxisValue;
 use App\Models\Category;
+use App\Models\FieldProvenance;
 use App\Models\Source;
 use App\Models\Tag;
 use Illuminate\Support\Facades\DB;
@@ -86,8 +88,41 @@ final class BottleWriter
                 self::sources($bottle, $data['sources']);
             }
 
+            if (! empty($data['ai_origins'])) {
+                self::origins($bottle, $data['ai_origins'], $data['ai_page'] ?? null);
+            }
+
             return $bottle->refresh();
         });
+    }
+
+    /**
+     * Origine des champs lus par l'IA et non corrigés (décision 0078) : « sourcé » d'après la page, sinon « estimé ». Une
+     * valeur que l'hôte a vérifiée garde sa certitude.
+     *
+     * @param  array<string, string>  $origins
+     */
+    private static function origins(Bottle $bottle, array $origins, ?string $page): void
+    {
+        $sources = [];
+        foreach ($origins as $field => $origin) {
+            if (in_array($bottle->getAttribute($field), [null, ''], true)) {
+                continue;
+            }
+            $key = (in_array($field, BottleReading::TEXTS, true) ? 'tasting.' : 'identity.').$field;
+            $row = FieldProvenance::query()->firstOrNew(['bottle_id' => $bottle->id, 'field' => $key]);
+            if ($row->certainty === 'verified_by_owner') {
+                continue;
+            }
+            $sourced = $origin === BottleReading::PAGE && $page !== null;
+            $row->fill(['certainty' => $sourced ? 'sourced' : 'estimated', 'confidence' => $origin === BottleReading::DEDUCED ? 'low' : 'medium', 'note' => 'Lecture des photos par IA'])->save();
+            $kind = $sourced ? 'page' : 'label';
+            $sources[$kind] ??= Source::query()->firstOrCreate(
+                ['bottle_id' => $bottle->id, 'url' => $sourced ? $page : null, 'title' => $sourced ? mb_substr((string) preg_replace('/\Awww\./', '', (string) parse_url($page, PHP_URL_HOST)), 0, 200) : 'Étiquette de la bouteille'],
+                ['type' => $sourced ? 'other' : 'label', 'retrieved_at' => now()->toDateString()],
+            )->id;
+            $row->sources()->sync([$sources[$kind]]);
+        }
     }
 
     /**

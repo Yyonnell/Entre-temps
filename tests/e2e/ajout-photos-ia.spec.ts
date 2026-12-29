@@ -1,0 +1,156 @@
+import { expect, test, type Page } from '@playwright/test';
+import { ADMIN_STATE, artisan } from './support';
+
+/** Décision 0078 : ajout par deux photos. Le moteur est toujours intercepté : aucun appel réel, photos fictives. */
+test.use({ storageState: ADMIN_STATE });
+
+const READING = {
+  fields: [
+    { field: 'name', value: 'Rhum Fictif Lu', origin: 'etiquette', confidence: 0.9 },
+    { field: 'abv', value: 43.5, origin: 'etiquette', confidence: 0.9 },
+    { field: 'cask', value: 'Fût de tokay', origin: 'page', confidence: 0.9 },
+    { field: 'country', value: 'France', origin: 'deduit', confidence: 0.5 },
+  ],
+  category: 'rhum',
+  subcategory: null,
+  candidates: [] as string[],
+  story: { title: 'Renaissance', text: 'La distillerie fictive a rouvert en 1987.', origin: 'page' },
+  page: { url: 'https://exemple-fictif.ch/rhum', site: 'exemple-fictif.ch' },
+  page_message: null as string | null,
+  message: null as string | null,
+};
+
+async function open(page: Page, active = true) {
+  await page.route('**/gestion/api/ia-directe', (r) =>
+    r.fulfill({ json: active ? { active: true, status: 'disponible', message: 'Prêt.', remaining_chf: 4.5 } : { active: false, status: 'recette', message: 'L’IA est fermée pour vous.', remaining_chf: 4.5 } }),
+  );
+  await page.goto('/gestion/collection?ajouter=1');
+  const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
+  await expect(editor).toBeVisible();
+  return editor;
+}
+
+test('deux photos et une page : une analyse préremplit la fiche, sans toucher à la saisie, puis l’enregistre avec ses origines', async ({ page }, testInfo) => {
+  const name = `Rhum Fictif Lu ${testInfo.project.name} ${Date.now()}`;
+  const posts: string[] = [];
+  await page.route('**/ia-directe/etiquettes', async (r) => {
+    posts.push(r.request().postDataBuffer()?.toString('latin1') ?? '');
+    await r.fulfill({ json: { ...READING, fields: READING.fields.map((f) => (f.field === 'name' ? { ...f, value: name } : f)) } });
+  });
+  const editor = await open(page);
+  const assist = editor.getByTestId('lecture-photos');
+  const run = assist.getByRole('button', { name: 'Analyser avec l’IA' });
+  await expect(run).toBeDisabled();
+  await expect(assist).toContainText('elle ne cherche pas sur Internet');
+  // Détourage refusé sur cet appareil : le modèle n'est pas téléchargé pendant cet essai.
+  await page.evaluate(() => localStorage.setItem('et.gestion.detourage-auto', '0'));
+  await editor.locator('input[type="file"]').first().setInputFiles('tests/fixtures/gps-fictif.jpg');
+  await assist.locator('input[type="file"]').setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
+  await expect(assist.getByAltText('Aperçu de la contre-étiquette')).toBeVisible();
+  await assist.getByLabel(/Page du producteur/).fill('https://exemple-fictif.ch/rhum');
+  await editor.getByLabel('Degré (% vol.)').fill('46');
+  await run.click();
+  const result = assist.getByTestId('lecture-resultat');
+  await expect(result).toContainText('Nom : lu sur l’étiquette');
+  await expect(result).toContainText('lu sur exemple-fictif.ch');
+  await expect(result).toContainText('Votre saisie est gardée : Degré');
+  expect(posts).toHaveLength(1);
+  for (const part of ['name="face"', 'name="dos"', 'name="lien"']) expect(posts[0]).toContain(part);
+
+  await expect(editor.getByLabel('Nom *')).toHaveValue(name);
+  await expect(editor.getByLabel('Catégorie *')).toHaveValue('rhum');
+  await expect(editor.getByLabel('Degré (% vol.)')).toHaveValue('46');
+  await expect(editor.getByTestId('editeur-histoire').getByLabel('Texte')).toHaveValue('La distillerie fictive a rouvert en 1987.');
+  await expect(editor.getByLabel(/J’ai vérifié cette histoire/)).not.toBeChecked();
+  await page.screenshot({ path: `storage/e2e-results/ajout-ia-${testInfo.project.name}.png`, fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+
+  await editor.getByLabel(/Visible sur la carte/).uncheck();
+  await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+  const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([App\\Models\\FieldProvenance::query()->where("bottle_id", $b->id)->orderBy("field")->pluck("certainty", "field"), $b->media()->where("kind", "original")->count(), $b->story_validated_at]); $b->delete();`);
+  // Le degré saisi à la main n'a pas d'origine IA ; la contre-étiquette n'est pas gardée.
+  expect(String(out)).toContain('[{"identity.cask":"sourced","identity.country":"estimated","identity.name":"estimated"},1,null]');
+});
+
+test('identité ambiguë : l’hôte choisit ; IA absente ou en panne : la saisie manuelle reste entière', async ({ page }) => {
+  let status = 200;
+  await page.route('**/ia-directe/etiquettes', (r) =>
+    r.fulfill(status === 200 ? { json: { ...READING, fields: READING.fields.slice(1), candidates: ['Rhum Fictif A', 'Rhum Fictif B'], story: null, page: null } } : { status, json: { message: 'Server Error' } }),
+  );
+  const editor = await open(page);
+  await page.evaluate(() => localStorage.setItem('et.gestion.detourage-auto', '0'));
+  await editor.locator('input[type="file"]').first().setInputFiles('tests/fixtures/gps-fictif.jpg');
+  const assist = editor.getByTestId('lecture-photos');
+  await assist.getByRole('button', { name: 'Analyser avec l’IA' }).click();
+  await expect(assist).toContainText('Plusieurs bouteilles sont possibles');
+  await expect(assist).toContainText('aucun fait écrit à citer');
+  await expect(editor.getByLabel('Nom *')).toHaveValue('');
+  await assist.getByRole('button', { name: 'Rhum Fictif B' }).click();
+  await expect(editor.getByLabel('Nom *')).toHaveValue('Rhum Fictif B');
+
+  status = 500;
+  await assist.getByRole('button', { name: 'Relancer l’analyse' }).click();
+  await expect(assist.getByRole('alert')).toContainText('votre saisie est gardée');
+  await expect(editor.getByLabel('Nom *')).toHaveValue('Rhum Fictif B');
+
+  const other = await page.context().newPage();
+  const manual = await open(other, false);
+  await expect(manual.getByTestId('lecture-photos')).toContainText('L’IA est fermée pour vous');
+  await expect(manual.getByRole('button', { name: 'Analyser avec l’IA' })).toHaveCount(0);
+  await manual.getByLabel('Nom *').fill('Saisie à la main');
+  await expect(manual.getByRole('button', { name: 'Enregistrer', exact: true })).toBeEnabled();
+  await other.close();
+});
+
+test('analyse lente : ce que l’hôte saisit pendant l’attente est gardé ; photo changée, réponse ignorée', async ({ page }) => {
+  let release = () => {};
+  let calls = 0;
+  await page.route('**/ia-directe/etiquettes', async (r) => {
+    calls++;
+    await new Promise<void>((done) => (release = done));
+    await r.fulfill({ json: READING });
+  });
+  const editor = await open(page);
+  await page.evaluate(() => localStorage.setItem('et.gestion.detourage-auto', '0'));
+  const face = editor.locator('input[type="file"]').first();
+  await face.setInputFiles('tests/fixtures/gps-fictif.jpg');
+  const assist = editor.getByTestId('lecture-photos');
+  await assist.getByRole('button', { name: 'Analyser avec l’IA' }).click();
+  await expect.poll(() => calls).toBe(1);
+  await face.setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
+  release();
+  await expect(assist.getByRole('alert')).toContainText('Une photo a changé pendant l’analyse');
+  await expect(editor.getByLabel('Nom *')).toHaveValue('');
+
+  await assist.getByRole('button', { name: 'Analyser avec l’IA' }).click();
+  await expect.poll(() => calls).toBe(2);
+  await editor.getByLabel('Nom *').fill('Nom saisi pendant l’attente');
+  await editor.getByLabel('Degré (% vol.)').fill('51');
+  release();
+  await expect(assist.getByTestId('lecture-resultat')).toContainText('Votre saisie est gardée');
+  await expect(editor.getByLabel('Nom *')).toHaveValue('Nom saisi pendant l’attente');
+  await expect(editor.getByLabel('Degré (% vol.)')).toHaveValue('51');
+  await expect(editor.getByLabel('Catégorie *')).toHaveValue('rhum');
+});
+
+test('détourage : aperçu accepté, publié avec la fiche ; bouteille introuvable, photo d’origine gardée', async ({ page, isMobile }, testInfo) => {
+  test.skip(isMobile, 'Calcul du modèle vérifié sur ordinateur (comme detourage-local.spec.ts)');
+  test.setTimeout(120_000);
+  const name = `E2E Aperçu détouré ${Date.now()}`;
+  const editor = await open(page, false);
+  await editor.locator('input[type="file"]').first().setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
+  await editor.getByLabel(/Détourer automatiquement/).check();
+  const preview = editor.getByTestId('apercu-detourage');
+  await expect(preview.getByAltText('Aperçu du détourage')).toBeVisible({ timeout: 90_000 });
+  // La photo choisie est réellement affichée (elle était refusée par la politique de sécurité de la page).
+  expect(await editor.getByAltText('Aperçu de la photo choisie').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+  await preview.screenshot({ path: `storage/e2e-results/apercu-detourage-${testInfo.project.name}.png` });
+  await preview.getByLabel(/Ce détourage convient/).check();
+  await editor.getByLabel('Nom *').fill(name);
+  await editor.getByLabel(/Visible sur la carte/).uncheck();
+  await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée.`, { timeout: 60_000 });
+  const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([$b->media()->where("is_primary", true)->where("needs_owner_review", false)->where("has_alpha", true)->count() > 0, $b->media()->where("kind", "original")->count(), $b->media()->where("needs_owner_review", true)->count()]); $b->delete();`);
+  expect(String(out)).toContain('[true,1,0]');
+});

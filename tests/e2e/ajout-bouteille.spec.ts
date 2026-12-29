@@ -13,7 +13,7 @@ async function openAdd(page: Page) {
 
 test('photo et identification en tête, le reste replié, sans doublon de champ', async ({ page }) => {
   const editor = await openAdd(page);
-  await expect(editor.locator('legend')).toHaveText(['Photo', 'Identification', 'Histoire ou anecdote']);
+  await expect(editor.locator('legend')).toHaveText(['Photo', 'Analyse par l’IA (facultative)', 'Identification', 'Histoire ou anecdote']);
   for (const label of ['Nom *', 'Catégorie *', 'Marque', 'Distillerie', 'Pays', 'Région', 'Degré (% vol.)', 'Âge en années', /^Mention d’âge/])
     await expect(editor.getByLabel(label, { exact: typeof label === 'string' })).toBeVisible();
   await expect(editor.locator('details > summary')).toHaveText([

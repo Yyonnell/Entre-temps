@@ -430,8 +430,8 @@ export function CollectionPage() {
             }
           }}
           onCutout={(b) => void cutout(b)}
-          onSaved={(name, id) => {
-            showToast({ message: `« ${name} » est enregistrée.` });
+          onSaved={(name, id, note) => {
+            showToast({ message: `« ${name} » est enregistrée.${note ? ` ${note}` : ''}` });
             setChecked({ id, name, at: Date.now() });
           }}
         />

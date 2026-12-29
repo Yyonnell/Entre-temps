@@ -17,6 +17,7 @@ const STD = [0.229, 0.224, 0.225];
 const WORKING_SIDE = 1024;
 
 let session: Promise<ort.InferenceSession> | null = null;
+let queue: Promise<unknown> = Promise.resolve();
 
 function model(): Promise<ort.InferenceSession> {
   if (!session) {
@@ -44,10 +45,15 @@ export type CutoutMask = { mask: Blob; sha256: string };
  * Calcule le masque de la photo originale (dimensions connues, pour ne jamais décoder une photo de
  * plusieurs dizaines de mégapixels en pleine taille sur un téléphone).
  */
-export async function computeMask(photoUrl: string, width: number, height: number): Promise<CutoutMask> {
-  const response = await fetch(photoUrl, { credentials: 'same-origin', cache: 'no-store' });
-  if (!response.ok) throw new Error('Photo originale illisible.');
-  const bytes = await response.arrayBuffer();
+export async function computeMask(photo: string | Blob, width: number, height: number): Promise<CutoutMask> {
+  // Photo encore sur l'appareil : lue directement (la politique de sécurité de la page refuse de charger une adresse « blob: »).
+  let source: Blob;
+  if (typeof photo === 'string') {
+    const response = await fetch(photo, { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) throw new Error('Photo originale illisible.');
+    source = await response.blob();
+  } else source = photo;
+  const bytes = await source.arrayBuffer();
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   const sha256 = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -68,7 +74,10 @@ export async function computeMask(photoUrl: string, width: number, height: numbe
   for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) data[k * n + i] = (px[i * 4 + k] / max - MEAN[k]) / STD[k];
 
   const sess = await model();
-  const out = await sess.run({ [sess.inputNames[0]]: new ort.Tensor('float32', data, [1, 3, INPUT, INPUT]) });
+  // Un calcul à la fois : l'aperçu peut être encore en cours quand la fiche vient d'être enregistrée.
+  const run = queue.then(() => sess.run({ [sess.inputNames[0]]: new ort.Tensor('float32', data, [1, 3, INPUT, INPUT]) }));
+  queue = run.catch(() => undefined);
+  const out = await run;
   const m = out[sess.outputNames[0]].data as Float32Array;
   let lo = Infinity;
   let hi = -Infinity;
