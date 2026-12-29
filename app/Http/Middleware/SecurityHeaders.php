@@ -16,9 +16,12 @@ class SecurityHeaders
         $connect = "'self'";
         $script = "'self'";
         $style = "'self'";
+        $image = "'self' data:";
         // Administration seulement : le détourage local exécute un modèle en WebAssembly sur l'appareil.
         if ($request->is('gestion', 'gestion/*')) {
             $script .= " 'wasm-unsafe-eval'";
+            // Aperçu, avant tout envoi, d'une photo choisie sur l'appareil (décision 0078) : images seulement.
+            $image .= ' blob:';
         }
 
         // Serveur de développement Vite (local uniquement).
@@ -34,7 +37,7 @@ class SecurityHeaders
             "default-src 'self'",
             "script-src {$script}",
             "style-src {$style}",
-            "img-src 'self' data:",
+            "img-src {$image}",
             "font-src 'self'",
             "connect-src {$connect}",
             "object-src 'none'",

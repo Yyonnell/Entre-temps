@@ -7,6 +7,8 @@ use App\Advice\OfferIdentity;
 use App\Advice\PurchaseSuggestion;
 use App\Advice\SommelierReading;
 use App\Ai\AiUsage;
+use App\Ai\Label\BottleReading;
+use App\Ai\Label\LabelRequest;
 use App\Ai\Live\LiveEngine;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
@@ -73,6 +75,24 @@ class LiveAiController extends Controller
         }
 
         return response()->json($advice->readCapture($jpeg));
+    }
+
+    /** Ajout par photo (décision 0078) : photos lues puis oubliées ; le formulaire est prérempli, rien n'est créé. */
+    public function labels(Request $request, BottleReading $reading): JsonResponse
+    {
+        $data = $request->validate([
+            'face' => ['required', 'file', 'max:20480'], 'dos' => ['nullable', 'file', 'max:20480'], 'lien' => ['nullable', 'string', 'max:500'],
+        ], ['face.required' => 'Choisissez d’abord la photo de face.']);
+        $jpeg = [];
+        foreach (['face', 'dos'] as $side) {
+            try {
+                $jpeg[$side] = $request->hasFile($side) ? BottlePhoto::reducedJpeg($request->file($side)->getRealPath(), LabelRequest::PHOTO_SIDE) : null;
+            } catch (RuntimeException $e) {
+                throw ValidationException::withMessages([$side => $e->getMessage()]);
+            }
+        }
+
+        return response()->json($reading->read((string) $jpeg['face'], $jpeg['dos'], filled($data['lien'] ?? null) ? trim($data['lien']) : null));
     }
 
     /** Bouteilles à rechercher, d'après la demande et les tendances de goût de l'hôte connecté. */

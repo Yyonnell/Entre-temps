@@ -197,7 +197,12 @@ class LocalCutoutTest extends TestCase
     {
         $admin = $this->admin()->get('/gestion/collection');
         $this->assertStringContainsString("'wasm-unsafe-eval'", (string) $admin->headers->get('Content-Security-Policy'));
+        // Aperçu d'une photo encore sur l'appareil : images seulement, gestion seulement.
+        $this->assertSame(1, substr_count((string) $admin->headers->get('Content-Security-Policy'), 'blob:'));
+        $this->assertStringContainsString("img-src 'self' data: blob:;", (string) $admin->headers->get('Content-Security-Policy'));
         $this->app['auth']->forgetGuards();
-        $this->assertStringNotContainsString('wasm', (string) $this->get('/')->headers->get('Content-Security-Policy'));
+        $card = (string) $this->get('/')->headers->get('Content-Security-Policy');
+        $this->assertStringNotContainsString('wasm', $card);
+        $this->assertStringNotContainsString('blob:', $card);
     }
 }

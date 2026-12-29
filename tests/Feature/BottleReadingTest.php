@@ -1,0 +1,203 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Ai\AiSettings;
+use App\Ai\Api\ApiReply;
+use App\Ai\Gemini\GeminiClient;
+use App\Ai\Label\BottleReading;
+use App\Ai\TrialScope;
+use App\Merchant\PageText;
+use App\Merchant\PublicFetch;
+use App\Models\Bottle;
+use App\Models\FieldProvenance;
+use App\Models\User;
+use Database\Seeders\DemoSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Response;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+/** Décision 0078 : ajout par deux photos. Aucun appel réel : moteur et page fictifs. */
+class BottleReadingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /** @var list<array<string, mixed>> */
+    public array $calls = [];
+
+    /** @var array<string, mixed> */
+    public array $answer = [];
+
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        Cache::flush();
+        $this->seed(DemoSeeder::class);
+        $this->admin = $this->makeAdmin();
+        config(['entretemps.ai.gemini_environments' => ['testing'], 'entretemps.ai.gemini_api_key' => 'cle-fictive-de-test']);
+        AiSettings::put(['enabled' => true, 'provider' => 'api_gemini', 'monthly_cap_chf' => 5, 'job_cap_chf' => 0.5, 'daily_jobs' => 20]);
+        TrialScope::open($this->admin);
+        $test = $this;
+        $this->app->bind(GeminiClient::class, fn () => new class($test) implements GeminiClient
+        {
+            public function __construct(private BottleReadingTest $test) {}
+
+            public function generate(string $model, array $body, ?int $timeout = null): ApiReply
+            {
+                $this->test->calls[] = $body;
+
+                return new ApiReply('end_turn', (string) json_encode($this->test->answer), $model, 3000, 400);
+            }
+        });
+        $this->app->bind(PublicFetch::class, fn () => new class extends PublicFetch
+        {
+            protected function resolve(string $host): array
+            {
+                return ['93.184.216.34'];
+            }
+
+            protected function peer(Response $response): ?string
+            {
+                return '93.184.216.34';
+            }
+        });
+        $this->answer = $this->reply();
+    }
+
+    /** @param  array<string, mixed>  $change */
+    private function reply(array $change = []): array
+    {
+        $f = fn ($field, $value, $origin = 'etiquette') => ['field' => $field, 'value' => $value, 'confidence' => 0.9, 'origine' => $origin];
+
+        return $change + [
+            'readable' => true, 'identite_certaine' => true, 'candidats' => [], 'type' => 'rhum', 'sous_type' => '',
+            'fields' => [$f('name', 'Rhum Fictif Ambré 12 ans'), $f('abv', '43,5 %'), $f('volume_ml', '70 cl', 'page'), $f('cask', 'Fût de tokay', 'page'), $f('country', 'Martinique', 'deduit'),
+                $f('nose', 'Vanille et poire', 'deduit'), $f('region', 'Vallée inventée', 'page'), $f('prix', '50'), $f('age_years', 'douze')],
+            'histoire' => ['passage' => ''],
+        ];
+    }
+
+    private function photo(string $name = 'face.jpg'): UploadedFile
+    {
+        return new UploadedFile(base_path('tests/fixtures/gps-fictif.jpg'), $name, 'image/jpeg', null, true);
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private function read(array $data = []): array
+    {
+        return $this->actingAs($this->admin)->post('/gestion/api/ia-directe/etiquettes', $data + ['face' => $this->photo()], ['Accept' => 'application/json'])->assertOk()->json();
+    }
+
+    private function site(string $html): void
+    {
+        Http::fake(['exemple-fictif.ch/robots.txt' => Http::response('', 404), 'exemple-fictif.ch/*' => Http::response($html, 200, ['Content-Type' => 'text/html'])]);
+    }
+
+    public function test_two_photos_and_a_page_are_read_in_one_bounded_call_and_nothing_is_written(): void
+    {
+        $this->site('<html><head><title>Rhum Fictif Ambré 12 ans</title></head><body><nav>Panier 99 CHF</nav><h1>Rhum Fictif Ambré 12 ans</h1><p>Affiné en fût de Tokay, bouteille de 70 cl.</p><p>La distillerie fictive a rouvert ses portes en 1987 après un incendie.</p><script>vol()</script></body></html>');
+        // Un récit et un titre ajoutés par le modèle à côté d'un passage authentique ne sont jamais repris.
+        $this->answer = $this->reply(['histoire' => ['titre' => 'Le corsaire', 'texte' => 'Créé par un corsaire en 1712.', 'passage' => 'la DISTILLERIE fictive a rouvert ses portes en 1987, après un incendie']]);
+        $before = Bottle::query()->count();
+        $r = $this->read(['dos' => $this->photo('dos.jpg'), 'lien' => 'https://www.exemple-fictif.ch/rhum']);
+        $this->assertCount(1, $this->calls);
+        $this->assertSame(1, DB::table('ai_ledger')->where('entry', 'reservation')->where('usage', 'enrichissement')->count());
+        $parts = $this->calls[0]['contents'][0]['parts'];
+        $this->assertCount(3, $parts, 'données puis deux photos');
+        // Réencodées : ni position ni appareil.
+        $this->assertStringNotContainsString('Exif', base64_decode($parts[1]['inlineData']['data']));
+        $this->assertStringContainsString('Tokay', $parts[0]['text']);
+        $this->assertStringNotContainsString('Panier', $parts[0]['text']);
+        $this->assertStringNotContainsString('vol()', $parts[0]['text']);
+
+        $this->assertEquals([
+            'name' => ['Rhum Fictif Ambré 12 ans', 'etiquette'], 'abv' => [43.5, 'etiquette'], 'volume_ml' => [700, 'page'], 'cask' => ['Fût de tokay', 'page'],
+            'country' => ['Martinique', 'deduit'], 'region' => ['Vallée inventée', 'deduit'],
+        ], collect($r['fields'])->mapWithKeys(fn ($f) => [$f['field'] => [$f['value'], $f['origin']]])->all(), 'ni nez imaginé, ni prix, ni âge illisible ; une source introuvable devient une déduction');
+        $this->assertLessThanOrEqual(0.5, collect($r['fields'])->firstWhere('field', 'region')['confidence']);
+        $this->assertSame(['rhum', null, []], [$r['category'], $r['subcategory'], $r['candidates']]);
+        $this->assertSame(['title' => null, 'text' => 'La distillerie fictive a rouvert ses portes en 1987 après un incendie.', 'origin' => 'page'], $r['story']);
+        $this->assertSame('exemple-fictif.ch', $r['page']['site']);
+        $this->assertSame($before, Bottle::query()->count());
+    }
+
+    public function test_an_ambiguous_identity_is_chosen_by_the_host_and_a_story_needs_a_written_proof(): void
+    {
+        $this->answer = $this->reply(['identite_certaine' => false, 'candidats' => ['Rhum Fictif Ambré', 'Rhum Fictif Ambré Brut'],
+            'histoire' => ['passage' => 'Le Brut a dormi douze ans en fût de tokay']]);
+        $this->site('<html><head><title>Rhum Fictif</title></head><body><h1>Rhum Fictif</h1><p>Le Brut a dormi douze ans en fût de tokay.</p></body></html>');
+        $r = $this->read(['lien' => 'https://exemple-fictif.ch/a']);
+        $this->assertCount(2, $this->calls[0]['contents'][0]['parts'], 'une seule photo suffit');
+        $this->assertSame(['Rhum Fictif Ambré', 'Rhum Fictif Ambré Brut'], $r['candidates']);
+        // Degré, fût, contenance ou anecdote pourraient être ceux de l'autre édition : rien n'en est proposé.
+        $this->assertSame(['country', 'region'], collect($r['fields'])->pluck('field')->sort()->values()->all());
+        $this->assertNull($r['story']);
+
+        // Passage absent de la page : anecdote écartée. Page illisible : dite, et les photos suffisent.
+        $this->answer = $this->reply(['histoire' => ['passage' => 'créé par un corsaire en 1712']]);
+        $this->assertNull($this->read(['lien' => 'https://exemple-fictif.ch/a'])['story']);
+        $r = $this->read(['lien' => 'http://127.0.0.1/a']);
+        $this->assertStringContainsString('Lien non lu', $r['page_message']);
+        $this->assertNotSame([], $r['fields']);
+        $this->answer = ['readable' => false];
+        $this->assertStringContainsString('illisible', $this->read()['message']);
+    }
+
+    public function test_tasting_texts_are_exact_extracts_of_the_page_or_nothing(): void
+    {
+        $this->site('<html><head><title>Rhum Fictif</title></head><body><h1>Rhum Fictif</h1><p>Nez : vanille douce et poire mûre. Bouche ample.</p></body></html>');
+        $f = fn ($field, $value, $origin) => ['field' => $field, 'value' => $value, 'confidence' => 0.9, 'origine' => $origin];
+        $this->answer = $this->reply(['fields' => [$f('nose', 'Vanille douce et poire mûre', 'page'), $f('palate', 'Un cacao long et rond', 'page'), $f('finish', 'Finale épicée', 'etiquette'), $f('description', 'Un rhum rare', 'deduit')]]);
+        $r = $this->read(['lien' => 'https://exemple-fictif.ch/a']);
+        $this->assertSame([['nose', 'vanille douce et poire mûre.', 'page']], array_map(fn ($x) => [$x['field'], $x['value'], $x['origin']], $r['fields']));
+        $this->answer = $this->reply(['fields' => [$f('nose', 'Vanille douce et poire mûre', 'page')], 'histoire' => ['passage' => 'Une longue histoire sans page']]);
+        $this->assertSame([[], null], [($r = $this->read())['fields'], $r['story']]);
+    }
+
+    public function test_without_the_engine_nothing_is_fetched_nor_sent_and_the_reason_is_given(): void
+    {
+        TrialScope::close();
+        $r = $this->read(['lien' => 'https://exemple-fictif.ch/a']);
+        $this->assertStringContainsString('fermée', $r['message']);
+        $this->assertSame([[], []], [$r['fields'], $this->calls]);
+        Http::assertNothingSent();
+        $this->post('/gestion/api/ia-directe/etiquettes', ['face' => UploadedFile::fake()->create('x.pdf', 10)], ['Accept' => 'application/json'])->assertUnprocessable();
+        auth('web')->logout();
+        $this->post('/gestion/api/ia-directe/etiquettes', ['face' => $this->photo()], ['Accept' => 'application/json'])->assertUnauthorized();
+    }
+
+    public function test_the_origin_of_untouched_values_is_kept_with_the_bottle(): void
+    {
+        $body = ['category' => 'rhum', 'name' => 'Rhum Fictif Ambré 12 ans', 'abv' => 43.5, 'cask' => 'Fût de tokay', 'published' => false, 'sources' => [],
+            'ai_origins' => ['name' => 'etiquette', 'cask' => 'page', 'region' => 'deduit'], 'ai_page' => 'https://www.exemple-fictif.ch/rhum'];
+        $id = $this->actingAs($this->admin)->postJson('/gestion/api/collection/bottles', $body)->assertCreated()->json('bottle.id');
+        $bottle = Bottle::query()->where('uuid', $id)->firstOrFail();
+        $rows = fn () => FieldProvenance::query()->where('bottle_id', $bottle->id)->orderBy('field')->pluck('certainty', 'field')->all();
+        $this->assertSame(['identity.cask' => 'sourced', 'identity.name' => 'estimated'], $rows(), 'un champ vide n’a pas d’origine');
+        $this->assertSame(['exemple-fictif.ch', 'Étiquette de la bouteille'], $bottle->sources()->orderByDesc('url')->pluck('title')->all());
+
+        // Reprise après un échec de photo : même fiche, sans doublon de source ; une valeur vérifiée n'est pas rabaissée.
+        FieldProvenance::query()->where('bottle_id', $bottle->id)->where('field', 'identity.name')->update(['certainty' => 'verified_by_owner']);
+        $this->putJson("/gestion/api/collection/bottles/{$id}", $body)->assertOk();
+        $this->assertSame(['identity.cask' => 'sourced', 'identity.name' => 'verified_by_owner'], $rows());
+        $this->assertLessThanOrEqual(2, $bottle->sources()->count());
+        $this->postJson('/gestion/api/collection/bottles', ['name' => 'Autre', 'ai_origins' => ['prix' => 'page']] + $body)->assertUnprocessable();
+        $this->assertStringNotContainsString('ai_origins', (string) $this->getJson("/gestion/api/collection/bottles/{$id}")->getContent());
+    }
+
+    public function test_the_page_text_is_short_and_without_furniture(): void
+    {
+        $text = PageText::extract('<html><head><style>x</style></head><body><header>Menu</header><main>'.str_repeat('Texte utile. ', 900).'</main><footer>Pied</footer></body></html>');
+        $this->assertStringStartsWith('Texte utile.', $text);
+        $this->assertSame(PageText::MAX, mb_strlen($text));
+        $this->assertStringNotContainsString('Menu', $text);
+        $this->assertContains('page', BottleReading::ORIGINS);
+    }
+}

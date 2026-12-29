@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { HttpError } from '../../shared/http';
 import { PhotoBatch } from '../ia/PhotoBatch';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { ClassificationPanel } from './ClassificationPanel';
+import { LabelAssist } from './LabelAssist';
+import { origins, prefill, withdraw, type Filled, type Reading } from './labels';
 import { ageConflicts, EXPLICIT, type Identity, type Provenance, withAge, withCode, withCountry, withStatement } from './identity';
-import { api, explain, uploadPhoto, type AdminBottle, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
+import { api, explain, uploadCutout, uploadPhoto, type AdminBottle, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
 import { PhotoTools } from './PhotoTools';
 
 const CERTAINTY: Record<CertaintyLevel, string> = {
@@ -71,7 +73,7 @@ interface Props {
   id: string | null;
   meta: Meta;
   onClose: (changed: boolean) => void;
-  onSaved: (name: string, id: string) => void;
+  onSaved: (name: string, id: string, note?: string) => void;
   /** Lot 8a : détourage local demandé à l'ajout, lancé par la Collection une fois la photo enregistrée. */
   onCutout?: (bottle: AdminBottle) => void;
 }
@@ -119,6 +121,39 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
       // Stockage indisponible : le choix vaut pour cette saisie seulement.
     }
   };
+  // Aperçu du détourage avant l'enregistrement (décision 0078) : montré, puis utilisé seulement si l'hôte l'accepte.
+  const [cut, setCut] = useState<{ for: string; url: string | null; failed: boolean } | null>(null);
+  const [useCut, setUseCut] = useState(false);
+  useEffect(() => {
+    if (id || !photo || !photoUrl || !autoCutout) return;
+    let alive = true;
+    let made: string | null = null;
+    import('../detourage/preview')
+      .then(({ previewCutout }) => previewCutout(photo, photoUrl))
+      .then((blob) => {
+        if (!alive) return;
+        made = URL.createObjectURL(blob);
+        setCut({ for: photoUrl, url: made, failed: false });
+      })
+      .catch(() => alive && setCut({ for: photoUrl, url: null, failed: true }));
+    return () => {
+      alive = false;
+      setUseCut(false);
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [id, photo, photoUrl, autoCutout]);
+  const preview = cut && cut.for === photoUrl && autoCutout ? cut : null;
+  // Lecture des photos par l'IA (décision 0078) : valeurs posées, page lue, champs à valeur initiale déjà choisis par l'hôte.
+  const [filled, setFilled] = useState<Filled>({});
+  const [page, setPage] = useState<string | null>(null);
+  const [chosen, setChosen] = useState({ category: false, volume: false });
+  // Catégorie d'avant la lecture, rendue si la photo change.
+  const [priorCategory, setPriorCategory] = useState<string | null>(null);
+  // Une analyse dure plusieurs secondes : elle complète la saisie telle qu'elle est à sa réponse, pas à son départ.
+  const latest = useRef({ form, filled, chosen });
+  useEffect(() => {
+    latest.current = { form, filled, chosen };
+  }, [form, filled, chosen]);
   // Provenance des champs d'identification : déduits (suivent leur source) ou explicites (jamais remplacés).
   const [provenance, setProvenance] = useState<Provenance>(EXPLICIT);
   const [duplicates, setDuplicates] = useState<Duplicates | null>(null);
@@ -188,6 +223,34 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     setForm((f) => (f ? { ...f, ...r.identity } : f));
     setProvenance(r.provenance);
   };
+  const forgetReading = () => {
+    if (!form || (Object.keys(filled).length === 0 && priorCategory === null)) return;
+    const back = withdraw(form, filled);
+    setForm(priorCategory !== null && !chosen.category && priorCategory !== back.category ? { ...back, category: priorCategory, subcategory: null, type_details: {} } : back);
+    setFilled({});
+    setPage(null);
+    setPriorCategory(null);
+    setDuplicates(null);
+  };
+  const applyReading = (reading: Reading) => {
+    const now = latest.current;
+    if (!now.form) return [];
+    const r = prefill(now.form, now.filled, reading, { category: !now.chosen.category, volume: !now.chosen.volume });
+    setForm(r.form);
+    setFilled(r.filled);
+    setPage(reading.page?.url ?? null);
+    setPriorCategory((c) => c ?? now.form?.category ?? null);
+    // Quatrième étape : détourage local, sauf si l'hôte l'a déjà refusé sur cet appareil.
+    let refused = false;
+    try {
+      refused = localStorage.getItem(AUTO_CUTOUT) === '0';
+    } catch {
+      // Stockage indisponible : détourage proposé.
+    }
+    if (!refused) setAutoCutout(true);
+    void checkDuplicates(r.form);
+    return r.kept;
+  };
   const setCountry = (country: string | null) => identity((i, p) => withCountry(i, p, country));
   const setCode = (code: string | null) => identity((i, p) => withCode(i, p, code));
   const setAge = (age: number | null) => identity((i, p) => withAge(i, p, age));
@@ -222,7 +285,10 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         inputMode="decimal"
         {...attrs}
         value={form[key] ?? ''}
-        onChange={(e) => set(key, e.target.value === '' ? null : Number(e.target.value))}
+        onChange={(e) => {
+          if (key === 'volume_ml') setChosen((c) => ({ ...c, volume: true }));
+          set(key, e.target.value === '' ? null : Number(e.target.value));
+        }}
       />
     </div>
   );
@@ -277,10 +343,10 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     setClassif('synced');
   };
 
-  async function checkDuplicates() {
-    if (!form || !form.name.trim()) return;
+  async function checkDuplicates(of = form) {
+    if (!of || !of.name.trim()) return;
     try {
-      const d = await api.duplicates({ ...form, except: id ?? undefined });
+      const d = await api.duplicates({ ...of, except: id ?? undefined });
       setDuplicates(d.same.length || d.similar.length ? d : null);
     } catch {
       // Contrôle indicatif : la vérification définitive a lieu à l'enregistrement.
@@ -293,9 +359,10 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     setPending({ next, asDraft });
     setBusy(true);
     setErrors([]);
+    let note: string | undefined;
     try {
       // « Garder en brouillon » : la fiche est enregistrée hors carte, retrouvable dans la Collection.
-      const payload = { ...form, published: asDraft ? false : form.published, tags: tagText.split(',').map((t) => t.trim()).filter(Boolean) };
+      const payload = { ...form, published: asDraft ? false : form.published, tags: tagText.split(',').map((t) => t.trim()).filter(Boolean), ...(id ? {} : { ai_origins: origins(form, filled), ai_page: page }) };
       const target = id ?? createdId;
       // Avec une photo, une fiche pas encore publiée le reste tant que la photo n'est pas enregistrée :
       // un échec d'envoi ne publie jamais une fiche incomplète. Une fiche déjà publiée reste publiée,
@@ -311,11 +378,26 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           setChanged(true);
           throw new PhotoFailed(explain(e), holdPublication, replacing);
         }
+        if (useCut && preview?.url) {
+          const original = bottle.photos.find((p) => p.kind === 'original');
+          try {
+            if (!original?.width || !original.height) throw new Error('Photo originale illisible.');
+            const { computeMask, CUTOUT_MODEL } = await import('../detourage/cutout');
+            const { mask, sha256 } = await computeMask(original.url, original.width, original.height);
+            bottle = await uploadCutout(bottle.id, mask, original.id, sha256, CUTOUT_MODEL);
+            const ready = bottle.photos.find((p) => p.needsReview && p.cutout);
+            if (!ready?.cutout) throw new Error('Détourage introuvable.');
+            ({ bottle } = await api.approveCutout(bottle.id, ready.cutout.source));
+          } catch {
+            // La photo d'origine reste la photo de la fiche ; le détourage se reprend dans « Modifier ».
+            note = 'Le détourage n’a pas abouti : la photo d’origine est utilisée, à reprendre dans « Modifier ».';
+          }
+        }
         if (holdPublication) ({ bottle } = await api.save(bottle.id, payload, true));
-        if (autoCutout && onCutout) onCutout(bottle);
+        if (autoCutout && !useCut && !preview?.failed && onCutout) onCutout(bottle);
       }
       setChanged(true);
-      onSaved(bottle.card.name, bottle.id);
+      onSaved(bottle.card.name, bottle.id, note);
       if (next) {
         setAdded((n) => n + 1);
         setPrevious({ id: bottle.id, name: bottle.card.name, at: Date.now() });
@@ -323,6 +405,10 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         setForm(fresh);
         setBaseline(snap(fresh, ''));
         setProvenance(EXPLICIT);
+        setFilled({});
+        setPage(null);
+        setPriorCategory(null);
+        setChosen({ category: true, volume: false });
         setPhoto(null);
         setTagText('');
         setDuplicates(null);
@@ -423,8 +509,9 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           {photoUrl && <img className="editor-photo-preview" src={photoUrl} alt="Aperçu de la photo choisie" />}
           <label className="btn">
             {photo ? `Photo choisie : ${photo.name}` : id ? 'Remplacer la photo…' : 'Choisir une photo…'}
-            <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
+            <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => (setPhoto(e.target.files?.[0] ?? null), forgetReading())} />
           </label>
+          {!id && !photo && <p className="muted small">Commencez par l’étiquette de face, ou passez directement à la saisie.</p>}
           <p className="muted small">L’original reste privé ; la carte affiche la bouteille entière, cadrée en 4:5 sans recadrage ni déformation.</p>
           {photo && id && <p className="muted small">La nouvelle photo remplacera l’actuelle à l’enregistrement ; le cadrage et le détourage se règlent ensuite ici.</p>}
           {stored && !photo && stored.photos.length > 0 && <PhotoTools bottle={stored} busy={busy || toolBusy || classif !== 'synced'} run={runTool} />}
@@ -436,10 +523,27 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           {photo && (
             <label className="check">
               <input type="checkbox" checked={autoCutout} onChange={(e) => chooseAutoCutout(e.target.checked)} />
-              Détourer automatiquement sur cet appareil après l’enregistrement (gratuit, sans envoi de la photo ; à valider ensuite dans « Modifier »)
+              Détourer automatiquement sur cet appareil (gratuit, sans envoi de la photo à un service)
             </label>
           )}
+          {!id && photo && autoCutout && !preview && (
+            <p className="muted small" role="status">
+              Détourage en cours… Vous pouvez continuer ou enregistrer sans attendre : il sera alors à valider dans « Modifier ».
+            </p>
+          )}
+          {preview?.url && (
+            <div data-testid="apercu-detourage">
+              <img className="editor-photo-preview cutout" src={preview.url} alt="Aperçu du détourage" />
+              <label className="check">
+                <input type="checkbox" checked={useCut} onChange={(e) => setUseCut(e.target.checked)} />
+                Ce détourage convient : l’utiliser sur la carte
+              </label>
+            </div>
+          )}
+          {preview?.failed && <p className="muted small">Bouteille non détourée sur cette photo : la photo d’origine sera utilisée. Un fond plus uni aide.</p>}
         </fieldset>
+
+        {!id && <LabelAssist key={added} face={photo} form={form} filled={filled} onReading={applyReading} onStale={forgetReading} onName={(name) => (set('name', name), void checkDuplicates({ ...form, name }))} />}
 
         <fieldset className="editor-block">
           <legend>Identification</legend>
@@ -450,7 +554,10 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
               <select
                 id="f-category"
                 value={form.category}
-                onChange={(e) => setForm({ ...form, category: e.target.value, subcategory: null, type_details: {} })}
+                onChange={(e) => {
+                  setChosen((c) => ({ ...c, category: true }));
+                  setForm({ ...form, category: e.target.value, subcategory: null, type_details: {} });
+                }}
               >
                 {meta.categories
                   .filter((c) => !c.parent)
