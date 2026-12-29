@@ -178,8 +178,8 @@ class AiGeminiProviderTest extends TestCase
         $this->assertSame(['abv', 'country', 'name'], $job->proposals()->pluck('field')->sort()->values()->all());
         $this->assertTrue($job->proposals()->get()->every(fn ($p) => $p->is_estimate));
         $this->assertEqualsWithDelta(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, 3500, 900), (float) $job->actual_cost_chf, 0.0001);
-        // La réservation (borne haute) reste engagée sans facture.
-        $this->assertEqualsWithDelta($this->app->make(GeminiApiProvider::class)->estimate(new AiJob), (float) DB::table('ai_ledger')->where('job_uuid', $job->uuid)->sum('amount_chf'), 0.0001);
+        // Réponse complète : coût mesuré et marge de moitié (décision 0080), avec une seule régularisation.
+        $this->assertEqualsWithDelta(1.5 * GeminiApiProvider::cost(GeminiLabelRequest::MODEL, 3500, 900), (float) DB::table('ai_ledger')->where('job_uuid', $job->uuid)->sum('amount_chf'), 0.0001);
     }
 
     public function test_refusal_truncation_and_unexpected_stops_close_the_job_without_proposals(): void
@@ -200,13 +200,13 @@ class AiGeminiProviderTest extends TestCase
     public function test_estimate_is_an_upper_bound_with_margin_and_unknown_models_cost_the_most(): void
     {
         $provider = $this->app->make(GeminiApiProvider::class);
-        // Limites absolues du modèle : (1 048 576 × 0,25 + 65 536 × 1,50) / 1e6 USD × change 1 × marge 1,25 → 0,451 CHF.
-        $this->assertSame(0.451, $provider->estimate(new AiJob));
-        $this->assertGreaterThanOrEqual(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, GeminiApiProvider::MODEL_INPUT_LIMIT, GeminiApiProvider::MODEL_OUTPUT_LIMIT), $provider->estimate(new AiJob));
+        // Décision 0080 : (80 000 jetons lus × 0,25 + 65 536 écrits × 1,50) / 1e6 USD × change 1 × marge 1,25 → 0,148 CHF.
+        $this->assertSame(0.148, $provider->estimate(new AiJob));
+        $this->assertGreaterThanOrEqual(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, GeminiApiProvider::MAX_TEXT_BYTES + GeminiApiProvider::MAX_IMAGES * GeminiApiProvider::IMAGE_TOKENS_BOUND, GeminiApiProvider::MODEL_OUTPUT_LIMIT), $provider->estimate(new AiJob));
         $this->assertGreaterThan(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, 1000, 1000), GeminiApiProvider::cost('modele-inconnu', 1000, 1000));
         // Une marge configurée sous 1,2 n'est jamais appliquée.
         Config::set('entretemps.ai.cost_margin', 0.5);
-        $this->assertSame(0.433, $provider->estimate(new AiJob));
+        $this->assertSame(0.142, $provider->estimate(new AiJob));
     }
 
     public function test_http_client_refuses_without_a_key_or_with_an_invalid_model(): void

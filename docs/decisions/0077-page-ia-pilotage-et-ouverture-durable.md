@@ -18,7 +18,7 @@ Statut : proposée (retours de Lionel du 29.12, issue 26, commentaire 8181123289
 - La coupure est immédiate, relue en base avant chaque appel, et ne touche pas l'autre hôte.
 - Inchangés : aucun appel pour un invité, aucune donnée d'invité, clé et environnement contrôlés par le serveur, arrêt au plafond de CHF 5 par mois, aucun appel sans geste.
 
-## Réservation de CHF 0.45 : proposition, rien n'est changé
+## Réservation de CHF 0.45 : proposition (acceptée par Lionel le 29.12, voir 0080)
 
 La réservation couvre les limites absolues du modèle (1 048 576 jetons lus, 65 536 écrits). Elle permet onze appels par mois, alors qu'un appel mesuré coûte moins de CHF 0.01.
 

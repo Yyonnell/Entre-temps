@@ -259,7 +259,7 @@ export function IaPage() {
           ))}
         </ul>
         {num('monthly_cap_chf', 'Plafond mensuel facturable (CHF)', '0.5', 'Arrêt avant tout envoi qui le dépasserait. 0 = aucune dépense possible.')}
-        {num('job_cap_chf', 'Plafond par demande (CHF)', '0.05', 'L’API Gemini réserve 0.45 CHF par demande avant l’envoi, son coût maximal : 0.50 convient.')}
+        {num('job_cap_chf', 'Plafond par demande (CHF)', '0.05', 'L’API Gemini réserve 0.15 CHF par demande avant l’envoi, puis garde le coût mesuré et une marge de moitié : 0.20 suffit.')}
         <fieldset className="ia-usage-caps">
           <legend>Plafonds mensuels par usage (facultatifs)</legend>
           <small>Vide : seul le plafond global s’applique. Le plafond global reste toujours vérifié : un plafond par usage ne peut que restreindre davantage.</small>

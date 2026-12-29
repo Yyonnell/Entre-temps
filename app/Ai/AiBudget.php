@@ -56,12 +56,12 @@ final class AiBudget
         return [
             'month_spent_chf' => round($spent, 2),
             // Part estimée (réservations moins libérations), avant ajustement aux coûts réels saisis.
-            'month_estimated_chf' => round((float) DB::table('ai_ledger')->whereIn('entry', ['reservation', 'release'])->where('created_at', '>=', now()->startOfMonth())->sum('amount_chf'), 2),
+            'month_estimated_chf' => round((float) DB::table('ai_ledger')->whereIn('entry', ['reservation', 'release', 'ajustement'])->where('created_at', '>=', now()->startOfMonth())->sum('amount_chf'), 2),
             'monthly_cap_chf' => $month,
             'alert' => $month > 0 && $spent >= $month * $s['alert_percent'] / 100,
             // Lot 9A : seconde alerte à 100 % ; montant restant jamais négatif.
             'reached' => $spent >= $month,
-            // Décision 0070 : coût mesuré des réponses reçues, indicatif ; il n'abaisse jamais le montant engagé.
+            // Décision 0070 : coût mesuré des réponses reçues, indicatif ; le montant engagé garde une marge de moitié (0080).
             'month_measured_chf' => AiLedger::measuredIn($period),
             'remaining_chf' => round(max(0.0, $month - $spent), 2),
             'jobs_today' => self::jobsToday(),

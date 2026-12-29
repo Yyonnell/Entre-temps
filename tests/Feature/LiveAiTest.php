@@ -248,8 +248,9 @@ class LiveAiTest extends TestCase
         $cost = GeminiApiProvider::cost(GeminiLabelRequest::MODEL, 1000, 200);
         $this->assertEqualsWithDelta($cost, $r['calls'][1]['measured_chf'], 0.0001);
         $this->assertEqualsWithDelta($cost, $r['usage']['month_measured_chf'], 0.0001);
-        // Le coût mesuré n'allège jamais le montant engagé.
-        $this->assertEqualsWithDelta(GeminiApiProvider::bound(), AiBudget::monthSpent(), 0.0001);
+        // Réponse complète et mesurée : le montant engagé garde le coût et une marge de moitié (décision 0080).
+        $this->assertEqualsWithDelta($cost * 1.5, AiBudget::monthSpent(), 0.0002);
+        $this->assertEqualsWithDelta($cost * 1.5, $r['calls'][1]['reserved_chf'], 0.0002);
         $this->assertStringNotContainsString('rhum', json_encode($r['calls'], JSON_UNESCAPED_UNICODE));
         $this->assertStringNotContainsString('cle-fictive-de-test', json_encode($r));
     }
@@ -318,11 +319,11 @@ class LiveAiTest extends TestCase
         // Réglage plus haut que le plafond figé : CHF 5 s'appliquent quand même.
         $this->activate(['monthly_cap_chf' => 50]);
         $this->assertSame(5.0, AiBudget::monthlyCap());
-        DB::table('ai_ledger')->insert(['job_uuid' => (string) str()->uuid7(), 'usage' => 'enrichissement', 'provider' => 'api_gemini', 'entry' => 'reservation', 'amount_chf' => 4.56, 'period' => now()->startOfMonth()->toDateString(), 'created_at' => now()]);
+        DB::table('ai_ledger')->insert(['job_uuid' => (string) str()->uuid7(), 'usage' => 'enrichissement', 'provider' => 'api_gemini', 'entry' => 'reservation', 'amount_chf' => 4.86, 'period' => now()->startOfMonth()->toDateString(), 'created_at' => now()]);
         $this->askAsGuest('un rhum')->assertOk()->assertJsonPath('source', fn ($s) => str_contains($s, 'simulé'));
         $this->assertSame([], $this->calls);
         DB::table('ai_ledger')->delete();
-        foreach ([['job_cap_chf' => 0], ['job_cap_chf' => 0.4], ['monthly_cap_chf' => 0], ['daily_jobs' => 0], ['enabled' => false], ['provider' => 'simule']] as $settings) {
+        foreach ([['job_cap_chf' => 0], ['job_cap_chf' => 0.1], ['monthly_cap_chf' => 0], ['daily_jobs' => 0], ['enabled' => false], ['provider' => 'simule']] as $settings) {
             $this->activate($settings);
             $this->askAsGuest('un rhum')->assertOk()->assertJsonPath('source', fn ($s) => str_contains($s, 'simulé'));
             $this->assertSame([], $this->calls, json_encode($settings));
@@ -410,7 +411,7 @@ class LiveAiTest extends TestCase
         $this->assertSame('image/jpeg', $image['mimeType']);
         $this->assertSame(1600, getimagesizefromstring(base64_decode($image['data']))[0]);
         $this->assertSame($before, [Bottle::query()->count(), DB::table('media')->count()], 'rien n’est enregistré');
-        $this->assertGreaterThanOrEqual(GeminiApiProvider::bound(), $this->spent());
+        $this->assertGreaterThan(0, $this->spent());
         $this->admin()->post('/gestion/api/ia-directe/capture', ['image' => UploadedFile::fake()->create('x.png', 3, 'image/png')], ['Accept' => 'application/json'])->assertUnprocessable();
         $this->assertCount(1, $this->calls);
     }
@@ -511,13 +512,15 @@ class LiveAiTest extends TestCase
         $this->assertCount(1, $this->calls);
     }
 
-    public function test_every_call_reserves_the_absolute_model_limits_and_a_long_text_is_refused(): void
+    public function test_every_call_reserves_what_it_may_cost_and_a_long_text_is_refused(): void
     {
-        $most = GeminiApiProvider::cost(GeminiLabelRequest::MODEL, GeminiApiProvider::MODEL_INPUT_LIMIT, GeminiApiProvider::MODEL_OUTPUT_LIMIT);
+        $most = GeminiApiProvider::cost(GeminiLabelRequest::MODEL, GeminiApiProvider::MAX_TEXT_BYTES + GeminiApiProvider::MAX_IMAGES * GeminiApiProvider::IMAGE_TOKENS_BOUND, GeminiApiProvider::MODEL_OUTPUT_LIMIT);
         $provider = $this->app->make(GeminiApiProvider::class);
         foreach (['identification', QualityActions::COMPLETE, QualityActions::IMPROVE] as $kind) {
             $this->assertGreaterThanOrEqual($most, $provider->estimate(new AiJob(['kind' => $kind])));
         }
+        // Sans relevé de jetons, rien n'est régularisé.
+        $this->reply = fn () => new ApiReply('end_turn', '{}', GeminiLabelRequest::MODEL, 0, 0);
         $this->askAsGuest('un rhum')->assertOk();
         $this->assertCount(1, $this->calls);
         $this->assertGreaterThanOrEqual($most, $this->spent());
@@ -528,6 +531,15 @@ class LiveAiTest extends TestCase
         }
         $this->assertCount($max, $this->calls);
         $this->assertLessThanOrEqual(5.0, $this->spent());
+
+        // Blocage ou relevé partiel : toute la réserve reste ; réponse coupée mais mesurée : régularisée.
+        foreach ([['refusal', 900, 5, false], ['end_turn', 900, 0, false], [null, 900, 5, false], ['max_tokens', 900, 1500, true]] as [$stop, $in, $out, $settled]) {
+            DB::table('ai_ledger')->delete();
+            $this->reply = fn () => new ApiReply($stop, '{}', GeminiLabelRequest::MODEL, $in, $out);
+            $this->askAsGuest('un rhum')->assertOk();
+            $this->assertSame($settled, $this->spent() < GeminiApiProvider::bound(), (string) $stop);
+            $this->assertGreaterThan(GeminiApiProvider::cost(GeminiLabelRequest::MODEL, $in, $out), $this->spent());
+        }
 
         $this->calls = [];
         DB::table('ai_ledger')->delete();
