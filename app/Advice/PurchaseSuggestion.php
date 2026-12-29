@@ -10,15 +10,17 @@ use App\Models\PurchaseIdea;
  * Socle LOCAL, sans IA ni recherche externe : à partir des critères libres, de la catégorie et du budget,
  * propose des pistes tirées du profil de l'hôte (ce qu'il apprécie, ce qu'il apprécie moins), ses
  * références appréciées comme repères et les envies déjà notées qui correspondent. Aucune bouteille
- * extérieure n'est inventée ; une suggestion de références précises relèvera du moteur IA (lot 9E),
- * non activé.
+ * extérieure n'est inventée ; des références précises viennent du moteur réel, à la demande (LiveAdvice::suggest,
+ * décision 0071).
  */
 final class PurchaseSuggestion
 {
     /** @param  array{request?: ?string, category?: ?string, budget_chf?: float|int|string|null}  $data */
     public static function suggest(array $data): array
     {
-        $advice = TasteProfile::forAdvice($data['category'] ?? null);
+        // Type cité dans la demande (« Rhum rare ») : repris si aucune catégorie n'est choisie.
+        $data['category'] ??= OfferIdentity::category((string) ($data['request'] ?? ''))['slug'] ?? null;
+        $advice = TasteProfile::forAdvice($data['category']);
         $p = $advice['profile'];
         $budget = isset($data['budget_chf']) ? (float) $data['budget_chf'] : null;
 
@@ -33,9 +35,9 @@ final class PurchaseSuggestion
         }
         foreach ($p['families'] as $f) {
             if ($f['tendency'] === 'appréciée') {
-                $seek[] = "famille {$f['label']} (".implode(', ', array_slice($f['liked'], 0, 3)).')';
+                $seek[] = "famille {$f['label']} (".implode(', ', array_slice(array_unique($f['liked']), 0, 3)).')';
             } elseif ($f['tendency'] === 'moins appréciée') {
-                $avoid[] = "famille {$f['label']} (".implode(', ', array_slice($f['disliked'], 0, 3)).')';
+                $avoid[] = "famille {$f['label']} (".implode(', ', array_slice(array_unique($f['disliked']), 0, 3)).')';
             }
         }
         foreach ($p['signals'] ?? [] as $s) {
@@ -65,10 +67,11 @@ final class PurchaseSuggestion
             'confidence' => $p['confidence'],
             'seek' => array_values(array_slice($seek, 0, 6)),
             'avoid' => array_values(array_slice($avoid, 0, 6)),
-            'references' => array_map(fn ($e) => ['id' => $e['id'], 'name' => $e['name'], 'score' => $e['score']], array_slice($p['liked'], 0, 3)),
+            'references' => array_map(fn ($e) => ['id' => $e['id'], 'name' => $e['name'], 'score' => $e['score']], array_slice(array_values(array_column($p['liked'], null, 'name')), 0, 3)),
             'wishes' => $wishes,
-            'limits' => 'Pistes calculées à partir de vos évaluations seulement : aucune bouteille extérieure, aucune offre ni aucun prix n’est inventé. '
-                .'Le texte libre et le budget servent de repères ; des références précises demanderont le moteur IA, non activé.',
+            'category' => $data['category'],
+            'limits' => 'Pistes de goût, calculées à partir de vos évaluations : ce ne sont pas des bouteilles, et aucun prix n’est inventé.'
+                .(trim((string) ($data['request'] ?? '')) === '' ? '' : ' Sans IA, seul le type de spiritueux est compris dans votre demande ; le reste (« rare », une occasion…) n’est pas pris en compte.'),
         ];
     }
 

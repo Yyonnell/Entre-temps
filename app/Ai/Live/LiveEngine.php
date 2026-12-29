@@ -48,18 +48,23 @@ final class LiveEngine
      * @param  string  $kind  type d'appel direct déclaré dans AiUsage
      * @param  array<string, mixed>  $payload  données minimisées, déjà passées par la liste blanche de l'usage
      * @param  array<string, mixed>  $schema
+     * @param  ?string  $jpeg  image déjà réencodée sans métadonnées, jointe après les données
      * @param  bool  $repeatable  peut reprendre une réponse retenue (jamais pour le texte d'un invité)
      */
-    public function ask(string $kind, string $system, array $payload, array $schema, bool $repeatable = false): LiveReply
+    public function ask(string $kind, string $system, array $payload, array $schema, bool $repeatable = false, ?string $jpeg = null): LiveReply
     {
         $state = $this->state(AiUsage::forKind($kind));
         // Budget et nombre du jour : une réponse déjà obtenue reste consultable, un nouvel appel non.
         if (! $state->available() && ! in_array($state->status, [LiveState::BUDGET, LiveState::DAILY], true)) {
             return new LiveReply(null, $state->message);
         }
+        $parts = [['text' => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)]];
+        if ($jpeg !== null) {
+            $parts[] = ['inlineData' => ['mimeType' => 'image/jpeg', 'data' => base64_encode($jpeg)]];
+        }
         $body = [
             'systemInstruction' => ['parts' => [['text' => $system]]],
-            'contents' => [['role' => 'user', 'parts' => [['text' => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)]]]],
+            'contents' => [['role' => 'user', 'parts' => $parts]],
             'generationConfig' => [
                 'maxOutputTokens' => self::MAX_OUTPUT_TOKENS,
                 'thinkingConfig' => ['thinkingLevel' => 'minimal'],
@@ -74,8 +79,8 @@ final class LiveEngine
         if ($key !== null && is_array($known = $this->recall($key))) {
             return new LiveReply($known, null, 0.0, $key, true);
         }
-        $bytes = strlen($json);
-        if ($bytes > self::MAX_BODY_BYTES) {
+        // Image comptée à part : elle entre dans la borne de coût, qui couvre les limites absolues du modèle.
+        if (GeminiApiProvider::textBytes($body) > self::MAX_BODY_BYTES) {
             return new LiveReply(null, 'Demande trop volumineuse pour le moteur.');
         }
         $bound = GeminiApiProvider::bound();

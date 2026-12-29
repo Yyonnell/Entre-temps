@@ -2,12 +2,12 @@
 
 namespace App\Http\Controllers\Gestion;
 
+use App\Advice\OfferCriteria;
 use App\Advice\PriceEvidence;
 use App\Advice\PriceResearch;
 use App\Advice\PurchaseAnalysis;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
-use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\PurchaseIdea;
 use App\Support\BottleWriter;
@@ -23,7 +23,7 @@ use Illuminate\Validation\ValidationException;
  * externe ni IA : l'analyse est refaite par le serveur à partir des critères saisis (jamais reçue du client),
  * conservée datée, et peut être refaite plus tard avec le profil du moment.
  *
- * Lot 4c (décision 0026) : lien de référence (enregistré tel quel, jamais consulté par l'application) et
+ * Lot 4c (décision 0026) : lien de référence (enregistré tel quel, jamais appelé tel quel, voir 0071 pour la lecture d'une offre) et
  * transformation explicite d'une envie en fiche de collection non publiée.
  */
 class PurchaseIdeaController extends Controller
@@ -42,7 +42,7 @@ class PurchaseIdeaController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $criteria = $this->criteria($request);
+        $criteria = OfferCriteria::from($request);
         $data = $request->validate(['note' => ['nullable', 'string', 'max:2000'], 'reference_url' => self::URL_RULE]);
         $idea = PurchaseIdea::query()->create([
             'uuid' => (string) Str::uuid7(),
@@ -131,7 +131,7 @@ class PurchaseIdeaController extends Controller
     /**
      * Ajoute un relevé de prix suisse (lot 9E, décision 0052) : montant CHF, vendeur, date d'observation
      * (jamais future), format facultatif, lien facultatif pour une saisie manuelle mais obligatoire pour une
-     * proposition de moteur acceptée. Le lien n'est jamais consulté par le serveur.
+     * proposition de moteur acceptée. Le lien enregistré n'est jamais appelé.
      */
     public function addPrice(Request $request, string $idea): JsonResponse
     {
@@ -210,34 +210,6 @@ class PurchaseIdeaController extends Controller
     private function find(string $uuid): PurchaseIdea
     {
         return PurchaseIdea::query()->where('uuid', $uuid)->firstOrFail();
-    }
-
-    /** @return array<string, mixed> mêmes règles que l'analyse (AdviceController). */
-    private function criteria(Request $request): array
-    {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:200', 'not_regex:/^\s*(https?:|www\.)/i'],
-            'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
-            'axes' => ['nullable', 'array'],
-            'axes.*' => ['nullable', 'integer', 'between:0,5'],
-            'families' => ['nullable', 'array', 'max:12'],
-            'families.*' => ['string', Rule::exists('aroma_families', 'key')],
-            'price_chf' => ['nullable', 'numeric', 'min:0', 'max:100000'],
-            // Lot 9E : format du prix vu, pour le comparer aux relevés dans la même unité ; inconnu = aucune position.
-            'price_volume_cl' => ['nullable', 'integer', 'between:3,500'],
-        ], ['name.not_regex' => 'Indiquez le nom de la bouteille : l’adresse n’est pas consultée.']);
-        if ($unknown = array_diff(array_keys($data['axes'] ?? []), Axis::query()->pluck('key')->all())) {
-            throw ValidationException::withMessages(['axes' => 'Axe inconnu : '.implode(', ', $unknown)]);
-        }
-
-        return [
-            'name' => $data['name'],
-            'category' => $data['category'] ?? null,
-            'axes' => array_filter($data['axes'] ?? [], fn ($v) => $v !== null),
-            'families' => array_values($data['families'] ?? []),
-            'price_chf' => $data['price_chf'] ?? null,
-            'price_volume_cl' => isset($data['price_chf'], $data['price_volume_cl']) ? (int) $data['price_volume_cl'] : null,
-        ];
     }
 
     /** @return array<string, mixed> */

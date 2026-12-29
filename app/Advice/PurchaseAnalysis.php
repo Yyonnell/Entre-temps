@@ -58,7 +58,7 @@ final class PurchaseAnalysis
     }
 
     /**
-     * @param  array{name: string, category?: ?string, axes?: array<string, int>, families?: list<string>, abv?: ?float, price_chf?: ?float}  $in
+     * @param  array{name: string, category?: ?string, axes?: array<string, int>, families?: list<string>, abv?: ?float, price_chf?: ?float, estimated?: bool}  $in
      * @return array<string, mixed>
      */
     public static function analyse(array $in): array
@@ -137,6 +137,23 @@ final class PurchaseAnalysis
         array_push($reasons, ...$liked);
         array_push($counter, ...$wary);
 
+        // Même maison (décision 0071) : un repère connu, sans incidence sur le verdict.
+        foreach (array_slice(array_filter(OfferIdentity::references($in['name'], $bottles), fn ($r) => ! $r['same'] && $r['score'] !== null), 0, 2) as $r) {
+            if ($r['score'] >= TasteProfile::LIKED_MIN) {
+                $reasons[] = "Même maison que {$r['name']} ({$r['score']}/100), que vous appréciez.";
+            } elseif ($r['score'] <= TasteProfile::DISLIKED_MAX) {
+                $counter[] = "Même maison que {$r['name']} ({$r['score']}/100), moins appréciée.";
+            }
+        }
+        $estimated = (bool) ($in['estimated'] ?? false);
+        if ($estimated) {
+            $counter[] = 'Profil de la bouteille estimé, non vérifié : à confirmer avant de décider.';
+        }
+        // Catégorie seule connue : vos notes dans cette catégorie donnent un premier repère, pas une adéquation.
+        $inCategory = $candidate['category'] ? $bottles->filter(fn (Bottle $b) => $b->category?->slug === $candidate['category'] && $latest->has($b->id))->map(fn (Bottle $b) => $latest[$b->id]) : collect();
+        $categoryNote = $inCategory->isEmpty() ? null
+            : $inCategory->count().' référence'.($inCategory->count() > 1 ? 's notées' : ' notée').' dans cette catégorie, '.(int) round($inCategory->avg()).'/100'.($inCategory->count() > 1 ? ' en moyenne.' : '.');
+
         $goal = null;
         if ($comparable) {
             if ($affinity['level'] === 'favorable' && $affinity['support'] >= 2) {
@@ -147,13 +164,13 @@ final class PurchaseAnalysis
         }
 
         $verdict = match (true) {
-            ! $candidate['axes'] && ! $candidate['families'] => 'Informations insuffisantes',
+            ! $candidate['axes'] && ! $candidate['families'] => $inCategory->count() >= self::MIN_SHARED ? 'À découvrir avant de décider' : 'Informations insuffisantes',
             $sameName !== [] && $redundant->isNotEmpty() && $wantedAgain->isEmpty() => 'Peu d’intérêt pour ta collection',
             $wantedAgain->isNotEmpty() && $nearDisliked->isEmpty() => 'À envisager',
             $nearDisliked->isNotEmpty() => 'À découvrir avant de décider',
             $redundant->isNotEmpty() => 'Peu d’intérêt pour ta collection',
             // Verdict fort seulement sur des preuves locales concordantes, pas sur la seule confiance du profil.
-            $affinity['level'] === 'favorable' && $affinity['support'] >= 2 && $affinity['against'] === [] && $comparable && $profile['confidence'] !== 'faible' => 'Très pertinent',
+            $affinity['level'] === 'favorable' && $affinity['support'] >= 2 && $affinity['against'] === [] && $comparable && $profile['confidence'] !== 'faible' && ! $estimated => 'Très pertinent',
             $affinity['level'] === 'défavorable' => 'Peu d’intérêt pour ta collection',
             $affinity['level'] === 'inconnue' => 'À découvrir avant de décider',
             default => 'À envisager',
@@ -167,12 +184,13 @@ final class PurchaseAnalysis
             'goal' => $goal,
             'reasons' => $reasons,
             'counter' => $counter,
+            'estimated' => $estimated,
             'identity' => $sameName ? ['status' => 'à confirmer', 'note' => 'Même nom que '.implode(', ', $sameName).' : vérifiez l’expression exacte (âge, degré, édition, format).'] : ['status' => 'non vérifiée', 'note' => 'Expression non vérifiée : aucune recherche externe dans cette version.'],
             'dimensions' => [
-                'affinite' => ['level' => $affinity['level'], 'confidence' => $profile['confidence'], 'scope' => $basis['scope'], 'basis' => $basis['note']],
+                'affinite' => ['level' => $affinity['level'], 'confidence' => $profile['confidence'], 'scope' => $basis['scope'], 'basis' => $basis['note'], 'category_note' => $categoryNote, 'bottle_profile' => $candidate['axes'] || $candidate['families']],
                 'complementarite' => match (true) {
                     $redundant->isNotEmpty() => 'risque de doublon',
-                    ! $comparable => 'indéterminée : aucune comparaison possible (profil trop parcellaire ou sans axes communs)',
+                    ! $comparable => $candidate['axes'] ? 'indéterminée : aucune comparaison possible (profil trop parcellaire ou sans axes communs)' : 'indéterminée : le profil gustatif de cette bouteille n’est pas connu',
                     ! $candidate['category'] => 'indéterminée : catégorie non précisée',
                     $goal === 'diversification' => 'diversifie la collection',
                     default => 'pas de doublon parmi les références comparables',
@@ -259,10 +277,10 @@ final class PurchaseAnalysis
             $n++;
             if ($f['tendency'] === 'appréciée') {
                 $score++;
-                $reasons[] = "Famille {$f['label']} : appréciée (".implode(', ', array_slice($f['liked'], 0, 3)).').';
+                $reasons[] = "Famille {$f['label']} : appréciée (".implode(', ', array_slice(array_unique($f['liked']), 0, 3)).').';
             } else {
                 $score--;
-                $against[] = "Famille {$f['label']} : moins appréciée (".implode(', ', array_slice($f['disliked'], 0, 3)).').';
+                $against[] = "Famille {$f['label']} : moins appréciée (".implode(', ', array_slice(array_unique($f['disliked']), 0, 3)).').';
             }
         }
         foreach ($close->filter(fn ($s) => $s['score'] !== null && $s['score'] >= TasteProfile::LIKED_MIN && $s['same_category'] !== false)->take(2) as $s) {

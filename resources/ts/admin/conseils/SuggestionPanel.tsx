@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
+import { chf } from '../../shared/money';
+import { LiveAiNote, useLiveAi } from '../ia/live';
 import { navigate } from '../router';
 
 interface Suggestion {
@@ -13,6 +15,12 @@ interface Suggestion {
   references: { id: string; name: string; score: number | null }[];
   wishes: { id: string; name: string; price_chf: number | null }[];
   limits: string;
+}
+
+interface Ideas {
+  source: string;
+  ideas: { name: string; why: string | null; check: string | null; owned: boolean }[];
+  message: string | null;
 }
 
 const fiche = (id: string) => `/gestion/collection?fiche=${id}`;
@@ -29,16 +37,29 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [ideas, setIdeas] = useState<Ideas | null>(null);
+  const live = useLiveAi();
+  const criteria = () => ({ request: request.trim() || null, category: category || null, budget_chf: budget === '' ? null : Number(budget.replace(',', '.')) });
+  /** Bouteilles précises : sur ce geste seulement. */
+  const askAi = async () => {
+    setBusy(true);
+    setError(null);
+    setIdeas(null);
+    try {
+      setIdeas(await requestJson<Ideas>('POST', '/gestion/api/ia-directe/suggestion', criteria()));
+    } catch (e) {
+      setError(e instanceof HttpError ? e.message : 'Suggestion impossible.');
+    } finally {
+      setBusy(false);
+      live.refresh();
+    }
+  };
   const submit = async () => {
     setBusy(true);
     setError(null);
     setResult(null);
     try {
-      const r = await requestJson<{ suggestion: Suggestion }>('POST', '/gestion/api/conseils/suggestion', {
-        request: request.trim() || null,
-        category: category || null,
-        budget_chf: budget === '' ? null : Number(budget.replace(',', '.')),
-      });
+      const r = await requestJson<{ suggestion: Suggestion }>('POST', '/gestion/api/conseils/suggestion', criteria());
       setResult(r.suggestion);
     } catch (e) {
       setError(e instanceof HttpError ? e.message : 'Suggestion impossible.');
@@ -82,15 +103,43 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
         </label>
         <button className="btn btn-primary" type="submit" disabled={busy}>
           Proposer des pistes
-        </button>
+        </button>{' '}
+        {live.active && (
+          <button className="btn" type="button" disabled={busy || (request.trim() === '' && category === '')} onClick={() => void askAi()}>
+            Proposer des bouteilles avec l’IA
+          </button>
+        )}
+        <LiveAiNote state={live.state} />
       </form>
       {error && <p role="alert">{error}</p>}
+      {ideas && (
+        <div className="advice-result" role="status" data-testid="idees-ia">
+          <h3>Bouteilles à rechercher</h3>
+          {ideas.message ? (
+            <p className="muted">{ideas.message}</p>
+          ) : (
+            <>
+              <p className="muted small">{ideas.source}</p>
+              <ul>
+                {ideas.ideas.map((i) => (
+                  <li key={i.name}>
+                    <strong>{i.name}</strong>
+                    {i.owned && ' (déjà dans vos fiches)'}
+                    {i.why && ` : ${i.why}`}
+                    {i.check && <span className="muted small"> À vérifier : {i.check}</span>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
       {result && (
         <div className="advice-result" role="status">
           <p className="muted small">
             {result.basis_note} Fiabilité : {result.confidence}.
           </p>
-          <h3>À rechercher</h3>
+          <h3>Goûts à rechercher</h3>
           {result.seek.length ? (
             <ul>
               {result.seek.map((x) => (
@@ -127,7 +176,7 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
               {result.wishes.map((w) => (
                 <li key={w.id}>
                   {w.name}
-                  {w.price_chf !== null && ` · ${w.price_chf} CHF vus`}
+                  {w.price_chf !== null && <> · <span className="amount">{chf(w.price_chf)}</span> vus</>}
                 </li>
               ))}
             </ul>

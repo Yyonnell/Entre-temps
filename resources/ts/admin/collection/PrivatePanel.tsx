@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { perceptionText } from '../../shared/AromaScales';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { api, explain, type AdminBottle, type Rating } from './api';
+import { chf } from '../../shared/money';
 import { todayInZurich } from '../../shared/today';
 
 const DETAIL: [string, string][] = [
@@ -12,7 +13,6 @@ const DETAIL: [string, string][] = [
   ['pleasure', 'Plaisir'],
 ];
 const INTENT: Record<string, string> = { yes: 'Oui', maybe: 'Peut-être', no: 'Non' };
-const chf = new Intl.NumberFormat('fr-CH', { style: 'currency', currency: 'CHF' });
 const date = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('fr-CH') : '—');
 
 interface Props {
@@ -151,7 +151,7 @@ export function PrivatePanel({ bottle: b, onRate, onEdit, signalLabels, axes, on
         <ul className="plain-list">
           {b.private.acquisitions.map((a) => (
             <li key={a.id}>
-              {date(a.acquiredOn)} · {a.priceChf !== null ? chf.format(a.priceChf) : 'prix inconnu'}
+              {date(a.acquiredOn)} · {a.priceChf !== null ? chf(a.priceChf) : 'prix inconnu'}
               {a.supplier && ` · ${a.supplier}`}
               {a.comment && <p className="muted">{a.comment}</p>}
               <button className="link-button" type="button" onClick={() => void run(() => api.deleteAcquisition(b.id, a.id))}>

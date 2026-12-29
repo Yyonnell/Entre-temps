@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Gestion;
 
 use App\Advice\LiveAdvice;
+use App\Advice\OfferIdentity;
 use App\Advice\SommelierReading;
 use App\Ai\AiUsage;
 use App\Ai\Live\LiveEngine;
@@ -10,12 +11,15 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\PurchaseIdea;
 use App\Models\TastingEvent;
+use App\Support\BottlePhoto;
 use App\Tasting\GroupTaste;
 use App\Tasting\LiveRoute;
 use App\Tasting\RouteSuggester;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 /**
  * Appels directs du moteur réel, à la demande de l'hôte (décision 0065). Chaque réponse est affichée puis oubliée :
@@ -47,6 +51,44 @@ class LiveAiController extends Controller
     public function offer(string $idea, LiveAdvice $advice): JsonResponse
     {
         return response()->json($advice->onOffer(PurchaseIdea::query()->where('uuid', $idea)->firstOrFail()));
+    }
+
+    /** Nom seul (décision 0071) : bouteilles plausibles, à confirmer par l'hôte. */
+    public function identify(Request $request, LiveAdvice $advice): JsonResponse
+    {
+        $data = $request->validate(['name' => ['required', 'string', 'min:3', 'max:200', 'not_regex:/^\s*(https?:|www\.)/i']]);
+
+        return response()->json($advice->identify(trim($data['name'])));
+    }
+
+    /** Capture d'une page marchande : lue puis oubliée, jamais enregistrée. */
+    public function capture(Request $request, LiveAdvice $advice): JsonResponse
+    {
+        $request->validate(['image' => ['required', 'file', 'max:20480']]);
+        try {
+            $jpeg = BottlePhoto::reducedJpeg($request->file('image')->getRealPath(), 1600);
+        } catch (RuntimeException $e) {
+            throw ValidationException::withMessages(['image' => $e->getMessage()]);
+        }
+
+        return response()->json($advice->readCapture($jpeg));
+    }
+
+    /** Bouteilles à rechercher, d'après la demande et les tendances de goût de l'hôte connecté. */
+    public function suggest(Request $request, LiveAdvice $advice): JsonResponse
+    {
+        $data = $request->validate([
+            'request' => ['nullable', 'string', 'max:500'],
+            'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
+            'budget_chf' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+        ]);
+        $slug = $data['category'] ?? OfferIdentity::category((string) ($data['request'] ?? ''))['slug'] ?? null;
+        $chosen = $slug ? Category::query()->where('slug', $slug)->firstOrFail() : null;
+        $type = $chosen?->parent_id ? Category::query()->find($chosen->parent_id) : $chosen;
+        $context = SommelierReading::context($type);
+
+        return response()->json($advice->suggest((string) ($data['request'] ?? ''), $chosen?->name, isset($data['budget_chf']) ? (float) $data['budget_chf'] : null,
+            $context['conclusions'] === [] ? SommelierReading::context() : $context));
     }
 
     public function route(Request $request, TastingEvent $event, LiveRoute $route): JsonResponse

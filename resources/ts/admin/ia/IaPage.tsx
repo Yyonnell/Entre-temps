@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
+import { chf } from '../../shared/money';
 import { api, explain, type Meta, type Row } from '../collection/api';
 import { IaReview } from './IaReview';
 import type { LiveState } from './live';
@@ -77,7 +78,6 @@ interface State {
 }
 
 const base = '/gestion/api/ia';
-const chf = (n: number) => `${n.toLocaleString('fr-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0CHF`;
 /** Un appel mesuré coûte souvent une fraction de centime : ne jamais l'afficher comme nul. */
 const fine = (n: number) => (n > 0 && n < 0.01 ? 'moins de 0.01\u00a0CHF' : chf(n));
 

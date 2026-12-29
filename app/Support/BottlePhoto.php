@@ -130,6 +130,24 @@ final class BottlePhoto
         return $first;
     }
 
+    /** Image réduite (côté long ≤ $side) en JPEG sur fond blanc, sans métadonnées, pour un moteur qui la lit. */
+    public static function reducedJpeg(string $path, int $side): string
+    {
+        $src = self::decode($path);
+        $scale = min(1, $side / max(imagesx($src), imagesy($src)));
+        $w = max(1, (int) round(imagesx($src) * $scale));
+        $h = max(1, (int) round(imagesy($src) * $scale));
+        $out = imagecreatetruecolor($w, $h);
+        imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
+        imagecopyresampled($out, $src, 0, 0, 0, 0, $w, $h, imagesx($src), imagesy($src));
+        imagedestroy($src);
+        ob_start();
+        imagejpeg($out, null, 85);
+        imagedestroy($out);
+
+        return (string) ob_get_clean();
+    }
+
     /**
      * Lit une image JPEG, PNG ou WebP (type réel vérifié, 40 Mpx au plus), orientation EXIF appliquée.
      * Le décodage par GD abandonne toutes les métadonnées.

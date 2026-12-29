@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
+import { chf } from '../../shared/money';
 
 type Severity = 'a_corriger' | 'a_verifier' | 'info';
 
@@ -48,8 +49,6 @@ interface Report {
   items: Item[];
   actions: { labels: Record<Action, string>; hints: Record<Action, string> };
 }
-
-const chf = (n: number) => `${n.toFixed(2)} CHF`;
 
 /** Message lisible d'une erreur serveur (message, ou première erreur de validation). */
 function errText(e: unknown, fallback: string): string {
