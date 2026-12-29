@@ -33,6 +33,8 @@ final class QoqaOffer
     {
         $title = LiveText::clean($o['name'] ?? null, 200) ?? LiveText::clean($o['title'] ?? null, 200);
         $chf = ($o['currency'] ?? 'CHF') === 'CHF';
+        // Réponse externe : un type inattendu vaut « inconnu », jamais une erreur.
+        $status = is_string($o['status'] ?? null) ? $o['status'] : '';
         $around = implode(' ', array_filter([$title, LiveText::clean($o['title'] ?? null, 300), LiveText::clean($o['subtitle'] ?? null, 300)]));
         $items = [];
         foreach (is_array($o['products'] ?? null) ? $o['products'] : [] as $product) {
@@ -66,7 +68,7 @@ final class QoqaOffer
         }
 
         return [
-            'seller' => $link->merchant, 'url' => $link->url, 'title' => $title, 'status' => self::STATUS[$o['status'] ?? ''] ?? null,
+            'seller' => $link->merchant, 'url' => $link->url, 'title' => $title, 'status' => self::STATUS[$status] ?? null,
             'read_at' => now()->toIso8601String(), 'items' => array_slice($items, 0, self::MAX_ITEMS), 'more' => max(0, count($items) - self::MAX_ITEMS),
         ];
     }

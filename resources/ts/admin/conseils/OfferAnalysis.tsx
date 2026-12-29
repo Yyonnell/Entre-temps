@@ -5,6 +5,7 @@ import { LiveAiNote, useLiveAi } from '../ia/live';
 import { navigate } from '../router';
 import { type Analysis, AnalysisDetails, AnalysisSummary } from './AnalysisView';
 import { offerUrl } from './offer';
+import { EMPTY, type Field, type Form, type Origin, fill, hasOwn, number, otherBottle, readItem, sameBottle, takeBack, withoutEstimate } from './offerForm';
 
 interface Ref {
   key: string;
@@ -19,21 +20,6 @@ interface Criteria {
   price_chf: number | null;
   price_volume_cl: number | null;
   estimated: boolean;
-}
-/** D'où vient une valeur ; une saisie de l'hôte l'emporte toujours et n'est jamais remplacée. */
-type Origin = 'saisi' | 'nom' | 'maison' | 'fiche' | 'offre' | 'capture' | 'estime';
-type Field = 'category' | 'abv' | 'price' | 'volume' | 'profile';
-interface Form {
-  offer: string;
-  /** Nom de la bouteille quand le champ principal contient une adresse. */
-  name: string;
-  category: string;
-  axes: Record<string, number>;
-  families: string[];
-  abv: string;
-  price: string;
-  volume: string;
-  origin: Partial<Record<Field, Origin>>;
 }
 interface Reference {
   id: string;
@@ -80,7 +66,6 @@ interface Candidate {
 }
 
 const base = '/gestion/api/conseils';
-const EMPTY: Form = { offer: '', name: '', category: '', axes: {}, families: [], abv: '', price: '', volume: '', origin: {} };
 const ORIGINS: Partial<Record<Origin, string>> = {
   nom: 'écrit dans le nom',
   maison: 'd’après vos fiches de cette maison, à confirmer',
@@ -89,43 +74,7 @@ const ORIGINS: Partial<Record<Origin, string>> = {
   capture: 'lu sur la capture, à vérifier',
   estime: 'estimé, à confirmer',
 };
-const number = (v: string) => (v.trim() === '' ? null : Number(v.replace(/['’\s]/g, '').replace(',', '.')));
 const fail = (e: unknown, text: string) => (e instanceof HttpError ? e.message : text);
-
-/** Retire tout ce qui n'a pas été saisi par l'hôte : les valeurs d'une bouteille ne passent jamais à une autre. */
-function onlyTyped(f: Form): Form {
-  const own = (k: Field) => f.origin[k] === 'saisi';
-  return {
-    ...f,
-    category: own('category') ? f.category : '',
-    abv: own('abv') ? f.abv : '',
-    price: own('price') ? f.price : '',
-    volume: own('volume') ? f.volume : '',
-    axes: own('profile') ? f.axes : {},
-    families: own('profile') ? f.families : [],
-    origin: Object.fromEntries(Object.entries(f.origin).filter(([, o]) => o === 'saisi')),
-  };
-}
-
-/** Complète sans jamais remplacer une saisie ; une valeur absente reste inconnue. */
-function fill(f: Form, v: { category?: string | null; abv?: number | null; price?: number | null; volume?: number | null; axes?: Record<string, number>; families?: string[] }, origin: Origin, categoryOrigin: Origin = origin): Form {
-  const next: Form = { ...f, origin: { ...f.origin } };
-  // Une estimation ne remplace jamais ce qui est écrit dans le nom, sur l'offre ou dans une fiche.
-  const free = (k: Field) => {
-    const current = f.origin[k];
-    return current !== 'saisi' && (origin !== 'estime' || current === undefined || current === 'estime' || current === 'maison');
-  };
-  if (v.category && free('category')) [next.category, next.origin.category] = [v.category, categoryOrigin];
-  if (v.abv != null && free('abv')) [next.abv, next.origin.abv] = [String(v.abv), origin];
-  if (v.price != null && free('price')) [next.price, next.origin.price] = [String(v.price), origin];
-  if (v.volume != null && free('volume')) [next.volume, next.origin.volume] = [String(v.volume), origin];
-  if ((Object.keys(v.axes ?? {}).length > 0 || (v.families ?? []).length > 0) && free('profile')) {
-    next.axes = v.axes ?? {};
-    next.families = v.families ?? [];
-    next.origin.profile = origin;
-  }
-  return next;
-}
 
 /**
  * « Analyser une offre » (décision 0071) : un nom, l'adresse d'une offre d'un marchand lu automatiquement, ou une
@@ -138,7 +87,10 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
   const [offer, setOffer] = useState<Offer | null>(null);
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<{ source: string; list: Candidate[]; message: string | null } | null>(null);
-  const [captured, setCaptured] = useState<{ source: string; seller: string | null; bundle: boolean } | null>(null);
+  const [captured, setCaptured] = useState<{ source: string; seller: string | null } | null>(null);
+  // Bouteille à laquelle se rapportent les valeurs affichées, et valeurs de la précédente, reprises seulement à la demande.
+  const [subject, setSubject] = useState<string | null>(null);
+  const [previous, setPrevious] = useState<{ name: string; form: Form } | null>(null);
   // Résultat et critères réellement analysés, figés ensemble : toute modification du formulaire les invalide.
   const [analysis, setAnalysis] = useState<{ criteria: Criteria; result: Analysis } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -151,7 +103,6 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
 
   const url = offerUrl(form.offer);
   const name = (url ? form.name : form.offer).trim();
-  const bundle = captured?.bundle || offer?.items.find((i) => i.name === name)?.bundle;
 
   const invalidate = () => {
     seq.current++;
@@ -170,7 +121,7 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
     else if (!(k === 'profile' && origin[k] === 'estime')) origin[k] = 'saisi';
     edit({ ...form, ...patch, origin });
   };
-  /** Autre bouteille : tout ce qui décrivait la précédente s'efface. */
+  /** Autre nom, donc autre bouteille jusqu'à preuve du contraire : tout ce qui décrivait la précédente s'efface. */
   const rename = (patch: Partial<Form>) => {
     setIdentity(null);
     setCandidates(null);
@@ -179,7 +130,18 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
       setOffer(null);
       setLinkProblem(null);
     }
-    edit({ ...onlyTyped(form), ...patch });
+    const before = subject === null ? previous : { name: subject, form };
+    const next = { ...otherBottle(form, subject !== null), ...patch };
+    const label = (offerUrl(next.offer) ? next.name : next.offer).trim();
+    if (before && before.name === label) {
+      // Le même nom rétabli est la même bouteille.
+      setPrevious(null);
+      edit({ ...takeBack(next, before.form) });
+    } else {
+      setPrevious(before);
+      edit(next);
+    }
+    setSubject(null);
   };
 
   const run = async (task: (mine: () => boolean) => Promise<void>, failure: string) => {
@@ -219,6 +181,7 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
   /** Ce que dit le nom, sans IA ni site : type, degré, format, coquilles, fiches de la même maison. */
   const describe = async (f: Form, mine: () => boolean): Promise<Form> => {
     const label = (offerUrl(f.offer) ? f.name : f.offer).trim();
+    setSubject(label);
     if (identity?.name === label) return f;
     const id = await requestJson<Identity>('POST', `${base}/offre/nom`, { name: label });
     if (!mine()) return f;
@@ -235,7 +198,9 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
   };
 
   const choose = (item: Item, origin: 'offre' | 'capture', from: Form, mine: () => boolean) => {
-    const next = fill({ ...onlyTyped(from), name: item.name }, { price: item.price_chf, volume: item.volume_cl, abv: item.abv }, origin);
+    // Le même article choisi deux fois garde sa saisie ; un autre repart de zéro.
+    const kept = subject === item.name ? from : otherBottle(from, subject !== null);
+    const next = readItem({ ...kept, offer: from.offer, name: item.name }, item, origin);
     setForm(next);
     return conclude(next, mine);
   };
@@ -247,9 +212,11 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
         if (!mine()) return;
         setOffer(r.offer);
         setLinkProblem(r.offer ? null : (r.message ?? 'Lecture impossible.'));
+        setPrevious(null);
         if (r.offer?.items.length === 1) await choose(r.offer.items[0]!, 'offre', form, mine);
         return;
       }
+      setPrevious(null);
       await conclude(form, mine);
     }, 'Analyse impossible.');
 
@@ -262,7 +229,8 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
 
   const confirm = (c: Candidate) =>
     run(async (mine) => {
-      const next = fill({ ...form, ...(url ? { name: c.name } : { offer: c.name }) }, { category: c.category?.slug, abv: c.abv, axes: c.axes, families: c.families }, 'estime');
+      // « C'est celle-ci » nomme la bouteille en cours : son prix reste, une estimation précédente non.
+      const next = fill({ ...withoutEstimate(form), ...(url ? { name: c.name } : { offer: c.name }) }, { category: c.category?.slug, abv: c.abv, axes: c.axes, families: c.families }, 'estime');
       setCandidates(null);
       setForm(next);
       await conclude(next, mine);
@@ -286,7 +254,8 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
         setError(data.message ?? 'Capture illisible.');
         return;
       }
-      setCaptured({ source: data.source, seller: data.seller, bundle: data.item.bundle });
+      setCaptured({ source: data.source, seller: data.seller });
+      if (subject !== null && subject !== data.item.name) setPrevious({ name: subject, form });
       setIdentity(null);
       setCandidates(null);
       await choose(data.item, 'capture', url ? form : { ...form, offer: data.item.name }, mine);
@@ -392,14 +361,22 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
             {captured.seller && ` · vendeur : ${captured.seller}`}
           </p>
         )}
+        {previous && hasOwn(previous.form) && (
+          <p className="muted small" data-testid="offre-precedente">
+            Prix et précisions de « {previous.name} » retirés.{' '}
+            <button type="button" className="btn-link" disabled={busy} onClick={() => (edit(takeBack(form, previous.form)), setPrevious(null))}>
+              C’est la même bouteille : les reprendre
+            </button>
+          </p>
+        )}
         <label className="field">
           <span>Prix proposé (CHF, facultatif)</span>
           <input inputMode="decimal" value={form.price} onChange={(e) => typed('price', { price: e.target.value }, e.target.value === '')} />
           {origin('price')}
         </label>
-        {bundle && (
-          <p className="warning small" role="note">
-            Ce prix semble être celui d’un lot : indiquez le prix d’une seule bouteille pour le comparer.
+        {form.lot && (
+          <p className="warning small" role="note" data-testid="offre-lot">
+            Cette offre semble être un lot{form.lot.price !== null && <> à <span className="amount">{chf(form.lot.price)}</span></>}. Ce montant n’est pas utilisé : indiquez le prix d’une seule bouteille pour l’analyser.
           </p>
         )}
         <div className="offer-actions">
@@ -415,7 +392,7 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
               <p key={t.from} className="small">
                 « {t.from} » : vouliez-vous dire « {t.to} » ?{' '}
                 <button type="button" className="btn-link" disabled={busy} onClick={() => void run(async (mine) => {
-                  const next = { ...onlyTyped(form), ...(url ? { name: t.name } : { offer: t.name }) };
+                  const next = { ...sameBottle(form), ...(url ? { name: t.name } : { offer: t.name }) };
                   setForm(next);
                   setCandidates(null);
                   await conclude(next, mine);

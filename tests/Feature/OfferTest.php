@@ -156,6 +156,19 @@ class OfferTest extends TestCase
         $this->link('https://www.qoqa.ch/fr/offers/4')->assertOk()->assertJsonPath('offer', null)->assertJsonPath('message', fn ($m) => str_contains($m, 'sans nom'));
     }
 
+    public function test_unexpected_types_fall_back_to_unknown_and_a_bundle_is_flagged(): void
+    {
+        $odd = ['a' => ['b' => 1]];
+        Http::fake([
+            '*/offers/21?*' => Http::response($this->offer(['status' => $odd, 'currency' => 'CHF'])),
+            '*/offers/22?*' => Http::response($this->offer(['status' => 7, 'title' => $odd, 'subtitle' => $odd, 'price_range_min' => $odd, 'price_range_max' => $odd, 'products' => [['name' => $odd, 'variants' => [['name' => $odd, 'price' => $odd]]]]])),
+            '*/offers/23?*' => Http::response($this->offer(['name' => 'Lot de 6 Rhum Fictif', 'products' => [['name' => 'Lot de 6 Rhum Fictif', 'variants' => [['name' => 'Standard', 'price' => 300]]]]])),
+        ]);
+        $this->link('https://www.qoqa.ch/fr/offers/21')->assertOk()->assertJsonPath('offer.status', null)->assertJsonPath('offer.items.0.price_chf', 59);
+        $this->link('https://www.qoqa.ch/fr/offers/22')->assertOk()->assertJsonPath('offer.status', null)->assertJsonPath('offer.items.0.price_chf', null)->assertJsonPath('offer.items.0.name', 'Rhum Fictif Tokaj Cask Finish');
+        $this->link('https://www.qoqa.ch/fr/offers/23')->assertOk()->assertJsonPath('offer.items.0.bundle', true)->assertJsonPath('offer.items.0.price_chf', 300);
+    }
+
     public function test_other_addresses_are_refused_without_any_request(): void
     {
         foreach ([
