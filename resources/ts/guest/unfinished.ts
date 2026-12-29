@@ -9,13 +9,17 @@ const HOURS = 12;
 const store = new Map<string, unknown>();
 /** Clé d'enregistrement de la saisie en cours : la même jusqu'au succès, donc jamais de doublon. */
 const attempts = new Map<string, string>();
-/** Seulement quand le serveur a dit qu'aucun carnet n'est ouvert. */
+/** Verre d'une participation sans compte : par nature, elle appartient à cet appareil. */
+const DEVICE = 'verre:appareil:';
+/** Autres saisies : seulement quand le serveur a dit qu'aucun carnet n'est ouvert. */
 let onDevice = false;
+const keepable = ([key]: [string, unknown]) => onDevice || key.startsWith(DEVICE);
 
 function write(): void {
   try {
-    if (!onDevice || (store.size === 0 && attempts.size === 0)) window.sessionStorage.removeItem(KEY);
-    else window.sessionStorage.setItem(KEY, JSON.stringify({ at: Date.now(), store: [...store], attempts: [...attempts] }));
+    const saved = { at: Date.now(), store: [...store].filter(keepable), attempts: [...attempts].filter(keepable) };
+    if (saved.store.length === 0 && saved.attempts.length === 0) window.sessionStorage.removeItem(KEY);
+    else window.sessionStorage.setItem(KEY, JSON.stringify(saved));
   } catch {
     // Stockage refusé ou plein : la mémoire de la page suffit.
   }
@@ -62,9 +66,9 @@ export const unfinished = {
     attempts.delete(key);
     write();
   },
+  /** Changement d'invité ou accès à la carte fermé : seule reste la participation sans compte, qui suit l'appareil. */
   clear(): void {
-    store.clear();
-    attempts.clear();
+    for (const map of [store, attempts]) for (const key of [...map.keys()]) if (!key.startsWith(DEVICE)) map.delete(key);
     write();
   },
 };

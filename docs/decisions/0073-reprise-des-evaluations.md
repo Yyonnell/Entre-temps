@@ -10,5 +10,5 @@ Statut : proposée (mandat du 29.12, issue 26, commentaire 8169501773).
 
 ## Invités
 
-- Sans carnet ouvert : la saisie en cours survit au rechargement de l'onglet (12 heures au plus) et disparaît à sa fermeture. Sa clé d'envoi est gardée avec elle : pas de doublon.
+- Sans carnet ouvert : la saisie en cours survit au rechargement de l'onglet (12 heures au plus) et disparaît à sa fermeture. Sa clé d'envoi est gardée avec elle : pas de doublon. Un verre d'une participation sans compte suit l'appareil, comme la participation elle-même, même sans accès à la carte.
 - Carnet ouvert : mémoire de la page seulement, comme avant. Rien d'un carnet identifié n'est gardé sur l'appareil, qui peut être partagé.

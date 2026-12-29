@@ -10,15 +10,14 @@ const fresh = async () => {
 describe('unfinished', () => {
   beforeEach(() => window.sessionStorage.clear());
 
-  it('sans carnet ouvert : la saisie et sa clé d’envoi survivent à un rechargement de l’onglet', async () => {
+  it('verre d’une participation sans compte : la saisie et sa clé d’envoi survivent à un rechargement de l’onglet', async () => {
     const before = await fresh();
-    before.follow(false);
     before.track('verre:appareil:e:1', { rating: 4 }, { rating: null });
     const attempt = before.attempt('verre:appareil:e:1');
     const after = await fresh();
     expect(after.get('verre:appareil:e:1')).toEqual({ rating: 4 });
     expect(after.attempt('verre:appareil:e:1')).toBe(attempt);
-    after.follow(false);
+    after.follow(true);
     after.forget('verre:appareil:e:1');
     expect(window.sessionStorage.getItem(KEY)).toBeNull();
   });
@@ -32,6 +31,10 @@ describe('unfinished', () => {
     u.follow(true);
     expect(window.sessionStorage.length).toBe(0);
     expect(u.has('fiche:b')).toBe(true);
+    u.track('verre:appareil:e:1', { rating: 4 }, { rating: null });
+    u.clear();
+    expect([u.has('fiche:b'), u.has('verre:appareil:e:1')]).toEqual([false, true]);
+    u.forget('verre:appareil:e:1');
     u.track('carnet:t', { comment: 'privé' }, { comment: '' });
     expect(window.sessionStorage.length).toBe(0);
   });
