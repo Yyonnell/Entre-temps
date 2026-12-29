@@ -460,6 +460,17 @@ class LiveAiTest extends TestCase
         $this->assertNotSame(LiveRoute::SOURCE, $r['source']);
         $this->assertStringContainsString('ne respectait pas', end($r['notes']));
         $this->assertSame(0, TastingEvent::query()->where('uuid', $id)->firstOrFail()->items()->count(), 'rien n’est écrit');
+
+        // Trois références admissibles pour cinq demandées : le motif reste, même composé par l'IA.
+        $keep = Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->whereHas('axisValues', fn ($q) => $q->whereNotNull('value')->whereHas('axis', fn ($a) => $a->where('key', 'intensite')))
+            ->whereDoesntHave('axisValues', fn ($q) => $q->where('value', '>=', 3)->whereHas('axis', fn ($a) => $a->where('key', 'fume')))->limit(3)->pluck('id');
+        $this->assertCount(3, $keep);
+        Bottle::query()->whereNotIn('id', $keep)->update(['status' => Bottle::STATUS_FINISHED]);
+        $this->reply = fn (array $sent) => ['steps' => $pick($sent, false)];
+        $r = $this->admin()->postJson($url, ['nombre' => 5])->assertOk()->json();
+        $this->assertSame(LiveRoute::SOURCE, $r['source']);
+        $this->assertCount(3, $r['steps']);
+        $this->assertStringContainsString('plus court que demandé', implode(' ', $r['notes']));
     }
 
     public function test_profile_reading_without_enough_data_makes_no_call_and_routes_are_admin_only(): void

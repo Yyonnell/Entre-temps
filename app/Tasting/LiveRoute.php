@@ -65,7 +65,7 @@ final class LiveRoute
         }
 
         $this->engine->remember($reply);
-        $local['notes'] = $tastes !== null ? ['Les goûts de vos invités ne sont jamais envoyés à l’IA : ce parcours n’en tient pas compte.'] : [];
+        $local['notes'] = array_values(array_filter([$local['short'], $tastes !== null ? 'Les goûts de vos invités ne sont jamais envoyés à l’IA : ce parcours n’en tient pas compte.' : null]));
 
         return ['source' => self::SOURCE.LiveAdvice::repeated($reply), 'steps' => array_values($steps)] + $local;
     }

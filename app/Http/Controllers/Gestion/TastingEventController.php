@@ -93,11 +93,11 @@ class TastingEventController extends Controller
             }
             $starting = $event->status === 'brouillon' && $data['status'] === 'en_cours';
             $ending = ! $event->isFinished() && $data['status'] === 'terminee';
-            $ending && $event->status === 'en_cours' && $this->participation->markServed($event);
-            $event->update($data);
-            // Début : les invités arrivent sur le premier verre.
+            $ending && $this->participation->markServed($event);
+            $event->update($data + ($ending ? ['service_tracked' => true] : []));
+            // Début : les invités arrivent sur le premier verre. Ce n'est pas encore un geste de l'hôte : rien n'est servi.
             if ($starting && $event->currentGlass($event->items()->get()) === null) {
-                self::setCurrent($event, $event->items()->first());
+                $event->items()->first()?->update(['current_at' => now()]);
             }
             if ($event->isFinished()) {
                 // Plus de participation possible : les liens sont révoqués.
@@ -291,10 +291,12 @@ class TastingEventController extends Controller
         });
     }
 
-    private static function setCurrent(TastingEvent $event, ?TastingEventBottle $item): void
+    private static function setCurrent(TastingEvent $event, TastingEventBottle $item): void
     {
+        // Verre quitté et verre choisi : servis tous les deux, une fois pour toutes. Un verre sauté ne l'est pas.
+        $event->items()->whereNull('served_at')->where(fn ($q) => $q->whereNotNull('current_at')->orWhere('id', $item->id))->update(['served_at' => now()]);
         $event->items()->update(['current_at' => null]);
-        $item?->update(['current_at' => now()]);
+        $item->update(['current_at' => now()]);
     }
 
     /** Montre ou retire les résultats du groupe aux invités ; l'hôte les voit toujours. */

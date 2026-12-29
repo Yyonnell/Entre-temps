@@ -10,11 +10,13 @@ use App\Models\BottleAxisValue;
 use App\Models\Guest;
 use App\Models\GuestSession;
 use App\Models\GuestTasting;
+use App\Models\TastingEvent;
 use App\Models\TastingEventParticipant;
 use App\Models\User;
 use App\Services\CardAccess;
 use App\Services\GuestIdentity;
 use App\Support\RecentAuth;
+use App\Tasting\Participation;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -263,6 +265,52 @@ class TastingHistoryTest extends TestCase
         $this->assertSame([['Glen d’Or 18 ans', false, null], ['Kumo Harmony', false, null], ['Port Royal Réserve', true, null]], $this->lines($ana));
         // Goûté malgré tout : l'invité le dit lui-même.
         $this->as($ana)->putJson(self::NOTEBOOK.'/degustations/'.$this->notebook($ana)[2]['id'], ['tasted_on' => $this->today(), 'rating' => null])->assertOk()->assertJsonPath('tasting.planned', false);
+    }
+
+    /** Revue 1/2 de la PR 95 : le service est noté verre par verre, jamais déduit de l'ordre. */
+    public function test_a_jump_a_return_and_a_new_order_keep_the_glasses_really_served(): void
+    {
+        [$id, $token] = $this->event('Soirée', 'classique');
+        foreach (['Port Royal Réserve', 'Canne des Îles'] as $name) {
+            $this->desk()->postJson(self::DESK."/{$id}/bouteilles", ['bottle' => $this->bottle($name)->uuid])->assertCreated();
+        }
+        $ana = $this->identify('ana@exemple.ch');
+        $this->join($ana, $token);
+        $phone = TastingEvent::query()->where('uuid', $id)->sole()->devices()->create();
+        $items = array_column($this->desk()->getJson(self::DESK."/{$id}")->json('event.items'), 'item');
+        $step = fn (int $i) => $this->desk()->putJson(self::DESK."/{$id}/etape", ['item' => $items[$i]])->assertOk();
+        // Saut du premier au troisième, puis retour au premier : le deuxième et le quatrième n'ont pas été servis.
+        $step(2);
+        $step(0);
+        // Le quatrième passe en tête : sa nouvelle place ne prouve rien.
+        $this->desk()->putJson(self::DESK."/{$id}/ordre", ['order' => [$items[3], $items[1], $items[2], $items[0]]])->assertOk();
+        $this->move($id, 'terminee', 'Soirée', 'classique');
+        $lines = collect($this->lines($ana))->mapWithKeys(fn ($l) => [$l[0] => $l[1]])->sortKeys()->all();
+        $this->assertSame(['Canne des Îles' => true, 'Glen d’Or 18 ans' => false, 'Kumo Harmony' => true, 'Port Royal Réserve' => false], $lines);
+        // Sans compte : « Enregistrer dans Mon carnet » ne copie que les verres servis.
+        $zoe = Guest::query()->create(['uuid' => (string) Str::uuid7(), 'email' => 'zoe@exemple.ch']);
+        app(Participation::class)->deviceToNotebook($phone->refresh(), $zoe);
+        $this->assertSame(['Glen d’Or 18 ans', 'Port Royal Réserve'], $zoe->tastings()->orderBy('bottle_name')->pluck('bottle_name')->all());
+    }
+
+    public function test_an_event_closed_without_any_served_glass_counts_none_but_an_old_one_keeps_them_all(): void
+    {
+        [$id, $token] = $this->event('Soirée', 'classique');
+        $ana = $this->identify('ana@exemple.ch');
+        $this->join($ana, $token);
+        $this->move($id, 'terminee', 'Soirée', 'classique');
+        $this->assertSame([true, true], array_column($this->lines($ana), 1));
+
+        // Terminée avant que le service soit suivi, accès rétabli ensuite : tous les verres comptent, comme avant.
+        [$old, $oldToken] = $this->event('Ancienne', 'classique', $this->today(-3));
+        $ben = $this->identify('ben@exemple.ch');
+        $this->join($ben, $oldToken);
+        TastingEvent::query()->where('uuid', $old)->update(['status' => 'terminee', 'service_tracked' => false]);
+        $person = $this->desk()->getJson(self::DESK."/{$old}")->json('event.people.0.id');
+        foreach ([false, true] as $open) {
+            $this->desk()->putJson(self::DESK."/{$old}/participants/{$person}", ['open' => $open])->assertOk();
+        }
+        $this->assertSame([false, false], array_column($this->lines($ben), 1));
     }
 
     public function test_a_blind_glass_enters_the_notebook_only_once_revealed(): void

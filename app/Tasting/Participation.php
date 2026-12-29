@@ -198,16 +198,16 @@ final class Participation
     public function allToNotebook(TastingEventParticipant $p, Guest $guest): void
     {
         foreach ($p->event->items()->with(['ratings' => fn ($q) => $q->where('guest_id', $guest->id)])->get() as $item) {
-            if ($item->bottle_id !== null && $p->event->isRevealed($item) && self::counts($p->event, $item->ratings->first())) {
+            if ($item->bottle_id !== null && $p->event->isRevealed($item) && self::counts($p->event, $item, $item->ratings->first())) {
                 $this->keep($p->event, $guest, $item);
             }
         }
     }
 
     /** Verre à garder : apprécié, ou servi dans une dégustation finie ; jamais un verre écarté par l'invité. */
-    private static function counts(TastingEvent $event, TastingEventRating|TastingEventDeviceRating|null $mine): bool
+    private static function counts(TastingEvent $event, TastingEventBottle $item, TastingEventRating|TastingEventDeviceRating|null $mine): bool
     {
-        return ! $mine?->kept_out && ($event->isFinished() || $mine?->hasOpinion());
+        return ! $mine?->kept_out && ($mine?->hasOpinion() || ($event->isFinished() && $event->wasServed($item)));
     }
 
     /**
@@ -229,17 +229,15 @@ final class Participation
             return;
         }
         $items = $event->items()->with('ratings')->get()->filter(fn (TastingEventBottle $i) => $event->isRevealed($i));
-        // Dégustation terminée avant la décision 0076 : rien ne dit quels verres ont été servis, tous le sont.
-        $known = $items->contains(fn (TastingEventBottle $i) => $i->served_at !== null);
         foreach ($people as $p) {
-            DB::transaction(function () use ($p, $event, $items, $done, $known) {
+            DB::transaction(function () use ($p, $event, $items, $done) {
                 Guest::query()->whereKey($p->guest_id)->lockForUpdate()->first();
                 foreach ($items as $item) {
                     $mine = $item->ratings->firstWhere('guest_id', $p->guest_id);
                     if ($mine?->kept_out || (! $done && $mine?->guest_tasting_id !== null)) {
                         continue;
                     }
-                    $this->note($p->guest, $event, $item, $p->present_at, $done && (! $known || $item->served_at !== null));
+                    $this->note($p->guest, $event, $item, $p->present_at, $done && $event->wasServed($item));
                 }
                 $done && $p->forceFill(['noted_at' => now()])->save();
             });
@@ -247,15 +245,14 @@ final class Participation
     }
 
     /**
-     * Fin de la dégustation : verres réellement servis, à dire avant que tout soit dévoilé. Preuves : le verre en cours et
-     * ceux qui le précèdent, un verre révélé par l'hôte, ou un avis donné par quelqu'un. Le reste n'est pas supposé bu.
+     * Fin de la dégustation, avant que tout soit dévoilé : aux verres où l'hôte est passé s'ajoutent ceux qu'il a révélés et
+     * ceux dont quelqu'un a donné son avis. L'ordre n'est pas une preuve ; le reste n'est pas supposé bu.
      */
     public function markServed(TastingEvent $event): void
     {
         $items = $event->items()->with(['ratings', 'deviceRatings'])->get();
-        $reached = $items->whereNotNull('current_at')->sortByDesc('current_at')->first()?->position ?? 0;
         foreach ($items as $i) {
-            if ($i->position <= $reached || $i->revealed_at !== null || $i->ratings->toBase()->merge($i->deviceRatings)->contains(fn ($r) => $r->hasOpinion())) {
+            if ($i->served_at === null && ($i->revealed_at !== null || $i->ratings->toBase()->merge($i->deviceRatings)->contains(fn ($r) => $r->hasOpinion()))) {
                 $i->update(['served_at' => now()]);
             }
         }
@@ -287,7 +284,7 @@ final class Participation
             Guest::query()->whereKey($guest->getKey())->lockForUpdate()->first();
             foreach ($p->event->items()->with(['ratings' => fn ($q) => $q->where('guest_id', $guest->id), 'deviceRatings' => fn ($q) => $q->where('device_id', $p->id)])->get() as $item) {
                 $mine = $item->deviceRatings->first();
-                if ($item->bottle_id !== null && $p->event->isRevealed($item) && self::counts($p->event, $mine) && ! $item->ratings->first()?->hasOpinion()) {
+                if ($item->bottle_id !== null && $p->event->isRevealed($item) && self::counts($p->event, $item, $mine) && ! $item->ratings->first()?->hasOpinion()) {
                     $this->remember($guest, $p->event, $item, $mine, $p->created_at);
                 }
             }
