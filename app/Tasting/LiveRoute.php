@@ -27,11 +27,12 @@ final class LiveRoute
     public function suggest(TastingEvent $event, int $count, ?string $category, ?GroupTaste $tastes): array
     {
         $local = RouteSuggester::suggest($event, $count, $category, $tastes);
-        if ($local['steps'] === []) {
+        // Moins de trois bouteilles : rien à composer, donc aucun appel.
+        if (count($local['steps']) < RouteSuggester::MIN) {
             return $local;
         }
         $keys = Axis::query()->pluck('key', 'id');
-        $pool = RouteSuggester::authorised()->when($category, fn ($q) => $q->whereHas('category', fn ($c) => $c->where('slug', $category)))
+        $pool = RouteSuggester::authorised($category)
             ->with(['category:id,name', 'axisValues'])->orderBy('name')->get()
             ->map(fn (Bottle $b) => ['bottle' => $b, 'axes' => $b->axisValues->whereNotNull('value')->mapWithKeys(fn ($v) => [$keys[$v->axis_id] => (int) $v->value])->all()])
             ->filter(fn (array $r) => isset($r['axes']['intensite']))->values();

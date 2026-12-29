@@ -18,7 +18,7 @@ class GuestTasting extends Model
 
     protected function casts(): array
     {
-        return ['tasted_on' => 'date:Y-m-d', 'flavors' => 'array', 'perceptions' => 'array', 'rating' => 'integer', 'shared_anonymously' => 'boolean', 'is_private' => 'boolean', 'reviewed_at' => 'datetime'];
+        return ['tasted_on' => 'date:Y-m-d', 'flavors' => 'array', 'perceptions' => 'array', 'rating' => 'integer', 'shared_anonymously' => 'boolean', 'is_private' => 'boolean', 'planned' => 'boolean', 'reviewed_at' => 'datetime'];
     }
 
     /** Sans aucun avis, la dégustation reste « À évaluer » ; la compléter n'est jamais obligatoire. */
@@ -30,7 +30,7 @@ class GuestTasting extends Model
     /** Seules dégustations que les hôtes voient avec l'identité de l'invité (décision 0056). */
     public function scopeVisibleToHosts(Builder $query): void
     {
-        $query->where('is_private', false)->where('shared_anonymously', false);
+        $query->where('is_private', false)->where('shared_anonymously', false)->where('planned', false);
     }
 
     /** Avis transmis anonymement avant l'inscription : modifié et supprimé avec la dégustation. */

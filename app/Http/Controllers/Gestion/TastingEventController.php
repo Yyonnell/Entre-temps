@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminBottleResource;
 use App\Models\AuditLog;
 use App\Models\Bottle;
+use App\Models\Category;
 use App\Models\Guest;
 use App\Models\TastingEvent;
 use App\Models\TastingEventBottle;
@@ -48,6 +49,9 @@ class TastingEventController extends Controller
             'available' => Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->whereNull('draft_source')
                 ->with(['category:id,name', 'media'])->orderBy('name')->get(['id', 'uuid', 'name', 'category_id'])
                 ->map(fn (Bottle $b) => ['id' => $b->uuid, 'name' => $b->name, 'category' => $b->category?->name, 'thumb' => AdminBottleResource::thumb($b)])->values(),
+            // Catégories réellement disponibles, pour composer un parcours.
+            'categories' => Category::query()->withCount(['bottles' => fn ($q) => $q->where('status', Bottle::STATUS_AVAILABLE)->whereNull('draft_source')])->orderBy('sort_order')->get()
+                ->where('bottles_count', '>', 0)->map(fn (Category $c) => ['key' => $c->slug, 'label' => $c->name, 'count' => $c->bottles_count])->values(),
             'modes' => TastingEvent::MODES,
             'levels' => TastingEvent::LEVELS,
             'max_bottles' => TastingEvent::MAX_BOTTLES,
@@ -88,6 +92,8 @@ class TastingEventController extends Controller
                 throw ValidationException::withMessages(['status' => 'Dégustation terminée : elle ne peut être ni rouverte ni changée de mode.']);
             }
             $starting = $event->status === 'brouillon' && $data['status'] === 'en_cours';
+            $ending = ! $event->isFinished() && $data['status'] === 'terminee';
+            $ending && $event->status === 'en_cours' && $this->participation->markServed($event);
             $event->update($data);
             // Début : les invités arrivent sur le premier verre.
             if ($starting && $event->currentGlass($event->items()->get()) === null) {
@@ -100,8 +106,11 @@ class TastingEventController extends Controller
             // Fin de l'événement : tout est dévoilé, l'historique reste lisible.
             if ($event->status === 'terminee') {
                 $event->items()->whereNull('revealed_at')->update(['revealed_at' => now()]);
-                $this->participation->fillNotebooks($event);
+            } else {
+                // Mode rendu aveugle en cours de route : ce qui n'est pas dévoilé quitte les carnets.
+                $event->items()->get()->reject(fn (TastingEventBottle $i) => $event->isRevealed($i))->each(fn (TastingEventBottle $i) => $this->participation->withdraw($i));
             }
+            $this->participation->fillNotebooks($event);
             AuditLog::record('tasting_event.updated', $event);
 
             return response()->json(['event' => $this->present($event->refresh())]);
@@ -157,6 +166,7 @@ class TastingEventController extends Controller
                 'bottle_id' => $bottle->id, 'bottle_name' => $bottle->name,
                 'position' => (int) $event->items()->max('position') + 1,
             ]);
+            $this->participation->fillNotebooks($event);
 
             return response()->json(['event' => $this->present($event)], 201);
         });
@@ -183,7 +193,8 @@ class TastingEventController extends Controller
     public function applyRoute(Request $request, TastingEvent $event): JsonResponse
     {
         $data = $request->validate([
-            'bottles' => ['required', 'array', 'min:'.RouteSuggester::MIN, 'max:'.RouteSuggester::MAX],
+            'categorie' => ['nullable', 'string', Rule::exists('categories', 'slug')],
+            'bottles' => ['required', 'array', 'min:'.($request->filled('categorie') ? 1 : RouteSuggester::MIN), 'max:'.RouteSuggester::MAX],
             'bottles.*' => ['required', 'uuid', 'distinct'],
         ]);
 
@@ -193,14 +204,15 @@ class TastingEventController extends Controller
             if ($event->items()->exists()) {
                 return response()->json(['code' => 'parcours_existant', 'message' => 'La dégustation a déjà une sélection : elle est conservée. Retirez-la d’abord pour appliquer un parcours.'], 409);
             }
-            $bottles = RouteSuggester::authorised()->whereIn('uuid', $data['bottles'])->get()->keyBy('uuid');
+            $bottles = RouteSuggester::authorised($data['categorie'] ?? null)->whereIn('uuid', $data['bottles'])->get()->keyBy('uuid');
             if ($bottles->count() !== count($data['bottles'])) {
-                throw ValidationException::withMessages(['bottles' => 'Seules des références disponibles et validées peuvent former le parcours.']);
+                throw ValidationException::withMessages(['bottles' => 'Ce parcours n’est plus valable : une référence n’est plus disponible, ou n’est pas de la catégorie choisie. Proposez-en un nouveau.']);
             }
             foreach (array_values($data['bottles']) as $i => $uuid) {
                 $b = $bottles[$uuid];
                 $event->items()->create(['bottle_id' => $b->id, 'bottle_name' => $b->name, 'position' => $i + 1]);
             }
+            $this->participation->fillNotebooks($event);
             AuditLog::record('tasting_event.route_applied', null, ['event' => $event->uuid, 'bottles' => count($data['bottles'])]);
 
             return response()->json(['event' => $this->present($event)], 201);
@@ -212,7 +224,9 @@ class TastingEventController extends Controller
         return DB::transaction(function () use ($event, $item) {
             $event = TastingEvent::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
             $this->editable($event);
-            $this->item($event, $item)->delete();
+            $model = $this->item($event, $item);
+            $this->participation->withdraw($model);
+            $model->delete();
             $this->renumber($event, $event->items()->pluck('id')->all());
 
             return response()->json(['event' => $this->present($event)]);
@@ -251,7 +265,12 @@ class TastingEventController extends Controller
         if ($event->mode === TastingEvent::MODE_CLASSIC) {
             throw ValidationException::withMessages(['revealed' => 'Mode classique : toutes les références sont visibles.']);
         }
-        $this->item($event, $item)->update(['revealed_at' => $data['revealed'] ? now() : null]);
+        DB::transaction(function () use ($event, $item, $data) {
+            $event = TastingEvent::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+            $model = $this->item($event, $item);
+            $model->update(['revealed_at' => $data['revealed'] ? now() : null]);
+            $data['revealed'] ? $this->participation->fillNotebooks($event) : $this->participation->withdraw($model);
+        });
 
         return response()->json(['event' => $this->present($event)]);
     }
@@ -301,6 +320,7 @@ class TastingEventController extends Controller
             throw ValidationException::withMessages(['revealed' => 'Toutes les références sont déjà dévoilées.']);
         }
         $next->update(['revealed_at' => now()]);
+        $this->participation->fillNotebooks($event);
 
         return response()->json(['event' => $this->present($event)]);
     }

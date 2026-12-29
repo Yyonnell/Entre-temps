@@ -99,7 +99,7 @@ class NotebookController extends Controller
             return null;
         }
         $tasting = $waiting->first();
-        $tasting->fill(TastingInput::values($data) + ['completion_key' => $data['client_key'], 'reviewed_at' => self::reviewed($data)])->save();
+        $tasting->fill(TastingInput::values($data) + ['planned' => false, 'completion_key' => $data['client_key'], 'reviewed_at' => self::reviewed($data)])->save();
 
         return $tasting;
     }
@@ -193,7 +193,8 @@ class NotebookController extends Controller
         // `private` : montrer ou non cette dégustation aux hôtes ; absent, inchangé.
         $data = $request->validate(TastingInput::strictRules() + ['private' => ['sometimes', 'boolean']]);
         DB::transaction(function () use ($model, $data) {
-            $model->fill(TastingInput::values($data));
+            // Enregistrée par l'invité : ce verre prévu est bien une dégustation.
+            $model->fill(TastingInput::values($data) + ['planned' => false]);
             if (isset($data['private']) && ! $model->shared_anonymously) {
                 $model->is_private = $data['private'];
             }
@@ -344,6 +345,8 @@ class NotebookController extends Controller
             'perceptions' => (object) ($t->perceptions ?? []),
             // Dégustation organisée d'origine, et date de l'avis (distincte du jour dégusté).
             'event' => $t->event_title,
+            // Noté au début d'une dégustation, pas encore goûté.
+            'planned' => $t->planned,
             'reviewedOn' => $t->reviewed_at?->copy()->setTimezone('Europe/Zurich')->format('Y-m-d'),
             'sharedAnonymously' => $t->shared_anonymously,
             'isPrivate' => $t->is_private,

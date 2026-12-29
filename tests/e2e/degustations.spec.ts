@@ -100,6 +100,20 @@ test('composition assistée depuis les références autorisées, appliquée seul
   await wizard.getByText('Composition assistée').click();
 
   const route = wizard.getByTestId('parcours-propose');
+  // Catégorie stricte, même avec trop peu de bouteilles ; un choix modifié retire la proposition sans rien demander.
+  const asked: string[] = [];
+  page.on('request', (r) => r.url().includes('/parcours') && asked.push(r.url()));
+  const category = route.getByLabel('Catégorie');
+  await expect(category.locator('option').first()).toHaveText('Tous les spiritueux');
+  await category.selectOption('rhum');
+  await route.getByLabel('Étapes du parcours').selectOption('8');
+  expect(asked).toEqual([]);
+  await route.getByRole('button', { name: 'Proposer un parcours' }).click();
+  await expect(route).toContainText('Aucune autre catégorie n’est ajoutée');
+  for (const step of await route.getByTestId('parcours-etape').allTextContents()) expect(step).toContain('Rhum');
+  await category.selectOption('');
+  await expect(route.getByTestId('parcours-etape')).toHaveCount(0);
+  expect(asked).toHaveLength(1);
   await route.getByLabel('Étapes du parcours').selectOption('4');
   await route.getByRole('button', { name: 'Proposer un parcours' }).click();
   await expect(route).toContainText('Moteur simulé');

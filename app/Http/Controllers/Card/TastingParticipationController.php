@@ -95,7 +95,7 @@ class TastingParticipationController extends Controller
             ->whereHas('event', fn ($q) => $q->where('uuid', $uuid))->first() : null;
         abort_if($participant === null, 404);
         Participation::ensureOpen($participant->event, $participant);
-        Participation::arrived($participant);
+        $this->participation->arrived($participant);
 
         return $participant;
     }

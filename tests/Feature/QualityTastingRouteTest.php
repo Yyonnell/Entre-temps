@@ -103,6 +103,26 @@ class QualityTastingRouteTest extends TestCase
         $this->postJson("/gestion/api/degustations/{$event}/bouteilles", ['bottle' => $ids[0]])->assertUnprocessable();
     }
 
+    /** Décision 0076 : la catégorie est stricte, dans la proposition comme à l'application. */
+    public function test_a_chosen_category_is_never_completed_by_another(): void
+    {
+        $event = $this->actingAs($this->admin)->postJson('/gestion/api/degustations', ['title' => 'Rhums', 'mode' => 'classique'])->assertCreated()->json('event.id');
+        $categories = collect($this->getJson('/gestion/api/degustations')->assertOk()->json('categories'));
+        $this->assertSame(Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->whereHas('category', fn ($q) => $q->where('slug', 'rhum'))->count(), $categories->firstWhere('key', 'rhum')['count']);
+        $this->assertFalse($categories->contains('count', 0));
+
+        $url = "/gestion/api/degustations/{$event}/parcours";
+        $r = $this->getJson($url.'?nombre=8&categorie=rhum')->assertOk()->json();
+        $this->assertNotSame([], $r['steps']);
+        $this->assertSame(['Rhum'], array_values(array_unique(array_column($r['steps'], 'category'))));
+        $this->assertStringContainsString('Aucune autre catégorie', implode(' ', $r['notes']));
+        $rums = array_column($r['steps'], 'bottle');
+        $other = Bottle::query()->where('name', 'Kumo Harmony')->value('uuid');
+        $this->postJson($url, ['bottles' => [...$rums, $other], 'categorie' => 'rhum'])->assertUnprocessable()->assertJsonValidationErrors('bottles');
+        $this->postJson($url, ['bottles' => $rums, 'categorie' => 'inventee'])->assertUnprocessable();
+        $this->postJson($url, ['bottles' => $rums, 'categorie' => 'rhum'])->assertCreated()->assertJsonCount(count($rums), 'event.items');
+    }
+
     public function test_intensity_never_drops_and_smoky_references_close_the_route(): void
     {
         $event = $this->actingAs($this->admin)->postJson('/gestion/api/degustations', ['title' => 'Progression', 'mode' => 'classique'])->assertCreated()->json('event.id');

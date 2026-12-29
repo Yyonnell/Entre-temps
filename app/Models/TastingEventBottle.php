@@ -15,7 +15,7 @@ class TastingEventBottle extends Model
 
     protected function casts(): array
     {
-        return ['revealed_at' => 'datetime', 'current_at' => 'datetime'];
+        return ['revealed_at' => 'datetime', 'current_at' => 'datetime', 'served_at' => 'datetime'];
     }
 
     public function ratings(): HasMany

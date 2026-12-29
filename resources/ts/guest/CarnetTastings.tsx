@@ -91,7 +91,7 @@ export function Tastings({
         ) : (
           <div className="carnet-item-actions">
             <button className="btn" type="button" disabled={busy} onClick={() => setEditing(t.id)}>
-              {t.rating ? 'Modifier' : isPending(t) ? 'Évaluer' : 'Compléter mon avis'}
+              {t.rating ? 'Modifier' : t.planned ? 'Je l’ai goûté' : isPending(t) ? 'Évaluer' : 'Compléter mon avis'}
             </button>
             <button
               className="btn"
