@@ -43,6 +43,7 @@ Statut : référentiel fonctionnel en cours de développement. Évolution v0.16 
 
 **Évolutions v0.25 (retours de Lionel du 29.12.2026 au matin, issue 26) :**
 - Conseils d'achat : un nom ou le lien public de n'importe quel marchand suffit ; un seul geste reconnaît la bouteille et donne un avis complet ; aucune panne de lecture ne bloque l'hôte ; « Selon mes goûts » ou « Découvrir autre chose » pour une suggestion (décision 0074).
+- Me conseiller : « Demander au sommelier IA » en fin de critères, qui suit tous les critères choisis et ne transmet jamais le profil ; une seule liste de bouteilles ; bouton « en pause » plutôt qu'absent pour un hôte (décision 0075).
 
 **Évolutions v0.24 (mandats du 29.12.2026 après l'essai de la version 461ffd7 sur TEST) :**
 - « Me conseiller » : un seul champ « Ton envie », suggestions locales immédiates, « Demander au sommelier IA » sur demande et seulement si le moteur réel peut répondre (décision 0070) ;

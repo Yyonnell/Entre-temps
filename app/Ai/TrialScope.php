@@ -41,9 +41,14 @@ final class TrialScope
     /** La demande vient de l'hôte qui a ouvert la recette, connecté avec double authentification, même depuis la carte. */
     public static function allows(): bool
     {
+        return self::until() !== null && self::host()?->id === (Cache::get(self::KEY)['user'] ?? 0);
+    }
+
+    /** Hôte connecté avec double authentification, en gestion comme sur la carte ; null pour un invité. */
+    public static function host(): ?User
+    {
         $user = Auth::guard('web')->user();
 
-        return self::until() !== null && $user instanceof User && $user->id === (Cache::get(self::KEY)['user'] ?? null)
-            && $user->hasConfirmedTwoFactor() && CurrentHost::allows($user);
+        return $user instanceof User && $user->hasConfirmedTwoFactor() && CurrentHost::allows($user) ? $user : null;
     }
 }

@@ -96,4 +96,6 @@ export interface Catalog {
   advisor_paused?: boolean;
   /** Lot 9D : « Demander au sommelier » activé. */
   ai_advisor?: boolean;
+  /** Hôte connecté dont le moteur est momentanément indisponible : bouton présent, mais inactif. */
+  ai_advisor_paused?: boolean;
 }

@@ -124,7 +124,12 @@ class GuestAiAdvisorTest extends TestCase
     public function test_short_text_is_refused_and_the_button_needs_a_real_engine(): void
     {
         $this->ask('  a ')->assertUnprocessable();
+        $this->ask('un rhum')->assertOk()->assertJsonPath('live', false);
+        $post = fn (array $data) => $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $this->cookie)->postJson('/api/card/conseil/sommelier', $data);
+        $post(['text' => '', 'axes' => ['fruite' => 9]])->assertUnprocessable();
+        $post(['text' => '', 'axes' => ['inconnu' => 3]])->assertUnprocessable();
+        $post(['text' => '', 'axes' => ['fruite' => 4]])->assertOk();
         $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $this->cookie)
-            ->getJson('/api/card/conseil')->assertOk()->assertJsonPath('ai_advisor', false);
+            ->getJson('/api/card/conseil')->assertOk()->assertJsonPath('ai_advisor', false)->assertJsonPath('ai_advisor_paused', false);
     }
 }

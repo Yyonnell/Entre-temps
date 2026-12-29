@@ -23,7 +23,11 @@ final class GuestAiAdvisor
 
     public const MAX_TEXT = 300;
 
-    public const MAX_RESULTS = 3;
+    /** Un peu plus que l'affichage : l'appareil retire ou reclasse selon le profil, qui n'est jamais envoyé (décision 0075). */
+    public const MAX_RESULTS = 8;
+
+    /** Intensité souhaitée (1 à 5), ramenée à l'échelle des fiches (0 = absent … 5), comme sur l'appareil. */
+    public const LEVELS = [1 => 0.5, 2 => 1.5, 3 => 2.5, 4 => 3.75, 5 => 5];
 
     /** Correspondances simples entre mots d'une envie et axes de la fiche (valeur 0–5). */
     private const AXIS_WORDS = [

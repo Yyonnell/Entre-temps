@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 import { artisan } from './support';
 
 /** Lot 3 : « Me conseiller » sans compte, classement local (CDC §3.3). */
@@ -91,38 +91,89 @@ test('un seul champ « Ton envie » : suggestions locales, puis sommelier IA sur
   // Sans moteur réel : aucun bouton d'IA, les suggestions locales suffisent.
   await expect(page.getByTestId('demander-sommelier')).toHaveCount(0);
 
-  await page.route('**/api/card/bottles', async (r) => {
-    const res = await r.fetch();
-    await r.fulfill({ response: res, json: { ...((await res.json()) as object), ai_advisor: true } });
+  let state: object = { ai_advisor: true };
+  const withState = async (r: Route) => {
+    try {
+      const res = await r.fetch();
+      await r.fulfill({ response: res, json: { ...((await res.json()) as object), ...state } });
+    } catch {
+      // Requête de la page précédente, abandonnée par le rechargement : personne n'attend plus sa réponse.
+      await r.abort().catch(() => undefined);
+    }
+  };
+  await page.route('**/api/card/bottles', withState);
+  await page.route('**/api/card/conseil', withState);
+  const sent: Record<string, unknown>[] = [];
+  let reply: (cards: { id: string; name: string }[]) => object = (cards) => ({
+    live: true, source: 'Sommelier IA (réponse fictive)', engine_note: null,
+    recommendations: ['Port Royal Réserve', 'Canne des Îles'].map((n) => ({ id: cards.find((c) => c.name === n)!.id, reasons: [`Raison fictive pour ${n}.`] })),
   });
-  await page.route('**/api/card/conseil', async (r) => {
-    const res = await r.fetch();
-    await r.fulfill({ response: res, json: { ...((await res.json()) as object), ai_advisor: true } });
+  let release: (() => void) | null = null;
+  let hold = false;
+  await page.route('**/api/card/conseil/sommelier', async (r) => {
+    sent.push(r.request().postDataJSON() as Record<string, unknown>);
+    const cards = ((await (await page.request.get('/api/card/bottles')).json()) as { bottles: { id: string; name: string }[] }).bottles;
+    if (hold) await new Promise<void>((done) => (release = done));
+    await r.fulfill({ json: reply(cards) });
   });
-  const sent: string[] = [];
-  page.on('request', (r) => r.url().includes('/conseil/sommelier') && sent.push(r.postData() ?? ''));
   await page.reload();
   await page.getByRole('button', { name: 'Me conseiller' }).click();
-  const ask = page.getByTestId('demander-sommelier');
-  const button = ask.getByRole('button', { name: 'Demander au sommelier IA' });
+  const advisor = page.locator('.advisor');
+  const button = advisor.getByRole('button', { name: 'Demander au sommelier IA' });
+  // En fin de critères, inactif tant qu'aucun critère n'est donné ; « Réinitialiser » à côté dès le premier.
   await expect(button).toBeDisabled();
-  await wish.pressSequentially('un rhum doux, invite@example.com');
+  await expect(advisor).toContainText('Donne-moi une envie, un type ou une intensité.');
+  const aromas = (await advisor.locator('.advisor-aromas').boundingBox())!;
+  expect((await button.boundingBox())!.y).toBeGreaterThan(aromas.y + aromas.height - 1);
+  // Sans texte : une intensité suffit. Rien ne part avant le geste.
+  await advisor.getByRole('radiogroup', { name: /^Fruité/ }).getByRole('radio', { name: 'Marqué', exact: true }).check();
+  await expect(button).toBeEnabled();
+  const reset = advisor.getByRole('button', { name: 'Réinitialiser' });
+  // Côte à côte, même si le libellé du bouton tient sur deux lignes avec une police large.
+  const middle = async (l: typeof reset) => ((b) => b.y + b.height / 2)((await l.boundingBox())!);
+  expect(Math.abs((await middle(reset)) - (await middle(button)))).toBeLessThan(12);
   expect(sent).toEqual([]);
-  await expect(page.locator('.advisor textarea')).toHaveCount(0);
   await button.click();
-  const answer = ask.getByRole('status');
-  await expect(answer).toContainText('Port Royal Réserve');
-  await expect(answer).not.toContainText('example.com');
-  expect(sent).toHaveLength(1);
-  // Envie inchangée : pas de seconde demande ; modifiée : la réponse disparaît.
+  // Une seule liste : les bouteilles recommandées, dans l'ordre reçu, raisons dans chaque carte.
+  const items = advisor.locator('.advisor-item');
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toContainText('Port Royal Réserve');
+  await expect(items.nth(0).getByTestId('raison-ia')).toContainText('Raison fictive pour Port Royal');
+  await expect(items.nth(1)).toContainText('Canne des Îles');
+  expect(sent).toEqual([{ text: '', category: null, axes: { fruite: 4 } }]);
   await expect(button).toBeDisabled();
   await page.screenshot({ path: `storage/e2e-results/sommelier-invite-${test.info().project.name}.png`, fullPage: true });
-  await wish.fill('un rhum doux');
-  await expect(answer).toHaveCount(0);
-  await expect(button).toBeEnabled();
+  // La fiche navigue dans la même liste.
+  await items.nth(0).locator('.advisor-open').click();
+  const fiche = page.getByRole('dialog');
+  await fiche.getByRole('button', { name: 'Fiche suivante' }).click();
+  await expect(fiche).toContainText('Canne des Îles');
+  await fiche.getByRole('button', { name: 'Fermer la fiche' }).click();
+  // Critère changé : retour au calcul local ; une réponse tardive ne s'affiche pas.
+  await wish.fill('un rhum');
+  await expect(advisor.getByTestId('conseils-ia')).toHaveCount(0);
+  hold = true;
   await button.click();
-  await ask.getByRole('button', { name: 'Port Royal Réserve' }).click();
-  await expect(page.getByRole('heading', { name: 'Port Royal Réserve' }).first()).toBeVisible();
+  await expect.poll(() => release !== null).toBe(true);
+  await wish.fill('un gin');
+  release!();
+  await expect(button).toBeEnabled();
+  await expect(advisor.getByTestId('conseils-ia')).toHaveCount(0);
+  expect(sent).toHaveLength(2);
+  // Repli : dit en clair, avec la seule liste locale.
+  hold = false;
+  reply = () => ({ live: false, source: 'x', engine_note: null, recommendations: [] });
+  await button.click();
+  await expect(advisor.getByTestId('repli-ia')).toContainText('sans IA');
+  await expect(items.first()).toBeVisible();
+  await expect(advisor.getByTestId('raison-ia')).toHaveCount(0);
+  // Moteur en pause pour l'hôte : bouton visible, inactif, expliqué.
+  state = { ai_advisor: false, ai_advisor_paused: true };
+  await page.reload();
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await wish.fill('un rhum');
+  await expect(button).toBeDisabled();
+  await expect(advisor).toContainText('Le sommelier IA est en pause');
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
