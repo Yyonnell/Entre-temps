@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyForm } from '../../resources/ts/admin/collection/BottleEditor';
-import { origins, prefill, withdraw, type Reading } from '../../resources/ts/admin/collection/labels';
+import { complete, known, origins, prefill, sources, withdraw, type Reading, type Research } from '../../resources/ts/admin/collection/labels';
 
 const reading = (r: Partial<Reading> = {}): Reading => ({
   fields: [
@@ -42,5 +42,21 @@ describe('préremplissage par les photos', () => {
     const first = prefill(emptyForm(), {}, reading(), fresh);
     const second = prefill(first.form, first.filled, reading({ fields: [{ field: 'abv', value: 50, origin: 'etiquette', confidence: 0.9 }], story: null }), fresh);
     expect(second.form).toMatchObject({ name: '', abv: 50, country: null, volume_ml: 700, story_text: null });
+  });
+  it('Internet complète le vide et les déductions, sans toucher à l’étiquette ni à la saisie', () => {
+    const photos = prefill({ ...emptyForm(), region: 'Ma région' }, {}, reading({ story: null }), fresh);
+    expect(known(photos.form, photos.filled, false)).toEqual({ abv: 43.5, volume_ml: 500 });
+    const page = (field: Research['fields'][number]['field'], value: string | number, url = 'https://un-fictif.ch/a') => ({ field, value, origin: 'page' as const, confidence: 0.9, url });
+    const found: Research = {
+      fields: [page('abv', 40), page('region', 'Autre'), page('country', 'Martinique'), page('cask', 'Fût de tokay', 'https://deux-fictif.ch/a')],
+      story: { title: null, text: 'Rouverte en 1987.', origin: 'page', url: 'https://un-fictif.ch/a' },
+      sources: [],
+      message: null,
+    };
+    const r = complete(photos.form, photos.filled, found, false);
+    expect(r.form).toMatchObject({ name: 'Rhum Fictif 12 ans', abv: 43.5, region: 'Ma région', country: 'Martinique', cask: 'Fût de tokay', story_text: 'Rouverte en 1987.', story_validated: false });
+    expect(sources(r.form, r.filled)).toEqual({ country: 'https://un-fictif.ch/a', cask: 'https://deux-fictif.ch/a' });
+    expect(origins(r.form, r.filled)).toMatchObject({ abv: 'etiquette', cask: 'page', country: 'page' });
+    expect(sources({ ...r.form, cask: 'Corrigé' }, r.filled)).not.toHaveProperty('cask');
   });
 });

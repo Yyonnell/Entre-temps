@@ -3,7 +3,7 @@ import { httpMessage } from '../../shared/http';
 import { LiveAiNote, useLiveAi } from '../ia/live';
 import type { BottleForm } from './api';
 import { FIELDS } from '../ia/IaReview';
-import { ORIGIN, readLabels, type Filled, type Reading } from './labels';
+import { ORIGIN, readLabels, type Filled, type Reading, type Research } from './labels';
 
 /**
  * Étapes 2 et 3 de l'ajout par photo (décision 0078) : contre-étiquette et page facultatives, puis UNE analyse demandée. Elle
@@ -14,6 +14,7 @@ export function LabelAssist({
   form,
   filled,
   onReading,
+  onSearch,
   onStale,
   onName,
 }: {
@@ -22,6 +23,8 @@ export function LabelAssist({
   filled: Filled;
   /** Rend les champs déjà saisis par l'hôte, donc gardés. */
   onReading: (r: Reading) => (keyof BottleForm)[];
+  /** Cherche la bouteille nommée sur plusieurs sites et complète le formulaire (décision 0079). */
+  onSearch: () => Promise<Research>;
   /** Contre-étiquette changée : les suggestions des anciennes photos sont retirées. */
   onStale: () => void;
   onName: (name: string) => void;
@@ -29,7 +32,9 @@ export function LabelAssist({
   const { state, active, refresh } = useLiveAi();
   const [back, setBack] = useState<File | null>(null);
   const [link, setLink] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'photos' | 'web' | null>(null);
+  const [web, setWeb] = useState(true);
+  const [found, setFound] = useState<Research | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [last, setResult] = useState<{ reading: Reading; kept: (keyof BottleForm)[]; face: File; back: File | null } | null>(null);
   const backUrl = useMemo(() => (back ? URL.createObjectURL(back) : null), [back]);
@@ -47,10 +52,13 @@ export function LabelAssist({
   // Une lecture ne vaut que pour les photos affichées.
   const result = last && last.face === face && last.back === back ? last : null;
 
+  const story = found?.story ?? (result?.reading.story && result.reading.page ? { ...result.reading.story, url: result.reading.page.url } : null);
+
   const analyse = async () => {
     if (!face) return;
-    setBusy(true);
+    setBusy('photos');
     setError(null);
+    setFound(null);
     try {
       const reading = await readLabels(face, back, link);
       // Réponse arrivée trop tard : elle parle d'une autre bouteille que celle affichée.
@@ -59,11 +67,27 @@ export function LabelAssist({
         setError('Une photo a changé pendant l’analyse : relancez-la.');
         return;
       }
-      setResult({ reading, kept: reading.message && reading.fields.length === 0 ? [] : onReading(reading), face, back });
+      const read = !(reading.message && reading.fields.length === 0);
+      setResult({ reading, kept: read ? onReading(reading) : [], face, back });
+      // Bouteille reconnue sans hésitation : la recherche suit, si l'hôte l'a laissée cochée.
+      if (read && web && state?.web && reading.candidates.length === 0) await search();
     } catch (e) {
       setError(httpMessage(e, 'L’analyse n’a pas abouti.'));
     } finally {
-      setBusy(false);
+      setBusy(null);
+      refresh();
+    }
+  };
+
+  const search = async () => {
+    setBusy('web');
+    setError(null);
+    try {
+      setFound(await onSearch());
+    } catch (e) {
+      setError(httpMessage(e, 'La recherche sur Internet n’a pas abouti.') + ' Ce qui vient des photos est gardé.');
+    } finally {
+      setBusy(null);
       refresh();
     }
   };
@@ -87,11 +111,18 @@ export function LabelAssist({
             <label htmlFor="f-lien-page">Page du producteur ou d’un marchand (facultatif)</label>
             <input id="f-lien-page" type="url" inputMode="url" placeholder="https://…" maxLength={500} value={link} onChange={(e) => setLink(e.target.value)} />
           </div>
-          <button className="btn btn-primary" type="button" disabled={busy || !face} onClick={() => void analyse()}>
-            {busy ? 'Analyse en cours…' : result ? 'Relancer l’analyse' : 'Analyser avec l’IA'}
+          {state?.web && (
+            <label className="check">
+              <input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} />
+              Chercher aussi la bouteille sur plusieurs sites (un second appel)
+            </label>
+          )}
+          <button className="btn btn-primary" type="button" disabled={busy !== null || !face} onClick={() => void analyse()}>
+            {busy === 'photos' ? 'Lecture des photos…' : busy === 'web' ? 'Recherche sur plusieurs sites…' : result ? 'Relancer l’analyse' : 'Analyser avec l’IA'}
           </button>
           <p className="muted small">
-            {face ? 'Un seul appel. ' : 'Choisissez d’abord la photo de face. '}L’IA lit vos photos et la page collée ; elle ne cherche pas sur Internet.
+            {face ? (state?.web && web ? 'Deux appels au plus. ' : 'Un seul appel. ') : 'Choisissez d’abord la photo de face. '}
+            {state?.web ? 'L’IA reconnaît la bouteille d’après vos photos ; seuls son nom et son type partent au moteur de recherche.' : 'L’IA lit vos photos et la page collée ; elle ne cherche pas sur Internet.'}
           </p>
         </>
       )}
@@ -131,24 +162,44 @@ export function LabelAssist({
                   const keys = shown.filter(([, f]) => f.origin === o).map(([k]) => k);
                   return keys.length === 0 ? null : (
                     <li key={o}>
-                      {names(keys)} : <em>{o === 'page' && result.reading.page ? `lu sur ${result.reading.page.site}` : ORIGIN[o]}</em>
+                      {names(keys)} : <em>{o === 'page' && found?.sources.length ? 'lu sur les sites cités ci-dessous' : o === 'page' && result.reading.page ? `lu sur ${result.reading.page.site}` : ORIGIN[o]}</em>
                     </li>
                   );
                 })}
               </ul>
             </>
           )}
+          {state?.web && !found && form.name.trim().length >= 3 && (
+            <button type="button" className="btn" disabled={busy !== null} onClick={() => void search()}>
+              Compléter avec Internet
+            </button>
+          )}
+          {found?.message && <p className="muted small">{found.message}</p>}
+          {found && found.sources.length > 0 && (
+            <p className="muted small" data-testid="sources-trouvees">
+              Sites lus :{' '}
+              {found.sources.map((s, i) => (
+                <span key={s.url}>
+                  {i > 0 && ', '}
+                  <a href={s.url} target="_blank" rel="noreferrer noopener">
+                    {s.site}
+                  </a>
+                </span>
+              ))}
+              .
+            </p>
+          )}
           {result.kept.length > 0 && <p className="muted small">Votre saisie est gardée : {names(result.kept)}.</p>}
-          {result.reading.story && result.reading.page && form.story_text === result.reading.story.text && (
+          {story && form.story_text === story.text && (
             <p className="muted small">
               Anecdote : extrait mot pour mot de{' '}
-              <a href={result.reading.page.url} target="_blank" rel="noreferrer noopener">
-                {result.reading.page.site}
+              <a href={story.url} target="_blank" rel="noreferrer noopener">
+                {new URL(story.url).hostname.replace(/^www\./, '')}
               </a>
               , à valider plus bas.
             </p>
           )}
-          {!result.reading.story && !result.reading.message && <p className="muted small">Pas d’anecdote : aucun fait écrit à citer.</p>}
+          {!result.reading.story && !found?.story && busy === null && !result.reading.message && <p className="muted small">Pas d’anecdote : aucun fait écrit à citer.</p>}
         </div>
       )}
     </fieldset>

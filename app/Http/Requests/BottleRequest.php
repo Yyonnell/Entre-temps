@@ -72,6 +72,8 @@ class BottleRequest extends FormRequest
             'ai_origins' => ['sometimes', 'array:'.implode(',', BottleReading::FIELDS)],
             'ai_origins.*' => [Rule::in(BottleReading::ORIGINS)],
             'ai_page' => ['nullable', 'url:https', 'max:500'],
+            'ai_sources' => ['sometimes', 'array:'.implode(',', BottleReading::FIELDS)],
+            'ai_sources.*' => ['url:https', 'max:500'],
             // Création malgré une référence identique déjà présente (choix explicite de Lionel).
             'confirm_duplicate' => ['boolean'],
         ] + collect($axisKeys)->mapWithKeys(fn ($k) => ["axes.{$k}" => ['array']])->all();

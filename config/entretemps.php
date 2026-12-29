@@ -91,6 +91,12 @@ return [
         // confirmation. TEST seulement, accord de Lionel du 29.12. Ailleurs : ouverture de quelques heures (0065).
         'lasting_opening_environments' => ['test'],
         'gemini_api_key' => env('AI_GEMINI_API_KEY', ''),
+        // Recherche de pages sur une bouteille (décision 0079) : service choisi par Lionel le 29.12. Sans clé, fermée. TEST
+        // seulement. Clé d'un compte Tavily gratuit, sans moyen de paiement, dans .env.
+        'web_search_unlocked' => true,
+        'web_search_environments' => ['test'],
+        'web_search_key' => env('AI_WEB_SEARCH_KEY', ''),
+        'web_search_monthly_max' => 200,
         // Change USD → CHF des bornes de coût, figé et prudent (jamais en dessous de 1).
         'api_usd_chf' => 1.0,
         // Marge appliquée aux coûts Gemini : change, TVA suisse, arrondis du fournisseur (au moins 1,2).

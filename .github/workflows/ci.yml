@@ -123,6 +123,13 @@ jobs:
         env:
           CI: 'true'
 
+      # État de la page (données fictives) lisible dans le journal, sans télécharger l'archive.
+      - name: Page au moment d'un échec
+        if: failure()
+        run: |
+          find storage/e2e-results -name error-context.md -exec awk 'FNR==1{print "== " FILENAME} /^# Page snapshot/{p=1} /^# Test source/{p=0} p' {} + | head -400
+          tail -n 40 storage/logs/laravel*.log 2>/dev/null || true
+
       - name: Captures et rapport
         if: always()
         uses: actions/upload-artifact@v4

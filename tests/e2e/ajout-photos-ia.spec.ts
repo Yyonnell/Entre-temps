@@ -20,9 +20,9 @@ const READING = {
   message: null as string | null,
 };
 
-async function open(page: Page, active = true) {
+async function open(page: Page, active = true, web = false) {
   await page.route('**/gestion/api/ia-directe', (r) =>
-    r.fulfill({ json: active ? { active: true, status: 'disponible', message: 'Prêt.', remaining_chf: 4.5 } : { active: false, status: 'recette', message: 'L’IA est fermée pour vous.', remaining_chf: 4.5 } }),
+    r.fulfill({ json: active ? { active: true, web, status: 'disponible', message: 'Prêt.', remaining_chf: 4.5 } : { active: false, status: 'recette', message: 'L’IA est fermée pour vous.', remaining_chf: 4.5 } }),
   );
   await page.goto('/gestion/collection?ajouter=1');
   const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
@@ -163,4 +163,46 @@ test('détourage : aperçu accepté, publié avec la fiche ; bouteille introuvab
   await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée.`, { timeout: 60_000 });
   const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([$b->media()->where("is_primary", true)->where("needs_owner_review", false)->where("has_alpha", true)->count() > 0, $b->media()->where("kind", "original")->count(), $b->media()->where("needs_owner_review", true)->count()]); $b->delete();`);
   expect(String(out)).toContain('[true,1,0]');
+});
+
+test('recherche sur plusieurs sites : la bouteille reconnue est complétée, sources citées et gardées', async ({ page }, testInfo) => {
+  await page.route('**/ia-directe/etiquettes', (r) => r.fulfill({ json: { ...READING, fields: READING.fields.slice(0, 2), story: null, page: null } }));
+  let asked: Record<string, unknown> = {};
+  await page.route('**/ia-directe/recherche', (r) => {
+    asked = r.request().postDataJSON() as Record<string, unknown>;
+    return r.fulfill({
+      json: {
+        fields: [
+          { field: 'cask', value: 'Fût de tokay', origin: 'page', confidence: 0.9, url: 'https://un-fictif.ch/rhum' },
+          { field: 'abv', value: 40, origin: 'page', confidence: 0.9, url: 'https://un-fictif.ch/rhum' },
+          { field: 'nose', value: 'Vanille et poire.', origin: 'page', confidence: 0.9, url: 'https://deux-fictif.ch/rhum' },
+        ],
+        story: { title: null, text: 'La distillerie fictive a rouvert en 1987.', origin: 'page', url: 'https://deux-fictif.ch/rhum' },
+        sources: [
+          { url: 'https://un-fictif.ch/rhum', site: 'un-fictif.ch' },
+          { url: 'https://deux-fictif.ch/rhum', site: 'deux-fictif.ch' },
+        ],
+        message: null,
+      },
+    });
+  });
+  const editor = await open(page, true, true);
+  await page.evaluate(() => localStorage.setItem('et.gestion.detourage-auto', '0'));
+  await editor.locator('input[type="file"]').first().setInputFiles('tests/fixtures/gps-fictif.jpg');
+  const assist = editor.getByTestId('lecture-photos');
+  await expect(assist.getByLabel(/Chercher aussi la bouteille sur plusieurs sites/)).toBeChecked();
+  await assist.getByRole('button', { name: 'Analyser avec l’IA' }).click();
+  await expect(assist.getByTestId('sources-trouvees')).toContainText('Sites lus : un-fictif.ch, deux-fictif.ch.');
+  expect(asked).toMatchObject({ name: 'Rhum Fictif Lu', category: 'rhum', known: { abv: 43.5 } });
+  await expect(editor.getByLabel('Degré (% vol.)')).toHaveValue('43.5');
+  await expect(editor.getByTestId('editeur-histoire').getByLabel('Texte')).toHaveValue('La distillerie fictive a rouvert en 1987.');
+  await assist.screenshot({ path: `storage/e2e-results/ajout-recherche-${testInfo.project.name}.png` });
+
+  const name = `Rhum Fictif Web ${testInfo.project.name} ${Date.now()}`;
+  await editor.getByLabel('Nom *').fill(name);
+  await editor.getByLabel(/Visible sur la carte/).uncheck();
+  await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+  const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode($b->sources()->orderBy("url")->pluck("title")); $b->delete();`);
+  expect(String(out)).toContain('["\\u00c9tiquette de la bouteille","deux-fictif.ch","un-fictif.ch"]');
 });

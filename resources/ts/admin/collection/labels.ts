@@ -1,4 +1,4 @@
-import { HttpError } from '../../shared/http';
+import { HttpError, requestJson } from '../../shared/http';
 import type { BottleForm } from './api';
 import { countryCode } from './identity';
 
@@ -16,7 +16,7 @@ export interface Reading {
 }
 
 /** Valeurs posées par l'IA dans le formulaire : tant qu'elles n'ont pas changé, leur origine reste connue. */
-export type Filled = Partial<Record<keyof BottleForm, { value: string | number; origin: Origin }>>;
+export type Filled = Partial<Record<keyof BottleForm, { value: string | number; origin: Origin; url?: string }>>;
 
 export const ORIGIN: Record<Origin, string> = { etiquette: 'lu sur l’étiquette', page: 'lu sur la page', deduit: 'déduit, à vérifier' };
 
@@ -69,6 +69,57 @@ export function origins(form: BottleForm, filled: Filled): Record<string, Origin
     if (key !== 'story_text' && key !== 'story_title' && form[key] === f.value) out[key] = f.origin;
   return out;
 }
+
+/** Adresse propre à chaque champ trouvé sur Internet et laissé tel quel (décision 0079). */
+export function sources(form: BottleForm, filled: Filled): Record<string, string> {
+  const kept = origins(form, filled);
+  return Object.fromEntries(Object.entries(filled).flatMap(([k, f]) => (f.url && kept[k] ? [[k, f.url]] : [])));
+}
+
+export interface Research {
+  fields: { field: keyof BottleForm; value: string | number; origin: 'page'; confidence: number; url: string }[];
+  story: { title: null; text: string; origin: 'page'; url: string } | null;
+  sources: { url: string; site: string }[];
+  message: string | null;
+}
+
+const KNOWN = ['abv', 'volume_ml', 'age_years', 'vintage', 'bottled_year', 'cask', 'brand', 'country'] as const;
+
+/** Repères d'édition envoyés avec le nom : ce qui est écrit sur l'étiquette ou saisi, jamais une déduction. */
+export function known(form: BottleForm, filled: Filled, volumeChosen: boolean): Record<string, string | number> {
+  const out: Record<string, string | number> = {};
+  for (const k of KNOWN) {
+    const v = form[k];
+    if (v === null || v === '' || (filled[k]?.value === v && filled[k]?.origin === 'deduit') || (k === 'volume_ml' && !volumeChosen && filled[k]?.value !== v)) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+/** Complète seulement ce qui est vide ou simplement déduit : ni l'étiquette, ni une saisie ne sont remplacées. */
+export function complete(form: BottleForm, filled: Filled, found: Research, volumeChosen: boolean): { form: BottleForm; filled: Filled } {
+  const next = { ...form } as BottleForm & Record<string, unknown>;
+  const now: Filled = { ...filled };
+  const free = (key: keyof BottleForm) =>
+    form[key] === null || form[key] === '' || (filled[key]?.value === form[key] && filled[key]?.origin === 'deduit') || (key === 'volume_ml' && !volumeChosen && filled[key] === undefined);
+  for (const f of found.fields) {
+    if (!free(f.field)) continue;
+    (next as Record<string, unknown>)[f.field] = f.value;
+    now[f.field] = { value: f.value, origin: 'page', url: f.url };
+  }
+  if (next.country !== form.country && (form.country_code === null || form.country_code === countryCode(form.country))) next.country_code = countryCode(next.country);
+  if (found.story && free('story_text')) {
+    next.story_title = found.story.title;
+    next.story_text = found.story.text;
+    next.story_validated = false;
+    now.story_text = { value: found.story.text, origin: 'page', url: found.story.url };
+    delete now.story_title;
+  }
+  return { form: next, filled: now };
+}
+
+export const searchPages = (form: BottleForm, filled: Filled, volumeChosen: boolean): Promise<Research> =>
+  requestJson<Research>('POST', '/gestion/api/ia-directe/recherche', { name: form.name.trim(), category: form.category, known: known(form, filled, volumeChosen) });
 
 export async function readLabels(face: File, back: File | null, link: string): Promise<Reading> {
   const body = new FormData();

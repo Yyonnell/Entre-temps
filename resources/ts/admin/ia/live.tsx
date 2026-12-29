@@ -6,6 +6,8 @@ export interface LiveState {
   status: 'disponible' | 'coupee' | 'simule' | 'verrouille' | 'recette' | 'budget' | 'jour';
   message: string;
   remaining_chf: number;
+  /** Recherche de pages sur une bouteille ouverte (décision 0079). */
+  web?: boolean;
 }
 
 /**

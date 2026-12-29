@@ -8,9 +8,11 @@ use App\Advice\PurchaseSuggestion;
 use App\Advice\SommelierReading;
 use App\Ai\AiUsage;
 use App\Ai\Label\BottleReading;
+use App\Ai\Label\BottleResearch;
 use App\Ai\Label\LabelRequest;
 use App\Ai\Live\LiveEngine;
 use App\Http\Controllers\Controller;
+use App\Merchant\WebSearch;
 use App\Models\Category;
 use App\Models\PurchaseIdea;
 use App\Models\TastingEvent;
@@ -35,7 +37,7 @@ class LiveAiController extends Controller
     {
         $state = $engine->state();
 
-        return response()->json(['active' => $state->available()] + $state->toArray(AiUsage::SOMMELIER));
+        return response()->json(['active' => $state->available(), 'web' => WebSearch::available()] + $state->toArray(AiUsage::SOMMELIER));
     }
 
     public function reading(Request $request, LiveAdvice $advice): JsonResponse
@@ -93,6 +95,22 @@ class LiveAiController extends Controller
         }
 
         return response()->json($reading->read((string) $jpeg['face'], $jpeg['dos'], filled($data['lien'] ?? null) ? trim($data['lien']) : null));
+    }
+
+    /** Suite de l'ajout par photo (décision 0079) : la bouteille nommée est cherchée sur plusieurs sites. Rien n'est créé. */
+    public function research(Request $request, BottleResearch $research): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'min:3', 'max:200', 'not_regex:/https?:|www\./i'],
+            'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
+            // Repères d'édition seulement : ni texte libre, ni prix, ni note.
+            'known' => ['sometimes', 'array:abv,volume_ml,age_years,vintage,bottled_year,cask,brand,country'],
+            'known.*' => ['nullable', 'max:200'],
+        ]);
+        $type = empty($data['category']) ? null : Category::query()->where('slug', $data['category'])->value('name');
+        $known = array_filter($data['known'] ?? [], fn ($v) => is_scalar($v) && $v !== '');
+
+        return response()->json($research->complete(trim($data['name']), $type, $known));
     }
 
     /** Bouteilles à rechercher, d'après la demande et les tendances de goût de l'hôte connecté. */

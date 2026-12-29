@@ -5,7 +5,7 @@ import { FicheQuality } from '../qualite/FicheQuality';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { ClassificationPanel } from './ClassificationPanel';
 import { LabelAssist } from './LabelAssist';
-import { origins, prefill, withdraw, type Filled, type Reading } from './labels';
+import { complete, origins, prefill, searchPages, sources, withdraw, type Filled, type Reading } from './labels';
 import { ageConflicts, EXPLICIT, type Identity, type Provenance, withAge, withCode, withCountry, withStatement } from './identity';
 import { api, explain, uploadCutout, uploadPhoto, type AdminBottle, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
 import { PhotoTools } from './PhotoTools';
@@ -150,6 +150,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   // Catégorie d'avant la lecture, rendue si la photo change.
   const [priorCategory, setPriorCategory] = useState<string | null>(null);
   // Une analyse dure plusieurs secondes : elle complète la saisie telle qu'elle est à sa réponse, pas à son départ.
+  // La recherche sur Internet (décision 0079), qui la suit, part de cet état aussi.
   const latest = useRef({ form, filled, chosen });
   useEffect(() => {
     latest.current = { form, filled, chosen };
@@ -223,6 +224,18 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     setForm((f) => (f ? { ...f, ...r.identity } : f));
     setProvenance(r.provenance);
   };
+  const searchWeb = async () => {
+    const asked = latest.current;
+    if (!asked.form) throw new Error('Fiche fermée.');
+    const found = await searchPages(asked.form, asked.filled, asked.chosen.volume);
+    const now = latest.current;
+    // Nom changé pendant la recherche : le résultat parle d'une autre bouteille.
+    if (!now.form || now.form.name !== asked.form.name) return { ...found, fields: [], story: null, sources: [], message: 'Le nom a changé pendant la recherche : relancez-la.' };
+    const r = complete(now.form, now.filled, found, now.chosen.volume);
+    setForm(r.form);
+    setFilled(r.filled);
+    return found;
+  };
   const forgetReading = () => {
     if (!form || (Object.keys(filled).length === 0 && priorCategory === null)) return;
     const back = withdraw(form, filled);
@@ -236,6 +249,8 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     const now = latest.current;
     if (!now.form) return [];
     const r = prefill(now.form, now.filled, reading, { category: !now.chosen.category, volume: !now.chosen.volume });
+    // La recherche part aussitôt après, avant que l'écran soit redessiné.
+    latest.current = { ...now, form: r.form, filled: r.filled };
     setForm(r.form);
     setFilled(r.filled);
     setPage(reading.page?.url ?? null);
@@ -362,7 +377,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     let note: string | undefined;
     try {
       // « Garder en brouillon » : la fiche est enregistrée hors carte, retrouvable dans la Collection.
-      const payload = { ...form, published: asDraft ? false : form.published, tags: tagText.split(',').map((t) => t.trim()).filter(Boolean), ...(id ? {} : { ai_origins: origins(form, filled), ai_page: page }) };
+      const payload = { ...form, published: asDraft ? false : form.published, tags: tagText.split(',').map((t) => t.trim()).filter(Boolean), ...(id ? {} : { ai_origins: origins(form, filled), ai_page: page, ai_sources: sources(form, filled) }) };
       const target = id ?? createdId;
       // Avec une photo, une fiche pas encore publiée le reste tant que la photo n'est pas enregistrée :
       // un échec d'envoi ne publie jamais une fiche incomplète. Une fiche déjà publiée reste publiée,
@@ -543,7 +558,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           {preview?.failed && <p className="muted small">Bouteille non détourée sur cette photo : la photo d’origine sera utilisée. Un fond plus uni aide.</p>}
         </fieldset>
 
-        {!id && <LabelAssist key={added} face={photo} form={form} filled={filled} onReading={applyReading} onStale={forgetReading} onName={(name) => (set('name', name), void checkDuplicates({ ...form, name }))} />}
+        {!id && <LabelAssist key={added} face={photo} form={form} filled={filled} onReading={applyReading} onStale={forgetReading} onSearch={searchWeb} onName={(name) => (set('name', name), void checkDuplicates({ ...form, name }))} />}
 
         <fieldset className="editor-block">
           <legend>Identification</legend>

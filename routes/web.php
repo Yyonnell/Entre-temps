@@ -274,6 +274,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('identification', [LiveAiController::class, 'identify'])->middleware('throttle:6,1,ia-identification');
             Route::post('capture', [LiveAiController::class, 'capture'])->middleware('throttle:6,1,ia-capture');
             Route::post('etiquettes', [LiveAiController::class, 'labels'])->middleware('throttle:6,1,ia-etiquettes');
+            Route::post('recherche', [LiveAiController::class, 'research'])->middleware('throttle:6,1,ia-recherche');
             Route::post('suggestion', [LiveAiController::class, 'suggest'])->middleware('throttle:6,1,ia-suggestion');
             Route::post('degustations/{event}', [LiveAiController::class, 'route'])->whereUuid('event')->middleware('throttle:6,1,ia-parcours');
         });
