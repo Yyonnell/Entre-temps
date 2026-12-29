@@ -16,10 +16,11 @@ export function useRatingDraft(bottleId: string, ratingId: number | undefined, v
   const json = JSON.stringify(values);
   const start = useRef(json);
   const latest = useRef(json);
-  /** Dernière saisie connue du serveur ; null : aucune. */
+  /** Dernière saisie envoyée, puis dernière confirmée par le serveur ; null : aucune. */
   const known = useRef<string | null>(null);
-  // Tant que le brouillon existant n'est pas lu, rien n'est écrit : il ne peut pas être écrasé par un panneau vide.
-  const loaded = useRef(false);
+  const saved = useRef<string | null>(null);
+  /** Un brouillon peut exister sur le serveur : vrai tant que la lecture n'a pas dit le contraire. */
+  const maybe = useRef(true);
   const closed = useRef(false);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const apply = useRef(restore);
@@ -29,21 +30,23 @@ export function useRatingDraft(bottleId: string, ratingId: number | undefined, v
   });
 
   const flush = useCallback(() => {
-    if (!loaded.current || closed.current) return;
+    if (closed.current) return;
     const now = latest.current;
+    // Un panneau vide n'écrit rien : il n'écrase pas un brouillon encore en lecture. Une saisie, elle, n'attend pas.
     if (now === (known.current ?? start.current)) return;
-    const before = known.current;
     known.current = now;
+    maybe.current = true;
     // Une écriture à la fois, dans l'ordre : une réponse lente ne remet jamais une saisie plus ancienne.
     queue.current = queue.current.then(async () => {
       try {
         // Revenu au point de départ : il n'y a plus rien à reprendre.
         if (now === start.current) await api.forgetDraft(bottleId, ratingId);
         else await api.saveDraft(bottleId, JSON.parse(now) as RatingDraftValues, ratingId);
+        saved.current = now;
         setKept(now === start.current ? null : now);
         setFailed(false);
       } catch {
-        if (known.current === now) known.current = before;
+        if (known.current === now) known.current = saved.current;
         setFailed(true);
       }
     });
@@ -54,23 +57,20 @@ export function useRatingDraft(bottleId: string, ratingId: number | undefined, v
     api
       .draft(bottleId, ratingId)
       .then(({ draft }) => {
-        if (!alive) return;
-        // Saisie déjà commencée pendant la lecture : c'est elle qui compte.
-        if (draft && latest.current === start.current) {
-          known.current = JSON.stringify(draft.values);
+        // Saisie, écriture ou abandon déjà commencés pendant la lecture : ce sont eux qui comptent.
+        if (!alive || closed.current || known.current !== null) return;
+        if (!draft) maybe.current = false;
+        else if (latest.current === start.current) {
+          known.current = saved.current = JSON.stringify(draft.values);
           apply.current(draft.values);
           setResumed(draft.savedAt);
         }
       })
-      .catch(() => undefined)
-      .finally(() => {
-        loaded.current = true;
-        if (alive && latest.current !== start.current) flush();
-      });
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [bottleId, ratingId, flush]);
+  }, [bottleId, ratingId]);
 
   useEffect(() => {
     const timer = window.setTimeout(flush, PAUSE);
@@ -102,10 +102,24 @@ export function useRatingDraft(bottleId: string, ratingId: number | undefined, v
       closed.current = false;
       flush();
     },
-    /** Abandon demandé. */
-    discard: () => {
+    /** Avant de fermer : vrai si la saisie est gardée, ou s'il n'y a rien à garder. */
+    leave: async () => {
+      flush();
+      await queue.current;
+      return latest.current === (saved.current ?? start.current);
+    },
+    /** Abandon demandé : vrai une fois le brouillon supprimé, ou s'il n'y en a pas. */
+    discard: async () => {
       closed.current = true;
-      if (known.current !== null) void queue.current.then(() => api.forgetDraft(bottleId, ratingId)).catch(() => undefined);
+      await queue.current;
+      if (!maybe.current) return true;
+      try {
+        await api.forgetDraft(bottleId, ratingId);
+        return true;
+      } catch {
+        closed.current = false;
+        return false;
+      }
     },
     restart: () => {
       setResumed(null);

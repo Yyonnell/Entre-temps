@@ -124,6 +124,25 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
     }
   };
 
+  // Fermer attend que la saisie soit gardée ; en cas d'échec le panneau reste, et un second geste ferme quand même.
+  const [leaving, setLeaving] = useState<'wait' | 'failed' | null>(null);
+  const [notDiscarded, setNotDiscarded] = useState(false);
+  const close = async () => {
+    if (leaving === 'wait' || (leaving === 'failed' && !draft.kept)) return onClose();
+    setNotDiscarded(false);
+    setLeaving('wait');
+    if (await draft.leave()) onClose();
+    else setLeaving('failed');
+  };
+  const cancel = async () => {
+    setLeaving(null);
+    setNotDiscarded(false);
+    setBusy(true);
+    if (await draft.discard()) return onClose();
+    setBusy(false);
+    setNotDiscarded(true);
+  };
+
   // Le clavier reste dans le panneau (revue ChatGPT de la PR 62) : aucune touche n'atteint la fiche derrière
   // (flèches, Échap), Échap ferme seulement le panneau, et Tab circule entre ses éléments.
   const panel = useRef<HTMLFormElement>(null);
@@ -131,7 +150,7 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
     e.stopPropagation();
     if (e.key === 'Escape') {
       e.preventDefault();
-      onClose();
+      void close();
       return;
     }
     if (e.key !== 'Tab' || !panel.current) return;
@@ -164,7 +183,7 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
           <h2 id="evaluer-titre">
             {rating ? 'Modifier mon évaluation' : 'Évaluer'} <span className="rating-bottle">{bottle.name}</span>
           </h2>
-          <button className="round" type="button" aria-label="Fermer" onClick={onClose}>
+          <button className="round" type="button" aria-label="Fermer" onClick={() => void close()}>
             ×
           </button>
         </div>
@@ -234,11 +253,22 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
           <button className="btn btn-primary" type="submit" disabled={busy}>
             Enregistrer
           </button>
-          <button className="btn" type="button" onClick={() => (draft.discard(), onClose())}>
+          <button className="btn" type="button" disabled={busy} onClick={() => void cancel()}>
             Annuler
           </button>
         </div>
+        {leaving === 'failed' && !draft.kept && (
+          <p className="warning small" role="alert">
+            Votre saisie n’a pas pu être gardée. Réessayez en modifiant un champ ou enregistrez ; fermer de nouveau quitte sans garantie de la retrouver.
+          </p>
+        )}
+        {notDiscarded && (
+          <p className="warning small" role="alert">
+            L’abandon n’a pas pu être confirmé (connexion ?). Réessayez « Annuler », ou fermez : la saisie restera à reprendre.
+          </p>
+        )}
         <p className="muted small rating-kept">
+          {leaving === 'wait' && 'Votre saisie est en cours d’enregistrement… '}
           {draft.kept && !draft.failed && 'Saisie gardée : vous pouvez fermer et la reprendre plus tard. Rien n’est publié avant « Enregistrer ».'}
           {draft.failed && 'Saisie non gardée pour l’instant (connexion ?) : elle reste à l’écran tant que ce panneau est ouvert.'}
         </p>

@@ -110,3 +110,62 @@ test('évaluation inachevée : gardée sans être enregistrée, reprise après r
   await expect(history.locator('li')).toHaveCount(count);
   await expect(waiting).toHaveCount(0);
 });
+
+test('évaluation inachevée, réseau lent : fermer garde la saisie, « Annuler » supprime le brouillon, un échec est dit (décision 0073)', async ({ page }) => {
+  const quick = page.getByTestId('evaluation-rapide');
+  const waiting = page.getByTestId('evaluations-inachevees').getByRole('listitem').filter({ hasText: 'Sylve Botanique' });
+  const score = quick.getByLabel('Plaisir global sur 100');
+  // La lecture initiale du brouillon ne répond qu'à la demande de l'essai.
+  let release: () => void = () => {};
+  const slowRead = async () => {
+    const held = new Promise<void>((r) => (release = r));
+    await page.route('**/brouillon', async (r) => {
+      if (r.request().method() === 'GET') await held;
+      await r.continue().catch(() => undefined);
+    });
+  };
+  const open = async () => {
+    const asked = page.waitForRequest((r) => r.url().endsWith('/brouillon') && r.method() === 'GET');
+    await page.getByLabel('Évaluer une bouteille').fill('sylve');
+    await page.getByTestId('recherche-evaluation').getByRole('button', { name: '★ Évaluer' }).first().click();
+    await asked;
+  };
+  await page.goto('/gestion/mes-degustations');
+  await expect(page.getByTestId('historique-evaluations').locator('li').first()).toBeVisible();
+  await slowRead();
+  await open();
+  await score.fill('64');
+  await quick.getByRole('button', { name: 'Fermer' }).click();
+  await expect(quick).toHaveCount(0);
+  release();
+  await page.unroute('**/brouillon');
+  await page.reload();
+  await expect(waiting).toBeVisible();
+
+  // Brouillon existant, lecture encore en attente : « Annuler » le supprime vraiment.
+  await slowRead();
+  await open();
+  await quick.getByRole('button', { name: 'Annuler' }).click();
+  await expect(quick).toHaveCount(0);
+  release();
+  await page.unroute('**/brouillon');
+  await page.reload();
+  await expect(page.getByTestId('historique-evaluations').locator('li').first()).toBeVisible();
+  await expect(waiting).toHaveCount(0);
+
+  // Réseau coupé : ni la fermeture ni l'abandon ne passent sous silence.
+  await page.route('**/brouillon', (r) => (r.request().method() === 'GET' ? r.continue() : r.abort()));
+  await open();
+  await score.fill('65');
+  await quick.getByRole('button', { name: 'Fermer' }).click();
+  await expect(quick.getByRole('alert')).toContainText('n’a pas pu être gardée');
+  await quick.getByRole('button', { name: 'Annuler' }).click();
+  await expect(quick.getByRole('alert')).toContainText('n’a pas pu être confirmé');
+  await expect(score).toHaveValue('65');
+  await page.unroute('**/brouillon');
+  await quick.getByRole('button', { name: 'Annuler' }).click();
+  await expect(quick).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('historique-evaluations').locator('li').first()).toBeVisible();
+  await expect(waiting).toHaveCount(0);
+});
