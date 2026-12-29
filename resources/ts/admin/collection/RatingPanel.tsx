@@ -170,7 +170,7 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
         </div>
         {draft.resumed && (
           <p className="notice rating-resumed" role="status">
-            Saisie reprise ({new Date(draft.resumed).toLocaleDateString('fr-CH', { timeZone: 'Europe/Zurich' })}), pas encore enregistrée.{' '}
+            <span>Saisie du {new Date(draft.resumed).toLocaleDateString('fr-CH', { timeZone: 'Europe/Zurich' })} reprise, pas encore enregistrée.</span>
             <button className="btn-link" type="button" onClick={draft.restart}>
               Recommencer
             </button>
