@@ -40,14 +40,15 @@ final readonly class LiveState
             $s['provider'] !== GeminiApiProvider::NAME => new self(self::SIMULATED, 'Le moteur choisi ne répond pas en direct : seul « API Gemini » le fait.'),
             // Verrou, environnement ou clé : le motif exact vient du moteur ; sinon, seule la recette manque.
             $gemini->lockedReason() !== null => new self(self::LOCKED, (string) $gemini->lockedReason()),
-            ! TrialScope::allows() && ! ($usage === AiUsage::GUESTS && TrialScope::guests()) => new self(self::TRIAL, match (true) {
+            // L'accord d'un hôte vaut pour lui, l'ouverture aux invités pour la carte : jamais l'un pour l'autre.
+            ! ($usage === AiUsage::GUESTS ? TrialScope::guests() : TrialScope::allows()) => new self(self::TRIAL, match (true) {
                 TrialScope::until() !== null => 'L’IA a été ouverte par l’autre hôte : vos demandes restent locales.',
                 TrialScope::lasting() => 'L’IA est fermée pour vous : elle s’ouvre dans la page « IA et budget ».',
                 default => 'L’IA est fermée (elle se referme seule après '.TrialScope::HOURS.' heures).',
             }),
             ($refusal = AiBudget::refusal($gemini, GeminiApiProvider::bound(), $usage)) !== null => new self(self::BUDGET, $refusal),
             // Les demandes des invités ont leurs propres quotas (guest_ai) : elles n'entament pas celles des hôtes.
-            ($usage !== AiUsage::GUESTS || TrialScope::allows()) && AiBudget::jobsToday() >= $s['daily_jobs'] => new self(self::DAILY, 'Le nombre de demandes du jour est atteint ('.$s['daily_jobs'].').'),
+            $usage !== AiUsage::GUESTS && AiBudget::jobsToday() >= $s['daily_jobs'] => new self(self::DAILY, 'Le nombre de demandes du jour est atteint ('.$s['daily_jobs'].').'),
             default => new self(self::AVAILABLE, 'Moteur réel prêt : rien ne part sans votre demande.'),
         };
     }

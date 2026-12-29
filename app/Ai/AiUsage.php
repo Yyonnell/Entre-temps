@@ -18,6 +18,9 @@ final class AiUsage
     /** Types d'appels directs (décision 0065), sans file : seul le registre des coûts en garde une trace. */
     public const GUEST_ADVICE = 'conseil_invite';
 
+    /** Même conseil, demandé sur la carte par un hôte qui a ouvert l'IA : ses quotas à lui, pas ceux des invités (0081). */
+    public const HOST_ADVICE = 'conseil_hote';
+
     public const OFFER = 'avis_offre';
 
     public const ROUTE = 'parcours';
@@ -26,7 +29,8 @@ final class AiUsage
 
     /** Noms des appels directs, pour les derniers appels de Paramètres › IA. */
     public const KINDS = [
-        self::GUEST_ADVICE => 'Demander au sommelier',
+        self::GUEST_ADVICE => 'Demander au sommelier (invité)',
+        self::HOST_ADVICE => 'Demander au sommelier',
         self::OFFER => 'Avis sur une envie',
         self::ROUTE => 'Composition d’une dégustation',
         self::PROFILE => 'Lecture du profil',
@@ -62,12 +66,18 @@ final class AiUsage
         return 'cap_'.$usage.'_chf';
     }
 
+    /** Conseil demandé sur la carte : au titre de l'hôte s'il a ouvert l'IA pour lui, sinon des invités. */
+    public static function cardAdvice(): string
+    {
+        return TrialScope::allows() ? self::HOST_ADVICE : self::GUEST_ADVICE;
+    }
+
     /** Usage d'un type de demande. Un type inconnu compte comme de l'enrichissement : jamais hors plafond. */
     public static function forKind(string $kind): string
     {
         return match ($kind) {
             self::GUEST_ADVICE => self::GUESTS,
-            self::OFFER, self::ROUTE, self::PROFILE, self::IDENTIFY, self::CAPTURE, self::SUGGEST => self::SOMMELIER,
+            self::HOST_ADVICE, self::OFFER, self::ROUTE, self::PROFILE, self::IDENTIFY, self::CAPTURE, self::SUGGEST => self::SOMMELIER,
             default => self::ENRICHMENT,
         };
     }

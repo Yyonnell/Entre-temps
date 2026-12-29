@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Card;
 
 use App\Advice\GuestAiAdvisor;
+use App\Advice\GuestTasteProfile;
 use App\Advice\LiveAdvice;
 use App\Ai\AiUsage;
 use App\Ai\Live\LiveEngine;
@@ -16,6 +17,7 @@ use App\Models\Bottle;
 use App\Models\Category;
 use App\Models\TagSynonym;
 use App\Models\TastingEvent;
+use App\Services\GuestIdentity;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -95,33 +97,36 @@ class CardCatalogController extends Controller
      * Lot 9D (décision 0051) : « Demander au sommelier ». Désactivé par défaut (404) ; suspendu pendant une
      * dégustation à l'aveugle ; quotas par session de carte et pour toute la carte. Le texte n'est pas conservé.
      */
-    public function askSommelier(Request $request, LiveAdvice $advice): JsonResponse
+    public function askSommelier(Request $request, LiveAdvice $advice, GuestIdentity $identity): JsonResponse
     {
         abort_unless(config('entretemps.guest_ai.enabled'), 404);
         if (self::advisorPaused()) {
             return response()->json(['message' => 'Une dégustation à l’aveugle est en cours : je reviens te conseiller juste après.'], 409);
         }
         $data = $request->validate(['text' => ['nullable', 'string', 'max:1000'], 'category' => ['nullable', 'string', 'max:80'], 'axes' => ['nullable', 'array', 'max:20'], 'axes.*' => ['integer', 'between:1,5'],
-            // Goûts du profil, si la personne s'en sert ici (décision 0081) : des niveaux par axe, rien d'autre.
-            'profile' => ['nullable', 'array', 'max:20'], 'profile.*' => ['integer', 'between:1,5'], 'explore' => ['nullable', 'boolean']]);
+            // Se servir de son profil (décision 0081) : un simple signe. Les goûts sont relus ici, dans son carnet.
+            'profile' => ['nullable', 'boolean'], 'skip' => ['nullable', 'array', 'max:20'], 'skip.*' => ['string', 'max:40'], 'explore' => ['nullable', 'boolean']]);
         $text = GuestAiAdvisor::sanitize($data['text'] ?? '');
         // Seuls les axes connus passent, pour cette demande comme pour les goûts.
         $known = Axis::query()->pluck('label', 'key')->all();
         $axes = array_intersect_key(array_map(intval(...), $data['axes'] ?? []), $known);
-        $tastes = array_intersect_key(array_map(intval(...), $data['profile'] ?? []), $known);
+        // Un axe réglé ici pour cette demande passe avant le profil.
+        $tastes = ($data['profile'] ?? false) ? array_diff_key(self::sharedTastes($request, $identity), $axes, array_flip($data['skip'] ?? [])) : [];
         if (mb_strlen($text) < 3 && $axes === [] && $tastes === [] && ($data['category'] ?? null) === null) {
             return response()->json(['message' => 'Dis-m’en un peu plus sur ton envie.', 'errors' => ['text' => ['Trop court.']]], 422);
         }
         $day = now()->toDateString();
         $session = $request->attributes->get('card_session');
-        $keys = [
+        // Un hôte qui a ouvert l'IA pour lui demande au titre de ses propres quotas, sans prendre ni attendre ceux des invités.
+        $kind = AiUsage::cardAdvice();
+        $keys = $kind === AiUsage::HOST_ADVICE ? [] : [
             'guest-ai:s:'.($session?->id ?? 'x').':'.$day => (int) config('entretemps.guest_ai.per_session_per_day'),
             'guest-ai:all:'.$day => (int) config('entretemps.guest_ai.per_day'),
         ];
         // Vérification et réservation des deux quotas d'un seul tenant, sous verrou : la dernière place ne se
         // donne qu'une fois, y compris entre deux sessions pour le quota de la carte.
         try {
-            $granted = Cache::lock('guest-ai-quota', 5)->block(3, function () use ($keys) {
+            $granted = $keys === [] || Cache::lock('guest-ai-quota', 5)->block(3, function () use ($keys) {
                 foreach ($keys as $key => $max) {
                     if ((int) Cache::get($key, 0) >= $max) {
                         return false;
@@ -143,7 +148,7 @@ class CardCatalogController extends Controller
         $category = isset($data['category']) ? Category::query()->where('slug', $data['category'])->value('name') ?? '' : null;
         $candidates = GuestAiAdvisor::candidates($request, $category);
         $why = null;
-        $live = $advice->forGuest(GuestAiAdvisor::anonymize($text), GuestAiAdvisor::allowed($text, $candidates), $why, $axes, $tastes, (bool) ($data['explore'] ?? false));
+        $live = $advice->forGuest(GuestAiAdvisor::anonymize($text), GuestAiAdvisor::allowed($text, $candidates), $why, $axes, $tastes, (bool) ($data['explore'] ?? false), $kind);
         if ($live !== null) {
             // L'appel a pris du temps : une dégustation a pu commencer ou une référence quitter la carte.
             if (self::advisorPaused()) {
@@ -167,6 +172,26 @@ class CardCatalogController extends Controller
     }
 
     /**
+     * Goûts à transmettre au moteur : ceux du carnet ouvert maintenant, relus à chaque demande, et seulement si la personne
+     * garde son profil actif ET partagé avec ses hôtes. La page peut être restée sur un ancien accord ou un autre carnet.
+     *
+     * @return array<string, int>
+     */
+    private static function sharedTastes(Request $request, GuestIdentity $identity): array
+    {
+        if (! config('entretemps.guest.notebook')) {
+            return [];
+        }
+        $guest = $identity->resolveSession($request->cookie(config('entretemps.guest.cookie')))?->guest;
+        $shown = $request->header('X-Carnet-Ref');
+        if ($guest === null || ! is_string($shown) || ! hash_equals($guest->interfaceRef(), $shown) || ! $guest->profile?->enabled || ! $guest->profile->shared) {
+            return [];
+        }
+
+        return array_filter(array_column(GuestTasteProfile::build($guest, $guest->profile->corrections ?? [])['axes'], 'effective', 'key'), is_int(...));
+    }
+
+    /**
      * Bouton « Demander au sommelier IA » : actif pour qui peut appeler le moteur ; présent mais inactif, sans motif
      * technique, pour un hôte connecté dont le moteur est momentanément indisponible. Pour un invité : présent seulement si un
      * hôte a ouvert l'IA aux invités et qu'elle peut répondre (décision 0081).
@@ -176,7 +201,7 @@ class CardCatalogController extends Controller
     private static function aiAdvisor(): array
     {
         $on = (bool) config('entretemps.guest_ai.enabled');
-        $ready = $on && app(LiveEngine::class)->state(AiUsage::GUESTS)->available();
+        $ready = $on && app(LiveEngine::class)->state(AiUsage::forKind(AiUsage::cardAdvice()))->available();
 
         return ['ai_advisor' => $ready, 'ai_advisor_paused' => $on && ! $ready && TrialScope::host() !== null];
     }

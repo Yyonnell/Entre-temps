@@ -297,7 +297,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   const ids = result.results.map((r) => r.bottle.id);
   const touched = prefs.text !== '' || prefs.category !== null || Object.keys(wanted.axes).length > 0 || (active !== null && Object.keys(adjusted).length > 0);
 
-  // Partage du profil coupé : il sert toujours ici, mais ses goûts ne partent pas (décision 0081).
+  // Partage du profil coupé : il sert toujours ici, mais ses goûts ne partent pas (décision 0081). Le serveur revérifie.
   const tastes = use.status === 'on' && use.shared ? (applied?.axes ?? {}) : {};
   const withTastes = Object.keys(tastes).length > 0;
   const askable = prefs.text.trim().length >= 3 || prefs.category !== null || Object.keys(wanted.axes).length > 0 || withTastes;
@@ -439,7 +439,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
               data-testid="demander-sommelier"
               aria-describedby={askHint ? 'sommelier-aide' : undefined}
               disabled={!catalog.ai_advisor || gate !== 'ok' || sommelier.busy || answer !== null || !askable}
-              onClick={() => void sommelier.ask({ text: prefs.text, category: prefs.category, axes: wanted.axes, ...(withTastes ? { profile: tastes, explore } : {}) })}
+              onClick={() => void sommelier.ask({ text: prefs.text, category: prefs.category, axes: wanted.axes, ...(withTastes ? { profile: true, skip: Object.keys(adjusted), explore } : {}) }, withTastes ? (notebook?.identityRef ?? null) : null)}
             >
               {sommelier.busy ? 'Un instant…' : 'Demander au sommelier IA'}
             </button>
