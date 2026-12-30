@@ -13,7 +13,7 @@
  * - sélection limitée et expliquée, résultat vide honnête.
  */
 import { ageKind } from './filters';
-import { buildSynonyms, CONCEPT_BY_TERM, CONCEPTS, indexBottle, parseQuery, termMatches, type IndexedBottle, type SynonymTable } from './search';
+import { buildSynonyms, CONCEPT_BY_TERM, CONCEPTS, indexBottle, normalize, parseQuery, termMatches, type IndexedBottle, type SynonymTable } from './search';
 import type { PublicBottle, RefItem } from './types';
 
 /** 1 = très faible ou absent … 5 = très marqué. Absent de l'objet = sans préférence. */
@@ -60,9 +60,23 @@ const NEIGHBOUR_GAP = 1.75;
  */
 export interface AdvisorProfile {
   axes: Partial<Record<string, Level>>;
+  /** Goûts propres aux types assez évalués (décision 0083) : une bouteille se compare à ceux de son type, sinon à `axes`. */
+  byType?: Record<string, Partial<Record<string, Level>>>;
   tasted: ReadonlySet<string>;
   /** « Découvrir d'autres horizons » (décision 0066) : ce qui s'écarte du profil, jamais ce qui est déjà au carnet. */
   explore?: boolean;
+}
+
+/** Autres noms d'un type, comme sur le serveur (`OfferIdentity::TYPES`). */
+const TYPE_WORDS: Record<string, string> = { rum: 'rhum', ron: 'rhum', whiskey: 'whisky', scotch: 'whisky', bourbon: 'whisky' };
+
+/** Seul type nommé et voulu dans le texte libre ; null s'il n'y en a aucun, ou plusieurs. */
+export function typeInText(text: string, types: RefItem[]): string | null {
+  const wanted = parseQuery(normalize(text).replace(/\b(?:futs?|finition|finish|barriques?)(?: de| d)? \w+/g, ' ').replace(/\b\w+ (?=casks?\b|finish\b)/g, ' '))
+    .terms.filter((t) => !t.negated)
+    .map((t) => t.term);
+  const found = types.filter((t) => wanted.some((w) => [w, w.replace(/s$/, '')].some((x) => x === normalize(t.label) || TYPE_WORDS[x] === t.key)));
+  return found.length === 1 ? found[0].key : null;
 }
 
 /** Écart (0 à 1) avec le profil à partir duquel une référence dépayse pleinement : au-delà, rien à gagner. */
@@ -164,15 +178,17 @@ export function recommend(
     .filter(({ term }) => !CONCEPT_BY_TERM.has(term) && !allIndex.some((e) => termMatches(e, term, synonyms, false)))
     .map((t) => t.term);
   // Axes du profil non réglés à la main : ils complètent les préférences avec un poids moindre.
-  const profileAxes = profile
-    ? Object.entries(profile.axes).filter((e): e is [string, Level] => typeof e[1] === 'number' && prefs.axes[e[0]] === undefined)
-    : [];
-  const neutral = axisPrefs.length === 0 && profileAxes.length === 0 && usable.length === 0 && negatives.length === 0 && !parsed.noAgeStatement;
+  const usableAxes = (levels: Partial<Record<string, Level>>) =>
+    Object.entries(levels).filter((e): e is [string, Level] => typeof e[1] === 'number' && prefs.axes[e[0]] === undefined);
+  const generalAxes = profile ? usableAxes(profile.axes) : [];
+  const axesByType = new Map(Object.entries(profile?.byType ?? {}).map(([type, levels]) => [type, usableAxes(levels)]));
+  const neutral = axisPrefs.length === 0 && generalAxes.length === 0 && ![...axesByType.values()].some((l) => l.length > 0) && usable.length === 0 && negatives.length === 0 && !parsed.noAgeStatement;
 
   let excluded = 0;
   const scored: Scored[] = [];
   for (const entry of index) {
     const b = entry.bottle;
+    const profileAxes = axesByType.get(b.categoryKey ?? '') ?? generalAxes;
     const s: Scored = { entry, total: 0, weight: 0, matches: [], compromises: [], unknown: [], neighbour: true };
 
     // Exclusions explicites : la notion présente (même faiblement) écarte la référence.

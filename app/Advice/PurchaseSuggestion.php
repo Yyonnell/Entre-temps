@@ -28,43 +28,30 @@ final class PurchaseSuggestion
     public static function suggest(array $data): array
     {
         // Type cité dans la demande (« Rhum rare ») : repris si aucune catégorie n'est choisie.
-        $data['category'] ??= OfferIdentity::category((string) ($data['request'] ?? ''))['slug'] ?? null;
-        $advice = TasteProfile::forAdvice($data['category']);
-        $p = $advice['profile'];
+        $slugs = isset($data['category']) ? [$data['category']] : array_column(OfferIdentity::wanted((string) ($data['request'] ?? '')), 'slug');
+        // Plusieurs types cités : chacun selon ses propres évaluations, jamais selon celles d'un autre (décision 0083).
+        $advices = array_map(TasteProfile::forAdvice(...), $slugs === [] ? [null] : $slugs);
+        $several = count($advices) > 1;
         $budget = isset($data['budget_chf']) ? (float) $data['budget_chf'] : null;
 
-        $seek = [];
-        $avoid = [];
-        foreach ($p['axes'] as $a) {
-            if ($a['trend'] === 'plutôt marqué') {
-                $seek[] = "{$a['label']} présent (".self::mean($a['liked_mean']).' dans vos appréciées)';
-            } elseif ($a['trend'] === 'plutôt discret') {
-                $avoid[] = "{$a['label']} marqué (".self::mean($a['disliked_mean']).' dans vos moins appréciées)';
-            }
+        $tracks = [];
+        foreach ($advices as $a) {
+            // Le profil global n'est repris qu'une fois, même si deux types manquent d'évaluations.
+            $tracks[$a['scope']] ??= self::tracks($a['profile'], $several ? ($a['scope'] === 'global' ? 'Tous types : ' : $a['scope'].' : ') : '');
         }
-        foreach ($p['families'] as $f) {
-            if ($f['tendency'] === 'appréciée') {
-                $seek[] = "famille {$f['label']} (".implode(', ', array_slice(array_unique($f['liked']), 0, 3)).')';
-            } elseif ($f['tendency'] === 'moins appréciée') {
-                $avoid[] = "famille {$f['label']} (".implode(', ', array_slice(array_unique($f['disliked']), 0, 3)).')';
-            }
-        }
-        foreach ($p['signals'] ?? [] as $s) {
-            if ($s['trend']) {
-                ${$s['side'] === 'liked' ? 'seek' : 'avoid'}[] = "{$s['label']} ({$s['count']} bouteille(s))";
-            }
-        }
+        $merge = fn (int $side) => array_merge(...array_map(fn ($t) => array_slice($t[$side], 0, $several ? 3 : 6), array_values($tracks)));
+        [$seek, $avoid] = [$merge(0), $merge(1)];
 
         $explore = ($data['approche'] ?? null) === 'decouvrir';
         if ($explore) {
             // Ce qui plaît déjà n'est pas une découverte ; ce qui plaît moins reste à éviter.
-            $seek = self::unexplored($data['category'] ? Category::query()->where('slug', $data['category'])->first() : null, 6);
+            $seek = self::unexploredIn(Category::query()->whereIn('slug', $slugs)->orderBy('sort_order')->get()->all());
         }
 
         $wishes = PurchaseIdea::query()->where('status', 'envie')->latest('updated_at')->limit(50)->get()
-            ->filter(function (PurchaseIdea $i) use ($data, $budget) {
+            ->filter(function (PurchaseIdea $i) use ($slugs, $budget) {
                 $c = $i->criteria ?? [];
-                if (($data['category'] ?? null) && ($c['category'] ?? null) && $c['category'] !== $data['category']) {
+                if ($slugs !== [] && ($c['category'] ?? null) && ! in_array($c['category'], $slugs, true)) {
                     return false;
                 }
 
@@ -78,17 +65,54 @@ final class PurchaseSuggestion
             'approach' => $explore ? 'decouvrir' : 'gouts',
             'request' => trim((string) ($data['request'] ?? '')),
             'budget_chf' => $budget,
-            'scope' => $advice['scope'],
-            'basis_note' => $explore ? 'D’après ce qui est peu présent dans votre collection disponible.' : $advice['note'],
-            'confidence' => $p['confidence'],
-            'seek' => array_values(array_slice($seek, 0, 6)),
-            'avoid' => array_values(array_slice($avoid, 0, 6)),
-            'references' => $explore ? [] : array_map(fn ($e) => ['id' => $e['id'], 'name' => $e['name'], 'score' => $e['score']], array_slice(array_values(array_column($p['liked'], null, 'name')), 0, 3)),
+            'scope' => implode(', ', array_keys($tracks)),
+            'basis_note' => $explore ? 'D’après ce qui est peu présent dans votre collection disponible.' : implode(' ', array_unique(array_column($advices, 'note'))),
+            'confidence' => collect(['faible', 'moyenne', 'élevée'])->first(fn (string $c) => in_array($c, array_column(array_column($advices, 'profile'), 'confidence'), true)),
+            'seek' => array_values(array_slice($seek, 0, $several ? 9 : 6)),
+            'avoid' => array_values(array_slice($avoid, 0, $several ? 9 : 6)),
+            'references' => $explore ? [] : array_map(fn ($e) => ['id' => $e['id'], 'name' => $e['name'], 'score' => $e['score']], array_slice(array_values(array_column(array_merge(...array_map(fn ($a) => array_slice($a['profile']['liked'], 0, $several ? 1 : null), $advices)), null, 'name')), 0, 3)),
             'wishes' => $wishes,
-            'category' => $data['category'],
+            'category' => $several ? null : ($slugs[0] ?? null),
             'limits' => ''.($explore ? 'Pistes à explorer, calculées à partir de votre collection' : 'Pistes de goût, calculées à partir de vos évaluations').' : ce ne sont pas des bouteilles, et aucun prix n’est inventé.'
                 .(trim((string) ($data['request'] ?? '')) === '' ? '' : ' Sans IA, seul le type de spiritueux est compris dans votre demande ; le reste (« rare », une occasion…) n’est pas pris en compte.'),
         ];
+    }
+
+    /** @return array{0: list<string>, 1: list<string>} goûts à rechercher et à éviter d'un profil */
+    private static function tracks(array $p, string $prefix): array
+    {
+        $seek = [];
+        $avoid = [];
+        foreach ($p['axes'] as $a) {
+            if ($a['trend'] === 'plutôt marqué') {
+                $seek[] = $prefix."{$a['label']} présent (".self::mean($a['liked_mean']).' dans vos appréciées)';
+            } elseif ($a['trend'] === 'plutôt discret') {
+                $avoid[] = $prefix."{$a['label']} marqué (".self::mean($a['disliked_mean']).' dans vos moins appréciées)';
+            }
+        }
+        foreach ($p['families'] as $f) {
+            if ($f['tendency'] === 'appréciée') {
+                $seek[] = $prefix."famille {$f['label']} (".implode(', ', array_slice(array_unique($f['liked']), 0, 3)).')';
+            } elseif ($f['tendency'] === 'moins appréciée') {
+                $avoid[] = $prefix."famille {$f['label']} (".implode(', ', array_slice(array_unique($f['disliked']), 0, 3)).')';
+            }
+        }
+        foreach ($p['signals'] ?? [] as $s) {
+            if ($s['trend']) {
+                ${$s['side'] === 'liked' ? 'seek' : 'avoid'}[] = $prefix."{$s['label']} ({$s['count']} bouteille(s))";
+            }
+        }
+
+        return [$seek, $avoid];
+    }
+
+    /**
+     * @param  list<Category>  $types  aucun : toute la collection
+     * @return list<string>
+     */
+    public static function unexploredIn(array $types): array
+    {
+        return $types === [] ? self::unexplored() : array_merge(...array_map(fn (Category $c) => self::unexplored($c, count($types) > 1 ? 3 : 6), $types));
     }
 
     /**

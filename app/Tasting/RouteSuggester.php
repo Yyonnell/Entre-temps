@@ -50,7 +50,7 @@ final class RouteSuggester
         $known = $pool->filter(fn ($r) => $r['intensity'] !== null)->values();
         // Décision 0063 : les profils partagés resserrent le choix avant la progression, sans en changer les règles.
         if ($tastes !== null && $tastes->used > 0) {
-            $known = $known->map(fn (array $r) => ['fit' => $tastes->fit($r['axes'])] + $r)
+            $known = $known->map(fn (array $r) => ['fit' => $tastes->fit($r['axes'], $r['bottle']->category?->slug)] + $r)
                 ->sortBy([fn ($a, $b) => [$b['fit'] ?? 0.4, $a['bottle']->name] <=> [$a['fit'] ?? 0.4, $b['bottle']->name]])
                 ->take(max($count + 2, (int) ceil($known->count() / 2)))->values();
         }
@@ -98,7 +98,7 @@ final class RouteSuggester
             $steps[] = ['position' => $i + 1, 'bottle' => $r['bottle']->uuid, 'name' => $r['bottle']->name, 'category' => $r['bottle']->category?->name, 'reason' => implode(' ; ', $why).'.'];
         }
 
-        $notes = $tastes === null ? [] : [$tastes->note()];
+        $notes = $tastes === null ? [] : array_values(array_filter([$tastes->note(), $tastes->limit(array_values(array_unique(array_filter(array_map(fn ($r) => $r['bottle']->category?->slug, $picked)))))]));
         $unknown = $pool->whereNull('intensity')->count();
         if ($unknown > 0) {
             $notes[] = "{$unknown} référence".($unknown > 1 ? 's' : '').' sans intensité renseignée : non placée'.($unknown > 1 ? 's' : '').' (rien n’est supposé).';

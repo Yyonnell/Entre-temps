@@ -27,12 +27,15 @@ final class LiveAdvice
      * @param  list<array<string, mixed>>  $candidates  carte autorisée, exclusions de l'invité déjà retirées
      * @param  ?string  $why  motif du repli, à ne montrer qu'à un hôte
      * @param  array<string, int>  $levels  intensités choisies pour cette demande (1 à 5)
-     * @param  array<string, int>  $tastes  goûts du profil (1 à 5) si la personne s'en sert, sans rien qui l'identifie (décision 0081)
+     * @param  ?GuestTastes  $tastes  goûts du profil si la personne s'en sert, sans rien qui l'identifie (décisions 0081 et 0083)
      * @param  string  $kind  demande d'un invité ou d'un hôte (AiUsage::cardAdvice)
      * @return ?array{recommendations: list<array{id: string, reasons: list<string>}>} null : garder la réponse locale
      */
-    public function forGuest(string $text, array $candidates, ?string &$why = null, array $levels = [], array $tastes = [], bool $explore = false, string $kind = AiUsage::GUEST_ADVICE): ?array
+    public function forGuest(string $text, array $candidates, ?string &$why = null, array $levels = [], ?GuestTastes $tastes = null, bool $explore = false, string $kind = AiUsage::GUEST_ADVICE): ?array
     {
+        $tastes ??= new GuestTastes;
+        $several = $tastes->byType !== [];
+        $slugs = $several ? Category::query()->whereNull('parent_id')->pluck('slug', 'name') : collect();
         if ($candidates === []) {
             return null;
         }
@@ -43,13 +46,15 @@ final class LiveAdvice
             $refs['r'.($i + 1)] = $c['id'];
             $axes = array_filter(array_map(fn ($a) => $a['value'] ?? null, $c['axes'] ?? []), fn ($v) => $v !== null);
             $rows[] = array_filter(['ref' => 'r'.($i + 1), 'nom' => $c['name'], 'type' => $c['category'] ?? null, 'sous_type' => $c['subcategory'] ?? null, 'pays' => $c['country'] ?? null,
-                'caractere' => $c['character'] ?? null, 'mots' => $c['tags'] ?? [], 'aromes' => $c['aromaFamilies'] ?? [], 'intensites_sur_5' => $axes, 'tourbe' => $c['peat'] ?? null], fn ($v) => $v !== null && $v !== []);
+                'caractere' => $c['character'] ?? null, 'mots' => $c['tags'] ?? [], 'aromes' => $c['aromaFamilies'] ?? [], 'intensites_sur_5' => $axes, 'tourbe' => $c['peat'] ?? null,
+                'accord_avec_ses_gouts' => $several ? $tastes->accord((string) $slugs->get($c['category'] ?? ''), $axes) : null], fn ($v) => $v !== null && $v !== []);
         }
         $reply = $this->engine->ask($kind,
-            "Tu es le sommelier d'une carte privée de spiritueux et tu tutoies l'invité. Choisis de trois à huit références variées de la liste « carte » qui répondent à son « envie » et à ses « intensites_voulues_sur_5 » (0 = absent), la meilleure d'abord, avec une ou deux raisons courtes tirées de la fiche. « gouts_habituels_sur_5 » décrit ses goûts : avec l'approche « rester proche de ses goûts », sers-t'en pour choisir ; avec « découvrir autre chose », écarte-t'en volontairement. Son envie et les intensités voulues passent avant ses goûts. Respecte toute exclusion. Sans texte, fie-toi aux intensités, aux goûts ou au seul type présent. Si rien ne convient, renvoie une liste vide.\n".LiveText::RULES,
+            "Tu es le sommelier d'une carte privée de spiritueux et tu tutoies l'invité. Choisis de trois à huit références variées de la liste « carte » qui répondent à son « envie » et à ses « intensites_voulues_sur_5 » (0 = absent), la meilleure d'abord, avec une ou deux raisons courtes tirées de la fiche. « gouts_habituels_sur_5 » décrit ses goûts : avec l'approche « rester proche de ses goûts », sers-t'en pour choisir ; avec « découvrir autre chose », écarte-t'en volontairement. Goûts « tous types confondus » ou accord « indicatif » : un simple indice, à ne jamais présenter comme une préférence pour ce type. À la place des goûts, « accord_avec_ses_gouts » peut dire, bouteille par bouteille, si elle est proche de ce qu'il aime dans ce type. Son envie et les intensités voulues passent avant ses goûts. Respecte toute exclusion. Sans texte, fie-toi aux intensités, aux goûts ou au seul type présent. Si rien ne convient, renvoie une liste vide.\n".LiveText::RULES,
             array_filter(['envie' => $text, 'intensites_voulues_sur_5' => array_map(fn (int $l) => GuestAiAdvisor::LEVELS[$l], $levels),
-                'gouts_habituels_sur_5' => array_map(fn (int $l) => GuestAiAdvisor::LEVELS[$l], $tastes),
-                'approche' => $tastes === [] ? null : ($explore ? 'découvrir autre chose' : 'rester proche de ses goûts'), 'carte' => $rows]),
+                'gouts_habituels_sur_5' => $several ? null : array_map(fn (int $l) => GuestAiAdvisor::LEVELS[$l], $tastes->levels),
+                'portee_des_gouts' => $several || $tastes->levels === [] ? null : ($tastes->specific ? 'ce type de spiritueux' : 'tous types confondus'),
+                'approche' => ! $tastes->any() ? null : ($explore ? 'découvrir autre chose' : 'rester proche de ses goûts'), 'carte' => $rows]),
             LiveText::object(['recommendations' => ['type' => 'array', 'maxItems' => GuestAiAdvisor::MAX_RESULTS, 'items' => LiveText::object(['ref' => ['type' => 'string'], 'reasons' => LiveText::list(2)])]]));
         if (! is_array($reply->data['recommendations'] ?? null)) {
             $why = $reply->why ?? 'Réponse du moteur inexploitable.';
@@ -220,16 +225,16 @@ final class LiveAdvice
      * Bouteilles à rechercher (décision 0071) : idées de mémoire, sans prix ni disponibilité. Les bouteilles de l'hôte ne
      * sont pas envoyées ; celles qu'il possède déjà sont signalées ici, après coup.
      *
-     * @param  array<string, mixed>  $context  SommelierReading::context()
+     * @param  array<string, mixed>  $context  SommelierReading::forTypes()
      * @param  ?list<string>  $explore  « Découvrir autre chose » : styles peu présents, sans nom de bouteille ; null : selon ses goûts
      * @return array{source: string, ideas: list<array{name: string, why: ?string, check: ?string, owned: bool}>, message: ?string}
      */
     public function suggest(string $request, ?string $category, ?float $budget, array $context, ?array $explore = null): array
     {
-        $tastes = array_map(fn ($c) => ['sens' => $c['side'] === 'liked' ? 'apprécié' : 'moins apprécié', 'conclusion' => $c['statement'], 'fiabilite' => $c['confidence']], array_slice($context['conclusions'] ?? [], 0, 12));
+        $tastes = array_map(fn ($c) => ['sens' => $c['side'] === 'liked' ? 'apprécié' : 'moins apprécié', 'conclusion' => $c['statement'], 'fiabilite' => $c['confidence']] + (isset($c['type']) ? ['type' => $c['type']] : []), array_slice($context['conclusions'] ?? [], 0, 12));
         $reply = $this->engine->ask(AiUsage::SUGGEST,
-            "Tu proposes à un collectionneur, que tu vouvoies, au plus quatre bouteilles réelles et précises à rechercher (nom complet), qui répondent à sa demande. Avec l'approche « selon ses goûts », reste proche de ce qu'il apprécie ; avec « découvrir autre chose », propose des styles différents de ses habitudes, de préférence parmi ceux qui sont peu présents chez lui, sans aller vers ce qu'il apprécie moins. Sa demande, le type et toute exclusion passent avant l'approche ; sans goûts connus, appuie-toi sur la demande. Dis pourquoi en une phrase, puis ce qu'il devrait vérifier. Tiens compte d'un mot comme « rare ». N'indique ni prix, ni disponibilité, ni vendeur : tu ne les connais pas. N'invente aucune bouteille ; si tu n'es pas sûr, propose-en moins.\n".LiveText::RULES,
-            array_filter(['demande' => GuestAiAdvisor::sanitize($request), 'approche' => $explore === null ? 'selon ses goûts' : 'découvrir autre chose', 'peu_presents_chez_lui' => $explore, 'type' => $category, 'budget_chf' => $budget, 'gouts' => $tastes], fn ($v) => $v !== null && $v !== '' && $v !== []),
+            "Tu proposes à un collectionneur, que tu vouvoies, au plus quatre bouteilles réelles et précises à rechercher (nom complet), qui répondent à sa demande. Avec l'approche « selon ses goûts », reste proche de ce qu'il apprécie ; avec « découvrir autre chose », propose des styles différents de ses habitudes, de préférence parmi ceux qui sont peu présents chez lui, sans aller vers ce qu'il apprécie moins. Sa demande, le type et toute exclusion passent avant l'approche ; un goût qui porte un « type » ne vaut que pour ce type, et des goûts « tous types confondus » ne sont qu'un indice ; sans goûts connus, appuie-toi sur la demande. Dis pourquoi en une phrase, puis ce qu'il devrait vérifier. Tiens compte d'un mot comme « rare ». N'indique ni prix, ni disponibilité, ni vendeur : tu ne les connais pas. N'invente aucune bouteille ; si tu n'es pas sûr, propose-en moins.\n".LiveText::RULES,
+            array_filter(['demande' => GuestAiAdvisor::sanitize($request), 'approche' => $explore === null ? 'selon ses goûts' : 'découvrir autre chose', 'peu_presents_chez_lui' => $explore, 'type' => $category, 'budget_chf' => $budget, 'gouts' => $tastes, 'portee_des_gouts' => $tastes !== [] && ($context['indicative'] ?? false) ? 'tous types confondus' : null], fn ($v) => $v !== null && $v !== '' && $v !== []),
             LiveText::object(['idees' => ['type' => 'array', 'maxItems' => 4, 'items' => LiveText::object(['nom' => ['type' => 'string'], 'raison' => ['type' => 'string'], 'a_verifier' => ['type' => 'string']])]]), repeatable: true);
         $text = fn (mixed $v) => self::priceless($v, 240);
         $owned = Bottle::query()->whereNull('draft_source')->pluck('name')->map(fn ($n) => DuplicateFinder::normalize($n))->flip();
@@ -245,7 +250,7 @@ final class LiveAdvice
             $this->engine->remember($reply);
         }
 
-        return ['source' => 'Idées de l’IA (Gemini) de mémoire, à vérifier : ni prix ni disponibilité'.self::repeated($reply), 'ideas' => array_values($out),
+        return ['source' => 'Idées de l’IA (Gemini) de mémoire, à vérifier : ni prix ni disponibilité'.self::repeated($reply), 'basis_note' => $context['note'] ?? null, 'ideas' => array_values($out),
             'message' => $out !== [] ? null : (self::message($reply) ?? 'L’IA n’a trouvé aucune bouteille assez sûre pour cette demande.')];
     }
 

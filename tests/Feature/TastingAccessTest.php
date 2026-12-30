@@ -7,6 +7,7 @@ use App\Mail\GuestWelcomeMail;
 use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\BottleAxisValue;
+use App\Models\Category;
 use App\Models\Guest;
 use App\Models\GuestTasting;
 use App\Models\TastingEvent;
@@ -19,6 +20,7 @@ use App\Models\User;
 use App\Services\CardAccess;
 use App\Services\GuestIdentity;
 use App\Support\RecentAuth;
+use App\Tasting\GroupTaste;
 use App\Tasting\Participation;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -424,6 +426,37 @@ class TastingAccessTest extends TestCase
         $none = $this->desk()->getJson($url.'&profils=1')->assertOk();
         $this->assertSame($plain->json('steps'), $none->json('steps'));
         $this->assertContains('Aucun profil partagé et renseigné parmi vos invités : parcours proposé sans profil.', $none->json('notes'));
+    }
+
+    /** Décision 0083 : chaque bouteille est jugée avec le goût du groupe pour son type. */
+    public function test_the_group_taste_follows_the_type_of_each_bottle(): void
+    {
+        $peat = Axis::query()->where('key', 'fume')->value('id');
+        [$ana, $ben] = [$this->account('ana@exemple.test', ['enabled' => true, 'shared' => true]), $this->account('ben@exemple.test', ['enabled' => true, 'shared' => true])];
+        $made = [];
+        foreach (['whisky' => 5, 'rhum' => 0] as $slug => $value) {
+            for ($i = 0; $i < 3; $i++) {
+                $b = Bottle::query()->create(['uuid' => (string) Str::uuid7(), 'name' => "Fictif {$slug} {$i}", 'category_id' => Category::query()->where('slug', $slug)->value('id'), 'status' => 'available', 'published_at' => now()]);
+                BottleAxisValue::query()->insert(['bottle_id' => $b->id, 'axis_id' => $peat, 'value' => $value, 'certainty' => 'sourced']);
+                $ana->tastings()->create(['uuid' => (string) Str::uuid7(), 'bottle_id' => $b->id, 'bottle_name' => $b->name, 'client_key' => (string) Str::uuid7(), 'tasted_on' => '2026-12-01', 'rating' => 5]);
+                $made[$slug] = $b;
+            }
+        }
+        $id = $this->desk()->postJson(self::DESK, ['title' => 'Soirée', 'mode' => 'classique', 'guests' => [$ana->uuid]])->assertCreated()->json('event.id');
+        $group = fn () => GroupTaste::of(TastingEvent::query()->where('uuid', $id)->sole());
+        $this->assertSame([1.0, 0.0, 1.0], [$group()->fit(['fume' => 5], 'whisky'), $group()->fit(['fume' => 5], 'rhum'), $group()->fit(['fume' => 0], 'rhum')]);
+        $this->assertNull($group()->limit(['whisky', 'rhum']));
+        // Type trop peu goûté : profil général, dit comme indicatif, sans nommer personne.
+        $this->assertSame($group()->fit(['fume' => 5]), $group()->fit(['fume' => 5], 'gin'));
+        $this->assertStringContainsString('indication', (string) $group()->limit(['gin']));
+        $this->assertStringNotContainsString('ana', (string) $group()->limit(['gin']));
+        // Un avis privé n'est pas utilisé, même pour un type.
+        $ana->tastings()->where('bottle_id', $made['rhum']->id)->update(['is_private' => true]);
+        $this->assertStringContainsString('indication', (string) $group()->limit(['rhum']));
+        // Un invité sans profil partagé n'y change rien.
+        $ben->profile()->update(['shared' => false]);
+        $this->desk()->postJson(self::DESK."/{$id}/participants", ['guests' => [$ben->uuid]])->assertCreated();
+        $this->assertSame(1.0, $group()->fit(['fume' => 5], 'whisky'));
     }
 
     public function test_joining_is_limited_per_minute(): void

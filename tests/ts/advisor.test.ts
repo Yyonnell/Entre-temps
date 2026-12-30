@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { difference, EMPTY_PREFS, MAX_RESULTS, recommend, recommendPicks } from '../../resources/ts/guest/advisor';
+import { difference, EMPTY_PREFS, MAX_RESULTS, recommend, recommendPicks, typeInText } from '../../resources/ts/guest/advisor';
 import { buildAssociations, buildSynonyms, indexBottle, search } from '../../resources/ts/guest/search';
 import type { PublicBottle } from '../../resources/ts/guest/types';
 
@@ -29,6 +29,36 @@ const CARD = [
 ];
 
 const names = (r: ReturnType<typeof recommend>) => r.results.map((a) => a.bottle.name);
+
+describe('goûts par type (décision 0083)', () => {
+  const card = [
+    bottle({ name: 'Whisky tourbé', categoryKey: 'whisky', category: 'Whisky', axes: { fume: sourced(5) } }),
+    bottle({ name: 'Whisky net', categoryKey: 'whisky', category: 'Whisky', axes: { fume: sourced(0) } }),
+    bottle({ name: 'Rhum tourbé', categoryKey: 'rhum', category: 'Rhum', axes: { fume: sourced(5) } }),
+    bottle({ name: 'Rhum net', categoryKey: 'rhum', category: 'Rhum', axes: { fume: sourced(0) } }),
+    bottle({ name: 'Gin net', categoryKey: 'gin', category: 'Gin', axes: { fume: sourced(3) } }),
+  ];
+  const profile = { axes: { fume: 3 }, byType: { whisky: { fume: 5 }, rhum: { fume: 1 } }, tasted: new Set<string>() } as const;
+
+  it('compare chaque bouteille au goût pour son type, et les autres types au profil général', () => {
+    const near = recommend(card, EMPTY_PREFS, AXES, undefined, {}, profile);
+    expect(names(near).sort()).toEqual(['Gin net', 'Rhum net', 'Whisky tourbé']);
+    const far = recommend(card, EMPTY_PREFS, AXES, undefined, {}, { ...profile, explore: true });
+    expect(names(far).sort()).toEqual(['Rhum tourbé', 'Whisky net']);
+    // Profil général vide : le goût d'un type suffit. Un curseur réglé à la main passe toujours devant.
+    expect(names(recommend(card, EMPTY_PREFS, AXES, undefined, {}, { ...profile, axes: {} }))).toContain('Whisky tourbé');
+    expect(names(recommend(card, { ...EMPTY_PREFS, axes: { fume: 1 } }, AXES, undefined, {}, profile))).toEqual(['Rhum net', 'Whisky net']);
+  });
+
+  it('reconnaît un seul type voulu, jamais un type refusé ni un fût', () => {
+    const types = [{ key: 'whisky', label: 'Whisky' }, { key: 'rhum', label: 'Rhum' }, { key: 'cognac', label: 'Cognac' }];
+    expect(typeInText('un rhum, sans whisky', types)).toBe('rhum');
+    expect(typeInText('Whiskys fumés', types)).toBe('whisky');
+    expect(typeInText('un whisky fini en fût de cognac', types)).toBe('whisky');
+    expect(typeInText('whisky ou rhum', types)).toBeNull();
+    expect(typeInText('fruité', types)).toBeNull();
+  });
+});
 
 describe('Me conseiller : classement local', () => {
   it('sans préférence : sélection d’ouverture limitée, rien n’est écarté', () => {

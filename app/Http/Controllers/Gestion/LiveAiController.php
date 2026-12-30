@@ -122,14 +122,13 @@ class LiveAiController extends Controller
             'budget_chf' => ['nullable', 'numeric', 'min:0', 'max:100000'],
             'approche' => ['nullable', Rule::in(PurchaseSuggestion::APPROACHES)],
         ]);
-        $slug = $data['category'] ?? OfferIdentity::category((string) ($data['request'] ?? ''))['slug'] ?? null;
-        $chosen = $slug ? Category::query()->where('slug', $slug)->firstOrFail() : null;
-        $type = $chosen?->parent_id ? Category::query()->find($chosen->parent_id) : $chosen;
-        $context = SommelierReading::context($type);
+        $slugs = isset($data['category']) ? [$data['category']] : array_column(OfferIdentity::wanted((string) ($data['request'] ?? '')), 'slug');
+        $chosen = Category::query()->whereIn('slug', $slugs)->orderBy('sort_order')->get();
+        $types = $chosen->map(fn (Category $c) => $c->parent_id ? Category::query()->find($c->parent_id) : $c)->all();
 
-        return response()->json($advice->suggest((string) ($data['request'] ?? ''), $chosen?->name, isset($data['budget_chf']) ? (float) $data['budget_chf'] : null,
-            $context['conclusions'] === [] ? SommelierReading::context() : $context,
-            ($data['approche'] ?? null) === 'decouvrir' ? PurchaseSuggestion::unexplored($type) : null));
+        return response()->json($advice->suggest((string) ($data['request'] ?? ''), $chosen->pluck('name')->implode(' ou ') ?: null, isset($data['budget_chf']) ? (float) $data['budget_chf'] : null,
+            SommelierReading::forTypes($types),
+            ($data['approche'] ?? null) === 'decouvrir' ? PurchaseSuggestion::unexploredIn($types) : null));
     }
 
     public function route(Request $request, TastingEvent $event, LiveRoute $route): JsonResponse

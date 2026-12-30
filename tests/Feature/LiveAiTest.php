@@ -19,6 +19,7 @@ use App\Models\AuditLog;
 use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\BottleAxisValue;
+use App\Models\Category;
 use App\Models\Guest;
 use App\Models\Host;
 use App\Models\OwnerRating;
@@ -328,14 +329,92 @@ class LiveAiTest extends TestCase
         $ask(['text' => 'Rose veut un rhum aux notes de rose, je m’appelle camille Durand un peu fumé, je suis Alex et je suis amateur de gin, invitee@example.test',
             'profile' => true, 'explore' => true, 'name' => 'Rose', 'email' => 'invitee@example.test', 'notes' => ['secret']])->assertOk();
         $sent = json_decode($this->calls[0]['contents'][0]['parts'][0]['text'], true);
-        $this->assertSame(['envie', 'gouts_habituels_sur_5', 'approche', 'carte'], array_keys($sent));
+        $this->assertSame(['envie', 'gouts_habituels_sur_5', 'portee_des_gouts', 'approche', 'carte'], array_keys($sent));
         $this->assertSame('[retiré] veut un rhum aux notes de rose, je m’appelle [retiré] un peu fumé, je suis [retiré] et je suis amateur de gin, [retiré]', $sent['envie']);
         $this->assertSame(['fruite' => 3.75], $sent['gouts_habituels_sur_5']);
-        $this->assertSame('découvrir autre chose', $sent['approche']);
+        $this->assertSame(['découvrir autre chose', 'tous types confondus'], [$sent['approche'], $sent['portee_des_gouts']]);
         // Les goûts seuls suffisent ; des niveaux envoyés par la page sont refusés.
         $ask(['text' => '', 'profile' => true])->assertOk()->assertJsonPath('live', true);
         $ask(['text' => '', 'profile' => ['fruite' => 4]])->assertUnprocessable();
         $this->assertStringNotContainsString('invitee', $this->sent().json_encode(DB::table('ai_ledger')->get()));
+    }
+
+    /** Décision 0083 : goûts opposés en whisky et en rhum, chacun jugé avec le bon. */
+    public function test_a_guest_request_uses_the_tastes_of_the_type_in_question(): void
+    {
+        config(['entretemps.ai.lasting_opening_environments' => ['testing'], 'entretemps.ai.guests_environments' => ['testing']]);
+        TrialScope::open($this->admin);
+        AiSettings::put(['guests_enabled' => true]);
+        $this->reply = fn () => ['recommendations' => []];
+        [$guest, $ask] = $this->guestWithTastes();
+        $this->oppositeTastes(fn (Bottle $b, int $rating) => $guest->tastings()->create(['uuid' => (string) str()->uuid7(), 'client_key' => (string) str()->uuid(), 'bottle_id' => $b->id, 'bottle_name' => $b->name, 'tasted_on' => '2026-12-01', 'rating' => $rating, 'is_private' => true]));
+        $sent = function (array $data) use ($ask) {
+            $ask($data + ['profile' => true])->assertOk()->assertJsonPath('live', true);
+
+            return json_decode(end($this->calls)['contents'][0]['parts'][0]['text'], true);
+        };
+        // Type choisi, ou seul type nommé : ses goûts pour lui. Un type refusé n'est pas le type demandé.
+        foreach ([[['text' => '', 'category' => 'whisky'], 5], [['text' => 'un rhum, pas de whisky'], 0.5], [['text' => 'un bon scotch'], 5]] as [$data, $peat]) {
+            $s = $sent($data);
+            $this->assertEquals([$peat, 'ce type de spiritueux'], [$s['gouts_habituels_sur_5']['fume'], $s['portee_des_gouts']]);
+            $this->assertArrayNotHasKey('accord_avec_ses_gouts', $s['carte'][0]);
+        }
+        // Trop peu d'avis sur ce type : tous types confondus, et c'est dit.
+        $this->assertSame('tous types confondus', $sent(['text' => 'un gin'])['portee_des_gouts']);
+        // Plusieurs types en jeu : chaque bouteille est jugée avec son type, et les niveaux ne partent pas.
+        $s = $sent(['text' => 'un whisky ou un rhum']);
+        $this->assertArrayNotHasKey('gouts_habituels_sur_5', $s);
+        $rows = collect($s['carte'])->whereIn('type', ['Whisky', 'Rhum'])->keyBy('nom');
+        $this->assertSame(['proche', 'proche'], [$rows['Fictif whisky 0']['accord_avec_ses_gouts'], $rows['Fictif rhum 0']['accord_avec_ses_gouts']]);
+        $this->assertStringEndsWith('indicatif', collect($s['carte'])->first(fn ($r) => ! in_array($r['type'], ['Whisky', 'Rhum'], true) && isset($r['accord_avec_ses_gouts']))['accord_avec_ses_gouts'] ?? 'indicatif');
+        // Axe réglé pour la demande : retiré partout. Partage coupé : plus rien.
+        $this->assertArrayNotHasKey('accord_avec_ses_gouts', $sent(['text' => 'surprends-moi', 'skip' => ['fume', 'fruite']])['carte'][0]);
+        $guest->profile()->update(['shared' => false]);
+        $s = $sent(['text' => 'un whisky ou un rhum']);
+        $this->assertStringNotContainsString('gouts', json_encode($s));
+        $this->assertArrayNotHasKey('approche', $s);
+    }
+
+    public function test_a_host_suggestion_keeps_the_tastes_of_each_type_apart(): void
+    {
+        OwnerRating::query()->delete();
+        $this->oppositeTastes(fn (Bottle $b, int $rating) => OwnerRating::query()->create(['bottle_id' => $b->id, 'rated_on' => '2026-12-01', 'score_100' => $rating * 18]), contrast: true);
+        $this->reply = fn () => ['idees' => [['nom' => 'Fictive', 'raison' => 'x', 'a_verifier' => 'y']]];
+        $ask = function (string $request) {
+            $r = $this->admin()->postJson('/gestion/api/ia-directe/suggestion', ['request' => $request])->assertOk();
+
+            return [$r->json('basis_note'), json_decode(end($this->calls)['contents'][0]['parts'][0]['text'], true)];
+        };
+        $peat = fn (array $s) => collect($s['gouts'])->filter(fn ($g) => str_starts_with($g['conclusion'], 'Fumé'))->map(fn ($g) => ($g['type'] ?? '').$g['sens'])->values()->all();
+        [$note, $s] = $ask('Whisky rare');
+        $this->assertSame(['apprécié'], $peat($s));
+        $this->assertStringContainsString('Whisky', $note);
+        $this->assertSame(['moins apprécié'], $peat($ask('Un rhum, sans whisky')[1]));
+        [$note, $s] = $ask('Un whisky ou un rhum');
+        $this->assertEqualsCanonicalizing(['Whiskyapprécié', 'Rhummoins apprécié'], $peat($s));
+        $this->assertSame('Whisky ou Rhum', $s['type']);
+        [$note, $s] = $ask('Un gin');
+        $this->assertStringContainsString('Trop peu d’évaluations en Gin', $note);
+        $this->assertSame('tous types confondus', $s['portee_des_gouts'] ?? 'tous types confondus');
+
+        // Même règle sans IA.
+        $local = $this->admin()->postJson('/gestion/api/conseils/suggestion', ['request' => 'Un whisky ou un rhum'])->assertOk()->json('suggestion');
+        $this->assertStringContainsString('Whisky : Fumé présent', implode('|', $local['seek']));
+        $this->assertStringContainsString('Rhum : Fumé marqué', implode('|', $local['avoid']));
+        $this->assertStringNotContainsString('Rhum : Fumé présent', implode('|', $local['seek']));
+    }
+
+    /** Trois whiskys tourbés et trois rhums sans tourbe appréciés ; avec `$contrast`, l'inverse est moins apprécié. */
+    private function oppositeTastes(\Closure $rate, bool $contrast = false): void
+    {
+        $peat = Axis::query()->where('key', 'fume')->value('id');
+        foreach (['whisky' => 5, 'rhum' => 0] as $slug => $value) {
+            for ($i = 0; $i < ($contrast ? 6 : 3); $i++) {
+                $b = Bottle::query()->create(['uuid' => (string) str()->uuid7(), 'name' => "Fictif {$slug} {$i}", 'category_id' => Category::query()->where('slug', $slug)->value('id'), 'status' => 'available', 'published_at' => now()]);
+                BottleAxisValue::query()->insert(['bottle_id' => $b->id, 'axis_id' => $peat, 'value' => $i < 3 ? $value : 5 - $value, 'certainty' => 'sourced']);
+                $rate($b, $i < 3 ? 5 : 2);
+            }
+        }
     }
 
     /** Revue de la PR 100 : l'accord de partage est relu dans le carnet ouvert, à chaque demande. */

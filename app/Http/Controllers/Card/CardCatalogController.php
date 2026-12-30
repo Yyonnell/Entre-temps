@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Card;
 
 use App\Advice\GuestAiAdvisor;
 use App\Advice\GuestTasteProfile;
+use App\Advice\GuestTastes;
 use App\Advice\LiveAdvice;
+use App\Advice\OfferIdentity;
 use App\Ai\AiUsage;
 use App\Ai\Live\LiveEngine;
 use App\Ai\TrialScope;
@@ -111,7 +113,13 @@ class CardCatalogController extends Controller
         $known = Axis::query()->pluck('label', 'key')->all();
         $axes = array_intersect_key(array_map(intval(...), $data['axes'] ?? []), $known);
         // Un axe réglé ici pour cette demande passe avant le profil.
-        $tastes = ($data['profile'] ?? false) ? array_diff_key(self::sharedTastes($request, $identity), $axes, array_flip($data['skip'] ?? [])) : [];
+        $levels = ($data['profile'] ?? false) ? self::sharedTastes($request, $identity) : ['all' => [], 'types' => []];
+        $own = fn (array $l): array => array_diff_key($l, $axes, array_flip($data['skip'] ?? []));
+        $byType = array_map($own, $levels['types']);
+        // Type choisi, sinon seul type nommé dans l'envie : ses goûts pour ce type, ou à défaut ceux de tous ses avis.
+        $type = $data['category'] ?? (count($named = OfferIdentity::wanted($text)) === 1 ? $named[0]['slug'] : null);
+        $specific = $type !== null && isset($byType[$type]);
+        $tastes = $specific ? $byType[$type] : $own($levels['all']);
         if (mb_strlen($text) < 3 && $axes === [] && $tastes === [] && ($data['category'] ?? null) === null) {
             return response()->json(['message' => 'Dis-m’en un peu plus sur ton envie.', 'errors' => ['text' => ['Trop court.']]], 422);
         }
@@ -148,7 +156,7 @@ class CardCatalogController extends Controller
         $category = isset($data['category']) ? Category::query()->where('slug', $data['category'])->value('name') ?? '' : null;
         $candidates = GuestAiAdvisor::candidates($request, $category);
         $why = null;
-        $live = $advice->forGuest(GuestAiAdvisor::anonymize($text), GuestAiAdvisor::allowed($text, $candidates), $why, $axes, $tastes, (bool) ($data['explore'] ?? false), $kind);
+        $live = $advice->forGuest(GuestAiAdvisor::anonymize($text), GuestAiAdvisor::allowed($text, $candidates), $why, $axes, new GuestTastes($tastes, $specific, $type === null ? $byType : []), (bool) ($data['explore'] ?? false), $kind);
         if ($live !== null) {
             // L'appel a pris du temps : une dégustation a pu commencer ou une référence quitter la carte.
             if (self::advisorPaused()) {
@@ -175,20 +183,21 @@ class CardCatalogController extends Controller
      * Goûts à transmettre au moteur : ceux du carnet ouvert maintenant, relus à chaque demande, et seulement si la personne
      * garde son profil actif ET partagé avec ses hôtes. La page peut être restée sur un ancien accord ou un autre carnet.
      *
-     * @return array<string, int>
+     * @return array{all: array<string, int>, types: array<string, array<string, int>>}
      */
     private static function sharedTastes(Request $request, GuestIdentity $identity): array
     {
+        $none = ['all' => [], 'types' => []];
         if (! config('entretemps.guest.notebook')) {
-            return [];
+            return $none;
         }
         $guest = $identity->resolveSession($request->cookie(config('entretemps.guest.cookie')))?->guest;
         $shown = $request->header('X-Carnet-Ref');
         if ($guest === null || ! is_string($shown) || ! hash_equals($guest->interfaceRef(), $shown) || ! $guest->profile?->enabled || ! $guest->profile->shared) {
-            return [];
+            return $none;
         }
 
-        return array_filter(array_column(GuestTasteProfile::build($guest, $guest->profile->corrections ?? [])['axes'], 'effective', 'key'), is_int(...));
+        return GuestTasteProfile::levels($guest, $guest->profile->corrections ?? []);
     }
 
     /**

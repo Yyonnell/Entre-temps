@@ -45,6 +45,26 @@ final class OfferIdentity
     /** @return ?array{slug: string, name: string, origin: string} */
     public static function category(string $text): ?array
     {
+        $found = self::categories($text);
+
+        return count($found) === 1 ? $found[0] : null;
+    }
+
+    /**
+     * Types nommés dans une demande, sans ceux qu'elle écarte (« un rhum, pas de whisky ») (décision 0083).
+     *
+     * @return list<array{slug: string, name: string, origin: string}>
+     */
+    public static function wanted(string $request): array
+    {
+        $t = ' '.DuplicateFinder::normalize($request).' ';
+
+        return self::categories((string) preg_replace('/ (?:sans|pas|ni|hors|sauf|aucun|aucune|evite|eviter|evitez)(?: trop)?(?: d| de| du| des| le| la| les| l| un| une)? [a-z]+/', ' ', $t));
+    }
+
+    /** @return list<array{slug: string, name: string, origin: string}> */
+    private static function categories(string $text): array
+    {
         // « Cognac cask », « finition porto », « fût de bourbon » : un élevage, pas le type de la bouteille.
         $t = ' '.DuplicateFinder::normalize($text).' ';
         $t = (string) preg_replace('/ [a-z]+ (?=cask|casks|finish|barrel|barrels|wood )/', ' ', $t);
@@ -56,10 +76,8 @@ final class OfferIdentity
                 $found->push($slug);
             }
         }
-        $found = $found->unique()->values();
-        $c = $found->count() === 1 ? $roots->firstWhere('slug', $found[0]) : null;
 
-        return $c ? ['slug' => $c->slug, 'name' => $c->name, 'origin' => 'nom'] : null;
+        return $roots->whereIn('slug', $found->unique())->map(fn (Category $c) => ['slug' => $c->slug, 'name' => $c->name, 'origin' => 'nom'])->values()->all();
     }
 
     private static function has(string $normalized, string $word): bool

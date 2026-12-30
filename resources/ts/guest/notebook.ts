@@ -248,6 +248,8 @@ export interface EnabledProfile {
   /** Types déjà dégustés, même s'ils ne sont plus sur la carte. */
   types: { key: string; label: string }[];
   confidence: string;
+  /** Niveaux retenus par type assez évalué, pour « Me conseiller » ; absents de la vue d'un seul type. */
+  by_type?: Record<string, Record<string, number>>;
   /** Vue d'un seul type ; `min` : avis marqués nécessaires pour en tirer un profil. */
   type?: { key: string; label: string; min: number };
 }

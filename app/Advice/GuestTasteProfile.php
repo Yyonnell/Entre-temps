@@ -110,11 +110,53 @@ final class GuestTasteProfile
             'perception' => self::perception($tastings),
             'categories' => collect($liked)->groupBy(fn ($e) => $e['bottle']->category?->name ?? '—')
                 ->map(fn ($g, $name) => ['name' => $name, 'count' => $g->count()])->sortByDesc('count')->values()->all(),
-            // Types qu'il a dégustés, même si la carte n'en montre plus.
-            'types' => Category::query()->whereIn('id', Bottle::query()->whereIn('id', $tastings->pluck('bottle_id'))->select('category_id'))->orderBy('sort_order')
+            // Types qu'il a dégustés ou mis en favori, même si la carte n'en montre plus.
+            'types' => Category::query()->whereIn('id', Bottle::query()->whereIn('id', $tastings->pluck('bottle_id')->merge($favorites->keys()))->select('category_id'))->orderBy('sort_order')
                 ->get()->map(fn (Category $c) => ['key' => $c->slug, 'label' => $c->name])->all(),
             'confidence' => self::confidence(count($liked)),
         ];
+    }
+
+    /**
+     * Niveaux (1 à 5) sur lesquels fonder un conseil (décision 0083), seul calcul pour la carte, l'IA et les parcours :
+     * ceux de chaque type assez étayé, et ceux de tous les avis, qui ne servent qu'à titre indicatif pour les autres types.
+     * Une correction de l'invité vaut partout. Un axe inconnu dans un type le reste : rien n'est emprunté à un autre type.
+     *
+     * @param  array<string, int|string>  $corrections
+     * @return array{all: array<string, int>, types: array<string, array<string, int>>}
+     */
+    public static function levels(Guest $guest, array $corrections = [], bool $forHosts = false): array
+    {
+        $effective = fn (array $p): array => array_filter(array_column($p['axes'], 'effective', 'key'), is_int(...));
+        $all = self::build($guest, $corrections, $forHosts);
+        $types = [];
+        if ($all['basis']['liked'] + $all['basis']['disliked'] >= self::CATEGORY_MIN) {
+            foreach (Category::query()->whereIn('slug', array_column($all['types'], 'key'))->whereNull('parent_id')->get() as $c) {
+                $own = self::build($guest, $corrections, $forHosts, $c);
+                if ($own['basis']['liked'] + $own['basis']['disliked'] >= self::CATEGORY_MIN) {
+                    $types[$c->slug] = array_filter($corrections, is_int(...)) + $effective($own);
+                }
+            }
+        }
+
+        return ['all' => $effective($all), 'types' => $types];
+    }
+
+    /**
+     * Proximité moyenne (0 à 1) d'une fiche avec des niveaux, sur les axes connus des deux ; null : rien à comparer. Même
+     * calcul que sur l'appareil (`advisor.ts`).
+     *
+     * @param  array<string, int>  $levels
+     * @param  array<string, int>  $axes  valeurs de la fiche (0 à 5)
+     */
+    public static function fit(array $levels, array $axes): ?float
+    {
+        $fits = [];
+        foreach (array_intersect_key($levels, $axes) as $key => $level) {
+            $fits[] = max(0, 1 - abs($axes[$key] - GuestAiAdvisor::LEVELS[$level]) / 3);
+        }
+
+        return $fits === [] ? null : array_sum($fits) / count($fits);
     }
 
     /**
