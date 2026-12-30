@@ -20,6 +20,8 @@ interface Suggestion {
 
 interface Ideas {
   source: string;
+  /** Profil qui a servi, et sa limite. */
+  basis_note: string | null;
   ideas: { name: string; why: string | null; check: string | null; owned: boolean }[];
   message: string | null;
 }
@@ -149,6 +151,7 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
           ) : (
             <>
               <p className="muted small">{ideas.source}</p>
+              {ideas.basis_note && <p className="muted small">{ideas.basis_note}</p>}
               <ul>
                 {ideas.ideas.map((i) => (
                   <li key={i.name}>

@@ -170,7 +170,13 @@ class GuestProfileTest extends TestCase
         $this->assertSame(['whisky', 'rhum'], array_column($all['types'], 'key'));
         $this->as($alice)->putJson($url, ['enabled' => true, 'shared' => false, 'corrections' => ['fruite' => 4]])->assertOk();
 
+        // Pour « Me conseiller » : seul le whisky a son propre goût ; la correction y vaut aussi.
+        $all = $this->as($alice)->getJson($url)->assertOk()->json();
+        $this->assertSame(['whisky'], array_keys($all['by_type']));
+        $this->assertSame([4, 5], [$all['by_type']['whisky']['fruite'], $all['by_type']['whisky']['fume']]);
+
         $w = $this->as($alice)->getJson("{$url}?type=whisky")->assertOk()->json();
+        $this->assertArrayNotHasKey('by_type', $w);
         $this->assertSame([3, 4, 3], [$w['basis']['liked'], $w['basis']['tastings'], $w['type']['min']]);
         $this->assertSame(5, $this->axis($w, 'fume')['suggested']);
         $r = $this->as($alice)->getJson("{$url}?type=rhum")->assertOk()->json();

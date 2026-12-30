@@ -35,6 +35,35 @@ final class SommelierReading
         'iode' => 'iodé', 'puissant' => 'puissant', 'doux' => 'doux', 'long' => 'long', 'court' => 'court',
     ];
 
+    /**
+     * Conclusions utiles à une demande qui vise ces types (décision 0083) : celles de chaque type assez évalué, marquées de ce
+     * type s'il y en a plusieurs. Aucun ne l'est : profil global, à titre indicatif, en le disant.
+     *
+     * @param  list<Category>  $types
+     * @return array{conclusions: list<array<string, mixed>>, indicative: bool, note: string}
+     */
+    public static function forTypes(array $types): array
+    {
+        $names = fn (array $l) => implode(', ', array_map(fn (Category $c) => $c->name, $l));
+        $own = array_map(fn (Category $c) => [$c, self::context($c)], $types);
+        $known = array_values(array_filter($own, fn ($o) => $o[1]['enough']));
+        $rare = $names(array_column(array_filter($own, fn ($o) => ! $o[1]['enough']), 0));
+        $few = $rare === '' ? '' : "Trop peu d’évaluations en {$rare}";
+        if ($known === []) {
+            return ['conclusions' => self::context()['conclusions'], 'indicative' => $types !== [], 'note' => $types === [] ? 'Profil global : aucun type précisé.' : "{$few} : votre profil global sert d’indication."];
+        }
+        // Part égale à chaque type, et au profil global s'il sert d'indice : une demande ne reçoit que douze conclusions.
+        $share = max(1, intdiv(12, count($known) + ($rare === '' ? 0 : 1)));
+        $conclusions = array_merge(...array_map(fn ($o) => array_map(fn ($c) => count($types) > 1 ? $c + ['type' => $o[0]->name] : $c, array_slice($o[1]['conclusions'], 0, $share)), $known));
+        if ($rare !== '') {
+            // Type trop peu évalué : le profil global, comme indice pour lui seul, jamais comme un goût établi.
+            $conclusions = [...$conclusions, ...array_map(fn ($c) => $c + ['hint' => $rare], array_slice(self::context()['conclusions'], 0, $share))];
+        }
+
+        return ['conclusions' => $conclusions, 'indicative' => false,
+            'note' => 'D’après vos évaluations en '.$names(array_column($known, 0)).'.'.($few === '' ? '' : " {$few} : pour ce type, votre profil global sert seulement d’indication.")];
+    }
+
     /** @return array<string, mixed> */
     public static function context(?Category $category = null, ?Category $subcategory = null): array
     {

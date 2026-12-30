@@ -61,9 +61,10 @@ final class GuestAiAdvisor
     /**
      * Projection minimale de la carte autorisée, issue de la liste blanche publique.
      *
+     * @param  ?list<string>  $categories  seulement ces types, par leur nom ; null : toute la carte
      * @return list<array<string, mixed>>
      */
-    public static function candidates(Request $request, ?string $category = null): array
+    public static function candidates(Request $request, ?array $categories = null): array
     {
         $excluded = CardCatalogController::suggestionExclusions();
         $keep = ['id', 'name', 'category', 'subcategory', 'country', 'region', 'character', 'tags', 'aromaFamilies', 'axes', 'peat'];
@@ -72,7 +73,7 @@ final class GuestAiAdvisor
             ->orderBy('name')->get()
             ->map(fn (Bottle $b) => (new PublicBottleResource($b))->toArray($request))
             ->reject(fn (array $p) => in_array($p['id'], $excluded, true))
-            ->reject(fn (array $p) => $category !== null && $p['category'] !== $category)
+            ->reject(fn (array $p) => $categories !== null && ! in_array($p['category'], $categories, true))
             ->map(function (array $p) use ($keep) {
                 $p = json_decode(json_encode($p), true);
                 // Tourbe (whisky) : code seul, null si inconnue ; jamais confondue avec le fumé.

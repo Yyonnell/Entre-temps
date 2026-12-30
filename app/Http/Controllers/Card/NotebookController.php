@@ -309,7 +309,10 @@ class NotebookController extends Controller
             return ['enabled' => false];
         }
 
-        return ['enabled' => true, 'shared' => (bool) $settings?->shared] + GuestTasteProfile::build($guest, $settings->corrections ?? [], category: $category);
+        // Niveaux propres aux types assez étayés : « Me conseiller » compare chaque bouteille au goût pour son type (0083).
+        $types = $category === null ? ['by_type' => (object) array_map(fn (array $l) => (object) $l, GuestTasteProfile::levels($guest, $settings->corrections ?? [])['types'])] : [];
+
+        return ['enabled' => true, 'shared' => (bool) $settings?->shared] + $types + GuestTasteProfile::build($guest, $settings->corrections ?? [], category: $category);
     }
 
     /** Export personnel (CDC §5 : export et suppression par utilisateur). */

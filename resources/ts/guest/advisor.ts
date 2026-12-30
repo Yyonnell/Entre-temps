@@ -13,7 +13,7 @@
  * - sélection limitée et expliquée, résultat vide honnête.
  */
 import { ageKind } from './filters';
-import { buildSynonyms, CONCEPT_BY_TERM, CONCEPTS, indexBottle, parseQuery, termMatches, type IndexedBottle, type SynonymTable } from './search';
+import { buildSynonyms, CONCEPT_BY_TERM, CONCEPTS, indexBottle, normalize, parseQuery, termMatches, type IndexedBottle, type SynonymTable } from './search';
 import type { PublicBottle, RefItem } from './types';
 
 /** 1 = très faible ou absent … 5 = très marqué. Absent de l'objet = sans préférence. */
@@ -23,6 +23,8 @@ export interface AdvisorPrefs {
   text: string;
   category: string | null;
   axes: Partial<Record<string, Level>>;
+  /** Types nommés dans le texte, sans type choisi : la sélection s'y tient (décision 0083). */
+  types?: string[];
 }
 
 export const EMPTY_PREFS: AdvisorPrefs = { text: '', category: null, axes: {} };
@@ -60,9 +62,28 @@ const NEIGHBOUR_GAP = 1.75;
  */
 export interface AdvisorProfile {
   axes: Partial<Record<string, Level>>;
+  /** Goûts propres aux types assez évalués (décision 0083) : une bouteille se compare à ceux de son type, sinon à `axes`. */
+  byType?: Record<string, Partial<Record<string, Level>>>;
   tasted: ReadonlySet<string>;
   /** « Découvrir d'autres horizons » (décision 0066) : ce qui s'écarte du profil, jamais ce qui est déjà au carnet. */
   explore?: boolean;
+}
+
+/** Autres noms d'un type, comme sur le serveur (`OfferIdentity::TYPES`). */
+const TYPE_WORDS: Record<string, string> = { rum: 'rhum', ron: 'rhum', whiskey: 'whisky', scotch: 'whisky', bourbon: 'whisky' };
+
+/** Types nommés et voulus dans le texte libre, comme sur le serveur (`OfferIdentity::wanted`). */
+export function typesInText(text: string, types: RefItem[]): string[] {
+  const wanted = parseQuery(normalize(text).replace(/\bsingle malts?\b/g, 'whisky').replace(/\b(?:futs?|finition|finish|barriques?)(?: de| d)? \w+/g, ' ').replace(/\b\w+ (?=casks?\b|finish\b)/g, ' '))
+    .terms.filter((t) => !t.negated)
+    .map((t) => t.term);
+  return types.filter((t) => wanted.some((w) => [w, w.replace(/s$/, '')].some((x) => x === normalize(t.label) || TYPE_WORDS[x] === t.key))).map((t) => t.key);
+}
+
+/** Seul type en jeu ; null s'il n'y en a aucun, ou plusieurs. */
+export function typeInText(text: string, types: RefItem[]): string | null {
+  const found = typesInText(text, types);
+  return found.length === 1 ? found[0] : null;
 }
 
 /** Écart (0 à 1) avec le profil à partir duquel une référence dépayse pleinement : au-delà, rien à gagner. */
@@ -143,7 +164,8 @@ export function recommend(
   only: ReadonlySet<string> | null = null,
 ): AdviceResult {
   const explore = profile?.explore === true;
-  const inCategory = prefs.category ? bottles.filter((b) => b.categoryKey === prefs.category) : bottles;
+  const scope = prefs.category ? [prefs.category] : (prefs.types ?? []);
+  const inCategory = scope.length > 0 ? bottles.filter((b) => scope.includes(b.categoryKey ?? '')) : bottles;
   const pool = explore ? inCategory.filter((b) => !profile.tasted.has(b.id)) : inCategory;
   const index = pool.map((b) => indexBottle(b, familyLabels));
   const parsed = parseQuery(prefs.text);
@@ -152,27 +174,33 @@ export function recommend(
   const negatives = parsed.terms.filter((t) => t.negated);
 
   // Un mot qui ne correspond à rien dans toute la carte n'est pas exploitable localement : on le dit.
-  const allIndex = prefs.category || explore ? bottles.map((b) => indexBottle(b, familyLabels)) : index;
+  const allIndex = scope.length > 0 || explore ? bottles.map((b) => indexBottle(b, familyLabels)) : index;
   // Rapprochement par association (lot 6d) : vaut aussi pour une notion structurée (« tourbé » pour « fumé »).
   const associated = (entry: IndexedBottle, term: string) => (associations.get(term) ?? []).find((alt) => termMatches(entry, alt, synonyms, false));
   const ignoredWords = positives
     .filter(({ term }) => !CONCEPT_BY_TERM.has(term) && !allIndex.some((e) => termMatches(e, term, synonyms, false) || associated(e, term)))
     .map((t) => t.term);
-  const usable = positives.filter((t) => !ignoredWords.includes(t.term));
+  // Plusieurs types nommés : la sélection les respecte déjà, et aucune bouteille ne peut répondre à deux.
+  const named = (t: string) => scope.length > 1 && [t, t.replace(/s$/, '')].some((x) => scope.includes(TYPE_WORDS[x] ?? x));
+  const usable = positives.filter((t) => !ignoredWords.includes(t.term) && !named(t.term));
+  // « scotch » : aucune fiche ne l'écrit, mais il a servi à choisir le type.
+  const unused = ignoredWords.filter((w) => !scope.includes(TYPE_WORDS[w] ?? ''));
   // Exclusion d'un mot que ni les notions ni aucune fiche ne connaissent : inexploitable localement.
   const unusableExclusions = negatives
     .filter(({ term }) => !CONCEPT_BY_TERM.has(term) && !allIndex.some((e) => termMatches(e, term, synonyms, false)))
     .map((t) => t.term);
   // Axes du profil non réglés à la main : ils complètent les préférences avec un poids moindre.
-  const profileAxes = profile
-    ? Object.entries(profile.axes).filter((e): e is [string, Level] => typeof e[1] === 'number' && prefs.axes[e[0]] === undefined)
-    : [];
-  const neutral = axisPrefs.length === 0 && profileAxes.length === 0 && usable.length === 0 && negatives.length === 0 && !parsed.noAgeStatement;
+  const usableAxes = (levels: Partial<Record<string, Level>>) =>
+    Object.entries(levels).filter((e): e is [string, Level] => typeof e[1] === 'number' && prefs.axes[e[0]] === undefined);
+  const generalAxes = profile ? usableAxes(profile.axes) : [];
+  const axesByType = new Map(Object.entries(profile?.byType ?? {}).map(([type, levels]) => [type, usableAxes(levels)]));
+  const neutral = !prefs.types?.length && axisPrefs.length === 0 && generalAxes.length === 0 && ![...axesByType.values()].some((l) => l.length > 0) && usable.length === 0 && negatives.length === 0 && !parsed.noAgeStatement;
 
   let excluded = 0;
   const scored: Scored[] = [];
   for (const entry of index) {
     const b = entry.bottle;
+    const profileAxes = axesByType.get(b.categoryKey ?? '') ?? generalAxes;
     const s: Scored = { entry, total: 0, weight: 0, matches: [], compromises: [], unknown: [], neighbour: true };
 
     // Exclusions explicites : la notion présente (même faiblement) écarte la référence.
@@ -330,7 +358,7 @@ export function recommend(
       versus: !neutral && list[i + 1] ? difference(s.entry.bottle, list[i + 1].entry.bottle, axes) : null,
     }));
 
-  return { results: advice(ranked), considered: pool.length, excluded, ignoredWords, unusableExclusions, neutral, nearby: advice(neighbours) };
+  return { results: advice(ranked), considered: pool.length, excluded, ignoredWords: unused, unusableExclusions, neutral, nearby: advice(neighbours) };
 }
 
 /**

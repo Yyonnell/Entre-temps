@@ -14,8 +14,8 @@ use App\Models\TastingEvent;
 /**
  * Parcours composé par le moteur réel (décision 0065), parmi les seules références autorisées. Le serveur vérifie la
  * composition avec les règles du parcours local (décision 0053) : l'intensité ne redescend jamais et le fumé ferme la
- * marche. Au moindre écart, le parcours local est gardé. Les profils des invités n'influencent que le parcours local : ils
- * ne sont jamais envoyés, même en moyenne. Rien n'est écrit : l'hôte applique ou non ce qu'il voit.
+ * marche. Au moindre écart, le parcours local est gardé. Les profils des invités n'influencent que le parcours local, ils ne
+ * sont jamais envoyés, même en moyenne : quand ils comptent, ce parcours-là est rendu, sans appel (décision 0083). Rien n'est écrit : l'hôte applique ou non ce qu'il voit.
  */
 final class LiveRoute
 {
@@ -29,6 +29,12 @@ final class LiveRoute
         $local = RouteSuggester::suggest($event, $count, $category, $tastes);
         // Moins de trois bouteilles : rien à composer, donc aucun appel.
         if (count($local['steps']) < RouteSuggester::MIN) {
+            return $local;
+        }
+        // Goûts demandés et connus : une composition qui les ignore ne remplace pas celle qui en tient compte.
+        if ($tastes !== null && $tastes->used > 0) {
+            $local['notes'][] = 'Parcours composé ici, sans IA : les goûts de vos invités ne lui sont jamais envoyés. Pour une composition par l’IA, décochez les profils.';
+
             return $local;
         }
         $keys = Axis::query()->pluck('key', 'id');
@@ -65,7 +71,7 @@ final class LiveRoute
         }
 
         $this->engine->remember($reply);
-        $local['notes'] = array_values(array_filter([$local['short'], $tastes !== null ? 'Les goûts de vos invités ne sont jamais envoyés à l’IA : ce parcours n’en tient pas compte.' : null]));
+        $local['notes'] = array_values(array_filter([$local['short'], $tastes?->note()]));
 
         return ['source' => self::SOURCE.LiveAdvice::repeated($reply), 'steps' => array_values($steps)] + $local;
     }

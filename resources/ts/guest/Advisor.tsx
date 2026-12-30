@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { EMPTY_PREFS, LEVEL_LABELS, MAIN_AXES, MAX_RESULTS, recommend, recommendPicks, type Advice, type AdviceKind, type AdvisorPrefs, type AdvisorProfile, type Level } from './advisor';
+import { EMPTY_PREFS, LEVEL_LABELS, MAIN_AXES, MAX_RESULTS, recommend, recommendPicks, typeInText, typesInText, type Advice, type AdviceKind, type AdvisorPrefs, type AdvisorProfile, type Level } from './advisor';
 import { isGuestChanged, notebookApi, notebookData, notebookError, type Identity } from './notebook';
 import { photoLoaded } from './photo';
 import { useSommelier } from './sommelier';
@@ -155,20 +155,30 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   /** Rester dans son profil, ou s'en écarter volontairement (décision 0066). */
   const [explore, setExplore] = useState(false);
   const applied = useMemo<AdvisorProfile | null>(
-    () => (active ? { ...active, explore, axes: Object.fromEntries(Object.entries(active.axes).filter(([key]) => adjusted[key] === undefined)) } : null),
+    () => {
+      if (!active) return null;
+      const kept = (levels: AdvisorProfile['axes']) => Object.fromEntries(Object.entries(levels).filter(([key]) => adjusted[key] === undefined));
+      return { ...active, explore, axes: kept(active.axes), byType: Object.fromEntries(Object.entries(active.byType ?? {}).map(([type, levels]) => [type, kept(levels)])) };
+    },
     [active, adjusted, explore],
   );
+  /** Type en jeu, choisi ou nommé dans l'envie : les échelles montrent ses goûts pour ce type (décision 0083). */
+  const type = prefs.category ?? typeInText(prefs.text, catalog.categories);
+  const ownType = type !== null && active?.byType?.[type] !== undefined;
+  const shownAxes = (applied && type !== null && applied.byType?.[type]) || applied?.axes;
+  const activeAxes = (active && type !== null && active.byType?.[type]) || active?.axes || {};
   /** Profil écarté par l'invité pour cette connexion : il ne revient pas de lui-même. */
   const [declined, setDeclined] = useState<number | null>(null);
   const wanted = useMemo<AdvisorPrefs>(() => {
-    if (!active) return prefs;
+    const types = prefs.category ? [] : typesInText(prefs.text, catalog.categories);
+    if (!active) return { ...prefs, types };
     const axes = profileOnly ? {} : { ...prefs.axes };
     for (const [key, level] of Object.entries(adjusted)) {
       if (level === null) delete axes[key];
       else axes[key] = level;
     }
-    return { ...prefs, axes };
-  }, [active, adjusted, profileOnly, prefs]);
+    return { ...prefs, axes, types };
+  }, [active, adjusted, profileOnly, prefs, catalog.categories]);
   const deferred = useDeferredValue(wanted);
   const synonyms = useMemo(() => buildSynonyms(catalog.synonyms), [catalog.synonyms]);
   // Lot 6e-2 : les références d'une dégustation en cours ne sont pas suggérées (liste du serveur).
@@ -185,7 +195,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   );
   // Sommelier IA (décisions 0075 et 0081) : partent les critères saisis ici et, si la personne se sert de son profil, ses
   // goûts par axe. Le carnet reste sur l'appareil, où il filtre et ordonne la réponse ; tout changement de critère, d'invité ou de droits efface celle-ci.
-  const aiKey = JSON.stringify([wanted, explore, active !== null, active?.axes ?? null, use.status === 'on' && use.shared, notebook?.identityRef ?? null, notebook?.identityEpoch ?? 0, notebook?.profileEpoch ?? 0, catalog.ai_advisor ?? false, suggestable.map((b) => b.id)]);
+  const aiKey = JSON.stringify([wanted, explore, active !== null, active?.axes ?? null, active?.byType ?? null, use.status === 'on' && use.shared, notebook?.identityRef ?? null, notebook?.identityEpoch ?? 0, notebook?.profileEpoch ?? 0, catalog.ai_advisor ?? false, suggestable.map((b) => b.id)]);
   const sommelier = useSommelier(aiKey);
   const answer = catalog.ai_advisor && gate === 'ok' ? sommelier.answer : null;
   const picks = useMemo(
@@ -242,14 +252,15 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
         }
         const axes: AdvisorProfile['axes'] = {};
         for (const a of p.axes) if (a.effective) axes[a.key] = a.effective as Level;
-        if (how === 'auto' && Object.keys(axes).length === 0) {
+        const byType = (p.by_type ?? {}) as NonNullable<AdvisorProfile['byType']>;
+        if (how === 'auto' && Object.keys(axes).length === 0 && Object.keys(byType).length === 0) {
           empty.current = true;
           setUse({ status: 'empty' });
           return;
         }
         empty.current = false;
         const tasted = new Set(data.tastings.filter((t) => !t.planned).map((t) => t.bottle.id).filter((tid): tid is string => tid !== null));
-        setUse({ status: 'on', owner: me.ref, at, profile: { axes, tasted }, axes: Object.keys(axes).length, shared: p.shared });
+        setUse({ status: 'on', owner: me.ref, at, profile: { axes, byType, tasted }, axes: Object.keys(axes).length + Object.keys(byType).length, shared: p.shared });
         return;
       } catch (e) {
         if (id !== latest.current) return;
@@ -315,8 +326,8 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   };
   const sourceOf = (key: string): 'profile' | 'manual' | undefined => {
     if (!active) return undefined;
-    if (wanted.axes[key] !== undefined || (!explore && adjusted[key] === null && active.axes[key] !== undefined)) return 'manual';
-    return !explore && active.axes[key] !== undefined ? 'profile' : undefined;
+    if (wanted.axes[key] !== undefined || (!explore && adjusted[key] === null && activeAxes[key] !== undefined)) return 'manual';
+    return !explore && activeAxes[key] !== undefined ? 'profile' : undefined;
   };
   // Tous les axes visibles d'office (mandat du 27.12), les principaux en tête.
   const ordered = [...catalog.axes.filter((a) => MAIN_AXES.includes(a.key)), ...catalog.axes.filter((a) => !MAIN_AXES.includes(a.key))];
@@ -324,8 +335,8 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   const touched = prefs.text !== '' || prefs.category !== null || Object.keys(wanted.axes).length > 0 || (active !== null && Object.keys(adjusted).length > 0);
 
   // Partage du profil coupé : il sert toujours ici, mais ses goûts ne partent pas (décision 0081). Le serveur revérifie.
-  const tastes = use.status === 'on' && use.shared ? (applied?.axes ?? {}) : {};
-  const withTastes = Object.keys(tastes).length > 0;
+  const tastes = use.status === 'on' && use.shared ? [applied?.axes ?? {}, ...Object.values(applied?.byType ?? {})] : [];
+  const withTastes = tastes.some((l) => Object.keys(l).length > 0);
   const askable = prefs.text.trim().length >= 3 || prefs.category !== null || Object.keys(wanted.axes).length > 0 || withTastes;
   const askHint = !catalog.ai_advisor
     ? catalog.ai_advisor_paused
@@ -398,6 +409,13 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
               {(use.status === 'empty' || (use.status === 'on' && active !== null && use.axes === 0)) && (
                 <p className="muted small">Ton profil gustatif est encore vide : note quelques bouteilles pour l’étoffer.</p>
               )}
+              {active && use.status === 'on' && use.axes > 0 && (type !== null ? !ownType : Object.keys(active.byType ?? {}).length > 0) && (
+                <p className="muted small" data-testid="profil-portee">
+                  {type !== null
+                    ? `Encore trop peu d’avis en ${catalog.categories.find((c) => c.key === type)?.label ?? 'ce type'} : ton profil général sert d’indication.`
+                    : 'Chaque bouteille est comparée à tes goûts pour son type, si tu as assez d’avis.'}
+                </p>
+              )}
               {use.status === 'login' && (
                 <p className="muted" role="status">
                   Ouvre d’abord{' '}
@@ -433,7 +451,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
             <legend>Préférences aromatiques</legend>
             <div className="axis-grid">
               {ordered.map((a) => (
-                <AxisPicker key={a.key} id={`axe-${a.key}`} label={a.label} value={wanted.axes[a.key] ?? (explore ? undefined : applied?.axes[a.key])} source={sourceOf(a.key)} onChange={(v) => setAxis(a.key, v)} />
+                <AxisPicker key={a.key} id={`axe-${a.key}`} label={a.label} value={wanted.axes[a.key] ?? (explore ? undefined : shownAxes?.[a.key])} source={sourceOf(a.key)} onChange={(v) => setAxis(a.key, v)} />
               ))}
             </div>
           </fieldset>
