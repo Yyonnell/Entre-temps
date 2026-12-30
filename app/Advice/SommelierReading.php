@@ -52,12 +52,16 @@ final class SommelierReading
         if ($known === []) {
             return ['conclusions' => self::context()['conclusions'], 'indicative' => $types !== [], 'note' => $types === [] ? 'Profil global : aucun type précisé.' : "{$few} : votre profil global sert d’indication."];
         }
-        // Part égale à chaque type : une demande ne reçoit que douze conclusions.
-        $share = max(1, intdiv(12, count($known)));
+        // Part égale à chaque type, et au profil global s'il sert d'indice : une demande ne reçoit que douze conclusions.
+        $share = max(1, intdiv(12, count($known) + ($rare === '' ? 0 : 1)));
         $conclusions = array_merge(...array_map(fn ($o) => array_map(fn ($c) => count($types) > 1 ? $c + ['type' => $o[0]->name] : $c, array_slice($o[1]['conclusions'], 0, $share)), $known));
+        if ($rare !== '') {
+            // Type trop peu évalué : le profil global, comme indice pour lui seul, jamais comme un goût établi.
+            $conclusions = [...$conclusions, ...array_map(fn ($c) => $c + ['hint' => $rare], array_slice(self::context()['conclusions'], 0, $share))];
+        }
 
         return ['conclusions' => $conclusions, 'indicative' => false,
-            'note' => 'D’après vos évaluations en '.$names(array_column($known, 0)).'.'.($few === '' ? '' : " {$few} : aucun goût supposé pour ce type.")];
+            'note' => 'D’après vos évaluations en '.$names(array_column($known, 0)).'.'.($few === '' ? '' : " {$few} : pour ce type, votre profil global sert seulement d’indication.")];
     }
 
     /** @return array<string, mixed> */

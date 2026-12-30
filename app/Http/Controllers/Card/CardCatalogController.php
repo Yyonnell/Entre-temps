@@ -117,7 +117,8 @@ class CardCatalogController extends Controller
         $own = fn (array $l): array => array_diff_key($l, $axes, array_flip($data['skip'] ?? []));
         $byType = array_map($own, $levels['types']);
         // Type choisi, sinon seul type nommé dans l'envie : ses goûts pour ce type, ou à défaut ceux de tous ses avis.
-        $type = $data['category'] ?? (count($named = OfferIdentity::wanted($text)) === 1 ? $named[0]['slug'] : null);
+        $named = isset($data['category']) ? [] : OfferIdentity::wanted($text);
+        $type = $data['category'] ?? (count($named) === 1 ? $named[0]['slug'] : null);
         $specific = $type !== null && isset($byType[$type]);
         $tastes = $specific ? $byType[$type] : $own($levels['all']);
         if (mb_strlen($text) < 3 && $axes === [] && $tastes === [] && ($data['category'] ?? null) === null) {
@@ -152,8 +153,9 @@ class CardCatalogController extends Controller
         if (! $granted) {
             return response()->json(['message' => 'J’ai beaucoup conseillé aujourd’hui : utilise les suggestions de « Me conseiller », ou reviens demain.'], 429);
         }
-        // Type choisi dans « Me conseiller » : il restreint la carte proposée, jamais ne l'élargit.
-        $category = isset($data['category']) ? Category::query()->where('slug', $data['category'])->value('name') ?? '' : null;
+        // Type choisi dans « Me conseiller », ou types nommés dans l'envie : ils restreignent la carte proposée au moteur, à la
+        // validation et au repli, jamais ne l'élargissent.
+        $category = isset($data['category']) ? [Category::query()->where('slug', $data['category'])->value('name') ?? ''] : (array_column($named, 'name') ?: null);
         $candidates = GuestAiAdvisor::candidates($request, $category);
         $why = null;
         $live = $advice->forGuest(GuestAiAdvisor::anonymize($text), GuestAiAdvisor::allowed($text, $candidates), $why, $axes, new GuestTastes($tastes, $specific, $type === null ? $byType : []), (bool) ($data['explore'] ?? false), $kind);

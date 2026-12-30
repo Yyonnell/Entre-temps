@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { EMPTY_PREFS, LEVEL_LABELS, MAIN_AXES, MAX_RESULTS, recommend, recommendPicks, typeInText, type Advice, type AdviceKind, type AdvisorPrefs, type AdvisorProfile, type Level } from './advisor';
+import { EMPTY_PREFS, LEVEL_LABELS, MAIN_AXES, MAX_RESULTS, recommend, recommendPicks, typeInText, typesInText, type Advice, type AdviceKind, type AdvisorPrefs, type AdvisorProfile, type Level } from './advisor';
 import { isGuestChanged, notebookApi, notebookData, notebookError, type Identity } from './notebook';
 import { photoLoaded } from './photo';
 import { useSommelier } from './sommelier';
@@ -170,14 +170,15 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   /** Profil écarté par l'invité pour cette connexion : il ne revient pas de lui-même. */
   const [declined, setDeclined] = useState<number | null>(null);
   const wanted = useMemo<AdvisorPrefs>(() => {
-    if (!active) return prefs;
+    const types = prefs.category ? [] : typesInText(prefs.text, catalog.categories);
+    if (!active) return { ...prefs, types };
     const axes = profileOnly ? {} : { ...prefs.axes };
     for (const [key, level] of Object.entries(adjusted)) {
       if (level === null) delete axes[key];
       else axes[key] = level;
     }
-    return { ...prefs, axes };
-  }, [active, adjusted, profileOnly, prefs]);
+    return { ...prefs, axes, types };
+  }, [active, adjusted, profileOnly, prefs, catalog.categories]);
   const deferred = useDeferredValue(wanted);
   const synonyms = useMemo(() => buildSynonyms(catalog.synonyms), [catalog.synonyms]);
   // Lot 6e-2 : les références d'une dégustation en cours ne sont pas suggérées (liste du serveur).

@@ -366,13 +366,39 @@ class LiveAiTest extends TestCase
         $this->assertArrayNotHasKey('gouts_habituels_sur_5', $s);
         $rows = collect($s['carte'])->whereIn('type', ['Whisky', 'Rhum'])->keyBy('nom');
         $this->assertSame(['proche', 'proche'], [$rows['Fictif whisky 0']['accord_avec_ses_gouts'], $rows['Fictif rhum 0']['accord_avec_ses_gouts']]);
-        $this->assertStringEndsWith('indicatif', collect($s['carte'])->first(fn ($r) => ! in_array($r['type'], ['Whisky', 'Rhum'], true) && isset($r['accord_avec_ses_gouts']))['accord_avec_ses_gouts'] ?? 'indicatif');
+        $this->assertEqualsCanonicalizing(['Whisky', 'Rhum'], array_values(array_unique(array_column($s['carte'], 'type'))), 'seulement les types nommés');
+        // Aucun type nommé : toute la carte, et un accord seulement indicatif pour un type trop peu évalué.
+        $s = $sent(['text' => 'surprends-moi']);
+        $this->assertContains('Gin', array_column($s['carte'], 'type'));
+        $this->assertStringEndsWith('indicatif', collect($s['carte'])->first(fn ($r) => $r['type'] === 'Gin' && isset($r['accord_avec_ses_gouts']))['accord_avec_ses_gouts'] ?? 'indicatif');
         // Axe réglé pour la demande : retiré partout. Partage coupé : plus rien.
         $this->assertArrayNotHasKey('accord_avec_ses_gouts', $sent(['text' => 'surprends-moi', 'skip' => ['fume', 'fruite']])['carte'][0]);
         $guest->profile()->update(['shared' => false]);
         $s = $sent(['text' => 'un whisky ou un rhum']);
         $this->assertStringNotContainsString('gouts', json_encode($s));
         $this->assertArrayNotHasKey('approche', $s);
+    }
+
+    /** Revue de la PR 102 : un type nommé borne la carte envoyée, la réponse acceptée et le repli local. */
+    public function test_a_type_named_in_the_wish_bounds_the_card_and_the_answer(): void
+    {
+        config(['entretemps.ai.lasting_opening_environments' => ['testing'], 'entretemps.ai.guests_environments' => ['testing']]);
+        TrialScope::open($this->admin);
+        AiSettings::put(['guests_enabled' => true]);
+        [, $ask] = $this->guestWithTastes();
+        // Le moteur renvoie tout ce qu'il a reçu, et une référence qu'il n'a pas reçue.
+        $this->reply = fn (array $sent) => ['recommendations' => [...array_map(fn ($r) => ['ref' => $r['ref'], 'reasons' => ['Fictif']], $sent['carte']), ['ref' => 'r999', 'reasons' => ['Hors liste']]]];
+        $types = function (string $text, bool $live = true) use ($ask) {
+            $r = $ask(['text' => $text])->assertOk()->assertJsonPath('live', $live)->json('recommendations');
+
+            return collect($r)->pluck('category')->unique()->sort()->values()->all();
+        };
+        $this->assertSame(['Whisky'], $types('un bon scotch'));
+        $this->assertSame(['Rhum'], $types('un rum fruité, pas de whisky'));
+        $this->assertSame(['Rhum', 'Whisky'], $types('un whiskey ou un rhum'));
+        $this->assertGreaterThan(1, count($types('quelque chose de fruité')));
+        AiSettings::put(['guests_enabled' => false]);
+        $this->assertSame([], array_diff($types('un scotch fruité', false), ['Whisky']), 'repli local, même borne');
     }
 
     public function test_a_host_suggestion_keeps_the_tastes_of_each_type_apart(): void
@@ -396,6 +422,21 @@ class LiveAiTest extends TestCase
         [$note, $s] = $ask('Un gin');
         $this->assertStringContainsString('Trop peu d’évaluations en Gin', $note);
         $this->assertSame('tous types confondus', $s['portee_des_gouts'] ?? 'tous types confondus');
+        // Un type étayé, l'autre non : ses goûts pour l'un, le profil global en simple indice pour l'autre seulement.
+        // (Sans les rhums, dont les goûts opposés annulent toute tendance générale.)
+        $rhums = Bottle::query()->where('name', 'like', 'Fictif rhum%')->pluck('id');
+        $kept = OwnerRating::query()->whereIn('bottle_id', $rhums)->get();
+        OwnerRating::query()->whereIn('bottle_id', $rhums)->delete();
+        [$note, $s] = $ask('Un whisky ou un gin');
+        $this->assertStringContainsString('D’après vos évaluations en Whisky', $note);
+        $this->assertStringContainsString('Trop peu d’évaluations en Gin : pour ce type, votre profil global sert seulement d’indication', $note);
+        [$hints, $own] = collect($s['gouts'])->partition(fn ($g) => isset($g['portee']));
+        $this->assertSame(['Whisky'], $own->pluck('type')->unique()->values()->all());
+        $this->assertNotEmpty($hints);
+        $this->assertSame(['tous types confondus, simple indice pour : Gin'], $hints->pluck('portee')->unique()->values()->all());
+        $this->assertSame([], $hints->pluck('type')->filter()->all(), 'jamais attribué au gin');
+        $this->assertLessThanOrEqual(12, count($s['gouts']));
+        OwnerRating::query()->insert($kept->map(fn (OwnerRating $r) => $r->getAttributes())->all());
 
         // Même règle sans IA.
         $local = $this->admin()->postJson('/gestion/api/conseils/suggestion', ['request' => 'Un whisky ou un rhum'])->assertOk()->json('suggestion');
@@ -926,10 +967,15 @@ class LiveAiTest extends TestCase
             $event->participants()->create(['guest_id' => $guest->id, 'joined_at' => now()]);
         }
         $url = '/gestion/api/ia-directe/degustations/'.$id;
-        $this->admin()->postJson($url, ['nombre' => 3, 'profils' => true])->assertOk();
-        $this->admin()->postJson($url, ['nombre' => 3, 'profils' => false])->assertOk();
-        $this->assertCount(2, $this->calls);
-        $this->assertSame($this->calls[1], $this->calls[0], 'demander les profils ne change rien à ce qui est envoyé');
+        // Profils demandés : le parcours qui en tient compte est rendu, même si l'IA en aurait composé un autre, valable ; aucun appel.
+        $this->reply = fn (array $sent) => ['steps' => collect($sent['references'])->filter(fn ($r) => ($r['intensites_sur_5']['fume'] ?? 0) < 3)->sortBy(fn ($r) => $r['intensites_sur_5']['intensite'])->take($sent['nombre'])->map(fn ($r) => ['ref' => $r['ref'], 'reason' => 'Une étape'])->values()->all()];
+        $mine = $this->admin()->postJson($url, ['nombre' => 3, 'profils' => true])->assertOk()->json();
+        $local = $this->admin()->getJson('/gestion/api/degustations/'.$id.'/parcours?nombre=3&profils=1')->assertOk()->json();
+        $this->assertSame([$local['source'], $local['steps']], [$mine['source'], $mine['steps']]);
+        $this->assertStringContainsString('ne lui sont jamais envoyés', implode(' ', $mine['notes']));
+        $this->assertSame([], $this->calls);
+        $this->assertSame(LiveRoute::SOURCE, $this->admin()->postJson($url, ['nombre' => 3, 'profils' => false])->assertOk()->json('source'));
+        $this->assertCount(1, $this->calls);
         $this->assertStringNotContainsString('Alix', $this->sent());
     }
 }

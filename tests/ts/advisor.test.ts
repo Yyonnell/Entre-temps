@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { difference, EMPTY_PREFS, MAX_RESULTS, recommend, recommendPicks, typeInText } from '../../resources/ts/guest/advisor';
+import { difference, EMPTY_PREFS, MAX_RESULTS, recommend, recommendPicks, typeInText, typesInText } from '../../resources/ts/guest/advisor';
 import { buildAssociations, buildSynonyms, indexBottle, search } from '../../resources/ts/guest/search';
 import type { PublicBottle } from '../../resources/ts/guest/types';
 
@@ -57,6 +57,16 @@ describe('goûts par type (décision 0083)', () => {
     expect(typeInText('un whisky fini en fût de cognac', types)).toBe('whisky');
     expect(typeInText('whisky ou rhum', types)).toBeNull();
     expect(typeInText('fruité', types)).toBeNull();
+    expect(typesInText('whisky ou rhum', types)).toEqual(['whisky', 'rhum']);
+    expect(typeInText('un single malt', types)).toBe('whisky');
+  });
+  it('se tient aux types nommés, alias compris, sans dire que le mot est inconnu', () => {
+    const card = [bottle({ name: 'W', categoryKey: 'whisky', category: 'Whisky' }), bottle({ name: 'R', categoryKey: 'rhum', category: 'Rhum' }), bottle({ name: 'G', categoryKey: 'gin', category: 'Gin' })];
+    const names = (text: string, list: string[]) => recommend(card, { ...EMPTY_PREFS, text, types: list }, AXES);
+    const scotch = names('un bon scotch', ['whisky']);
+    expect(scotch.results.map((r) => r.bottle.name)).toEqual(['W']);
+    expect(scotch.ignoredWords).not.toContain('scotch');
+    expect(names('whisky ou rhum', ['whisky', 'rhum']).results.map((r) => r.bottle.name).sort()).toEqual(['R', 'W']);
   });
 });
 
