@@ -73,7 +73,7 @@ interface Props {
   id: string | null;
   meta: Meta;
   onClose: (changed: boolean) => void;
-  onSaved: (name: string, id: string, note?: string) => void;
+  onSaved: (name: string, id: string, note?: string, detoured?: boolean) => void;
   /** Détourage local terminé par la Collection une fois la photo enregistrée ; `direct` : appliqué sans validation (ajout). */
   onCutout?: (bottle: AdminBottle, direct: boolean) => void;
 }
@@ -390,6 +390,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     setBusy(true);
     setErrors([]);
     let note: string | undefined;
+    let detoured = false;
     try {
       // « Garder en brouillon » : la fiche est enregistrée hors carte, retrouvable dans la Collection.
       const typed = withTags(form, tagText);
@@ -419,6 +420,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
             const ready = bottle.photos.find((p) => p.needsReview && p.cutout);
             if (!ready?.cutout) throw new Error('Détourage introuvable.');
             ({ bottle } = await api.approveCutout(bottle.id, ready.cutout.source));
+            detoured = true;
           } catch {
             // La photo d'origine reste la photo de la fiche ; le détourage se reprend dans « Modifier ».
             note = 'Le détourage n’a pas abouti : la photo d’origine est utilisée, à reprendre dans « Modifier ».';
@@ -428,7 +430,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         if (autoCutout && !preview && onCutout) onCutout(bottle, !id);
       }
       setChanged(true);
-      onSaved(bottle.card.name, bottle.id, note);
+      onSaved(bottle.card.name, bottle.id, note, detoured);
       if (next) {
         setAdded((n) => n + 1);
         setPrevious({ id: bottle.id, name: bottle.card.name, at: Date.now() });

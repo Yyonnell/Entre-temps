@@ -51,7 +51,8 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await editor.getByLabel(/Visible sur la carte/).check();
     await shot(page, 'admin-saisie');
     await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText(`« ${NAME} » est enregistrée`);
+    // Avec une photo, l'enregistrement comprend le détourage calculé sur l'appareil.
+    await expect(page.getByRole('status')).toContainText(`« ${NAME} » est enregistrée`, { timeout: 30_000 });
     await expect(rows).toHaveCount(before + 1);
 
     // Même référence : refusée sauf confirmation explicite.
@@ -155,7 +156,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
 
     // Nouvelle tentative : la même fiche est complétée, puis publiée.
     await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+    await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`, { timeout: 30_000 });
     await expect(rows.filter({ hasText: name })).toHaveCount(1);
     const onCard = (await guestCatalog(browser, baseURL!)).find((b) => b.name === name);
     expect(onCard?.photo.thumb).toBeTruthy();
@@ -215,7 +216,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
     await editor.getByLabel('Nom *').fill(name);
     await editor.getByLabel(/Visible sur la carte/).check();
     await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+    await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`, { timeout: 30_000 });
     const before = (await guestCatalog(browser, baseURL!)).find((b) => b.name === name);
     expect(before?.photo.thumb).toBeTruthy();
 
@@ -262,7 +263,7 @@ test.describe('Collection de Lionel sur téléphone (1b-B)', () => {
     await noOverflow();
     await shot(page, `mobile-${testInfo.project.name}-saisie`, false);
     await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+    await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`, { timeout: 30_000 });
     const row = rows.filter({ hasText: name });
     await expect(row).toHaveCount(1);
     // Lot 8a (accord de Lionel du 27.12) : une nouvelle bouteille est visible sur la carte dès l'enregistrement réussi.

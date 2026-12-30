@@ -95,7 +95,8 @@ test('nouvelle bouteille visible après enregistrement réussi ; fiche existante
   await editor.getByLabel('Catégorie *').selectOption('gin');
   await editor.getByLabel('Nom *').fill(name);
   await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+  // Avec une photo, l'enregistrement comprend le détourage calculé sur l'appareil.
+  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`, { timeout: 30_000 });
   const row = page.getByTestId('collection-row').filter({ hasText: name });
   await expect(row).toContainText('Sur la carte');
 

@@ -161,7 +161,7 @@ test('détourage : la bouteille détourée remplace la photo et s’enregistre a
   await editor.getByLabel('Nom *').fill(name);
   await editor.getByLabel(/Visible sur la carte/).uncheck();
   await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée.`, { timeout: 60_000 });
+  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée et détourée.`, { timeout: 60_000 });
   const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([$b->media()->where("is_primary", true)->where("needs_owner_review", false)->where("has_alpha", true)->count() > 0, $b->media()->where("kind", "original")->count(), $b->media()->where("needs_owner_review", true)->count()]); $b->delete();`);
   expect(String(out)).toContain('[true,1,0]');
 });
