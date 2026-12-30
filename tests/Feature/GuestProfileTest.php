@@ -6,6 +6,7 @@ use App\Backup\ExportFormat;
 use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\BottleAxisValue;
+use App\Models\Category;
 use App\Models\Guest;
 use App\Models\GuestProfile;
 use App\Models\GuestSession;
@@ -109,7 +110,7 @@ class GuestProfileTest extends TestCase
 
         $p = $this->as($alice)->putJson('/api/card/moi/carnet/profil', ['enabled' => true])->assertOk()->json();
         $this->assertTrue($p['enabled']);
-        $this->assertSame(['liked' => 2, 'disliked' => 1, 'unrated' => 1], $p['basis']);
+        $this->assertSame(['liked' => 2, 'disliked' => 1, 'unrated' => 1, 'tastings' => 4], $p['basis']);
         $fruit = $this->axis($p, 'fruite');
         $this->assertSame(4, $fruit['suggested']); // moyenne 4 → « marqué »
         $this->assertSame('up', $fruit['trend']);
@@ -142,6 +143,52 @@ class GuestProfileTest extends TestCase
 
         $this->as($alice)->putJson('/api/card/moi/carnet/profil', ['enabled' => false])->assertOk()->assertExactJson(['enabled' => false]);
         $this->assertNull(GuestProfile::query()->sole()->corrections);
+    }
+
+    public function test_a_type_of_spirit_has_its_own_view_from_its_own_opinions_only(): void
+    {
+        $alice = $this->identify('alice@exemple.ch');
+        $bob = $this->identify('bob@exemple.ch');
+        $b = $this->onCard(8);
+        [$whisky, $rum] = array_map(fn (string $slug) => Category::query()->where('slug', $slug)->sole(), ['whisky', 'rhum']);
+        foreach ($b as $i => $bottle) {
+            $bottle->forceFill(['category_id' => ($i < 4 ? $whisky : $rum)->id, 'subcategory_id' => null])->save();
+        }
+        // Tourbé en whisky, jamais en rhum ; un whisky sans valeur connue et un verre sans avis ne pèsent rien.
+        foreach ([[0, 5], [1, 4], [2, null], [3, 0], [4, 0], [5, 0]] as [$i, $peat]) {
+            $this->setAxis($b[$i], 'fume', $peat);
+        }
+        foreach ([0 => 5, 1 => 5, 2 => 4, 3 => null, 4 => 5, 5 => 4] as $i => $rating) {
+            $this->taste($alice, $b[$i], $rating);
+        }
+        $this->taste($bob, $b[6], 5);
+        Guest::query()->where('email', 'alice@exemple.ch')->sole()->tastings()->create(['uuid' => (string) Str::uuid7(), 'client_key' => (string) Str::uuid(), 'bottle_id' => $b[7]->id, 'bottle_name' => 'Prévu', 'tasted_on' => '2026-01-01', 'planned' => true, 'is_private' => true]);
+        $url = '/api/card/moi/carnet/profil';
+
+        $all = $this->as($alice)->getJson($url)->assertOk()->assertJsonMissingPath('type')->json();
+        $this->assertSame(['liked' => 5, 'disliked' => 0, 'unrated' => 1, 'tastings' => 6], $all['basis']);
+        $this->assertSame(['whisky', 'rhum'], array_column($all['types'], 'key'));
+        $this->as($alice)->putJson($url, ['enabled' => true, 'shared' => false, 'corrections' => ['fruite' => 4]])->assertOk();
+
+        $w = $this->as($alice)->getJson("{$url}?type=whisky")->assertOk()->json();
+        $this->assertSame([3, 4, 3], [$w['basis']['liked'], $w['basis']['tastings'], $w['type']['min']]);
+        $this->assertSame(5, $this->axis($w, 'fume')['suggested']);
+        $r = $this->as($alice)->getJson("{$url}?type=rhum")->assertOk()->json();
+        $this->assertSame(['liked' => 2, 'disliked' => 0, 'unrated' => 0, 'tastings' => 2], $r['basis']);
+        $this->assertSame(1, $this->axis($r, 'fume')['suggested']);
+        $this->assertStringNotContainsString('Prévu', json_encode($r));
+
+        // Type sans dégustation : rien, et surtout pas des zéros. Type inconnu : refusé.
+        $none = $this->as($alice)->getJson("{$url}?type=gin")->assertOk()->json();
+        $this->assertSame([0, [], []], [$none['basis']['tastings'], $none['axes'], $none['families']['liked']]);
+        $this->as($alice)->getJson("{$url}?type=inconnu")->assertNotFound();
+        // Regarder ne change ni les corrections ni le partage ; chacun ne voit que ses avis, et rien une fois le profil coupé.
+        $kept = Guest::query()->where('email', 'alice@exemple.ch')->sole()->profile;
+        $this->assertSame([['fruite' => 4], false], [$kept->corrections, $kept->shared]);
+        $this->assertSame(1, $this->as($bob)->getJson("{$url}?type=rhum")->assertOk()->json('basis.tastings'));
+        $this->as($alice)->putJson($url, ['enabled' => false])->assertOk();
+        $this->as($alice)->getJson("{$url}?type=whisky")->assertOk()->assertExactJson(['enabled' => false]);
+        $this->as(str_repeat('x', 43))->getJson("{$url}?type=whisky")->assertUnauthorized();
     }
 
     public function test_profiles_are_private_to_their_guest_and_erased_with_it(): void

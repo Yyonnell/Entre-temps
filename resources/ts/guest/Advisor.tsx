@@ -40,7 +40,13 @@ type ProfileUse =
   | { status: 'withdrawn' }
   | { status: 'login' }
   | { status: 'inactive' }
+  /** Aucun goût encore déduit : le profil n'est pas choisi d'office. */
+  | { status: 'empty' }
   | { status: 'error'; message: string };
+
+/** Place du profil dans cette recherche (décision 0082) : un choix parmi trois, qui ne change aucun réglage de Mon carnet. */
+const MODES = { profile: 'Rester dans mon profil', explore: 'Découvrir d’autres horizons', none: 'Sans préférence de profil' } as const;
+type ProfileMode = keyof typeof MODES;
 
 const KIND_LABELS: Record<AdviceKind, string> = { tasted: 'Déjà dans ton carnet', close: 'Proche de tes goûts', discovery: 'Découverte' };
 
@@ -187,6 +193,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
     [answer, suggestable, wanted, catalog.axes, synonyms, familyLabels, applied, associations],
   );
   const latest = useRef(0);
+  const empty = useRef(false);
   const epochs = useRef({ identity: 0, profile: 0 });
   const identityEpoch = notebook?.identityEpoch ?? 0;
   const profileEpochNow = notebook?.profileEpoch ?? 0;
@@ -235,6 +242,12 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
         }
         const axes: AdvisorProfile['axes'] = {};
         for (const a of p.axes) if (a.effective) axes[a.key] = a.effective as Level;
+        if (how === 'auto' && Object.keys(axes).length === 0) {
+          empty.current = true;
+          setUse({ status: 'empty' });
+          return;
+        }
+        empty.current = false;
         const tasted = new Set(data.tastings.filter((t) => !t.planned).map((t) => t.bottle.id).filter((tid): tid is string => tid !== null));
         setUse({ status: 'on', owner: me.ref, at, profile: { axes, tasted }, axes: Object.keys(axes).length, shared: p.shared });
         return;
@@ -266,20 +279,33 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [using, loadProfile]);
   // Profil activé par défaut s'il est disponible (décision 0066) : lu une fois par invité et par état du profil, jamais
-  // sans carnet ouvert ici, ni après « Ne plus tenir compte de mon profil ».
+  // sans carnet ouvert ici, ni après « Sans préférence de profil ». Encore vide, il est relu en revenant ici.
   const holder = notebook?.identityRef ?? null;
   const tried = useRef<string | null>(null);
   useEffect(() => {
     if (!visible || holder === null || using || declined === identityEpoch) return;
     const key = `${holder}:${identityEpoch}:${profileEpoch}`;
-    if (tried.current === key) return;
+    if (tried.current === key && !empty.current) return;
     tried.current = key;
     void Promise.resolve().then(() => {
       setAdjusted(NONE);
       setProfileOnly(false);
+      setExplore(false);
       void loadProfile('auto');
     });
   }, [visible, holder, using, declined, identityEpoch, profileEpoch, loadProfile]);
+  const mode: ProfileMode = active || use.status === 'loading' ? (explore ? 'explore' : 'profile') : 'none';
+  const chooseMode = (next: ProfileMode) => {
+    setExplore(next === 'explore');
+    if (next === 'none') {
+      setDeclined(identityEpoch);
+      latest.current++; // une relecture encore en cours ne doit pas réactiver le profil
+      setUse({ status: 'off' });
+    } else if (!active) {
+      setDeclined(null);
+      void loadProfile('ask');
+    }
+  };
   const setAxis = (key: string, v: Level | undefined) => {
     if (active) return setAdjusted({ ...adjusted, [key]: v ?? null });
     const axes = { ...prefs.axes };
@@ -359,65 +385,46 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
           </label>
           {notebook && (
             <div className="advisor-profile" data-testid="advisor-profile">
-              {active ? (
-                <>
-                  <div className="advisor-mode" role="radiogroup" aria-label="Mes suggestions">
-                    {([false, true] as const).map((far) => (
-                      <label key={String(far)} className={explore === far ? 'on' : undefined}>
-                        <input type="radio" name="conseil-mode" checked={explore === far} onChange={() => setExplore(far)} />
-                        {far ? 'Découvrir d’autres horizons' : 'Rester dans mon profil'}
-                      </label>
-                    ))}
-                  </div>
-                  {use.status === 'on' && use.axes === 0 && (
-                    <p className="muted small">Ton profil gustatif est encore vide : note quelques bouteilles pour l’étoffer.</p>
-                  )}
-                  <button type="button" className="link-button" onClick={() => {
-                      setDeclined(identityEpoch);
-                      setExplore(false);
-                      latest.current++; // une relecture encore en cours ne doit pas réactiver le profil
-                      setUse({ status: 'off' });
-                    }}>
-                    Ne plus tenir compte de mon profil
+              <label className="field">
+                <span>Mon profil gustatif</span>
+                <select className={mode === 'none' ? undefined : 'chosen'} value={mode} disabled={use.status === 'loading'} onChange={(e) => chooseMode(e.target.value as ProfileMode)}>
+                  {Object.entries(MODES).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {(use.status === 'empty' || (use.status === 'on' && active !== null && use.axes === 0)) && (
+                <p className="muted small">Ton profil gustatif est encore vide : note quelques bouteilles pour l’étoffer.</p>
+              )}
+              {use.status === 'login' && (
+                <p className="muted" role="status">
+                  Ouvre d’abord{' '}
+                  <button type="button" className="link-button" onClick={notebook.onCarnet}>
+                    Mon carnet
+                  </button>{' '}
+                  sur cet appareil.
+                </p>
+              )}
+              {use.status === 'withdrawn' && (
+                <p className="muted" role="status">
+                  Ton profil gustatif n’est plus activé : les suggestions ne s’en servent plus.
+                </p>
+              )}
+              {use.status === 'inactive' && (
+                <p className="muted" role="status">
+                  Ton profil gustatif n’est pas activé : tu peux l’activer dans{' '}
+                  <button type="button" className="link-button" onClick={notebook.onCarnet}>
+                    Mon carnet
                   </button>
-                </>
-              ) : (
-                <>
-                  <button type="button" className="btn" disabled={use.status === 'loading'} onClick={() => {
-                    setDeclined(null);
-                    void loadProfile('ask');
-                  }}>
-                    Tenir compte de mon profil gustatif
-                  </button>
-                  {use.status === 'login' && (
-                    <p className="muted" role="status">
-                      Ouvre d’abord{' '}
-                      <button type="button" className="link-button" onClick={notebook.onCarnet}>
-                        Mon carnet
-                      </button>{' '}
-                      sur cet appareil.
-                    </p>
-                  )}
-                  {use.status === 'withdrawn' && (
-                    <p className="muted" role="status">
-                      Ton profil gustatif n’est plus activé : les suggestions ne s’en servent plus.
-                    </p>
-                  )}
-                  {use.status === 'inactive' && (
-                    <p className="muted" role="status">
-                      Ton profil gustatif n’est pas activé : tu peux l’activer dans{' '}
-                      <button type="button" className="link-button" onClick={notebook.onCarnet}>
-                        Mon carnet
-                      </button>
-                      .
-                    </p>
-                  )}
-                  {use.status === 'error' && (
-                    <p className="muted" role="alert">
-                      {use.message}
-                    </p>
-                  )}
-                </>
+                  .
+                </p>
+              )}
+              {use.status === 'error' && (
+                <p className="muted" role="alert">
+                  {use.message}
+                </p>
               )}
             </div>
           )}

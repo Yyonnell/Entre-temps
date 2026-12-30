@@ -202,7 +202,8 @@ export const notebookData = {
   remove: (ref: string, id: string) => requestJson('DELETE', `${carnet}/degustations/${id}`, undefined, scoped(ref)),
   favorite: (ref: string, bottle: string, on: boolean) => requestJson(on ? 'PUT' : 'DELETE', `${carnet}/favoris/${bottle}`, undefined, scoped(ref)),
   removeFavorite: (ref: string, id: string) => requestJson('DELETE', `${carnet}/favoris-enregistres/${id}`, undefined, scoped(ref)),
-  profile: (ref: string) => requestJson<GuestProfile>('GET', `${carnet}/profil`, undefined, scoped(ref)),
+  /** `type` : ses avis sur ce seul type de spiritueux, à lire seulement. */
+  profile: (ref: string, type = '') => requestJson<GuestProfile>('GET', `${carnet}/profil${type ? `?type=${encodeURIComponent(type)}` : ''}`, undefined, scoped(ref)),
   saveProfile: (ref: string, enabled: boolean, shared: boolean, corrections: Record<string, Correction> = {}) =>
     requestJson<GuestProfile>('PUT', `${carnet}/profil`, { enabled, shared, corrections }, scoped(ref)),
   exportUrl: (ref: string) => `${carnet}/export?ref=${encodeURIComponent(ref)}`,
@@ -232,22 +233,26 @@ export interface ProfileFamily {
   names: string[];
 }
 
-export type GuestProfile =
-  | { enabled: false }
-  | {
-      enabled: true;
-      /** Visible des hôtes. */
-      shared: boolean;
-      liked: { name: string; why: string }[];
-      disliked: { name: string; why: string }[];
-      basis: { liked: number; disliked: number; unrated: number };
-      axes: ProfileAxis[];
-      families: { liked: ProfileFamily[]; disliked: ProfileFamily[] };
-      /** Axes perçus plus ou moins fort que sur les fiches : une sensibilité, pas un goût. */
-      perception: { key: string; label: string; side: 'up' | 'down' }[];
-      categories: { name: string; count: number }[];
-      confidence: string;
-    };
+export interface EnabledProfile {
+  enabled: true;
+  /** Visible des hôtes. */
+  shared: boolean;
+  liked: { name: string; why: string }[];
+  disliked: { name: string; why: string }[];
+  basis: { liked: number; disliked: number; unrated: number; tastings: number };
+  axes: ProfileAxis[];
+  families: { liked: ProfileFamily[]; disliked: ProfileFamily[] };
+  /** Axes perçus plus ou moins fort que sur les fiches : une sensibilité, pas un goût. */
+  perception: { key: string; label: string; side: 'up' | 'down' }[];
+  categories: { name: string; count: number }[];
+  /** Types déjà dégustés, même s'ils ne sont plus sur la carte. */
+  types: { key: string; label: string }[];
+  confidence: string;
+  /** Vue d'un seul type ; `min` : avis marqués nécessaires pour en tirer un profil. */
+  type?: { key: string; label: string; min: number };
+}
+
+export type GuestProfile = { enabled: false } | EnabledProfile;
 
 /** Corrections actuelles, au format attendu par le serveur. */
 export function profileCorrections(p: GuestProfile): Record<string, Correction> {

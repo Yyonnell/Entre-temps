@@ -195,7 +195,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
   if (events === null && !message) return null;
   // Carnet ouvert ailleurs, pas encore reconnu par la page : lecture seule le temps de le retrouver.
   const editable = current !== null && (!current.account || account !== null);
-  const toKeep = current?.glasses.some((g) => g.revealed && g.can_add && !g.in_notebook && !g.skipped);
+  const toKeep = !current?.auto_notebook && current?.glasses.some((g) => g.revealed && g.can_add && !g.in_notebook && !g.skipped);
   return (
     <div className="carnet-events" data-testid="degustations-organisees">
       {message && (
@@ -267,7 +267,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
             onOpen={onOpen}
             onRate={(glass, opinion) => void run(async () => setCurrent((await accessTo(current).rate(current.id, glass, opinion)).event))}
             onAdd={
-              account && current.account
+              account && current.account && !current.auto_notebook
                 ? (glass) =>
                     void run(async () => {
                       setCurrent((await account.toNotebook(current.id, glass)).event);

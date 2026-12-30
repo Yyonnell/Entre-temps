@@ -35,7 +35,11 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   // Sans identification, « Me conseiller » ne fait aucune requête tant que l'invité ne demande rien.
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   const advisor = page.locator('.advisor');
-  await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
+  const mode = advisor.getByLabel('Mon profil gustatif');
+  const chooseMode = (label: string) => mode.selectOption({ label });
+  await expect(mode.locator('option')).toHaveText(['Rester dans mon profil', 'Découvrir d’autres horizons', 'Sans préférence de profil']);
+  await expect(mode).toHaveValue('none');
+  await chooseMode('Rester dans mon profil');
   await expect(advisor.getByTestId('advisor-profile')).toContainText('Ouvre d’abord');
   await advisor.getByTestId('advisor-profile').getByRole('button', { name: 'Mon carnet' }).click();
 
@@ -78,25 +82,30 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await expect(profile.getByRole('button', { name: 'Réinitialiser mes corrections' })).toBeVisible();
   await expect(profile.getByTestId('profil-radar')).toBeVisible();
   await page.screenshot({ path: `storage/e2e-results/carnet-profil-${testInfo.project.name}.png`, fullPage: true });
+  // Un seul type (décision 0082) : trop peu d'avis, dit tel quel ; ni correction possible, ni valeur inventée.
+  await profile.getByLabel('Type de spiritueux').selectOption({ label: 'Whisky' });
+  await expect(profile.getByTestId('profile-few')).toContainText('il en faut 3');
+  await expect(profile.getByTestId('profile-axis')).toHaveCount(0);
+  await profile.getByLabel('Type de spiritueux').selectOption({ label: 'Tous' });
+  await expect(axis.getByRole('combobox')).toHaveValue('ignore');
   await carnetPage(page, 'Mes dégustations');
   await expect(carnet.getByTestId('carnet-tasting').first()).toContainText('Coup de cœur');
 
   // Me conseiller : profil disponible, donc pris en compte d'office (décision 0066), au choix dedans ou ailleurs.
   await page.getByRole('button', { name: 'Me conseiller' }).click();
-  const mode = advisor.getByRole('radiogroup', { name: 'Mes suggestions' });
-  await expect(mode.getByRole('radio', { name: 'Rester dans mon profil' })).toBeChecked();
+  await expect(mode).toHaveValue('profile');
   await expect(advisor.locator('.axis-pick.from-profile').first()).toBeVisible();
-  await mode.getByText('Découvrir d’autres horizons').click();
+  await chooseMode('Découvrir d’autres horizons');
   await expect(advisor.locator('.axis-pick.from-profile')).toHaveCount(0);
   await expect(advisor.locator('.advisor-results')).not.toContainText('Glen d’Or');
   for (const kind of await advisor.getByTestId('advisor-kind').allTextContents()) expect(kind).toBe('Découverte');
   await page.screenshot({ path: `storage/e2e-results/conseil-horizons-${testInfo.project.name}.png` });
-  await mode.getByText('Rester dans mon profil').click();
+  await chooseMode('Rester dans mon profil');
   // Écarté par l'invité : il ne revient pas de lui-même.
-  await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
+  await chooseMode('Sans préférence de profil');
   await page.getByRole('button', { name: 'La carte' }).click();
   await page.getByRole('button', { name: 'Me conseiller' }).click();
-  await expect(advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' })).toBeVisible();
+  await expect(mode).toHaveValue('none');
   await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
   // Tous les axes réglés à la main avant l'usage du profil : ils devront revenir inchangés.
   const picks = advisor.locator('.axis-pick');
@@ -108,26 +117,26 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
     await expect(picks.nth(i).getByTitle(level, { exact: true }).getByRole('radio')).toBeChecked();
   };
   for (let i = 0; i < total; i++) await choose(i, 'Faible');
-  await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
+  await chooseMode('Rester dans mon profil');
   await expect(picks.first()).toContainText('Faible · ajusté');
   await choose(0, 'Marqué');
   await choose(1, 'Peu importe');
   await expect(advisor.locator('.axis-pick-level').getByText('Faible · ajusté', { exact: true })).toHaveCount(total - 2);
-  await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
+  await chooseMode('Sans préférence de profil');
   await expect(advisor.locator('.axis-pick-level').getByText('Faible', { exact: true })).toHaveCount(total);
   // « Réinitialiser » pendant l'usage du profil : ses niveaux seuls, puis les préférences d'avant à son retrait.
-  await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
+  await chooseMode('Rester dans mon profil');
   await expect(picks.first()).toContainText('Faible · ajusté');
   await choose(0, 'Marqué');
   await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
   await expect(advisor.locator('.axis-pick-level').getByText('ajusté')).toHaveCount(0);
   await expect(advisor.locator('.axis-pick.from-profile').first()).toBeVisible();
   await expect(advisor.getByRole('button', { name: 'Réinitialiser' })).toHaveCount(0);
-  await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
+  await chooseMode('Sans préférence de profil');
   await expect(advisor.locator('.axis-pick-level').getByText('Faible', { exact: true })).toHaveCount(total);
   await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
   await expect(advisor.locator('.axis-pick-level').getByText('Sans préférence', { exact: true })).toHaveCount(total);
-  await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
+  await chooseMode('Rester dans mon profil');
   await expect(advisor.getByTestId('advisor-profile')).not.toContainText('Tes changements ne valent que');
 
   // Les niveaux retenus s'affichent sur les échelles ; les autres restent sur « Peu importe ».
@@ -179,13 +188,13 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   // Profil retiré : les réglages faits pendant son usage partent avec lui.
   const manual = advisor.locator('.axis-pick:not(.from-profile)').first();
   await manual.getByTitle('Marqué', { exact: true }).click();
-  await advisor.getByRole('button', { name: 'Ne plus tenir compte de mon profil' }).click();
+  await chooseMode('Sans préférence de profil');
   await expect(fromProfile).toHaveCount(0);
   await expect(advisor.locator('.axis-pick-level').getByText('Marqué')).toHaveCount(0);
   await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
 
   // Consentement retiré dans Mon carnet : de retour sur le conseil, le profil n'est plus utilisé.
-  await advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' }).click();
+  await chooseMode('Rester dans mon profil');
   await expect(advisor.getByTestId('advisor-kind').first()).toBeVisible();
   await carnetPage(page, 'Mon profil gustatif');
   await profile.getByRole('button', { name: 'Désactiver mon profil gustatif' }).click();
@@ -203,7 +212,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await carnet.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
   await expect(carnet.getByRole('button', { name: 'J’ai déjà un carnet' })).toBeVisible();
   await page.getByRole('button', { name: 'Me conseiller' }).click();
-  await expect(advisor.getByRole('button', { name: 'Tenir compte de mon profil gustatif' })).toBeVisible();
+  await expect(mode).toHaveValue('none');
   await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
   await page.getByRole('button', { name: 'Mon carnet' }).first().click();
   await carnet.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
@@ -220,7 +229,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   // Retour au premier plan : l'identité ouverte dans l'autre onglet est relue ici.
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.getByRole('button', { name: 'Me conseiller' }).click();
-  await expect(mode.getByRole('radio', { name: 'Rester dans mon profil' })).toBeChecked();
+  await expect(mode).toHaveValue('profile');
 
   await context.close();
 });

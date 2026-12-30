@@ -8,6 +8,7 @@ use App\Models\AnonymousReview;
 use App\Models\AromaFamily;
 use App\Models\Axis;
 use App\Models\Bottle;
+use App\Models\Category;
 use App\Models\Guest;
 use App\Models\GuestFavorite;
 use App\Models\GuestTasting;
@@ -257,7 +258,17 @@ class NotebookController extends Controller
     /** Profil gustatif (décision 0061) : actif par défaut, désactivable ; une désactivation est toujours respectée. */
     public function profile(Request $request): JsonResponse
     {
-        return response()->json($this->presentProfile($this->guest($request)));
+        $guest = $this->guest($request);
+        $slug = $request->validate(['type' => ['nullable', 'string', 'max:80']])['type'] ?? null;
+        if ($slug === null) {
+            return response()->json($this->presentProfile($guest));
+        }
+        // Vue par type de spiritueux (décision 0082) : ses propres avis seulement ; ni les réglages ni les corrections ne changent.
+        $category = Category::query()->whereNull('parent_id')->where('slug', $slug)->first();
+        abort_if($category === null, 404);
+        $profile = $this->presentProfile($guest, $category);
+
+        return response()->json($profile['enabled'] ? $profile + ['type' => ['key' => $category->slug, 'label' => $category->name, 'min' => GuestTasteProfile::CATEGORY_MIN]] : $profile);
     }
 
     public function updateProfile(Request $request): JsonResponse
@@ -289,7 +300,7 @@ class NotebookController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function presentProfile(Guest $guest): array
+    private function presentProfile(Guest $guest, ?Category $category = null): array
     {
         $settings = $guest->profile;
         // Sans réglage enregistré (carnet antérieur à la décision 0061) : actif pour l'invité, mais pas montré aux
@@ -298,7 +309,7 @@ class NotebookController extends Controller
             return ['enabled' => false];
         }
 
-        return ['enabled' => true, 'shared' => (bool) $settings?->shared] + GuestTasteProfile::build($guest, $settings->corrections ?? []);
+        return ['enabled' => true, 'shared' => (bool) $settings?->shared] + GuestTasteProfile::build($guest, $settings->corrections ?? [], category: $category);
     }
 
     /** Export personnel (CDC §5 : export et suppression par utilisateur). */
