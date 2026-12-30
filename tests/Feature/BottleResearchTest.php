@@ -359,6 +359,14 @@ class BottleResearchTest extends TestCase
         $this->assertNotNull($of('Fictif Collection', $at46('Fictif Collection', '46 % vol. Vieilli 12 ans.'), 46.0, ['age_years' => 12]));
         $this->assertNull($of('Fictif Collection', $at46('Fictif Collection', '46 % vol. Millésime 2009.'), 46.0, ['vintage' => 2011]), 'autre millésime');
 
+        // Revue de la PR 104 : un suffixe inconnu écarte la page, degré connu ou non ; le nom du site, un mot de boutique ou « single malt », non.
+        $this->assertNull($of('Fictif Collection', $at46('Fictif Collection Zéphyr')));
+        $this->assertNull($of('Fictif Collection', $at46('Fictif Collection Zéphyr'), 46.0));
+        $this->assertNotNull($of('Fictif Collection', $at46('Acheter Fictif Collection Single Malt en ligne | Cave Exemple'), null, [], 'cave-exemple.ch'));
+        $this->assertNull($of('Fictif Collection', $at46('Fictif Collection | Zéphyr'), null, [], 'cave-exemple.ch'));
+        $this->assertNotNull($of('Fictif Collection', $at46('Fictif Collection Martinique'), 46.0), 'provenance, au degré connu');
+        $this->assertNull($of('Fictif Collection', $at46('Fictif Collection Martinique', 'Sans degré.'), 46.0));
+
         $section = 'Le Fictif Ambré est né en 1987. Le Fictif Brut a dormi en fût de sherry.';
         $this->assertTrue(EditionSection::speaksOf('Rhum Fictif Ambré', 'est né en 1987.', $section));
         $this->assertFalse(EditionSection::speaksOf('Rhum Fictif Ambré', 'fût de sherry.', $section));

@@ -45,7 +45,11 @@ final class BudgetCheck
             }
             $offers = array_map(self::payable(...), array_values(array_filter($found['offers'], fn (array $o) => $o['comparable'] && $o['volume_cl'] !== null && $o['volume_cl'] >= self::MIN_CL)));
             if ($offers === []) {
-                $unverified[] = ['name' => $name, 'why' => $found['offers'] === [] ? 'aucun prix en francs suisses trouvé' : 'épuisée, ou format inconnu ou trop petit'];
+                $unverified[] = ['name' => $name, 'why' => match (true) {
+                    $found['offers'] === [] => 'aucun prix en francs suisses trouvé',
+                    array_filter(array_column($found['offers'], 'doubt')) !== [] => 'plusieurs éditions possibles sous ce nom',
+                    default => 'épuisée, ou format inconnu ou trop petit',
+                }];
 
                 continue;
             }

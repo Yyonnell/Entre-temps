@@ -32,8 +32,9 @@ class PriceSearch
      */
     public function find(string $name, ?string $type = null, ?float $abv = null, ?string $except = null, int $reads = self::READS, int $seconds = self::SECONDS): array
     {
+        $abv ??= OfferText::abv($name);
         $own = $except === null ? null : self::site($except);
-        $key = 'prix-releves:'.hash('sha256', DuplicateFinder::normalize($name).'|'.$abv.'|'.$reads);
+        $key = 'prix-verifies:'.hash('sha256', DuplicateFinder::normalize($name).'|'.$abv.'|'.$reads);
         $found = Cache::get($key);
         if (! is_array($found)) {
             try {
@@ -46,10 +47,38 @@ class PriceSearch
             $found = $this->read($links, $name, $abv, $reads, $seconds);
             Cache::put($key, $found, now()->addHours(self::REMEMBER_HOURS));
         }
-        $offers = array_values(array_filter($found['offers'], fn (array $o) => self::site($o['source_url']) !== $own));
+        // Le doute se juge sur tout ce qui a été lu, l'offre analysée comprise.
+        [$all, $doubt] = $abv === null ? self::sorted($found['offers']) : [$found['offers'], null];
+        $offers = array_values(array_filter($all, fn (array $o) => self::site($o['source_url']) !== $own));
 
         return ['offers' => $offers, 'sites' => $found['sites'], 'searched' => true,
-            'message' => $offers === [] ? 'Aucun prix en francs suisses trouvé pour cette bouteille précise.' : null];
+            'message' => $doubt ?? ($offers === [] ? 'Aucun prix en francs suisses trouvé pour cette bouteille précise.' : null)];
+    }
+
+    /**
+     * Degré non demandé : plusieurs degrés lus sous le même nom sont plusieurs éditions, dont rien ne dit laquelle est la bonne.
+     * Un prix sans degré n'est alors pas compté non plus.
+     *
+     * @param  list<array<string, mixed>>  $offers
+     * @return array{0: list<array<string, mixed>>, 1: ?string}
+     */
+    private static function sorted(array $offers): array
+    {
+        $degrees = array_values(array_unique(array_filter(array_column($offers, 'abv'), fn ($v) => $v !== null), SORT_REGULAR));
+        sort($degrees);
+        if ($degrees === []) {
+            return [$offers, null];
+        }
+        $several = count($degrees) > 1;
+        $offers = array_map(fn (array $o) => $several || $o['abv'] === null
+            ? ['comparable' => false, 'doubt' => $o['abv'] === null ? 'degré non précisé' : self::percent($o['abv'])] + $o : $o, $offers);
+
+        return [$offers, $several ? 'Plusieurs éditions portent ce nom ('.implode(', ', array_map(self::percent(...), $degrees)).') : précisez le degré pour comparer les prix.' : null];
+    }
+
+    private static function percent(float $abv): string
+    {
+        return rtrim(rtrim(number_format($abv, 2, ',', ''), '0'), ',').' %';
     }
 
     /**
@@ -74,18 +103,22 @@ class PriceSearch
                 continue;
             }
             $item = count($offer['items']) === 1 && $offer['more'] === 0 ? $offer['items'][0] : null;
+            // Degré absent de la fiche produit : celui que la page écrit, si elle n'en écrit qu'un.
+            $written = $item === null || $item['abv'] !== null ? [] : EditionSection::degrees(PageText::extract($page['html']));
+            $theirs = $item['abv'] ?? (count($written) === 1 ? $written[0] : null);
             $state = match (true) {
-                $item === null || ! EditionSection::same($name, $item['name'], $abv, $item['abv']) => 'autre',
+                $item === null || ! EditionSection::same($name, $item['name'], $abv, $theirs) => 'autre',
                 $item['bundle'] => 'lot',
                 $item['used'] => 'occasion',
+                $item['mixed'] => 'incertain',
                 $item['price_chf'] === null => 'sans-prix',
                 default => 'lu',
             };
             $sites[] = ['site' => self::site($offer['url']), 'state' => $state];
             if ($state === 'lu') {
                 $offers[] = [
-                    'amount_chf' => $item['price_chf'], 'volume_cl' => $item['volume_cl'], 'abv' => $item['abv'], 'merchant' => $offer['seller'], 'source_url' => $offer['url'],
-                    'observed_on' => now()->toDateString(), 'status' => $offer['status'], 'delivery_chf' => $item['delivery_chf'], 'origin' => 'engine',
+                    'amount_chf' => $item['price_chf'], 'volume_cl' => $item['volume_cl'], 'abv' => $theirs, 'merchant' => $offer['seller'], 'source_url' => $offer['url'],
+                    'observed_on' => now()->toDateString(), 'status' => $offer['status'], 'delivery_chf' => $item['delivery_chf'], 'origin' => 'engine', 'doubt' => null,
                     // Une bouteille épuisée garde son prix pour mémoire, sans compter dans la comparaison.
                     'comparable' => ! in_array($offer['status'], ['épuisée', 'arrêtée'], true),
                 ];

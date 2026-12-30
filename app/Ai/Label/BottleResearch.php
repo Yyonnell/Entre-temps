@@ -198,7 +198,7 @@ final class BottleResearch
 
                 continue;
             }
-            $section = EditionSection::of($name, $page['blocks'], is_numeric($known['abv'] ?? null) ? (float) $known['abv'] : null, $known);
+            $section = EditionSection::of($name, $page['blocks'], is_numeric($known['abv'] ?? null) ? (float) $known['abv'] : null, $known, $page['site']);
             $sites[] = ['site' => $page['site'], 'state' => $section === null ? 'autre' : 'lu'];
             if ($section !== null) {
                 $pages[] = ['url' => $page['url'], 'site' => $page['site'], 'text' => $section];

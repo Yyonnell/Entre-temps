@@ -57,7 +57,7 @@ export function MerchantPrice({ offer: o }: { offer: Omit<MarketOffer, 'comparab
       chez <Out href={o.source_url}>{o.merchant}</Out>
       <span className="muted small">
         {' '}
-        {o.status ?? 'disponibilité non précisée'} · {delivery(o.delivery_chf, chf)} · relevé le {day(o.observed_on)}
+        {o.abv === null ? 'degré non précisé' : `${o.abv} %`} · {o.status ?? 'disponibilité non précisée'} · {delivery(o.delivery_chf, chf)} · relevé le {day(o.observed_on)}
       </span>
     </>
   );
@@ -140,7 +140,7 @@ function PriceBlock({ price, volume, otherPrice, market, busy, onStandardFormat 
           {m.observations.map((o) => (
             <li key={o.source_url}>
               <MerchantPrice offer={o} />
-              {!o.comparable && <span className="muted small"> · non compté</span>}
+              {!o.comparable && <span className="muted small"> · non compté{o.doubt ? ' : édition à confirmer' : ''}</span>}
             </li>
           ))}
         </ul>

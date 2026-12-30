@@ -36,7 +36,11 @@ export interface MarketOffer {
   observed_on: string;
   status: string | null;
   delivery_chf: number | null;
+  /** Degré écrit par le vendeur ; absent, l'édition n'est pas attestée. */
+  abv: number | null;
   comparable: boolean;
+  /** Pourquoi ce prix ne désigne peut-être pas cette édition. */
+  doubt?: string | null;
 }
 export interface Market {
   observations: MarketOffer[];

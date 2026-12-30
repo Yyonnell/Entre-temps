@@ -47,6 +47,8 @@ interface Item {
   volume_cl: number | null;
   abv: number | null;
   bundle: boolean;
+  /** Plusieurs offres au même prix, aux conditions différentes. */
+  mixed?: boolean;
 }
 interface Offer {
   seller: string;
@@ -481,6 +483,7 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
               <strong>Lu sur {offer.seller}</strong> le {new Date(offer.read_at).toLocaleString('fr-CH', { dateStyle: 'short', timeStyle: 'short' })}
               {offer.status && ` · offre ${offer.status}`}
             </p>
+            {offer.items.some((i) => i.mixed) && <p className="small">Cette page publie plusieurs offres aux conditions différentes : vérifiez-y l’état, la disponibilité et la livraison.</p>}
             {offer.items.length > 1 && (
               <>
                 <p className="muted small">Cette offre contient plusieurs bouteilles : choisissez celle à analyser.</p>

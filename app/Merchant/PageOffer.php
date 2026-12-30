@@ -61,11 +61,13 @@ final class PageOffer
         if (count($products) > 1 && $heading !== null) {
             // Produits liés ou recommandés : la page parle de celui dont elle porte le titre.
             $own = array_values(array_filter($products, fn ($p) => str_contains(mb_strtolower($heading), mb_strtolower((string) self::text($p['name'], 200)))));
-            $products = $own !== [] ? [$own[0]] : $products;
+            $named = fn ($p) => mb_strtolower((string) self::text($p['name'], 200));
+            // Le même produit décrit deux fois reste entier : ses offres sont comparées entre elles.
+            $products = $own !== [] ? array_values(array_filter($own, fn ($p) => $named($p) === $named($own[0]))) : $products;
         }
         $about = self::text($products[0]['description'] ?? null, 600) ?? self::text($meta('og:description'), 600) ?? self::text($meta('description'), 600);
         $items = [];
-        $status = null;
+        $states = $offers = [];
         // Sans fiche produit publiée par la page, le nom n'est que son titre : à confirmer avant toute analyse.
         $sure = $products !== [];
         foreach ($products as $p) {
@@ -74,10 +76,14 @@ final class PageOffer
             if ($brand !== null && ! str_contains(mb_strtolower($name), mb_strtolower($brand))) {
                 $name = mb_substr($brand.' '.$name, 0, 200);
             }
-            [$price, $state] = self::price($p['offers'] ?? null);
-            $status ??= $state;
-            $items[$name] ??= self::item($name, count($products) === 1 ? (string) $about : '', $price, self::terms($p));
+            $offers[$name] = [...$offers[$name] ?? [], ...self::offers($p)];
         }
+        foreach ($offers as $name => $list) {
+            [$price, $states[], $terms] = self::settle($list);
+            $items[$name] = self::item((string) $name, count($offers) === 1 ? (string) $about : '', $price, $terms);
+        }
+        // Une disponibilité pour toute la page seulement si elle vaut pour tout ce qu'elle vend.
+        $status = count(array_unique($states)) === 1 ? $states[0] : null;
         if ($items === [] && $heading !== null) {
             $name = self::title($heading, $site);
             $amount = $meta('product:price:amount') ?: $meta('og:price:amount');
@@ -116,35 +122,81 @@ final class PageOffer
         }
     }
 
-    /** Un seul prix en francs suisses, sinon inconnu. @return array{0: ?float, 1: ?string} */
-    private static function price(mixed $offers): array
+    /**
+     * Offres d'un produit, chacune avec SON prix, SA disponibilité, SON état et SA livraison.
+     *
+     * @param  array<string, mixed>  $product
+     * @return list<array{prices: list<?float>, state: ?string, used: bool, delivery: ?float, unclear: bool}>
+     */
+    private static function offers(array $product): array
     {
-        $list = is_array($offers) ? (array_is_list($offers) ? $offers : [$offers]) : [];
-        $prices = [];
-        $state = null;
+        $list = is_array($product['offers'] ?? null) ? $product['offers'] : [];
+        $list = array_is_list($list) ? $list : [$list];
+        $flat = [];
         foreach (array_slice($list, 0, 50) as $o) {
+            // Une offre groupée qui donne son détail : c'est le détail qui compte.
+            $inner = is_array($o) && is_array($o['offers'] ?? null) ? $o['offers'] : null;
+            array_push($flat, ...($inner === null || $inner === [] ? [$o] : (array_is_list($inner) ? array_slice($inner, 0, 50) : [$inner])));
+        }
+        $out = [];
+        foreach ($flat as $o) {
             if (! is_array($o)) {
                 continue;
             }
             $availability = is_string($o['availability'] ?? null) ? strtolower((string) preg_replace('#\A.*/#', '', $o['availability'])) : '';
-            $state ??= self::STATUS[$availability] ?? null;
             $spec = is_array($o['priceSpecification'] ?? null) ? (array_is_list($o['priceSpecification']) ? ($o['priceSpecification'][0] ?? []) : $o['priceSpecification']) : [];
             $spec = is_array($spec) ? $spec : [];
-            if (($o['priceCurrency'] ?? $spec['priceCurrency'] ?? null) !== 'CHF') {
-                $prices[] = null;
-
-                continue;
-            }
-            if (isset($o['lowPrice']) || isset($o['highPrice'])) {
-                $prices[] = self::amount($o['lowPrice'] ?? null);
-                $prices[] = self::amount($o['highPrice'] ?? $o['lowPrice'] ?? null);
-            } else {
-                $prices[] = self::amount($o['price'] ?? $spec['price'] ?? null);
-            }
+            $prices = match (true) {
+                ($o['priceCurrency'] ?? $spec['priceCurrency'] ?? null) !== 'CHF' => [null],
+                isset($o['lowPrice']) || isset($o['highPrice']) => [self::amount($o['lowPrice'] ?? null), self::amount($o['highPrice'] ?? $o['lowPrice'] ?? null)],
+                default => [self::amount($o['price'] ?? $spec['price'] ?? null)],
+            };
+            $condition = $o['itemCondition'] ?? $product['itemCondition'] ?? null;
+            [$delivery, $unclear] = self::delivery($o['shippingDetails'] ?? null);
+            $out[] = ['prices' => $prices, 'state' => self::STATUS[$availability] ?? null, 'used' => is_string($condition) && preg_match('/(?:used|refurbished|damaged)condition\z/i', $condition) === 1, 'delivery' => $delivery, 'unclear' => $unclear];
         }
-        $prices = array_values(array_unique($prices, SORT_REGULAR));
 
-        return [count($prices) === 1 ? $prices[0] : null, $state];
+        return $out;
+    }
+
+    /**
+     * Un seul prix, et les conditions que toutes les offres partagent. Des conditions différentes : on ne sait pas laquelle va avec
+     * ce prix, donc aucune n'est donnée et le prix n'est pas une preuve (`mixed`).
+     *
+     * @param  list<array{prices: list<?float>, state: ?string, used: bool, delivery: ?float, unclear: bool}>  $offers
+     * @return array{0: ?float, 1: ?string, 2: array{used: bool, delivery_chf: ?float, mixed: bool}}
+     */
+    private static function settle(array $offers): array
+    {
+        $prices = array_values(array_unique(array_merge([], ...array_column($offers, 'prices')), SORT_REGULAR));
+        $same = fn (string $key) => count(array_unique(array_column($offers, $key), SORT_REGULAR)) <= 1;
+        $first = $offers[0] ?? ['state' => null, 'used' => false, 'delivery' => null];
+
+        return [count($prices) === 1 ? $prices[0] : null, $same('state') ? $first['state'] : null, [
+            'used' => $same('used') && $first['used'], 'delivery_chf' => $same('delivery') ? $first['delivery'] : null,
+            'mixed' => ! ($same('state') && $same('used') && $same('delivery')) || in_array(true, array_column($offers, 'unclear'), true),
+        ]];
+    }
+
+    /**
+     * Frais de livraison publiés, pour la Suisse quand la page distingue les pays. Plusieurs tarifs : lequel s'applique n'est pas connu.
+     *
+     * @return array{0: ?float, 1: bool}
+     */
+    private static function delivery(mixed $shipping): array
+    {
+        $list = array_values(array_filter(is_array($shipping) ? (array_is_list($shipping) ? $shipping : [$shipping]) : [], is_array(...)));
+        $to = fn (array $s) => is_array($s['shippingDestination'] ?? null) ? ($s['shippingDestination']['addressCountry'] ?? null) : null;
+        $list = array_filter($list, fn (array $s) => ! is_string($to($s)) || strtoupper($to($s)) === 'CH');
+        $rates = [];
+        foreach ($list as $s) {
+            $rate = is_array($s['shippingRate'] ?? null) ? $s['shippingRate'] : [];
+            $value = ($rate['currency'] ?? null) === 'CHF' ? ($rate['value'] ?? null) : null;
+            $rates[] = is_numeric($value) && $value >= 0 && $value <= 1000 ? round((float) $value, 2) : null;
+        }
+        $rates = array_values(array_unique($rates, SORT_REGULAR));
+
+        return [count($rates) === 1 ? $rates[0] : null, count($rates) > 1];
     }
 
     private static function amount(mixed $v): ?float
@@ -155,32 +207,10 @@ final class PageOffer
     }
 
     /**
-     * État et livraison, seulement s'ils sont publiés et sans équivoque.
-     *
-     * @param  array<string, mixed>  $product
-     * @return array{used: bool, delivery_chf: ?float}
-     */
-    private static function terms(array $product): array
-    {
-        $offer = is_array($product['offers'] ?? null) ? $product['offers'] : [];
-        $offer = array_is_list($offer) ? ($offer[0] ?? []) : $offer;
-        $offer = is_array($offer) ? $offer : [];
-        $condition = $offer['itemCondition'] ?? $product['itemCondition'] ?? null;
-        $shipping = $offer['shippingDetails'] ?? null;
-        // Plusieurs tarifs de livraison : lequel s'applique n'est pas connu.
-        $shipping = is_array($shipping) && array_is_list($shipping) ? (count($shipping) === 1 ? $shipping[0] : null) : $shipping;
-        $rate = is_array($shipping) ? ($shipping['shippingRate'] ?? null) : null;
-        $value = is_array($rate) && ($rate['currency'] ?? null) === 'CHF' ? ($rate['value'] ?? null) : null;
-
-        return ['used' => is_string($condition) && preg_match('/(?:used|refurbished|damaged)condition\z/i', $condition) === 1,
-            'delivery_chf' => is_numeric($value) && $value >= 0 && $value <= 1000 ? round((float) $value, 2) : null];
-    }
-
-    /**
-     * @param  array{used: bool, delivery_chf: ?float}  $terms
+     * @param  array{used: bool, delivery_chf: ?float, mixed: bool}  $terms
      * @return array<string, mixed>
      */
-    private static function item(string $name, string $about, ?float $price, array $terms = ['used' => false, 'delivery_chf' => null]): array
+    private static function item(string $name, string $about, ?float $price, array $terms = ['used' => false, 'delivery_chf' => null, 'mixed' => false]): array
     {
         return [
             'name' => $name, 'price_chf' => $price,

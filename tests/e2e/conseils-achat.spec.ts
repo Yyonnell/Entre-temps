@@ -279,12 +279,12 @@ test('nom ou lien avec l’IA : un geste, un appel, bouteille confirmée par l�
 /** IA et recherche ouvertes, réponses fictives. */
 const live = { active: true, web: true, web_message: null, status: 'disponible', message: 'Moteur réel prêt.', remaining_chf: 4.5 };
 const shop = (merchant: string, amount: number, cl: number, more: Record<string, unknown> = {}) => ({
-  amount_chf: amount, volume_cl: cl, per_70cl: Math.round((amount * 7000) / cl) / 100, merchant, source_url: `https://${merchant}/x`, observed_on: '2026-12-30', status: 'en vente', delivery_chf: null, comparable: true, ...more,
+  amount_chf: amount, volume_cl: cl, per_70cl: Math.round((amount * 7000) / cl) / 100, merchant, source_url: `https://${merchant}/x`, observed_on: '2026-12-30', status: 'en vente', delivery_chf: null, abv: 40, comparable: true, ...more,
 });
 
 test('offre pauvre : pages lues, prix comparés au même format, prix saisi prioritaire, un seul résultat (décision 0085)', async ({ page }) => {
   await page.route('**/gestion/api/ia-directe', (r) => r.fulfill({ json: live }));
-  await page.route('**/gestion/api/conseils/offre/lien', (r) => r.fulfill({ json: { offer: { seller: 'Boutique fictive', url: 'https://boutique.exemple.invalid/x', title: 'x', status: 'en vente', read_at: '2026-12-30T09:00:00+01:00', more: 0, about: null, sure: true, items: [{ name: 'Fictif Grande Réserve 12 ans', price_chf: 65, volume_cl: null, abv: null, bundle: false }] } } }));
+  await page.route('**/gestion/api/conseils/offre/lien', (r) => r.fulfill({ json: { offer: { seller: 'Boutique fictive', url: 'https://boutique.exemple.invalid/x', title: 'x', status: 'en vente', read_at: '2026-12-30T09:00:00+01:00', more: 0, about: null, sure: true, items: [{ name: 'Fictif Grande Réserve 12 ans', price_chf: 65, volume_cl: null, abv: null, bundle: false, mixed: true }] } } }));
   const web: Record<string, unknown>[] = [];
   let memory = 0;
   await page.route('**/gestion/api/ia-directe/identification', (r) => (memory++, r.fulfill({ json: { source: '', candidates: [], message: 'x' } })));
@@ -303,7 +303,7 @@ test('offre pauvre : pages lues, prix comparés au même format, prix saisi prio
     const b = r.request().postDataJSON() as { price_chf: number | null; price_volume_cl: number | null };
     asked.push(b);
     const seen = b.price_chf !== null && b.price_volume_cl === 70 ? b.price_chf : null;
-    return r.fulfill({ json: { searched: true, sites: [], message: null, observations: [shop('cave-une.exemple.invalid', 70, 70, { delivery_chf: 9 }), shop('cave-deux.exemple.invalid', 110, 100), shop('cave-trois.exemple.invalid', 60, 70, { status: 'épuisée', comparable: false })], range: { min: 70, max: 77, sources: 2, latest: '2026-12-30' }, position: seen === null ? null : 'sous la fourchette relevée', summary: null, notes: [], caveat: '',
+    return r.fulfill({ json: { searched: true, sites: [], message: null, observations: [shop('cave-une.exemple.invalid', 70, 70, { delivery_chf: 9 }), shop('cave-deux.exemple.invalid', 110, 100), shop('cave-trois.exemple.invalid', 60, 70, { status: 'épuisée', comparable: false, abv: null, doubt: 'degré non précisé' })], range: { min: 70, max: 77, sources: 2, latest: '2026-12-30' }, position: seen === null ? null : 'sous la fourchette relevée', summary: null, notes: [], caveat: '',
       comparison: { reference: 'moyenne des 2 prix relevés', reference_chf: 73.5, seen_chf: seen, gap_chf: seen === null ? null : -13.5, gap_percent: seen === null ? null : -18.4, sources: 2, unit: 'pour 70 cl' } } });
   });
   await page.goto('/gestion/sommelier/conseils');
@@ -326,7 +326,9 @@ test('offre pauvre : pages lues, prix comparés au même format, prix saisi prio
   await expect(shops.nth(0)).toContainText('en plus');
   await expect(shops.nth(1)).toContainText('les 100 cl');
   await expect(shops.nth(1)).toContainText('frais de livraison non précisés');
-  await expect(shops.nth(2)).toContainText('non compté');
+  await expect(shops.nth(2)).toContainText('degré non précisé');
+  await expect(shops.nth(2)).toContainText('non compté : édition à confirmer');
+  await expect(page.getByTestId('offre-lue')).toContainText('plusieurs offres aux conditions différentes');
   await expect(shops.nth(0).getByRole('link')).toHaveAttribute('rel', /noopener/);
   // La bouteille : faits lus et sourcés, sans avis de mémoire ni second résultat.
   const bottle = result.getByTestId('offre-avis');

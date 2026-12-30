@@ -6,10 +6,13 @@ use App\Ai\AiSettings;
 use App\Ai\Api\ApiReply;
 use App\Ai\Gemini\GeminiClient;
 use App\Ai\TrialScope;
+use App\Merchant\PageLink;
+use App\Merchant\PageOffer;
 use App\Merchant\PublicFetch;
 use App\Models\User;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
@@ -122,6 +125,71 @@ class MarketPricesTest extends TestCase
         $this->assertSame('seul prix relevé', $r['comparison']['reference']);
         $this->assertCount($sent, Http::recorded());
         Http::assertSent(fn (Request $q) => str_contains($q->url(), 'tavily') && $q['country'] === 'switzerland' && ! str_contains($q->body(), '60'));
+    }
+
+    /** Revue de la PR 104 : un suffixe inconnu, un degré différent ou absent peut être une autre édition. */
+    public function test_a_doubt_on_the_edition_never_becomes_a_range_nor_a_validated_budget(): void
+    {
+        $name = 'Fictif Collection';
+        $this->market([
+            'cave-a.ch' => $this->shop("$name 46% 70 cl", 70), 'cave-b.ch' => $this->shop("$name Zéphyr 46% 70 cl", 30),
+            'cave-c.ch' => $this->shop("$name 70 cl", 40), 'cave-d.ch' => $this->shop("$name 43% 70 cl", 50), 'cave-e.ch' => $this->shop("Acheter $name, 46 % vol., 70 cl", 80),
+        ]);
+        $r = $this->prices(['name' => $name, 'abv' => 46, 'price_chf' => 60, 'price_volume_cl' => 70]);
+        $this->assertSame(['cave-a.ch', 'cave-e.ch'], array_column($r['observations'], 'merchant'));
+        $this->assertEquals([70, 80], [$r['range']['min'], $r['range']['max']]);
+        $this->assertSame(['autre', 'autre', 'autre'], array_column(array_filter($r['sites'], fn ($s) => $s['state'] !== 'lu'), 'state'));
+
+        // Degré non donné : deux degrés sous le même nom, donc ni fourchette ni budget validé avant de savoir laquelle.
+        $r = $this->prices(['name' => $name, 'price_chf' => 60, 'price_volume_cl' => 70]);
+        $this->assertSame([null, null], [$r['range'], $r['comparison']]);
+        $this->assertStringContainsString('Plusieurs éditions portent ce nom (43 %, 46 %)', $r['message']);
+        $budget = fn (array $names) => $this->postJson('/gestion/api/conseils/offre/budget', ['names' => $names, 'budget_chf' => 100])->assertOk()->json();
+        // Une suggestion ne lit que trois pages : le prix sans degré ne valide rien, la bouteille au degré attesté si.
+        $r = $budget([$name]);
+        $this->assertSame([$name], array_column($r['within'], 'name'));
+        $this->assertEquals([70, 46], [$r['within'][0]['offer']['amount_chf'], $r['within'][0]['offer']['abv']]);
+        Cache::flush();
+        $this->refreshHttp();
+        $this->market(['cave-c.ch' => $this->shop("$name 70 cl", 40), 'cave-d.ch' => $this->shop("$name 43% 70 cl", 50), 'cave-a.ch' => $this->shop("$name 46% 70 cl", 70)]);
+        $r = $budget([$name]);
+        $this->assertSame([[], 'plusieurs éditions possibles sous ce nom'], [$r['within'], $r['unverified'][0]['why']]);
+    }
+
+    /** Revue de la PR 104 : un prix vaut avec SES conditions ; au même prix, des conditions différentes ne prouvent rien. */
+    public function test_a_price_never_borrows_the_conditions_of_another_offer(): void
+    {
+        $one = fn (array $more = []) => $more + ['@type' => 'Offer', 'price' => 50, 'priceCurrency' => 'CHF', 'availability' => 'https://schema.org/InStock', 'itemCondition' => 'https://schema.org/NewCondition'] + $this->delivery(9);
+        $used = ['itemCondition' => 'https://schema.org/UsedCondition'];
+        $rate = fn (string $to, float $chf) => ['shippingDestination' => ['addressCountry' => $to], 'shippingRate' => ['value' => $chf, 'currency' => 'CHF']];
+        $pages = [
+            'pareil.ch' => [$one(), $one()], 'pays.ch' => [$one(['shippingDetails' => [$rate('DE', 25), $rate('CH', 7)]])], 'groupe.ch' => ['@type' => 'AggregateOffer', 'lowPrice' => 50, 'highPrice' => 50, 'priceCurrency' => 'CHF', 'offers' => [$one(), $one($used)]],
+            'frais.ch' => [$one(), $one($this->delivery(0))], 'etat.ch' => [$one(), $one($used)], 'stock.ch' => [$one(['availability' => 'https://schema.org/OutOfStock']), $one()], 'tarifs.ch' => [$one(['shippingDetails' => [$rate('CH', 7), $rate('CH', 15)]])],
+        ];
+        $html = fn (array $offers) => (string) json_encode(['@type' => 'Product', 'name' => self::NAME.' 70 cl', 'offers' => $offers]);
+        $read = fn (string $h) => PageOffer::shape('<html><head><script type="application/ld+json">'.$html($pages[$h]).'</script></head><body></body></html>', PageLink::parse("https://{$h}/x"));
+        $this->assertSame([50.0, 9.0, false, 'en vente'], [($i = $read('pareil.ch')['items'][0])['price_chf'], $i['delivery_chf'], $i['mixed'], $read('pareil.ch')['status']]);
+        $this->assertSame([7.0, false], [($i = $read('pays.ch')['items'][0])['delivery_chf'], $i['mixed']]);
+        foreach (['groupe.ch', 'frais.ch', 'etat.ch', 'stock.ch', 'tarifs.ch'] as $h) {
+            $this->assertTrue($read($h)['items'][0]['mixed'], $h);
+        }
+        $this->assertNull($read('stock.ch')['status']);
+        $this->assertNull($read('frais.ch')['items'][0]['delivery_chf']);
+        // Le même produit décrit deux fois par la page : ses offres sont confrontées aussi.
+        $twice = '<html><head><title>'.self::NAME.' 70 cl</title><script type="application/ld+json">['.$html([$one()]).','.$html([$one($used)]).']</script></head><body></body></html>';
+        $this->assertTrue(PageOffer::shape($twice, PageLink::parse('https://deux.ch/x'))['items'][0]['mixed']);
+
+        $this->market(collect($pages)->only(['frais.ch', 'etat.ch', 'stock.ch'])->map(fn ($o) => fn () => Http::response('<html><head><script type="application/ld+json">'.$html($o).'</script></head><body></body></html>', 200, ['Content-Type' => 'text/html']))->all());
+        $r = $this->prices(['price_chf' => 60, 'price_volume_cl' => 70]);
+        $this->assertSame([[], null, ['incertain', 'incertain', 'incertain']], [$r['observations'], $r['range'], array_column($r['sites'], 'state')]);
+        $r = $this->postJson('/gestion/api/conseils/offre/budget', ['names' => [self::NAME], 'budget_chf' => 100])->assertOk()->json();
+        $this->assertSame([[], 1], [$r['within'], count($r['unverified'])]);
+    }
+
+    private function refreshHttp(): void
+    {
+        Http::swap(new Factory);
+        Http::preventStrayRequests();
     }
 
     public function test_a_fruitless_or_closed_search_says_so_and_invents_nothing(): void
