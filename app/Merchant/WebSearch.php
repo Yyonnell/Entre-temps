@@ -9,8 +9,8 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 /**
- * Recherche de pages publiques sur une bouteille (décision 0079), par l'API Tavily en formule gratuite. Seuls le nom et le type
- * de la bouteille partent, sur un geste de l'hôte. Seules les adresses trouvées servent : chaque page est ensuite lue par
+ * Recherche de pages publiques sur une bouteille (décision 0079), par l'API Tavily en formule gratuite. Seuls le nom, le type
+ * et les repères d'édition de la bouteille partent, sur un geste de l'hôte. Seules les adresses trouvées servent : chaque page est ensuite lue par
  * PublicFetch, sous tous ses contrôles. Aucun réessai.
  */
 class WebSearch
@@ -21,6 +21,16 @@ class WebSearch
 
     /** Réseaux sociaux et places de marché : ni sources fiables, ni pages lisibles. */
     private const EXCLUDED = ['facebook.com', 'instagram.com', 'youtube.com', 'tiktok.com', 'pinterest.com', 'x.com', 'reddit.com', 'amazon.com', 'amazon.fr', 'amazon.de', 'ebay.com', 'ebay.ch'];
+
+    /** Ce qui empêche la recherche, en clair et sans rien révéler de la clé ; null si elle est prête. */
+    public static function why(): ?string
+    {
+        return match (true) {
+            self::available() => null,
+            config('entretemps.ai.web_search_unlocked') === true && in_array(app()->environment(), (array) config('entretemps.ai.web_search_environments'), true) => 'Recherche sur Internet inactive : la clé Tavily manque dans le fichier .env de l’hébergement.',
+            default => 'La recherche sur Internet n’est pas ouverte sur cette version.',
+        };
+    }
 
     public static function available(): bool
     {

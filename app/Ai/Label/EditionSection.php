@@ -13,11 +13,21 @@ final class EditionSection
 {
     /** Mots que les sites écrivent autrement ou omettent : ils ne disent rien de l'édition. */
     private const FILLERS = ['ans', 'year', 'years', 'old', 'the', 'and', 'les', 'des', 'aux', 'sur', 'par', 'pour', 'une', 'rhum', 'rum', 'ron', 'whisky', 'whiskey', 'gin',
-        'cognac', 'armagnac', 'calvados', 'vodka', 'tequila', 'mezcal'];
+        'cognac', 'armagnac', 'calvados', 'vodka', 'tequila', 'mezcal', 'agricole', 'distillery', 'distillerie', 'bottle', 'bouteille', 'spirit', 'spirits'];
+
+    /** Mêmes notions écrites autrement d'un site ou d'une langue à l'autre. */
+    private const SAME = ['tokay' => 'tokaj', 'fut' => 'cask', 'futs' => 'cask', 'casks' => 'cask', 'barrel' => 'cask', 'barrels' => 'cask', 'finished' => 'finish', 'affine' => 'finish',
+        'affinage' => 'finish', 'limitee' => 'limited', 'speciale' => 'special', 'millesime' => 'vintage', 'white' => 'blanc'];
+
+    /** Bois ou vins qui nomment à eux seuls une finition : « Tokaj » et « Tokaj Cask Finish » sont la même bouteille. */
+    private const WOODS = ['sherry', 'porto', 'port', 'tokaj', 'bourbon', 'madere', 'madeira', 'sauternes', 'mizunara', 'oloroso', 'moscatel'];
+
+    /** Titres de rubrique d'une même fiche : ils ne changent pas de bouteille. */
+    private const RUBRICS = '/\\A(?:(?:la|le|les|the|notes?|de|du|des|d|of|a|et|and|en|details?|product|produit|informations?|caracteristiques?|description|degustation|tasting|nez|nose|bouche|palate|gout|taste|finale?|finish|aromes?|aromas?|histoire|history|story|maturation|vieillissement|elaboration|production|fiche|technique|specifications?|profil|profile|avis|expert|presentation|origine|distillerie|distillery)\\s*)+\\z/';
 
     /** Mots qui distinguent deux éditions d'une même maison. */
-    private const EDITIONS = ['brut', 'cask', 'strength', 'finish', 'fut', 'reserve', 'limited', 'limitee', 'special', 'speciale', 'single', 'small', 'batch', 'barrel', 'xo', 'vs', 'vsop',
-        'hors', 'sherry', 'porto', 'port', 'tokaj', 'tokay', 'peated', 'tourbe', 'double', 'triple', 'extra', 'vieux', 'blanc', 'ambre', 'white', 'dark', 'gold', 'black', 'millesime', 'vintage',
+    private const EDITIONS = ['brut', 'cask', 'strength', 'finish', 'reserve', 'limited', 'special', 'single', 'small', 'batch', 'xo', 'vs', 'vsop',
+        'hors', 'sherry', 'porto', 'port', 'tokaj', 'peated', 'tourbe', 'double', 'triple', 'extra', 'vieux', 'blanc', 'ambre', 'dark', 'gold', 'black', 'vintage',
         'navy', 'overproof'];
 
     /** Titres qui ouvrent sur d'autres bouteilles. */
@@ -31,16 +41,26 @@ final class EditionSection
             return null;
         }
         // Le titre qui porte tout le nom sans annoncer une autre édition ; un titre de section passe avant celui de la page.
-        $starts = array_keys(array_filter($blocks, fn (array $b) => array_diff($words, self::words($b['title'])) === [] && self::others($words, $b['title']) === []));
-        $start = array_values(array_filter($starts, fn (int $i) => $blocks[$i]['level'] > 0))[0] ?? $starts[0] ?? null;
+        $whole = fn (array $b) => self::missing($words, $b['title']) === [] && self::others($words, $b['title']) === [];
+        $start = self::first($blocks, $whole);
+        // À défaut, un titre où ne manque qu'un mot sans portée d'édition : il faut alors que la page porte le degré connu.
+        $near = $start === null && $abv !== null;
+        $start ??= $near ? self::first($blocks, function (array $b) use ($words) {
+            $missing = self::missing($words, $b['title']);
+
+            return self::others($words, $b['title']) === [] && count($words) - count($missing) >= max(2, (int) ceil(count($words) / 2))
+                && array_filter($missing, fn (string $w) => ctype_digit($w) || in_array($w, self::EDITIONS, true)) === [];
+        }) : null;
         if ($start === null) {
             return null;
         }
         $level = $blocks[$start]['level'];
         $text = [];
         foreach (array_slice($blocks, $start) as $i => $b) {
-            $near = array_intersect($words, self::words($b['title'])) !== [];
-            if ($i > 0 && (($level > 0 && $b['level'] <= $level) || preg_match(self::ELSEWHERE, DuplicateFinder::normalize($b['title'])) || ($near && self::others($words, $b['title']) !== []))) {
+            $title = DuplicateFinder::normalize($b['title']);
+            $rubric = preg_match(self::RUBRICS, $title) === 1;
+            $cousin = array_intersect($words, self::words($b['title'])) !== [];
+            if ($i > 0 && ! $rubric && (($level > 0 && $b['level'] <= $level) || preg_match(self::ELSEWHERE, $title) || ($cousin && self::others($words, $b['title']) !== []))) {
                 break;
             }
             array_push($text, $b['title'], $b['text']);
@@ -49,13 +69,14 @@ final class EditionSection
         $degrees = self::degrees($text);
 
         // Deux degrés : deux bouteilles, dont rien ne dit laquelle porte quel fait. Un autre degré que le sien : une autre édition.
-        return count($degrees) > 1 || ($abv !== null && $degrees !== [] && $degrees !== [$abv]) ? null : $text;
+        return ($near && $degrees !== [$abv]) || count($degrees) > 1 || ($abv !== null && $degrees !== [] && $degrees !== [$abv]) ? null : $text;
     }
 
     /** @return list<float> degrés d'alcool écrits, sans doublon */
     public static function degrees(string $text): array
     {
-        preg_match_all('/(?<![\d.,])(\d{2}(?:[.,]\d{1,2})?)\s*(?:%|°(?!\s*C))/u', $text, $m);
+        // Une remise (« -20 % », « 20 % de rabais ») ou une part d'assemblage (« 30 % de fûts neufs ») n'est pas un degré.
+        preg_match_all('/(?<![\d.,])(?<![-–−+]|[-–−+]\s)(\d{2}(?:[.,]\d{1,2})?)\s*(?:°(?!\s*C)|%(?!\s*(?:off|rabais|remise|(?:de|d[’\']|des|du|of)\s*(?!vol|alc))))/iu', $text, $m);
 
         return array_values(array_unique(array_filter(array_map(fn (string $v) => (float) str_replace(',', '.', $v), $m[1]), fn (float $v) => $v >= 20 && $v <= 80), SORT_REGULAR));
     }
@@ -74,10 +95,10 @@ final class EditionSection
 
         // Le nom de la maison suivi d'un mot d'édition étranger au nom : c'est une autre bouteille, ou on ne sait pas.
         foreach ($words as $w) {
-            if (preg_match_all('/\b'.preg_quote($w, '/').'((?: [a-z0-9]+){1,3})/', DuplicateFinder::normalize($sentence), $m)) {
+            if (preg_match_all('/\b'.preg_quote($w, '/').'((?: [a-z0-9]+){1,3})/', self::canonical($sentence), $m)) {
                 foreach ($m[1] as $next) {
                     $first = explode(' ', trim($next))[0];
-                    if (in_array($first, self::EDITIONS, true) && ! in_array($first, $words, true)) {
+                    if (in_array($first, self::EDITIONS, true) && ! in_array($first, $words, true) && ! in_array($first, self::soft($words, $words), true)) {
                         return false;
                     }
                 }
@@ -95,14 +116,58 @@ final class EditionSection
      */
     private static function others(array $words, string $title): array
     {
-        return array_values(array_filter(array_diff(self::words($title), $words), fn (string $w) => ctype_digit($w) || in_array($w, self::EDITIONS, true)));
+        $there = self::words($title);
+
+        return array_values(array_filter(array_diff($there, $words, self::soft($words, $there)), fn (string $w) => ctype_digit($w) || in_array($w, self::EDITIONS, true)));
+    }
+
+    /**
+     * Mots du nom que le titre ne porte pas.
+     *
+     * @param  list<string>  $words
+     * @return list<string>
+     */
+    private static function missing(array $words, string $title): array
+    {
+        $there = self::words($title);
+
+        return array_values(array_diff($words, $there, self::soft($words, $there)));
+    }
+
+    /**
+     * « Cask » et « finish » ne distinguent rien quand le bois est nommé des deux côtés, hors brut de fût.
+     *
+     * @param  list<string>  $a
+     * @param  list<string>  $b
+     * @return list<string>
+     */
+    private static function soft(array $a, array $b): array
+    {
+        return array_intersect($a, $b, self::WOODS) !== [] && array_intersect(['strength', 'brut', 'single'], [...$a, ...$b]) === [] ? ['cask', 'finish'] : [];
+    }
+
+    /**
+     * Premier titre qui convient ; un titre de section passe avant celui de la page.
+     *
+     * @param  list<array{level: int, title: string, text: string}>  $blocks
+     */
+    private static function first(array $blocks, callable $fits): ?int
+    {
+        $found = array_keys(array_filter($blocks, $fits));
+
+        return array_values(array_filter($found, fn (int $i) => $blocks[$i]['level'] > 0))[0] ?? $found[0] ?? null;
+    }
+
+    private static function canonical(string $text): string
+    {
+        return implode(' ', array_map(fn (string $w) => self::SAME[$w] ?? $w, explode(' ', DuplicateFinder::normalize($text))));
     }
 
     /** @return list<string> mots distinctifs, sans contenance, degré ni prix */
     private static function words(string $text): array
     {
         $text = (string) preg_replace('/(?:chf|eur|€|fr\.?)\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:cl|ml|l|%|°|vol|chf|eur|€|fr\.?)(?![\p{L}])/iu', ' ', $text);
-        $all = array_filter(explode(' ', DuplicateFinder::normalize($text)), fn (string $w) => strlen($w) >= 3 || ctype_digit($w) || in_array($w, self::EDITIONS, true));
+        $all = array_filter(explode(' ', self::canonical($text)), fn (string $w) => strlen($w) >= 3 || ctype_digit($w) || in_array($w, self::EDITIONS, true));
 
         return array_values(array_unique(array_diff($all, self::FILLERS) ?: $all));
     }

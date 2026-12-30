@@ -8,82 +8,190 @@ use App\Ai\Live\LiveText;
 use App\Merchant\OfferUnreadable;
 use App\Merchant\PageText;
 use App\Merchant\WebSearch;
+use App\Models\AromaFamily;
+use App\Models\Category;
+use App\Models\Tag;
+use App\Support\CategoryFields;
 use App\Support\DuplicateFinder;
 
 /**
- * Suite de la lecture des photos (décision 0079) : la bouteille identifiée est cherchée sur plusieurs sites, trois pages au
- * plus sont lues par l'application, puis UN appel en tire les faits écrits. Chaque valeur est retrouvée dans la page citée,
- * sinon écartée. Rien n'est écrit dans la collection.
+ * Suite de la lecture des photos (décisions 0079 et 0084) : la bouteille identifiée est cherchée sur plusieurs sites, quelques
+ * pages sont lues par l'application, puis UN appel en tire la fiche entière. Chaque valeur, chaque synthèse et chaque classement
+ * porte un passage retrouvé dans la page citée, sinon il est écarté. Rien n'est écrit dans la collection.
  */
 final class BottleResearch
 {
-    public const PAGES = 3;
+    /** Pages demandées au plus, une par site, y compris celles qui sont ensuite écartées. */
+    public const READS = 6;
+
+    /** Pages utiles au plus : au-delà, elles se répètent. */
+    public const PAGES = 4;
 
     /** Temps donné à la lecture des pages : au-delà, celles déjà lues suffisent. */
     public const SECONDS = 15;
 
+    public const STORY = 'story_text';
+
+    /** Classement tiré des textes lus : une déduction de l'IA, jamais un fait cité. */
+    public const CLASSIFICATION = ['subcategory', 'families', 'tags'];
+
+    public const DETAILS = 'type_details';
+
+    /** Longueur des synthèses : la carte montre des phrases courtes. */
+    private const LENGTHS = ['character' => 120, 'description' => 500, 'nose' => 350, 'palate' => 350, 'finish' => 350];
+
+    /** Champs traduisibles : une valeur rendue en français n'est pas écrite telle quelle dans une page étrangère. */
+    private const TRANSLATED = ['country', 'region', 'cask', 'distillery', 'producer', 'age_statement'];
+
+    /** Sites spécialisés, lus avant les boutiques inconnues ; le producteur passe avant eux. */
+    private const SPECIALISTS = ['whiskybase.com', 'whisky.com', 'whisky.fr', 'whiskynotes.be', 'thewhiskyexchange.com', 'masterofmalt.com', 'distiller.com', 'rumratings.com', 'rumporter.com', 'rhumattitude.com',
+        'ginfoundry.com', 'theginisin.com', 'cognac-expert.com', 'tequilamatchmaker.com', 'mezcalreviews.com', 'difforsguide.com'];
+
     public function __construct(private LiveEngine $engine, private WebSearch $search, private PageText $pages) {}
+
+    /** @return list<string> tout ce que la recherche peut remplir */
+    public static function targets(): array
+    {
+        return [...array_values(array_diff(BottleReading::FIELDS, ['name'])), self::STORY, ...self::CLASSIFICATION, self::DETAILS];
+    }
 
     /**
      * @param  array<string, scalar>  $known  valeurs déjà lues sur les étiquettes ou saisies, pour reconnaître l'édition
-     * @return array{fields: list<array<string, mixed>>, story: ?array<string, mixed>, sources: list<array{url: string, site: string}>, message: ?string}
+     * @param  ?string  $page  page choisie par l'hôte, lue en premier
+     * @param  list<string>  $only  seulement ces champs : relance ciblée sur ce qui manque
+     * @param  list<string>  $seen  sites déjà lus, laissés de côté par une relance
+     * @return array<string, mixed>
      */
-    public function complete(string $name, ?string $type, array $known): array
+    public function complete(string $name, ?Category $type, array $known, ?string $page = null, array $only = [], array $seen = []): array
     {
-        $empty = ['fields' => [], 'story' => null, 'sources' => [], 'message' => null];
+        $empty = ['fields' => [], 'story' => null, 'classification' => null, 'sources' => [], 'conflicts' => [], 'sites' => [], 'message' => null];
         $state = $this->engine->state(AiUsage::ENRICHMENT);
         if (! $state->available()) {
             return ['message' => $state->message] + $empty;
         }
+        $wanted = array_values(array_diff($only ?: self::targets(), array_keys($known)));
+        $sites = [];
         try {
-            $pages = $this->read($this->search->links($name, $type), $name, is_numeric($known['abv'] ?? null) ? (float) $known['abv'] : null);
+            $links = self::ranked($this->search->links(self::query($name, $known, $only), $type?->name), $name, $known);
         } catch (OfferUnreadable $e) {
-            return ['message' => $e->getMessage()] + $empty;
+            if ($page === null) {
+                return ['message' => $e->getMessage()] + $empty;
+            }
+            $links = [];
         }
+        $links = array_values(array_filter($links, fn (string $u) => ! in_array(self::site($u), $seen, true)));
+        $pages = $this->read(array_values(array_unique(array_filter([$page, ...$links]))), $name, is_numeric($known['abv'] ?? null) ? (float) $known['abv'] : null, $sites);
+        $empty['sites'] = $sites;
         if ($pages === []) {
             // Rien de lisible : aucun appel facturé.
-            return ['message' => 'Aucun site lisible ne parle de cette bouteille. La fiche garde ce qui vient des photos.'] + $empty;
+            return ['message' => ($seen === [] ? 'Aucun site lisible ne parle de cette bouteille.' : 'Aucun autre site lisible ne parle de cette bouteille.').' La fiche garde ce qu’elle contient déjà.'] + $empty;
         }
         // Degré inconnu et pages en désaccord : plusieurs éditions, sans moyen de savoir laquelle. Aucun appel facturé.
         if (count(array_unique(array_merge(...array_map(fn ($p) => EditionSection::degrees($p['text']), $pages)), SORT_REGULAR)) > 1) {
             return ['message' => 'Les sites trouvés décrivent plusieurs éditions. Saisissez le degré de la vôtre, puis relancez la recherche.'] + $empty;
         }
-        $reply = $this->engine->ask(AiUsage::WEB_READ, self::SYSTEM."\n".LiveText::RULES, [
-            'bouteille' => ['nom' => $name, 'type' => $type] + $known,
+        $lists = self::references($type);
+        $reply = $this->engine->ask(AiUsage::WEB_READ, self::SYSTEM."\n".LiveText::RULES, array_filter([
+            'bouteille' => ['nom' => $name, 'type' => $type?->name] + $known,
+            'champs_voulus' => $wanted,
             'pages' => array_map(fn ($p, $i) => ['source' => $i + 1, 'site' => $p['site'], 'texte' => $p['text']], $pages, array_keys($pages)),
-        ], self::schema(), maxOutput: 3000);
+            'familles' => $lists['families'], 'sous_types' => $lists['subcategories'], 'mots_cles' => $lists['tags'], 'caracteristiques' => $lists['details'],
+        ]), self::schema($lists), maxOutput: 5000);
         if ($reply->data === null) {
             return ['message' => $reply->why] + $empty;
         }
-        $fields = self::fields($name, is_array($reply->data['fields'] ?? null) ? $reply->data['fields'] : [], $pages, array_keys($known));
-        $story = self::story($name, is_array($reply->data['histoire'] ?? null) ? $reply->data['histoire'] : [], $pages);
-        $used = array_unique(array_filter([...array_column($fields, 'url'), $story['url'] ?? null]));
+        $d = $reply->data;
+        $list = fn (string $key) => is_array($d[$key] ?? null) ? $d[$key] : [];
+        [$fields, $conflicts] = self::fields($name, $list('fields'), $pages, $wanted);
+        $story = in_array(self::STORY, $wanted, true) ? self::story($name, $list('histoire'), $pages) : null;
+        $classification = self::classification($name, $d, $pages, $lists, $type, $wanted);
+        $used = array_unique(array_filter([...array_column($fields, 'url'), $story['url'] ?? null, ...array_column($classification ?? [], 'url'), ...array_merge([], ...array_map(fn ($c) => array_column($c['values'], 'url'), $conflicts))]));
 
-        return ['fields' => $fields, 'story' => $story,
+        return ['fields' => $fields, 'story' => $story, 'classification' => $classification, 'conflicts' => $conflicts, 'sites' => $sites,
             'sources' => array_values(array_map(fn ($p) => ['url' => $p['url'], 'site' => $p['site']], array_filter($pages, fn ($p) => in_array($p['url'], $used, true)))),
-            'message' => $fields === [] && $story === null ? 'Les sites lus n’ajoutent rien de sûr sur cette bouteille.' : null];
+            'message' => $fields === [] && $story === null && $classification === null && $conflicts === [] ? 'Les sites lus n’ajoutent rien de sûr sur cette bouteille.' : null];
+    }
+
+    /**
+     * Mots envoyés au moteur de recherche : la bouteille et ses repères d'édition, rien d'autre.
+     *
+     * @param  array<string, scalar>  $known
+     * @param  list<string>  $only
+     */
+    private static function query(string $name, array $known, array $only): string
+    {
+        $has = fn (string $part) => str_contains(' '.DuplicateFinder::normalize($name).' ', ' '.DuplicateFinder::normalize($part).' ');
+        $parts = [];
+        foreach (['brand' => '%s', 'expression' => '%s', 'edition' => '%s', 'age_years' => '%s ans', 'vintage' => '%s', 'abv' => '%s%%'] as $key => $format) {
+            $value = trim((string) ($known[$key] ?? ''));
+            if ($value !== '' && ! $has($value)) {
+                $parts[] = sprintf($format, $value);
+            }
+        }
+        // Relance : les mots qui mènent aux pages où se trouve ce qui manque encore.
+        if (array_intersect($only, ['nose', 'palate', 'finish', 'families']) !== []) {
+            $parts[] = 'dégustation nez bouche finale';
+        } elseif (in_array(self::STORY, $only, true)) {
+            $parts[] = 'histoire distillerie';
+        } elseif ($only !== []) {
+            $parts[] = 'fiche technique';
+        }
+
+        return mb_substr($name, 0, 150).($parts === [] ? '' : ' '.implode(' ', $parts));
+    }
+
+    /**
+     * Le site du producteur d'abord, puis les sites spécialisés, puis l'ordre du moteur.
+     *
+     * @param  list<string>  $links
+     * @param  array<string, scalar>  $known
+     * @return list<string>
+     */
+    private static function ranked(array $links, string $name, array $known): array
+    {
+        $house = array_filter(explode(' ', DuplicateFinder::normalize(implode(' ', [$known['distillery'] ?? '', $known['brand'] ?? '', $name]))), fn (string $w) => strlen($w) >= 5);
+        $generic = ['whisky', 'whiskey', 'cognac', 'armagnac', 'calvados', 'tequila', 'mezcal', 'vodka', 'distillerie', 'distillery', 'single', 'reserve', 'vieux', 'agricole', 'finish', 'years'];
+        $rank = function (string $url) use ($house, $generic): int {
+            $site = self::site($url);
+            $label = (string) preg_replace('/[^a-z0-9]/', '', explode('.', $site)[0]);
+
+            return in_array($site, self::SPECIALISTS, true) ? 1 : (array_filter(array_diff($house, $generic), fn (string $w) => str_contains($label, $w)) !== [] ? 0 : 2);
+        };
+        usort($links, fn (string $a, string $b) => $rank($a) <=> $rank($b));
+
+        return $links;
+    }
+
+    private static function site(string $url): string
+    {
+        return (string) preg_replace('/\Awww\./', '', strtolower((string) parse_url($url, PHP_URL_HOST)));
     }
 
     /**
      * @param  list<string>  $links
+     * @param  list<array{site: string, state: string}>  $sites  ce que chaque site a donné, dit à l'hôte
      * @return list<array{url: string, site: string, text: string}>
      */
-    private function read(array $links, string $name, ?float $abv): array
+    private function read(array $links, string $name, ?float $abv, array &$sites): array
     {
         $end = microtime(true) + self::SECONDS;
         $before = $this->pages->reads();
         $pages = [];
         foreach ($links as $url) {
-            // Le plafond compte toute page demandée, y compris celles qui sont ensuite écartées.
-            if ($this->pages->reads() - $before >= self::PAGES || microtime(true) > $end) {
+            if ($this->pages->reads() - $before >= self::READS || count($pages) >= self::PAGES || microtime(true) > $end) {
                 break;
             }
+            $asked = $this->pages->reads();
             try {
                 $page = $this->pages->read($url);
             } catch (OfferUnreadable) {
-                continue; // site qui refuse la lecture, ou page illisible : respecté, on passe au suivant
+                // Site qui refuse la lecture, ou page illisible : respecté, on passe au suivant.
+                $sites[] = ['site' => self::site($url), 'state' => $this->pages->reads() > $asked ? 'illisible' : 'refuse'];
+
+                continue;
             }
             $section = EditionSection::of($name, $page['blocks'], $abv);
+            $sites[] = ['site' => $page['site'], 'state' => $section === null ? 'autre' : 'lu'];
             if ($section !== null) {
                 $pages[] = ['url' => $page['url'], 'site' => $page['site'], 'text' => $section];
             }
@@ -93,80 +201,261 @@ final class BottleResearch
     }
 
     /**
-     * @param  list<mixed>  $list
+     * Le passage cité, s'il est bien dans la page annoncée et parle de cette édition.
+     *
      * @param  list<array{url: string, site: string, text: string}>  $pages
-     * @param  list<string>  $known
-     * @return list<array<string, mixed>>
+     * @return ?array{quote: string, url: string, site: string, text: string}
      */
-    private static function fields(string $name, array $list, array $pages, array $known): array
+    private static function proof(string $name, mixed $item, array $pages, int $min): ?array
     {
-        $out = $conflicts = [];
-        foreach ($list as $f) {
-            $page = is_array($f) && is_int($f['source'] ?? null) ? ($pages[$f['source'] - 1] ?? null) : null;
-            $field = is_array($f) ? ($f['field'] ?? null) : null;
-            if ($page === null || ! is_string($field) || ! is_string($f['value'] ?? null) || $field === 'name' || in_array($field, $known, true)) {
-                continue;
+        $page = is_array($item) && is_int($item['source'] ?? null) ? ($pages[$item['source'] - 1] ?? null) : null;
+        $quote = $page === null ? null : BottleReading::excerpt($item['passage'] ?? null, $page['text'], $min);
+
+        return $quote === null || ! EditionSection::speaksOf($name, $quote, $page['text']) ? null : ['quote' => $quote] + $page;
+    }
+
+    /**
+     * Synthèse courte en français, tenue par son passage : aucun chiffre qui n'y soit pas, et jamais un long texte recopié.
+     *
+     * @param  array{quote: string, text: string}  $proof
+     */
+    private static function synthesis(mixed $text, array $proof, int $max): ?string
+    {
+        $text = LiveText::clean($text, 2000);
+        if ($text === null) {
+            return null;
+        }
+        preg_match_all('/\d+(?:[.,]\d+)?/', $text, $numbers);
+        foreach ($numbers[0] as $n) {
+            if (! preg_match('/(?<![\d.,])'.preg_replace('/[.,]/', '[.,]', $n).'(?!\d|[.,]\d)/', $proof['quote'])) {
+                return null;
             }
-            // L'extrait cité est retrouvé dans la partie de la page qui parle de cette édition, et porte lui-même la valeur.
-            $text = in_array($field, BottleReading::TEXTS, true);
-            $quote = BottleReading::excerpt($f['passage'] ?? null, $page['text'], $text ? 8 : 2);
-            if ($quote === null || ! EditionSection::speaksOf($name, $quote, $page['text']) || ($text && isset($out[$field]))) {
-                continue;
-            }
-            $item = LabelResponse::parse((string) json_encode(['readable' => true, 'fields' => [
-                ['field' => $field, 'value' => $text ? $quote : (LiveText::clean($f['value'], 1000) ?? ''), 'confidence' => $f['confidence'] ?? null, 'seen_on_label' => true],
-            ]]), null, BottleReading::FIELDS)['items'][0] ?? null;
-            if ($item === null || (! $text && ! BottleReading::written($field, (string) $item['value'], $quote))) {
-                continue;
-            }
-            // Deux pages qui se contredisent : le champ reste à l'hôte.
-            if (isset($out[$field]) && DuplicateFinder::normalize($out[$field]['value']) !== DuplicateFinder::normalize($item['value'])) {
-                $conflicts[$field] = true;
-            }
-            $out[$field] ??= ['field' => $field, 'value' => BottleReading::fit($field, $item['value']), 'origin' => BottleReading::PAGE, 'confidence' => $item['confidence'], 'url' => $page['url']];
+        }
+        // Recopié de la page : une courte citation passe, pas un paragraphe.
+        $copied = str_contains(DuplicateFinder::normalize($proof['text']), DuplicateFinder::normalize($text));
+        $max = $copied ? min($max, 200) : $max;
+        if (mb_strlen($text) > $max) {
+            // Coupé à une phrase entière, sinon à un mot.
+            $cut = mb_substr($text, 0, $max);
+            $text = preg_match('/\A.{20,}[.!?…](?=\s|\z)/us', $cut, $m) ? $m[0] : rtrim((string) preg_replace('/\s+\S*\z/u', '', mb_substr($cut, 0, $max - 1)), ' ,;:').'…';
         }
 
-        return array_values(array_diff_key($out, $conflicts));
+        return $text;
+    }
+
+    /**
+     * @param  list<mixed>  $list
+     * @param  list<array{url: string, site: string, text: string}>  $pages
+     * @param  list<string>  $wanted
+     * @return array{0: list<array<string, mixed>>, 1: list<array{field: string, values: list<array{value: mixed, site: string, url: string}>}>}
+     */
+    private static function fields(string $name, array $list, array $pages, array $wanted): array
+    {
+        $out = $all = [];
+        foreach ($list as $f) {
+            $field = is_array($f) ? ($f['field'] ?? null) : null;
+            if (! is_string($field) || ! is_string($f['value'] ?? null) || ! in_array($field, $wanted, true) || ! in_array($field, BottleReading::FIELDS, true)) {
+                continue;
+            }
+            $text = in_array($field, BottleReading::TEXTS, true);
+            $proof = self::proof($name, $f, $pages, $text ? 8 : 2);
+            if ($proof === null || ($text && isset($out[$field]))) {
+                continue;
+            }
+            $base = ['field' => $field, 'origin' => BottleReading::PAGE, 'url' => $proof['url'], 'passage' => $proof['quote']];
+            if ($text) {
+                $value = self::synthesis($f['value'], $proof, self::LENGTHS[$field]);
+                if ($value !== null) {
+                    $out[$field] = $base + ['value' => $value, 'confidence' => min(1, max(0, (float) ($f['confidence'] ?? 0)))];
+                }
+
+                continue;
+            }
+            if ($field === 'age_statement' && preg_match('/\bsans (?:mention d.)?[âa]ge\b|\bno age statement\b|\bNAS\b/iu', $proof['quote'])) {
+                $f['value'] = 'Sans âge';
+                $attested = true;
+            } else {
+                $attested = false;
+            }
+            $item = LabelResponse::parse((string) json_encode(['readable' => true, 'fields' => [
+                ['field' => $field, 'value' => LiveText::clean($f['value'], 1000) ?? '', 'confidence' => $f['confidence'] ?? null, 'seen_on_label' => true],
+            ]]), null, BottleReading::FIELDS)['items'][0] ?? null;
+            if ($item === null) {
+                continue;
+            }
+            if (! $attested && ! BottleReading::written($field, (string) $item['value'], $proof['quote'])) {
+                // Traduit ou formulé autrement : gardé comme une déduction à relire. Un nombre ou un numéro de lot, non.
+                if (! in_array($field, self::TRANSLATED, true)) {
+                    continue;
+                }
+                $base['origin'] = BottleReading::DEDUCED;
+                $item['confidence'] = min($item['confidence'], LabelResponse::INFERRED_MAX_CONFIDENCE);
+            }
+            $found = $base + ['value' => BottleReading::fit($field, $item['value']), 'confidence' => $item['confidence']];
+            $all[$field][] = ['value' => $found['value'], 'site' => $proof['site'], 'url' => $proof['url']];
+            // Ce qui est écrit prime sur ce qui est déduit.
+            if (! isset($out[$field]) || ($out[$field]['origin'] === BottleReading::DEDUCED && $base['origin'] === BottleReading::PAGE)) {
+                $out[$field] = $found;
+            }
+        }
+        // Deux pages qui se contredisent : le champ reste à l'hôte, qui voit les deux valeurs.
+        $conflicts = [];
+        foreach ($all as $field => $values) {
+            foreach ($values as $v) {
+                if (! self::agree($out[$field]['value'], $v['value'])) {
+                    $conflicts[] = ['field' => $field, 'values' => array_slice(array_values(collect($values)->unique(fn ($x) => DuplicateFinder::normalize($x['value']))->all()), 0, 3)];
+                    unset($out[$field]);
+
+                    break;
+                }
+            }
+        }
+
+        return [array_values($out), $conflicts];
+    }
+
+    /** Même valeur, ou l'une plus précise que l'autre (« Fût de sherry » et « Fût de sherry oloroso »). */
+    private static function agree(mixed $a, mixed $b): bool
+    {
+        [$x, $y] = [explode(' ', DuplicateFinder::normalize($a)), explode(' ', DuplicateFinder::normalize($b))];
+
+        return $x === $y || (! is_numeric($a) && (array_diff($x, $y) === [] || array_diff($y, $x) === []));
     }
 
     /**
      * @param  array<mixed>  $s
      * @param  list<array{url: string, site: string, text: string}>  $pages
-     * @return ?array{title: null, text: string, origin: string, url: string}
+     * @return ?array{title: ?string, text: string, origin: string, url: string, passage: string}
      */
     private static function story(string $name, array $s, array $pages): ?array
     {
-        $page = is_int($s['source'] ?? null) ? ($pages[$s['source'] - 1] ?? null) : null;
-        $text = $page === null ? null : BottleReading::excerpt($s['passage'] ?? null, $page['text'], 15);
+        $proof = self::proof($name, $s, $pages, 15);
+        $text = $proof === null ? null : self::synthesis($s['texte'] ?? null, $proof, 700);
+        $title = $text === null ? null : self::synthesis($s['titre'] ?? null, $proof, 80);
 
-        return $text === null || ! EditionSection::speaksOf($name, $text, $page['text']) ? null : ['title' => null, 'text' => $text, 'origin' => BottleReading::PAGE, 'url' => $page['url']];
+        return $text === null ? null : ['title' => $title === null ? null : rtrim($title, '. '), 'text' => $text, 'origin' => BottleReading::PAGE, 'url' => $proof['url'], 'passage' => $proof['quote']];
+    }
+
+    /**
+     * Classement dans les référentiels de l'application, chaque choix appuyé sur un passage. Rien n'est créé.
+     *
+     * @param  array<string, mixed>  $d
+     * @param  list<array{url: string, site: string, text: string}>  $pages
+     * @param  array<string, array<string, mixed>>  $lists
+     * @param  list<string>  $wanted
+     * @return ?array<string, array{value: mixed, url: string, passage: string}>
+     */
+    private static function classification(string $name, array $d, array $pages, array $lists, ?Category $type, array $wanted): ?array
+    {
+        $out = [];
+        foreach (['families' => 'familles', 'tags' => 'mots_cles', 'subcategory' => 'sous_types', self::DETAILS => 'caracteristiques'] as $field => $key) {
+            if (! in_array($field, $wanted, true)) {
+                continue;
+            }
+            $kept = $proofs = [];
+            foreach (is_array($d[$key] ?? null) ? $d[$key] : [] as $c) {
+                $proof = self::proof($name, $c, $pages, 3);
+                $choice = is_array($c) ? ($c['cle'] ?? null) : null;
+                if ($proof === null || ! is_string($choice) || isset($kept[$choice])) {
+                    continue;
+                }
+                $value = match ($field) {
+                    'families' => array_key_exists($choice, $lists['families']) ? $choice : null,
+                    'subcategory' => array_key_exists($choice, $lists['subcategories']) ? $choice : null,
+                    'tags' => in_array($choice, $lists['tags'], true) ? $choice : null,
+                    default => self::detail($type, $choice, $c['valeur'] ?? null),
+                };
+                if ($value !== null) {
+                    $kept[$choice] = $value;
+                    $proofs[] = $proof;
+                }
+            }
+            $kept = match ($field) {
+                'families' => array_slice(array_values($kept), 0, 4),
+                'tags' => array_slice(array_values($kept), 0, 6),
+                // Deux styles possibles : l'IA ne tranche pas.
+                'subcategory' => count($kept) === 1 ? reset($kept) : null,
+                default => $kept,
+            };
+            if ($kept !== [] && $kept !== null) {
+                $out[$field] = ['value' => $kept, 'url' => $proofs[0]['url'], 'passage' => mb_substr(implode(' … ', array_unique(array_column($proofs, 'quote'))), 0, 600)];
+            }
+        }
+
+        return $out === [] ? null : $out;
+    }
+
+    /** Valeur admise par le référentiel du type, sinon rien. */
+    private static function detail(?Category $type, string $key, mixed $value): mixed
+    {
+        $def = CategoryFields::for($type?->slug)[$key] ?? null;
+        $value = LiveText::clean($value, 300);
+        if ($def === null || $value === null) {
+            return null;
+        }
+        $value = match ($def['type']) {
+            'bool' => ['oui' => true, 'non' => false][mb_strtolower($value)] ?? null,
+            'list' => array_map('trim', explode(',', $value)),
+            default => $value,
+        };
+
+        return CategoryFields::sanitize($type?->slug, [$key => $value])[$key] ?? null;
+    }
+
+    /** @return array{families: array<string, string>, subcategories: array<string, string>, tags: list<string>, details: array<string, mixed>} */
+    private static function references(?Category $type): array
+    {
+        return [
+            'families' => AromaFamily::query()->orderBy('sort_order')->pluck('label', 'key')->all(),
+            'subcategories' => $type === null ? [] : Category::query()->where('parent_id', $type->id)->orderBy('sort_order')->pluck('name', 'slug')->all(),
+            // Seulement des mots-clés déjà montrés sur la carte, les plus employés d'abord.
+            'tags' => Tag::query()->whereHas('bottles', fn ($q) => $q->whereNotNull('published_at'))->withCount('bottles')->orderByDesc('bottles_count')->orderBy('label')->limit(120)->pluck('label')->all(),
+            'details' => array_map(fn (array $def) => match ($def['type']) {
+                'enum' => ['sens' => $def['label'], 'cles' => $def['options'] ?? []],
+                'bool' => ['sens' => $def['label'], 'cles' => ['oui' => 'Oui', 'non' => 'Non']],
+                'list' => ['sens' => $def['label'].' (liste séparée par des virgules)'],
+                default => ['sens' => $def['label']],
+            }, CategoryFields::for($type?->slug)),
+        ];
     }
 
     private const SYSTEM = <<<'TXT'
-Tu complètes la fiche d'UNE bouteille de spiritueux déjà identifiée (« bouteille »), à partir de « pages », lues sur plusieurs
-sites. Le propriétaire relira tout.
+Tu remplis la fiche d'UNE bouteille de spiritueux déjà identifiée (« bouteille »), à partir de « pages », lues sur plusieurs
+sites. Vise une fiche complète : cherche chaque élément de « champs_voulus » dans toutes les pages. Le propriétaire relira tout.
 - N'utilise une page que si elle parle exactement de cette bouteille et de cette édition : même nom, même degré, même âge quand
   ils sont connus. Sinon ignore-la. Une page de liste ou d'une édition voisine n'est pas une source.
-- Donne seulement ce qui est écrit dans une page, avec source = son numéro et passage = l'extrait exact. N'ajoute rien de mémoire.
-- Ne redonne pas ce que « bouteille » contient déjà. Si plusieurs pages donnent un champ, donne une entrée par page.
-- passage : la phrase ou le groupe de mots de la page qui contient la valeur, recopié mot pour mot, pour chaque champ.
-- description, character, nose, palate, finish : passage seul compte, court et recopié mot pour mot ; aucun résumé.
-- histoire.passage : une à trois phrases entières d'une page, recopiées mot pour mot, qui disent un fait intéressant et propre à
-  cette bouteille, son édition, sa distillerie ou son vieillissement. Sans fait écrit : passage vide, source 0.
-- Valeurs en français quand elles se traduisent. abv en % vol., volume_ml en ml ; âges et années en nombres entiers.
+- Tout vient des pages, rien de mémoire. Pour chaque élément : source = numéro de la page, passage = la phrase ou le groupe de
+  mots de cette page qui le prouve, recopié mot pour mot dans la langue de la page. Un élément sans passage est omis.
+- fields, valeurs courtes : en français quand elles se traduisent (pays, région, fût). abv en % vol., volume_ml en ml ; âges et
+  années en nombres entiers. age_statement : la mention de la page, ou « Sans âge » si la page l'écrit. Si plusieurs pages donnent
+  un champ, donne une entrée par page.
+- fields, textes (description, character, nose, palate, finish) : value = ta synthèse en français, une ou deux phrases courtes avec
+  tes mots, fidèle au passage, sans superlatif commercial ni chiffre absent du passage ; character en quelques mots. Une entrée.
+- histoire : titre court et texte de deux à quatre phrases en français, avec tes mots, sur un fait intéressant propre à cette
+  bouteille, son édition, sa distillerie ou son vieillissement. passage contient tout ce que le texte affirme. Sinon tout vide, source 0.
+- familles, mots_cles, sous_types, caracteristiques : seulement les clés ou mots des listes reçues, et seulement si un passage les
+  justifie clairement. Dans le doute, omets.
 TXT;
 
-    /** @return array<string, mixed> */
-    public static function schema(): array
+    /**
+     * @param  array<string, array<string, mixed>>  $lists
+     * @return array<string, mixed>
+     */
+    public static function schema(array $lists): array
     {
         $text = ['type' => 'string'];
+        $proof = ['source' => ['type' => 'integer'], 'passage' => $text];
+        $choices = fn (array $keys, int $max, array $more = []) => ['type' => 'array', 'maxItems' => $max, 'items' => LiveText::object(['cle' => ['type' => 'string', 'enum' => array_map('strval', $keys)]] + $more + $proof)];
 
-        return LiveText::object([
+        return LiveText::object(array_filter([
             'fields' => ['type' => 'array', 'maxItems' => 2 * count(BottleReading::FIELDS), 'items' => LiveText::object([
                 'field' => ['type' => 'string', 'enum' => array_values(array_diff(BottleReading::FIELDS, ['name']))], 'value' => $text, 'confidence' => ['type' => 'number'],
-                'source' => ['type' => 'integer'], 'passage' => $text,
-            ])],
-            'histoire' => LiveText::object(['passage' => $text, 'source' => ['type' => 'integer']]),
-        ]);
+            ] + $proof)],
+            'histoire' => LiveText::object(['titre' => $text, 'texte' => $text] + $proof),
+            'familles' => $lists['families'] === [] ? null : $choices(array_keys($lists['families']), 4),
+            'mots_cles' => $lists['tags'] === [] ? null : $choices($lists['tags'], 6),
+            'sous_types' => $lists['subcategories'] === [] ? null : $choices(array_keys($lists['subcategories']), 2),
+            'caracteristiques' => $lists['details'] === [] ? null : $choices(array_keys($lists['details']), 8, ['valeur' => $text]),
+        ]));
     }
 }

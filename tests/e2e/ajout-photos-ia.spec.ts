@@ -20,7 +20,9 @@ const READING = {
   message: null as string | null,
 };
 
-async function open(page: Page, active = true, web = false) {
+async function open(page: Page, active = true, web = false, cutout = false) {
+  // Détourage refusé sur cet appareil : le modèle n'est pas téléchargé pendant ces essais.
+  if (!cutout) await page.addInitScript(() => localStorage.setItem('et.gestion.detourage-auto', '0'));
   await page.route('**/gestion/api/ia-directe', (r) =>
     r.fulfill({ json: active ? { active: true, web, status: 'disponible', message: 'Prêt.', remaining_chf: 4.5 } : { active: false, status: 'recette', message: 'L’IA est fermée pour vous.', remaining_chf: 4.5 } }),
   );
@@ -42,8 +44,6 @@ test('deux photos et une page : une analyse préremplit la fiche, sans toucher �
   const run = assist.getByRole('button', { name: 'Analyser avec l’IA' });
   await expect(run).toBeDisabled();
   await expect(assist).toContainText('elle ne cherche pas sur Internet');
-  // Détourage refusé sur cet appareil : le modèle n'est pas téléchargé pendant cet essai.
-  await page.evaluate(() => localStorage.setItem('et.gestion.detourage-auto', '0'));
   await editor.locator('input[type="file"]').first().setInputFiles('tests/fixtures/gps-fictif.jpg');
   await assist.locator('input[type="file"]').setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
   await expect(assist.getByAltText('Aperçu de la contre-étiquette')).toBeVisible();
@@ -79,12 +79,12 @@ test('identité ambiguë : l’hôte choisit ; IA absente ou en panne : la saisi
     r.fulfill(status === 200 ? { json: { ...READING, fields: READING.fields.slice(1), candidates: ['Rhum Fictif A', 'Rhum Fictif B'], story: null, page: null } } : { status, json: { message: 'Server Error' } }),
   );
   const editor = await open(page);
-  await page.evaluate(() => localStorage.setItem('et.gestion.detourage-auto', '0'));
   await editor.locator('input[type="file"]').first().setInputFiles('tests/fixtures/gps-fictif.jpg');
   const assist = editor.getByTestId('lecture-photos');
   await assist.getByRole('button', { name: 'Analyser avec l’IA' }).click();
   await expect(assist).toContainText('Plusieurs bouteilles sont possibles');
   await expect(assist).toContainText('aucun fait écrit à citer');
+  await expect(assist).not.toContainText('gps-fictif.jpg');
   await expect(editor.getByLabel('Nom *')).toHaveValue('');
   await assist.getByRole('button', { name: 'Rhum Fictif B' }).click();
   await expect(editor.getByLabel('Nom *')).toHaveValue('Rhum Fictif B');
@@ -112,7 +112,6 @@ test('analyse lente : ce que l’hôte saisit pendant l’attente est gardé ; p
     await r.fulfill({ json: READING });
   });
   const editor = await open(page);
-  await page.evaluate(() => localStorage.setItem('et.gestion.detourage-auto', '0'));
   const face = editor.locator('input[type="file"]').first();
   await face.setInputFiles('tests/fixtures/gps-fictif.jpg');
   const assist = editor.getByTestId('lecture-photos');
@@ -144,19 +143,21 @@ test('analyse lente : ce que l’hôte saisit pendant l’attente est gardé ; p
   await expect(editor.getByLabel('Degré (% vol.)')).toHaveValue('51');
 });
 
-test('détourage : aperçu accepté, publié avec la fiche ; bouteille introuvable, photo d’origine gardée', async ({ page, isMobile }, testInfo) => {
+test('détourage : la bouteille détourée remplace la photo et s’enregistre avec la fiche, sans confirmation', async ({ page, isMobile }, testInfo) => {
   test.skip(isMobile, 'Calcul du modèle vérifié sur ordinateur (comme detourage-local.spec.ts)');
   test.setTimeout(120_000);
   const name = `E2E Aperçu détouré ${Date.now()}`;
-  const editor = await open(page, false);
+  const editor = await open(page, false, false, true);
   await editor.locator('input[type="file"]').first().setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
-  await editor.getByLabel(/Détourer automatiquement/).check();
-  const preview = editor.getByTestId('apercu-detourage');
-  await expect(preview.getByAltText('Aperçu du détourage')).toBeVisible({ timeout: 90_000 });
-  // La photo choisie est réellement affichée (elle était refusée par la politique de sécurité de la page).
-  expect(await editor.getByAltText('Aperçu de la photo choisie').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
-  await preview.screenshot({ path: `storage/e2e-results/apercu-detourage-${testInfo.project.name}.png` });
-  await preview.getByLabel(/Ce détourage convient/).check();
+  // La photo choisie est réellement affichée en attendant (elle était refusée par la politique de sécurité de la page).
+  await expect.poll(() => editor.getByAltText('Aperçu de la photo choisie').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+  const cut = editor.getByAltText('Bouteille détourée');
+  await expect(cut).toBeVisible({ timeout: 90_000 });
+  await expect(editor.getByTestId('etat-photo')).toContainText('bouteille détourée');
+  // Rognée au cadre de la bouteille : plus étroite que la photo.
+  const ratio = () => cut.evaluate((i: HTMLImageElement) => i.naturalWidth / i.naturalHeight);
+  await expect.poll(ratio).toBeLessThan(0.6);
+  await editor.locator('fieldset').first().screenshot({ path: `storage/e2e-results/apercu-detourage-${testInfo.project.name}.png` });
   await editor.getByLabel('Nom *').fill(name);
   await editor.getByLabel(/Visible sur la carte/).uncheck();
   await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
@@ -188,7 +189,6 @@ test('recherche sur plusieurs sites : la bouteille reconnue est complétée, sou
     });
   });
   const editor = await open(page, true, true);
-  await page.evaluate(() => localStorage.setItem('et.gestion.detourage-auto', '0'));
   await editor.locator('input[type="file"]').first().setInputFiles('tests/fixtures/gps-fictif.jpg');
   const assist = editor.getByTestId('lecture-photos');
   await expect(assist.getByLabel(/Chercher aussi la bouteille sur plusieurs sites/)).toBeChecked();
@@ -224,4 +224,60 @@ test('recherche sur plusieurs sites : la bouteille reconnue est complétée, sou
   await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
   const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode($b->sources()->orderBy("url")->pluck("title")); $b->delete();`);
   expect(String(out)).toContain('["\\u00c9tiquette de la bouteille","deux-fictif.ch","un-fictif.ch"]');
+});
+
+test('fiche complète d’après les sites : classement, désaccords, manques, et relance ciblée', async ({ page }, testInfo) => {
+  const name = `Whisky Fictif Complet ${testInfo.project.name} ${Date.now()}`;
+  await page.route('**/ia-directe/etiquettes', (r) => r.fulfill({ json: { ...READING, category: 'whisky', fields: [{ ...READING.fields[0], value: name }, READING.fields[1]], story: null, page: null } }));
+  const url = 'https://un-fictif.ch/whisky';
+  const asked: Record<string, unknown>[] = [];
+  const found = (field: string, value: string, passage: string, origin = 'page') => ({ field, value, origin, confidence: 0.9, url, passage });
+  await page.route('**/ia-directe/recherche', (r) => {
+    asked.push(r.request().postDataJSON() as Record<string, unknown>);
+    return r.fulfill({
+      json:
+        asked.length === 1
+          ? {
+              fields: [found('country', 'Écosse', 'Scotland', 'deduit'), found('nose', 'Fruits secs et cacao.', 'dried fruit and cocoa')],
+              story: { title: 'Un chai en bord de mer', text: 'Le whisky repose dans un chai de pierre.', origin: 'page', url, passage: 'rests in a stone warehouse' },
+              classification: { families: { value: ['fruite', 'gourmand'], url, passage: 'dried fruit and cocoa' }, type_details: { value: { whisky_style: 'single_malt' }, url, passage: 'single malt' } },
+              conflicts: [{ field: 'cask', values: [{ value: 'Fût de sherry', site: 'un-fictif.ch', url }, { value: 'Fût de bourbon', site: 'deux-fictif.ch', url }] }],
+              sites: [{ site: 'un-fictif.ch', state: 'lu' }, { site: 'trois-fictif.ch', state: 'refuse' }],
+              sources: [{ url, site: 'un-fictif.ch' }],
+              message: null,
+            }
+          : { fields: [found('finish', 'Longue et sèche.', 'long dry finish')], story: null, classification: null, conflicts: [], sites: [{ site: 'quatre-fictif.ch', state: 'lu' }], sources: [{ url: 'https://quatre-fictif.ch/a', site: 'quatre-fictif.ch' }], message: null },
+    });
+  });
+  const editor = await open(page, true, true);
+  await editor.locator('input[type="file"]').first().setInputFiles('tests/fixtures/gps-fictif.jpg');
+  const assist = editor.getByTestId('lecture-photos');
+  await assist.getByLabel(/Page du producteur/).fill('https://un-fictif.ch/whisky');
+  await assist.getByRole('button', { name: 'Analyser avec l’IA' }).click();
+  const report = assist.getByTestId('bilan-recherche');
+  await expect(report).toContainText('Fût : les sites se contredisent. Fût de sherry (un-fictif.ch) ; Fût de bourbon (deux-fictif.ch)');
+  await expect(report).toContainText('Bouche, Finale');
+  await expect(report).toContainText('trois-fictif.ch (lecture refusée par le site)');
+  expect(asked[0]).toMatchObject({ lien: 'https://un-fictif.ch/whisky' });
+  await expect(editor.getByTestId('editeur-histoire').getByLabel('Titre')).toHaveValue('Un chai en bord de mer');
+  await expect(editor.getByLabel(/J’ai vérifié cette histoire/)).not.toBeChecked();
+  await editor.locator('summary', { hasText: 'Signature et profil aromatique' }).click();
+  await expect(editor.getByLabel('Gourmand', { exact: true })).toBeChecked();
+  await assist.locator('summary', { hasText: 'Passages lus' }).click();
+  await assist.screenshot({ path: `storage/e2e-results/ajout-complet-${testInfo.project.name}.png` });
+
+  await report.getByRole('button', { name: /Chercher ce qui manque/ }).click();
+  await expect(assist.getByTestId('sources-trouvees')).toContainText('un-fictif.ch, quatre-fictif.ch');
+  expect(asked[1].seulement).toEqual(expect.arrayContaining(['finish', 'palate']));
+  expect(asked[1].seulement).not.toContain('nose');
+  expect(asked[1].seulement).not.toContain('cask');
+  expect(asked[1].deja).toEqual(['un-fictif.ch', 'trois-fictif.ch']);
+  await expect(report).not.toContainText('Finale');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+
+  await editor.getByLabel(/Visible sur la carte/).uncheck();
+  await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+  const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([$b->aromaFamilies()->count(), $b->type_details, App\\Models\\FieldProvenance::query()->where("bottle_id", $b->id)->where("field", "aromas.families")->value("certainty")]); $b->delete();`);
+  expect(String(out)).toContain('[2,{"whisky_style":"single_malt"},"estimated"]');
 });

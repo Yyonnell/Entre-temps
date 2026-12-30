@@ -7,10 +7,13 @@ use App\Ai\Api\ApiReply;
 use App\Ai\Gemini\GeminiClient;
 use App\Ai\Label\EditionSection;
 use App\Ai\TrialScope;
+use App\Http\Resources\PublicBottleResource;
 use App\Merchant\PublicFetch;
 use App\Merchant\WebSearch;
 use App\Models\Bottle;
+use App\Models\Category;
 use App\Models\FieldProvenance;
+use App\Models\Tag;
 use App\Models\User;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -76,7 +79,7 @@ class BottleResearchTest extends TestCase
         $this->answer = [
             'fields' => [$f('cask', 'fût de tokay', 1, 'Affiné en fût de Tokay'), $f('region', 'Vallée inventée', 1, 'Vallée inventée'), $f('nose', 'Vanille et poire.', 2, 'le nez évoque la vanille et la poire mûre'), $f('palate', 'Cacao.', 2, 'des notes de cacao imaginées ici'),
                 $f('abv', '43,5', 1, '43,5 %'), $f('name', 'Autre rhum', 1), $f('age_years', '12', 9), $f('volume_ml', '70 cl', 2, 'Bouteille de 70 cl')],
-            'histoire' => ['titre' => 'Renaissance', 'texte' => 'La distillerie a rouvert en 1987.', 'passage' => 'a rouvert ses portes en 1987', 'source' => 2],
+            'histoire' => ['titre' => 'Renaissance', 'texte' => 'Elle a repris vie en 1987.', 'passage' => 'a rouvert ses portes en 1987', 'source' => 2],
         ];
     }
 
@@ -115,15 +118,17 @@ class BottleResearchTest extends TestCase
         $this->assertStringContainsString('poire mûre', $sent);
         $this->assertStringNotContainsString('sans rapport', $sent);
         $this->assertStringNotContainsString('EXTRAIT DU MOTEUR', $sent);
-        $this->assertEquals(['cask' => ['Fût de tokay', 'https://www.un-fictif.ch/rhum'], 'nose' => ['Le nez évoque la vanille et la poire mûre.', 'https://deux-fictif.ch/rhum'], 'volume_ml' => [700, 'https://deux-fictif.ch/rhum']],
+        $this->assertEquals(['cask' => ['Fût de tokay', 'https://www.un-fictif.ch/rhum'], 'nose' => ['Vanille et poire.', 'https://deux-fictif.ch/rhum'], 'volume_ml' => [700, 'https://deux-fictif.ch/rhum']],
             collect($r['fields'])->mapWithKeys(fn ($f) => [$f['field'] => [$f['field'] === 'cask' ? ucfirst($f['value']) : $f['value'], $f['url']]])->all(),
             'ni valeur absente de la page, ni extrait inventé, ni champ déjà connu, ni nom changé, ni source inconnue');
-        $this->assertSame([null, 'a rouvert ses portes en 1987.', 'https://deux-fictif.ch/rhum'], [$r['story']['title'], $r['story']['text'], $r['story']['url']]);
+        $this->assertSame(['Renaissance', 'Elle a repris vie en 1987.', 'a rouvert ses portes en 1987.', 'https://deux-fictif.ch/rhum'], [$r['story']['title'], $r['story']['text'], $r['story']['passage'], $r['story']['url']]);
         $this->assertSame(['un-fictif.ch', 'deux-fictif.ch'], array_column($r['sources'], 'site'));
         $this->assertSame($before, Bottle::query()->count());
 
-        // Au moteur de recherche : le nom et le type, rien d'autre. Un site qui refuse n'est pas lu.
-        Http::assertSent(fn (Request $q) => str_contains($q->url(), 'tavily') && $q['query'] === self::NAME.' Rhum' && $q['search_depth'] === 'basic' && $q['include_answer'] === false && ! str_contains($q->body(), '43.5'));
+        // Au moteur de recherche : le nom, le type et les repères d'édition utiles, rien d'autre. Un site qui refuse n'est pas lu.
+        Http::assertSent(fn (Request $q) => str_contains($q->url(), 'tavily') && $q['query'] === self::NAME.' Fictive 43.5% Rhum' && $q['search_depth'] === 'basic' && $q['include_answer'] === false && ! str_contains($q->body(), 'L1'));
+        $this->assertContains(['site' => 'interdit-fictif.ch', 'state' => 'refuse'], $r['sites']);
+        $this->assertContains(['site' => 'autre-fictif.ch', 'state' => 'autre'], $r['sites']);
         Http::assertNotSent(fn (Request $q) => $q->url() === 'https://interdit-fictif.ch/a' || str_contains($q->url(), 'prive-fictif') || str_contains($q->url(), 'doublon'));
     }
 
@@ -202,7 +207,9 @@ class BottleResearchTest extends TestCase
         $f = fn ($value, $source, $quote) => ['field' => 'cask', 'value' => $value, 'confidence' => 0.9, 'source' => $source, 'passage' => $quote];
         $this->answer['fields'] = [$f('fût de tokay', 1, 'Affiné en fût de Tokay'), $f('vanille', 2, 'la vanille')];
         $this->web(['https://www.un-fictif.ch/a', 'https://deux-fictif.ch/a']);
-        $this->assertSame([], $this->search()['fields']);
+        $r = $this->search();
+        $this->assertSame([], $r['fields']);
+        $this->assertSame([['cask', ['Fût de tokay', 'vanille']]], array_map(fn ($c) => [$c['field'], array_map(fn ($v) => $v['value'] === 'vanille' ? 'vanille' : ucfirst($v['value']), $c['values'])], $r['conflicts']), 'l’hôte voit les deux valeurs');
 
         $calls = count($this->calls);
         Http::swap(new Factory);
@@ -213,13 +220,74 @@ class BottleResearchTest extends TestCase
         $this->assertCount($calls, $this->calls);
     }
 
-    public function test_at_most_three_pages_are_read_including_the_rejected_ones(): void
+    public function test_at_most_six_pages_are_read_including_the_rejected_ones(): void
     {
         $links = array_map(fn (int $i) => "https://site{$i}-fictif.ch/a", range(1, 8));
         Http::fake(['*/robots.txt' => Http::response('', 404), 'api.tavily.com/*' => Http::response(['results' => array_map(fn ($u) => ['url' => $u], $links)]), '*' => $this->page('Un gin sans rapport.', 'Gin Inventé')]);
         $this->assertStringContainsString('Aucun site lisible', $this->search()['message']);
-        $this->assertCount(3, Http::recorded(fn (Request $q) => str_ends_with($q->url(), '-fictif.ch/a')));
+        $this->assertCount(6, Http::recorded(fn (Request $q) => str_ends_with($q->url(), '-fictif.ch/a')));
         $this->assertSame([], $this->calls);
+    }
+
+    /** Décision 0084 : une fiche entière, chaque synthèse et chaque classement tenus par un passage lu. */
+    public function test_a_whole_sheet_is_filled_with_short_syntheses_and_known_classifications(): void
+    {
+        $long = 'Ce whisky fictif repose dans un chai de pierre au bord de la mer inventée, où le vent salé entre par les volets et marque lentement chaque barrique pendant des hivers longs et doux.';
+        Http::fake(['*/robots.txt' => Http::response('', 404), 'api.tavily.com/*' => Http::response(['results' => [['url' => 'https://boutique-fictif.ch/a'], ['url' => 'https://glenfictif.com/a']]]),
+            'boutique-fictif.ch/*' => $this->page('Rien de plus. 46 %.', 'Glenfictif Sherry'),
+            'glenfictif.com/*' => $this->page("Scotland, Highland. 46% vol. No age statement. Matured in oloroso sherry casks. 20 % de rabais. Nose: dried fruit and dark chocolate. Palate: rich and spicy. A single malt, non chill filtered. $long", 'Glenfictif Sherry')]);
+        $tag = Tag::query()->firstOrCreate(['label' => 'Fruits secs']);
+        Bottle::query()->whereNotNull('published_at')->firstOrFail()->tags()->syncWithoutDetaching([$tag->id]);
+        Tag::query()->create(['label' => 'Cadeau privé']);
+        $sub = Category::query()->firstOrCreate(['slug' => 'single-malt'], ['name' => 'Single malt', 'parent_id' => Category::query()->where('slug', 'whisky')->value('id')]);
+        $f = fn ($field, $value, $quote) => ['field' => $field, 'value' => $value, 'confidence' => 0.9, 'source' => 1, 'passage' => $quote];
+        $c = fn ($key, $quote, $more = []) => ['cle' => $key, 'source' => 1, 'passage' => $quote] + $more;
+        $this->answer = [
+            'fields' => [$f('country', 'Écosse', 'Scotland'), $f('region', 'Highland', 'Scotland, Highland'), $f('age_statement', 'NAS', 'No age statement'), $f('cask', 'Fût de sherry oloroso', 'Matured in oloroso sherry casks'),
+                $f('nose', 'Fruits secs et chocolat noir.', 'dried fruit and dark chocolate'), $f('palate', 'Riche, 92 points.', 'rich and spicy'), $f('finish', 'Longue.', 'very long finish'), $f('description', $long, $long), $f('batch', 'Lot inventé', 'rich and spicy')],
+            'histoire' => ['titre' => '', 'texte' => 'Fondée en 1824.', 'source' => 1, 'passage' => 'repose dans un chai de pierre'],
+            'familles' => [$c('fruite', 'dried fruit'), $c('fume', 'thick smoke'), $c('inconnue', 'dried fruit')],
+            'mots_cles' => [$c('Fruits secs', 'dried fruit'), $c('Nouveau mot', 'rich and spicy'), $c('Cadeau privé', 'rich and spicy')],
+            'sous_types' => [$c($sub->slug, 'A single malt')],
+            'caracteristiques' => [$c('non_chill_filtered', 'non chill filtered', ['valeur' => 'oui']), $c('whisky_style', 'A single malt', ['valeur' => 'single_malt']), $c('peat_level', 'rich and spicy', ['valeur' => 'inventé'])],
+        ];
+        $r = $this->search(['name' => 'Glenfictif Sherry', 'category' => 'whisky', 'known' => ['abv' => 46]]);
+        $sent = $this->calls[0]['contents'][0]['parts'][0]['text'];
+        $this->assertLessThan(strpos($sent, 'boutique-fictif.ch'), strpos($sent, 'glenfictif.com'), 'le producteur est lu d’abord');
+        $this->assertStringNotContainsString('Cadeau privé', $sent);
+        $got = collect($r['fields'])->keyBy('field');
+        $this->assertSame(['country', 'region', 'age_statement', 'cask', 'nose', 'description'], $got->keys()->all(), 'ni chiffre inventé, ni passage absent, ni lot déduit');
+        $this->assertSame(['Écosse', 'deduit'], [$got['country']['value'], $got['country']['origin']], 'traduit : à relire');
+        $this->assertSame(['Sans âge', 'page'], [$got['age_statement']['value'], $got['age_statement']['origin']]);
+        $this->assertSame('dried fruit and dark chocolate.', $got['nose']['passage']);
+        $this->assertLessThanOrEqual(200, mb_strlen($got['description']['value']), 'aucun long texte recopié');
+        $this->assertNull($r['story'], 'date absente du passage');
+        $this->assertSame([['fruite'], ['Fruits secs'], $sub->slug, ['non_chill_filtered' => true, 'whisky_style' => 'single_malt']],
+            array_map(fn ($k) => $r['classification'][$k]['value'], ['families', 'tags', 'subcategory', 'type_details']));
+
+        // Enregistrées, les déductions restent des estimations, avec leur page et leur passage ; rien de cela sur la carte.
+        $id = $this->postJson('/gestion/api/collection/bottles', ['category' => 'whisky', 'name' => 'Glenfictif Sherry', 'subcategory' => $sub->slug, 'families' => ['fruite'], 'tags' => ['Fruits secs'], 'nose' => 'Fruits secs et chocolat noir.', 'published' => true, 'sources' => [],
+            'ai_origins' => ['families' => 'deduit', 'tags' => 'deduit', 'subcategory' => 'deduit', 'nose' => 'page'], 'ai_sources' => array_fill_keys(['families', 'tags', 'subcategory', 'nose'], 'https://glenfictif.com/a'), 'ai_proofs' => ['nose' => 'dried fruit and dark chocolate']])->assertCreated()->json('bottle.id');
+        $rows = FieldProvenance::query()->whereHas('sources', fn ($q) => $q->where('url', 'https://glenfictif.com/a'))->pluck('certainty', 'field')->all();
+        ksort($rows);
+        $this->assertSame(['aromas.families' => 'estimated', 'aromas.tags' => 'estimated', 'identity.subcategory' => 'estimated', 'tasting.nose' => 'sourced'], $rows);
+        $this->assertStringContainsString('dried fruit and dark chocolate', (string) FieldProvenance::query()->where('field', 'tasting.nose')->whereHas('sources', fn ($q) => $q->where('url', 'https://glenfictif.com/a'))->value('note'));
+        $this->assertStringNotContainsString('dried fruit', json_encode((new PublicBottleResource(Bottle::query()->where('uuid', $id)->firstOrFail()))->resolve()));
+    }
+
+    public function test_a_retry_asks_only_what_is_missing_on_other_sites_and_the_pasted_page_comes_first(): void
+    {
+        $this->web(['https://www.un-fictif.ch/rhum', 'https://deux-fictif.ch/rhum']);
+        $this->answer['fields'][2]['source'] = 1;
+        $r = $this->search(['seulement' => ['nose', 'cask'], 'deja' => ['un-fictif.ch']]);
+        $sent = $this->calls[0]['contents'][0]['parts'][0]['text'];
+        $this->assertStringNotContainsString('un-fictif.ch', $sent);
+        $this->assertSame(['nose', 'cask'], json_decode($sent, true)['champs_voulus']);
+        $this->assertSame([['nose'], null], [array_column($r['fields'], 'field'), $r['story']]);
+        Http::assertSent(fn (Request $q) => str_contains($q->url(), 'tavily') && str_contains($q['query'], 'nez bouche finale'));
+        $this->search(['lien' => 'https://deux-fictif.ch/rhum']);
+        $this->assertSame('deux-fictif.ch', json_decode($this->calls[1]['contents'][0]['parts'][0]['text'], true)['pages'][0]['site']);
+        $this->postJson('/gestion/api/ia-directe/recherche', ['name' => self::NAME, 'seulement' => ['prix']])->assertUnprocessable();
     }
 
     public function test_the_section_of_a_page_belongs_to_one_edition(): void
@@ -234,6 +302,16 @@ class BottleResearchTest extends TestCase
         $this->assertNull($of('Rhum Fictif', [['level' => 0, 'title' => 'Rhum Fictif', 'text' => '40 % vol.']], 46.0));
         $this->assertNull($of('Rhum Fictif', [['level' => 0, 'title' => 'Rhum Fictif', 'text' => '46 % vol. Existe aussi à 40 %.']], 46.0), 'deux degrés');
         $this->assertNull($of('', $page('x')));
+
+        // Décision 0084 : écritures voisines, rubriques de même niveau et pourcentages qui ne sont pas des degrés.
+        $this->assertNotNull($of('Rhum Fictif Tokaj Cask Finish', $page('Rhum Fictif affiné Tokay')));
+        $this->assertNull($of('Rhum Fictif Tokaj Cask Strength', $page('Rhum Fictif Tokaj')), 'brut de fût');
+        $this->assertStringContainsString('Vanille.', (string) $of('Rhum Fictif Ambré', [['level' => 2, 'title' => 'Rhum Fictif Ambré', 'text' => ''], ['level' => 2, 'title' => 'Notes de dégustation', 'text' => 'Vanille.'], ['level' => 2, 'title' => 'Rhum Fictif Blanc', 'text' => 'Canne.']]));
+        $this->assertStringNotContainsString('Canne.', (string) $of('Rhum Fictif Ambré', [['level' => 2, 'title' => 'Rhum Fictif Ambré', 'text' => ''], ['level' => 2, 'title' => 'Rhum Fictif Blanc', 'text' => 'Canne.']]));
+        $this->assertSame([46.0], EditionSection::degrees('46 % vol., -20 % cette semaine, 30 % de fûts neufs, 25% off'));
+        $close = fn (string $text) => [['level' => 1, 'title' => 'Fictif Ambré Vieux', 'text' => $text]];
+        $this->assertNotNull($of('Rhum Fictif Ambré Vieux Habitation', $close('46 % vol.'), 46.0), 'un mot sans portée manque, le degré concorde');
+        $this->assertNull($of('Rhum Fictif Ambré Vieux Habitation', $close('Sans degré.'), 46.0));
 
         $section = 'Le Fictif Ambré est né en 1987. Le Fictif Brut a dormi en fût de sherry.';
         $this->assertTrue(EditionSection::speaksOf('Rhum Fictif Ambré', 'est né en 1987.', $section));

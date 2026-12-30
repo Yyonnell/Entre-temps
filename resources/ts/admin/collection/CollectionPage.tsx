@@ -241,20 +241,29 @@ export function CollectionPage() {
   };
 
   /**
-   * Lot 8a : détourage local demandé à l'ajout. Il tourne sur cet appareil après l'enregistrement, sans bloquer
-   * la saisie suivante ; le résultat reste masqué aux invités jusqu'à validation dans la fiche (reprise manuelle
-   * possible depuis la fiche en cas d'échec).
+   * Détourage local terminé après l'enregistrement, sans bloquer la saisie suivante. À l'ajout, il s'applique de lui-même
+   * (décision 0084) ; pour une fiche existante, il attend la validation dans la fiche. En cas d'échec, la photo d'origine
+   * reste en place.
    */
-  const cutout = async (b: AdminBottle) => {
+  const cutout = async (b: AdminBottle, direct: boolean) => {
     const original = b.photos.find((p) => p.kind === 'original');
     if (!original?.width || !original.height) return;
     try {
       const { computeMask, CUTOUT_MODEL } = await import('../detourage/cutout');
       const { mask, sha256 } = await computeMask(original.url, original.width, original.height);
-      await uploadCutout(b.id, mask, original.id, sha256, CUTOUT_MODEL);
+      if (direct) {
+        const { assertBottle } = await import('../detourage/preview');
+        await assertBottle(mask);
+      }
+      const done = await uploadCutout(b.id, mask, original.id, sha256, CUTOUT_MODEL);
+      if (direct) {
+        await api.approveCutout(b.id, done.photos.find((p) => p.needsReview && p.cutout)?.cutout?.source ?? '');
+        showToast({ message: `« ${b.card.name} » est enregistrée et détourée.` });
+        return;
+      }
       showToast({ message: `Détourage de « ${b.card.name} » prêt : à valider dans « Modifier ».` });
     } catch {
-      showToast({ message: `Le détourage de « ${b.card.name} » n’a pas abouti : il reste possible dans « Modifier ».` });
+      showToast({ message: `« ${b.card.name} » est enregistrée. Son détourage n’a pas abouti : il reste possible dans « Modifier ».` });
     }
   };
 
@@ -429,7 +438,7 @@ export function CollectionPage() {
               void refreshCompared();
             }
           }}
-          onCutout={(b) => void cutout(b)}
+          onCutout={(b, direct) => void cutout(b, direct)}
           onSaved={(name, id, note) => {
             showToast({ message: `« ${name} » est enregistrée.${note ? ` ${note}` : ''}` });
             setChecked({ id, name, at: Date.now() });

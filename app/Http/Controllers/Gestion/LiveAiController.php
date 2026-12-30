@@ -37,7 +37,7 @@ class LiveAiController extends Controller
     {
         $state = $engine->state();
 
-        return response()->json(['active' => $state->available(), 'web' => WebSearch::available()] + $state->toArray(AiUsage::SOMMELIER));
+        return response()->json(['active' => $state->available(), 'web' => WebSearch::available(), 'web_message' => WebSearch::why()] + $state->toArray(AiUsage::SOMMELIER));
     }
 
     public function reading(Request $request, LiveAdvice $advice): JsonResponse
@@ -106,11 +106,17 @@ class LiveAiController extends Controller
             // Repères d'édition seulement : ni texte libre, ni prix, ni note.
             'known' => ['sometimes', 'array:abv,volume_ml,age_years,vintage,bottled_year,edition,batch,cask,expression,age_statement,distillery,bottler,brand,country'],
             'known.*' => ['nullable', 'max:200'],
+            'lien' => ['nullable', 'url:https', 'max:500'],
+            // Relance ciblée (décision 0084) : seulement ce qui manque, sur d'autres sites.
+            'seulement' => ['sometimes', 'array', 'max:40'],
+            'seulement.*' => ['string', Rule::in(BottleResearch::targets())],
+            'deja' => ['sometimes', 'array', 'max:20'],
+            'deja.*' => ['string', 'max:255', 'regex:/\A[a-z0-9.-]+\z/'],
         ]);
-        $type = empty($data['category']) ? null : Category::query()->where('slug', $data['category'])->value('name');
+        $type = empty($data['category']) ? null : Category::query()->where('slug', $data['category'])->first();
         $known = array_filter($data['known'] ?? [], fn ($v) => is_scalar($v) && $v !== '');
 
-        return response()->json($research->complete(trim($data['name']), $type, $known));
+        return response()->json($research->complete(trim($data['name']), $type, $known, $data['lien'] ?? null, array_values($data['seulement'] ?? []), array_values($data['deja'] ?? [])));
     }
 
     /** Bouteilles à rechercher, d'après la demande et les tendances de goût de l'hôte connecté. */

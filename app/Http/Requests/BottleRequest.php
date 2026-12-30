@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Ai\Label\BottleReading;
+use App\Ai\Label\BottleResearch;
 use App\Models\Axis;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -17,6 +18,7 @@ class BottleRequest extends FormRequest
 
     public function rules(): array
     {
+        $byAi = implode(',', [...BottleReading::FIELDS, 'story_text', ...BottleResearch::CLASSIFICATION, BottleResearch::DETAILS]);
         $axisKeys = Axis::query()->pluck('key')->all();
 
         return [
@@ -69,13 +71,16 @@ class BottleRequest extends FormRequest
             'sources.*.retrieved_at' => ['nullable', 'date'],
             'sources.*.notes' => ['nullable', 'string', 'max:2000'],
             // Champs préremplis par la lecture des photos et laissés tels quels (décision 0078) : leur origine est gardée.
-            'ai_origins' => ['sometimes', 'array:'.implode(',', [...BottleReading::FIELDS, 'story_text'])],
+            'ai_origins' => ['sometimes', 'array:'.$byAi],
             // L'anecdote vient toujours d'une page citée.
             'ai_origins.story_text' => [Rule::in([BottleReading::PAGE])],
             'ai_origins.*' => [Rule::in(BottleReading::ORIGINS)],
             'ai_page' => ['nullable', 'url:https', 'max:500'],
-            'ai_sources' => ['sometimes', 'array:'.implode(',', [...BottleReading::FIELDS, 'story_text'])],
+            'ai_sources' => ['sometimes', 'array:'.$byAi],
             'ai_sources.*' => ['url:https', 'max:500'],
+            // Passage qui prouve la valeur ou la synthèse (décision 0084) : gardé dans la provenance, jamais montré aux invités.
+            'ai_proofs' => ['sometimes', 'array:'.$byAi],
+            'ai_proofs.*' => ['string', 'max:1000'],
             // Création malgré une référence identique déjà présente (choix explicite de Lionel).
             'confirm_duplicate' => ['boolean'],
         ] + collect($axisKeys)->mapWithKeys(fn ($k) => ["axes.{$k}" => ['array']])->all();

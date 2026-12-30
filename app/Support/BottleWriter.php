@@ -89,7 +89,7 @@ final class BottleWriter
             }
 
             if (! empty($data['ai_origins'])) {
-                self::origins($bottle, $data['ai_origins'], $data['ai_page'] ?? null, $data['ai_sources'] ?? []);
+                self::origins($bottle, $data['ai_origins'], $data['ai_page'] ?? null, $data['ai_sources'] ?? [], $data['ai_proofs'] ?? []);
             }
 
             return $bottle->refresh();
@@ -102,15 +102,23 @@ final class BottleWriter
      *
      * @param  array<string, string>  $origins
      * @param  array<string, string>  $pages  adresse propre à un champ (décision 0079) ; sinon la page collée
+     * @param  array<string, string>  $proofs  passage lu qui justifie la valeur (décision 0084)
      */
-    private static function origins(Bottle $bottle, array $origins, ?string $pasted, array $pages): void
+    private static function origins(Bottle $bottle, array $origins, ?string $pasted, array $pages, array $proofs): void
     {
         $sources = [];
+        $keys = ['story_text' => 'story.text', 'families' => 'aromas.families', 'tags' => 'aromas.tags', 'subcategory' => 'identity.subcategory'];
         foreach ($origins as $field => $origin) {
-            if (in_array($bottle->getAttribute($field), [null, ''], true)) {
+            $empty = match ($field) {
+                'families' => $bottle->aromaFamilies()->doesntExist(),
+                'tags' => $bottle->tags()->doesntExist(),
+                'subcategory' => $bottle->subcategory_id === null,
+                default => in_array($bottle->getAttribute($field), [null, '', []], true),
+            };
+            if ($empty) {
                 continue;
             }
-            $key = $field === 'story_text' ? 'story.text' : (in_array($field, BottleReading::TEXTS, true) ? 'tasting.' : 'identity.').$field;
+            $key = $keys[$field] ?? (in_array($field, BottleReading::TEXTS, true) ? 'tasting.' : 'identity.').$field;
             $row = FieldProvenance::query()->firstOrNew(['bottle_id' => $bottle->id, 'field' => $key]);
             if ($row->certainty === 'verified_by_owner') {
                 continue;
@@ -120,11 +128,14 @@ final class BottleWriter
             if ($field === 'story_text' && ! $sourced) {
                 continue;
             }
-            $row->fill(['certainty' => $sourced ? 'sourced' : 'estimated', 'confidence' => $origin === BottleReading::DEDUCED ? 'low' : 'medium', 'note' => 'Lecture des photos par IA'])->save();
-            $kind = $sourced ? $page : 'label';
+            // Une déduction tirée d'une page citée reste une estimation, mais garde sa page et son passage.
+            $cited = $sourced || isset($pages[$field]);
+            $note = isset($proofs[$field]) ? mb_strimwidth('Rédigé ou classé par IA d’après : « '.$proofs[$field], 0, 296, '…').' »' : ($cited ? 'Lecture de la page par IA' : 'Lecture des photos par IA');
+            $row->fill(['certainty' => $sourced ? 'sourced' : 'estimated', 'confidence' => $origin === BottleReading::DEDUCED ? 'low' : 'medium', 'note' => $note])->save();
+            $kind = $cited ? $page : 'label';
             $sources[$kind] ??= Source::query()->firstOrCreate(
-                ['bottle_id' => $bottle->id, 'url' => $sourced ? $page : null, 'title' => $sourced ? mb_substr((string) preg_replace('/\Awww\./', '', (string) parse_url($page, PHP_URL_HOST)), 0, 200) : 'Étiquette de la bouteille'],
-                ['type' => $sourced ? 'other' : 'label', 'retrieved_at' => now()->toDateString()],
+                ['bottle_id' => $bottle->id, 'url' => $cited ? $page : null, 'title' => $cited ? mb_substr((string) preg_replace('/\Awww\./', '', (string) parse_url($page, PHP_URL_HOST)), 0, 200) : 'Étiquette de la bouteille'],
+                ['type' => $cited ? 'other' : 'label', 'retrieved_at' => now()->toDateString()],
             )->id;
             $row->sources()->sync([$sources[$kind]]);
             if ($field === 'story_text') {

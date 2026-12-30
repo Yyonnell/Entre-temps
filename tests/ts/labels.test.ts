@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyForm } from '../../resources/ts/admin/collection/BottleEditor';
-import { asked, complete, known, origins, prefill, sameBottle, sources, withdraw, withdrawWeb, type Reading, type Research } from '../../resources/ts/admin/collection/labels';
+import { silhouette } from '../../resources/ts/admin/detourage/preview';
+import { asked, complete, gaps, known, origins, prefill, proofs, sameBottle, sources, withdraw, withdrawWeb, type Reading, type Research } from '../../resources/ts/admin/collection/labels';
 
 const reading = (r: Partial<Reading> = {}): Reading => ({
   fields: [
@@ -42,6 +43,48 @@ describe('préremplissage par les photos', () => {
     const first = prefill(emptyForm(), {}, reading(), fresh);
     const second = prefill(first.form, first.filled, reading({ fields: [{ field: 'abv', value: 50, origin: 'etiquette', confidence: 0.9 }], story: null }), fresh);
     expect(second.form).toMatchObject({ name: '', abv: 50, country: null, volume_ml: 700, story_text: null });
+  });
+  it('Internet classe la fiche dans les listes de l’application, sans toucher aux choix de l’hôte ; tout se retire', () => {
+    const start = { ...emptyForm('whisky'), name: 'Fictif', type_details: { peat_level: 'none' }, tags: ['Mon mot'] };
+    const by = <T,>(value: T) => ({ value, url: 'https://un-fictif.ch/a', passage: 'dried fruit' });
+    const found: Research = {
+      fields: [{ field: 'country', value: 'Écosse', origin: 'deduit', confidence: 0.5, url: 'https://un-fictif.ch/a', passage: 'Scotland' }],
+      story: null,
+      classification: { families: by(['fruite']), tags: by(['Fruits secs']), subcategory: by('single-malt'), type_details: by({ peat_level: 'heavy', cask_strength: true }) },
+      sources: [],
+      message: null,
+    };
+    const r = complete(start, {}, found, false);
+    expect(r.form).toMatchObject({ families: ['fruite'], tags: ['Mon mot'], subcategory: 'single-malt', type_details: { peat_level: 'none', cask_strength: true }, country: 'Écosse', country_code: 'GB' });
+    expect(origins(r.form, r.filled)).toEqual({ country: 'deduit', families: 'deduit', subcategory: 'deduit', type_details: 'page' });
+    expect(proofs(r.form, r.filled)).toMatchObject({ country: 'Scotland', families: 'dried fruit' });
+    // Une seconde page ne remplace pas une déduction déjà tirée d'une page.
+    expect(complete(r.form, r.filled, { ...found, fields: [{ ...found.fields[0], value: 'Irlande' }] }, false).form.country).toBe('Écosse');
+    expect(origins({ ...r.form, families: ['fruite', 'boise'] }, r.filled)).not.toHaveProperty('families');
+    expect(withdrawWeb({ ...r.form, type_details: { ...r.form.type_details, still_type: 'pot' } }, r.filled).form).toMatchObject({
+      families: [],
+      tags: ['Mon mot'],
+      subcategory: null,
+      country: null,
+      type_details: { peat_level: 'none', still_type: 'pot' },
+    });
+  });
+  it('dit ce qui manque et ce qui est sans objet pour le type', () => {
+    const has = { subcategories: false, details: true };
+    const gin = gaps({ ...emptyForm('gin'), nose: 'Genièvre.' }, has);
+    expect(gin.notApplicable).toEqual(['age_statement', 'cask']);
+    expect(gin.missing).toContain('palate');
+    expect(gin.missing).not.toContain('nose');
+    expect(gin.missing).not.toContain('subcategory');
+    expect(gaps({ ...emptyForm('whisky'), age_years: 12 }, has).missing).not.toContain('age_statement');
+  });
+  it('cadre la bouteille au plus près, sans se laisser élargir par un voile ou un point isolé', () => {
+    const [w, h] = [100, 200];
+    const alpha = new Uint8Array(w * h).fill(10);
+    for (let y = 20; y < 180; y++) for (let x = 40; x < 60; x++) alpha[y * w + x] = 255;
+    alpha[5 * w + 5] = 255;
+    expect(silhouette(alpha, w, h)).toEqual({ x: 39, y: 19, w: 22, h: 162 });
+    expect(silhouette(new Uint8Array(w * h), w, h)).toEqual({ x: 0, y: 0, w, h });
   });
   it('Internet complète le vide et les déductions, sans toucher à l’étiquette ni à la saisie', () => {
     const photos = prefill({ ...emptyForm(), region: 'Ma région' }, {}, reading({ story: null }), fresh);
