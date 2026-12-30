@@ -231,6 +231,7 @@ test('fiche complète d’après les sites : classement, désaccords, manques, e
   await page.route('**/ia-directe/etiquettes', (r) => r.fulfill({ json: { ...READING, category: 'whisky', fields: [{ ...READING.fields[0], value: name }, READING.fields[1]], story: null, page: null } }));
   const url = 'https://un-fictif.ch/whisky';
   const asked: Record<string, unknown>[] = [];
+  const proof = (key: string, value: string, passage: string, site = 'un-fictif.ch', label = value) => ({ key, label, value, url: `https://${site}/a`, site, passage });
   const found = (field: string, value: string, passage: string, origin = 'page') => ({ field, value, origin, confidence: 0.9, url, passage });
   await page.route('**/ia-directe/recherche', (r) => {
     asked.push(r.request().postDataJSON() as Record<string, unknown>);
@@ -240,13 +241,19 @@ test('fiche complète d’après les sites : classement, désaccords, manques, e
           ? {
               fields: [found('country', 'Écosse', 'Scotland', 'deduit'), found('nose', 'Fruits secs et cacao.', 'dried fruit and cocoa')],
               story: { title: 'Un chai en bord de mer', text: 'Le whisky repose dans un chai de pierre.', origin: 'page', url, passage: 'rests in a stone warehouse' },
-              classification: { families: { value: ['fruite', 'gourmand'], url, passage: 'dried fruit and cocoa' }, type_details: { value: { whisky_style: 'single_malt' }, url, passage: 'single malt' } },
-              conflicts: [{ field: 'cask', values: [{ value: 'Fût de sherry', site: 'un-fictif.ch', url }, { value: 'Fût de bourbon', site: 'deux-fictif.ch', url }] }],
+              classification: { 
+                families: { value: ['fruite', 'gourmand'], proofs: [proof('fruite', 'Fruité', 'dried fruit'), proof('gourmand', 'Gourmand', 'cocoa', 'deux-fictif.ch')] },
+                type_details: { value: { whisky_style: 'single_malt', cask_strength: true }, proofs: [proof('whisky_style', 'Single malt', 'single malt', 'un-fictif.ch', 'Style'), proof('cask_strength', 'Oui', 'cask strength', 'un-fictif.ch', 'Brut de fût')] },
+              },
+              conflicts: [
+                { field: 'cask', values: [{ value: 'Fût de sherry', site: 'un-fictif.ch', url }, { value: 'Fût de bourbon', site: 'deux-fictif.ch', url }] },
+                { field: 'type_details', detail: 'peat_level', label: 'Tourbe', values: [{ value: 'Non tourbé', site: 'un-fictif.ch', url }, { value: 'Tourbé', site: 'deux-fictif.ch', url }] },
+              ],
               sites: [{ site: 'un-fictif.ch', state: 'lu' }, { site: 'trois-fictif.ch', state: 'refuse' }],
               sources: [{ url, site: 'un-fictif.ch' }],
               message: null,
             }
-          : { fields: [found('finish', 'Longue et sèche.', 'long dry finish')], story: null, classification: null, conflicts: [], sites: [{ site: 'quatre-fictif.ch', state: 'lu' }], sources: [{ url: 'https://quatre-fictif.ch/a', site: 'quatre-fictif.ch' }], message: null },
+          : { fields: [found('finish', 'Longue et sèche.', 'long dry finish')], story: null, classification: { type_details: { value: { cask_strength: false, peat_level: 'heavy', non_chill_filtered: true }, proofs: [proof('cask_strength', 'Non', 'reduced', 'quatre-fictif.ch', 'Brut de fût'), proof('peat_level', 'Forte', 'peated', 'quatre-fictif.ch', 'Tourbe'), proof('non_chill_filtered', 'Oui', 'unchillfiltered', 'quatre-fictif.ch', 'Non filtré à froid')] } }, conflicts: [], sites: [{ site: 'quatre-fictif.ch', state: 'lu' }], sources: [{ url: 'https://quatre-fictif.ch/a', site: 'quatre-fictif.ch' }], message: null },
     });
   });
   const editor = await open(page, true, true);
@@ -256,7 +263,9 @@ test('fiche complète d’après les sites : classement, désaccords, manques, e
   await assist.getByRole('button', { name: 'Analyser avec l’IA' }).click();
   const report = assist.getByTestId('bilan-recherche');
   await expect(report).toContainText('Fût : les sites se contredisent. Fût de sherry (un-fictif.ch) ; Fût de bourbon (deux-fictif.ch)');
+  await expect(report).toContainText('Tourbe : les sites se contredisent. Non tourbé (un-fictif.ch) ; Tourbé (deux-fictif.ch)');
   await expect(report).toContainText('Bouche, Finale');
+  await expect(report).toContainText(/Détails propres au type \([^)]*Non filtré à froid/);
   await expect(report).toContainText('trois-fictif.ch (lecture refusée par le site)');
   expect(asked[0]).toMatchObject({ lien: 'https://un-fictif.ch/whisky' });
   await expect(editor.getByTestId('editeur-histoire').getByLabel('Titre')).toHaveValue('Un chai en bord de mer');
@@ -264,6 +273,7 @@ test('fiche complète d’après les sites : classement, désaccords, manques, e
   await editor.locator('summary', { hasText: 'Signature et profil aromatique' }).click();
   await expect(editor.getByLabel('Gourmand', { exact: true })).toBeChecked();
   await assist.locator('summary', { hasText: 'Passages lus' }).click();
+  await expect(assist.getByTestId('passages-lus')).toContainText('Familles aromatiques, Gourmand : « cocoa » deux-fictif.ch');
   await assist.screenshot({ path: `storage/e2e-results/ajout-complet-${testInfo.project.name}.png` });
 
   await report.getByRole('button', { name: /Chercher ce qui manque/ }).click();
@@ -273,11 +283,14 @@ test('fiche complète d’après les sites : classement, désaccords, manques, e
   expect(asked[1].seulement).not.toContain('cask');
   expect(asked[1].deja).toEqual(['un-fictif.ch', 'trois-fictif.ch']);
   await expect(report).not.toContainText('Finale');
+  // Le second site contredit le premier : la valeur est retirée ; le désaccord précédent n'est pas tranché en silence.
+  await expect(report).toContainText('Brut de fût : les sites se contredisent. Oui (un-fictif.ch) ; Non (quatre-fictif.ch)');
+  await expect(report).toContainText('Tourbe : les sites se contredisent.');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
   await editor.getByLabel(/Visible sur la carte/).uncheck();
   await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
   const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([$b->aromaFamilies()->count(), $b->type_details, App\\Models\\FieldProvenance::query()->where("bottle_id", $b->id)->where("field", "aromas.families")->value("certainty")]); $b->delete();`);
-  expect(String(out)).toContain('[2,{"whisky_style":"single_malt"},"estimated"]');
+  expect(String(out)).toContain('[2,{"whisky_style":"single_malt","non_chill_filtered":true},"estimated"]');
 });

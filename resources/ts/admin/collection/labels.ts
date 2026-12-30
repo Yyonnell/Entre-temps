@@ -16,18 +16,32 @@ export interface Reading {
 }
 
 /** Valeurs posées par l'IA dans le formulaire : tant qu'elles n'ont pas changé, leur origine reste connue. */
-export type Filled = Partial<Record<keyof BottleForm, { value: unknown; origin: Origin; url?: string; passage?: string }>>;
+export type Filled = Partial<Record<keyof BottleForm, { value: unknown; origin: Origin; url?: string; passage?: string; proofs?: Proof[] }>>;
+/** Preuve d'une valeur classée : le passage lu et son site, pour cette valeur seulement. */
+export interface Proof {
+  key: string;
+  label: string;
+  /** Valeur avec les mots de l'application. */
+  value: string;
+  url: string;
+  site: string;
+  passage: string;
+}
 
 export const ORIGIN: Record<Origin, string> = { etiquette: 'lu sur l’étiquette', page: 'lu sur la page', deduit: 'déduit, à vérifier' };
 
 /** Listes et caractéristiques comprises : la valeur posée par l'IA est-elle encore celle de la fiche ? */
 const same = (a: unknown, b: unknown) => a === b || (typeof a === 'object' && typeof b === 'object' && JSON.stringify(a) === JSON.stringify(b));
 
-/** Champ encore tel que l'IA l'a posé. Pour les caractéristiques du type, l'hôte peut en avoir ajouté d'autres à côté. */
+/** Caractéristiques du type posées par l'IA et laissées telles quelles par l'hôte. */
+const ourDetails = (form: BottleForm, filled: Filled): Record<string, unknown> =>
+  Object.fromEntries(Object.entries((filled.type_details?.value ?? {}) as Record<string, unknown>).filter(([k, v]) => same(form.type_details[k], v)));
+
+/** Champ encore tel que l'IA l'a posé. Pour les caractéristiques du type : au moins une l'est encore. */
 export const untouchedByHost = (form: BottleForm, filled: Filled, key: keyof BottleForm): boolean => {
   const f = filled[key];
   if (!f) return false;
-  if (key === 'type_details') return Object.entries(f.value as Record<string, unknown>).every(([k, v]) => same(form.type_details[k], v));
+  if (key === 'type_details') return Object.keys(ourDetails(form, filled)).length > 0;
   return same(form[key], f.value);
 };
 
@@ -99,11 +113,27 @@ export function proofs(form: BottleForm, filled: Filled): Record<string, string>
   return Object.fromEntries(Object.entries(filled).flatMap(([k, f]) => (f.passage && kept[k] ? [[k, f.passage]] : [])));
 }
 
+/** Preuves d'un champ classé, pour les seules valeurs encore en place. */
+export const proofsOf = (form: BottleForm, filled: Filled, key: keyof BottleForm): Proof[] =>
+  untouchedByHost(form, filled, key) ? (filled[key]?.proofs ?? []).filter((p) => key !== 'type_details' || p.key in ourDetails(form, filled)) : [];
+
+/** Preuves des classements encore en place, valeur par valeur, à enregistrer. */
+export function choices(form: BottleForm, filled: Filled): Record<string, Pick<Proof, 'key' | 'url' | 'passage'>[]> {
+  const of = (Object.keys(filled) as (keyof BottleForm)[]).map((k) => [k, proofsOf(form, filled, k).map(({ key, url, passage }) => ({ key, url, passage }))] as const);
+  return Object.fromEntries(of.filter(([, p]) => p.length > 0));
+}
+
 /** Choix dans les référentiels de l'application, déduits des textes lus. */
 interface Choice<T> {
   value: T;
-  url: string;
-  passage: string;
+  proofs: Proof[];
+}
+/** Sites qui se contredisent ; `detail` précise la caractéristique du type en cause. */
+export interface Conflict {
+  field: keyof BottleForm;
+  detail?: string;
+  label?: string;
+  values: { value: string | number; site: string; url: string }[];
 }
 export interface Research {
   fields: { field: keyof BottleForm; value: string | number; origin: 'page' | 'deduit'; confidence: number; url: string; passage?: string }[];
@@ -111,7 +141,7 @@ export interface Research {
   classification?: { families?: Choice<string[]>; tags?: Choice<string[]>; subcategory?: Choice<string>; type_details?: Choice<Record<string, unknown>> } | null;
   sources: { url: string; site: string }[];
   /** Sites qui se contredisent : rien n'est posé, l'hôte voit les valeurs. */
-  conflicts?: { field: keyof BottleForm; values: { value: string | number; site: string; url: string }[] }[];
+  conflicts?: Conflict[];
   /** Ce que chaque site a donné : lu, autre bouteille, lecture refusée ou page illisible. */
   sites?: { site: string; state: 'lu' | 'autre' | 'refuse' | 'illisible' }[];
   message: string | null;
@@ -154,8 +184,12 @@ export function withdrawWeb(form: BottleForm, filled: Filled): { form: BottleFor
   return { form: withdraw(form, pick(true)), filled: pick(false) };
 }
 
-/** Complète seulement ce qui est vide ou simplement déduit : ni l'étiquette, ni une saisie ne sont remplacées. */
-export function complete(form: BottleForm, filled: Filled, found: Research, volumeChosen: boolean): { form: BottleForm; filled: Filled } {
+/**
+ * Complète seulement ce qui est vide ou simplement déduit : ni l'étiquette, ni une saisie ne sont remplacées. `disputed` :
+ * caractéristiques déjà en désaccord entre des sites ; une relance ne les tranche pas. `conflicts` : désaccords avec ce
+ * qu'une recherche précédente avait posé, alors retiré.
+ */
+export function complete(form: BottleForm, filled: Filled, found: Research, volumeChosen: boolean, disputed: string[] = []): { form: BottleForm; filled: Filled; conflicts: Conflict[] } {
   const next = { ...form } as BottleForm & Record<string, unknown>;
   const now: Filled = { ...filled };
   // Une déduction faite d'après la photo cède à un fait lu ; une déduction déjà tirée d'une page, non.
@@ -167,15 +201,39 @@ export function complete(form: BottleForm, filled: Filled, found: Research, volu
   };
   for (const f of found.fields) if (free(f.field)) put(f.field, f.value, f);
   const c = found.classification ?? {};
-  for (const key of ['families', 'tags', 'subcategory'] as const) if (c[key] && free(key)) put(key, c[key].value, { ...c[key], origin: 'deduit' });
-  if (c.type_details) {
-    // Caractéristique par caractéristique : celles déjà choisies restent.
-    const added = Object.fromEntries(Object.entries(c.type_details.value).filter(([k]) => blank(form.type_details[k])));
-    if (Object.keys(added).length > 0) {
-      const before = untouchedByHost(form, filled, 'type_details') ? (filled.type_details?.value as Record<string, unknown>) : {};
-      next.type_details = { ...form.type_details, ...added };
-      now.type_details = { value: { ...before, ...added }, origin: 'page', url: c.type_details.url, passage: c.type_details.passage };
+  for (const key of ['families', 'tags', 'subcategory'] as const) if (c[key] && free(key)) {
+    put(key, c[key].value, { origin: 'deduit', url: c[key].proofs[0]?.url ?? '' });
+    now[key] = { ...now[key]!, proofs: c[key].proofs };
+  }
+  const conflicts: Conflict[] = [];
+  if (c.type_details || found.conflicts?.some((x) => x.detail)) {
+    // Caractéristique par caractéristique, chacune avec ses preuves : celles déjà choisies restent.
+    const details = { ...form.type_details };
+    const ours = ourDetails(form, filled);
+    let proofs = proofsOf(form, filled, 'type_details');
+    const drop = (k: string) => {
+      delete details[k];
+      delete ours[k];
+      proofs = proofs.filter((p) => p.key !== k);
+    };
+    for (const x of found.conflicts ?? []) if (x.detail && x.detail in ours) drop(x.detail);
+    for (const [k, v] of Object.entries(c.type_details?.value ?? {})) {
+      const theirs = c.type_details!.proofs.filter((p) => p.key === k);
+      if (disputed.includes(k)) continue;
+      if (blank(details[k])) {
+        details[k] = v;
+        ours[k] = v;
+        proofs.push(...theirs);
+      } else if (k in ours && !same(ours[k], v) && !Array.isArray(v)) {
+        // Une seconde recherche contredit la première : rien ne reste posé, l'hôte tranche.
+        const said = proofs.find((p) => p.key === k);
+        conflicts.push({ field: 'type_details', detail: k, label: theirs[0]?.label ?? said?.label ?? k, values: [...(said ? [{ value: said.value, site: said.site, url: said.url }] : []), ...theirs.slice(0, 1).map((p) => ({ value: p.value, site: p.site, url: p.url }))] });
+        drop(k);
+      }
     }
+    next.type_details = details;
+    if (Object.keys(ours).length > 0) now.type_details = { value: ours, origin: 'deduit', url: proofs[0]?.url, proofs };
+    else delete now.type_details;
   }
   if (next.country !== form.country && (form.country_code === null || form.country_code === countryCode(form.country))) next.country_code = countryCode(next.country);
   if (found.story && free('story_text')) {
@@ -186,7 +244,7 @@ export function complete(form: BottleForm, filled: Filled, found: Research, volu
     delete now.story_title;
     if (found.story.title) now.story_title = { value: found.story.title, origin: 'page', url: found.story.url };
   }
-  return { form: next, filled: now };
+  return { form: next, filled: now, conflicts };
 }
 
 /** Ce qu'une fiche complète contient, hors saisie personnelle ; l'année ou le lot, souvent absents, ne sont pas réclamés. */
@@ -194,11 +252,11 @@ const EXPECTED = ['brand', 'distillery', 'country', 'region', 'abv', 'age_statem
 /** Spiritueux sans vieillissement en fût, en règle générale : ni âge ni fût à chercher. */
 const UNAGED = ['gin', 'vodka', 'liqueurs', 'vermouths-et-aperitifs'];
 
-/** Champs encore vides après la recherche, et ceux qui n'ont pas de sens pour ce type de spiritueux. */
-export function gaps(form: BottleForm, has: { subcategories: boolean; details: boolean }): { missing: (keyof BottleForm)[]; notApplicable: (keyof BottleForm)[] } {
+/** Champs encore vides après la recherche, et ceux qui n'ont pas de sens pour ce type de spiritueux. Une caractéristique vide parmi d'autres remplies manque aussi. */
+export function gaps(form: BottleForm, has: { subcategories: boolean; details: string[] }): { missing: (keyof BottleForm)[]; notApplicable: (keyof BottleForm)[] } {
   const none = (k: (typeof EXPECTED)[number]) =>
-    (UNAGED.includes(form.category) && (k === 'age_statement' || k === 'cask')) || (k === 'subcategory' && !has.subcategories) || (k === 'type_details' && !has.details);
-  const empty = EXPECTED.filter((k) => (k === 'age_statement' ? blank(form.age_statement) && form.age_years === null : k === 'type_details' ? Object.keys(form.type_details).length === 0 : blank(form[k])));
+    (UNAGED.includes(form.category) && (k === 'age_statement' || k === 'cask')) || (k === 'subcategory' && !has.subcategories) || (k === 'type_details' && has.details.length === 0);
+  const empty = EXPECTED.filter((k) => (k === 'age_statement' ? blank(form.age_statement) && form.age_years === null : k === 'type_details' ? has.details.some((d) => blank(form.type_details[d])) : blank(form[k])));
   return { missing: empty.filter((k) => !none(k)), notApplicable: empty.filter((k) => none(k) && k !== 'subcategory' && k !== 'type_details') };
 }
 
@@ -208,6 +266,8 @@ export interface SearchOptions {
   /** Relance : seulement ces champs, sur d'autres sites. */
   only?: (keyof BottleForm)[];
   seen?: string[];
+  /** Caractéristiques déjà en désaccord : une relance ne les tranche pas. */
+  disputed?: string[];
 }
 export const searchPages = (a: Asked, o: SearchOptions = {}): Promise<Research> =>
   requestJson<Research>('POST', '/gestion/api/ia-directe/recherche', { ...a, ...(o.link ? { lien: o.link } : {}), ...(o.only ? { seulement: o.only.includes('age_statement') ? [...o.only, 'age_years'] : o.only, deja: o.seen ?? [] } : {}) });

@@ -5,7 +5,7 @@ import { FicheQuality } from '../qualite/FicheQuality';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { ClassificationPanel } from './ClassificationPanel';
 import { LabelAssist } from './LabelAssist';
-import { asked as askedFor, complete, origins, prefill, proofs, sameBottle, searchPages, sources, withdraw, withdrawWeb, type Asked, type Filled, type Reading, type SearchOptions } from './labels';
+import { asked as askedFor, choices, complete, origins, prefill, proofs, sameBottle, searchPages, sources, withdraw, withdrawWeb, type Asked, type Filled, type Reading, type SearchOptions } from './labels';
 import { ageConflicts, EXPLICIT, type Identity, type Provenance, withAge, withCode, withCountry, withStatement } from './identity';
 import { api, explain, uploadCutout, uploadPhoto, type AdminBottle, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
 import { PhotoTools } from './PhotoTools';
@@ -247,12 +247,12 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     const now = latest.current;
     // Photo, nom ou repère d'édition changé pendant la recherche : le résultat parle peut-être d'une autre bouteille.
     if (!now.form || !still() || !sameBottle(asked, now.form, now.filled)) return { ...found, fields: [], story: null, classification: null, sources: [], conflicts: [], message: 'La bouteille a changé pendant la recherche : relancez-la.' };
-    const r = complete(withTags(now.form, now.tagText), now.filled, found, now.chosen.volume);
+    const r = complete(withTags(now.form, now.tagText), now.filled, found, now.chosen.volume, options.disputed);
     setForm(r.form);
     setTagText(r.form.tags.join(', '));
     setFilled(r.filled);
     setSearched(asked);
-    return found;
+    return { ...found, conflicts: [...(found.conflicts ?? []), ...r.conflicts] };
   };
   const forgetReading = () => {
     if (!form || (Object.keys(filled).length === 0 && priorCategory === null)) return;
@@ -393,7 +393,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     try {
       // « Garder en brouillon » : la fiche est enregistrée hors carte, retrouvable dans la Collection.
       const typed = withTags(form, tagText);
-      const payload = { ...typed, published: asDraft ? false : form.published, ...(id ? {} : { ai_origins: origins(typed, filled), ai_page: page, ai_sources: sources(typed, filled), ai_proofs: proofs(typed, filled) }) };
+      const payload = { ...typed, published: asDraft ? false : form.published, ...(id ? {} : { ai_origins: origins(typed, filled), ai_page: page, ai_sources: sources(typed, filled), ai_proofs: proofs(typed, filled), ai_choices: choices(typed, filled) }) };
       const target = id ?? createdId;
       // Avec une photo, une fiche pas encore publiée le reste tant que la photo n'est pas enregistrée :
       // un échec d'envoi ne publie jamais une fiche incomplète. Une fiche déjà publiée reste publiée,
@@ -594,7 +594,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           )}
         </fieldset>
 
-        {!id && <LabelAssist key={added} face={photo} form={withTags(form, tagText)} filled={filled} has={{ subcategories: subcategories.length > 0, details: Object.keys(typeFields).length > 0 }} onReading={applyReading} onStale={forgetReading} onSearch={searchWeb} searched={searched !== null} onName={(name) => (set('name', name), void checkDuplicates({ ...form, name }))} />}
+        {!id && <LabelAssist key={added} face={photo} form={withTags(form, tagText)} filled={filled} has={{ subcategories: subcategories.length > 0, details: Object.fromEntries(Object.entries(typeFields).map(([k, d]) => [k, d.label])) }} onReading={applyReading} onStale={forgetReading} onSearch={searchWeb} searched={searched !== null} onName={(name) => (set('name', name), void checkDuplicates({ ...form, name }))} />}
 
         <fieldset className="editor-block">
           <legend>Identification</legend>

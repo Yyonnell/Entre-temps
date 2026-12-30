@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyForm } from '../../resources/ts/admin/collection/BottleEditor';
 import { silhouette } from '../../resources/ts/admin/detourage/preview';
-import { asked, complete, gaps, known, origins, prefill, proofs, sameBottle, sources, withdraw, withdrawWeb, type Reading, type Research } from '../../resources/ts/admin/collection/labels';
+import { asked, choices, complete, gaps, known, origins, prefill, proofs, sameBottle, sources, withdraw, withdrawWeb, type Reading, type Research } from '../../resources/ts/admin/collection/labels';
 
 const reading = (r: Partial<Reading> = {}): Reading => ({
   fields: [
@@ -46,18 +46,37 @@ describe('préremplissage par les photos', () => {
   });
   it('Internet classe la fiche dans les listes de l’application, sans toucher aux choix de l’hôte ; tout se retire', () => {
     const start = { ...emptyForm('whisky'), name: 'Fictif', type_details: { peat_level: 'none' }, tags: ['Mon mot'] };
-    const by = <T,>(value: T) => ({ value, url: 'https://un-fictif.ch/a', passage: 'dried fruit' });
+    const proof = (key: string, value: string, site = 'un-fictif.ch') => ({ key, label: key, value, url: `https://${site}/a`, site, passage: `passage ${key}` });
+    const by = <T,>(value: T, ...keys: string[]) => ({ value, proofs: keys.map((k) => proof(k, 'Oui')) });
     const found: Research = {
       fields: [{ field: 'country', value: 'Écosse', origin: 'deduit', confidence: 0.5, url: 'https://un-fictif.ch/a', passage: 'Scotland' }],
       story: null,
-      classification: { families: by(['fruite']), tags: by(['Fruits secs']), subcategory: by('single-malt'), type_details: by({ peat_level: 'heavy', cask_strength: true }) },
+      classification: { families: by(['fruite'], 'fruite'), tags: by(['Fruits secs'], 'Fruits secs'), subcategory: by('single-malt', 'single-malt'), type_details: by({ peat_level: 'heavy', cask_strength: true }, 'peat_level', 'cask_strength') },
       sources: [],
       message: null,
     };
     const r = complete(start, {}, found, false);
     expect(r.form).toMatchObject({ families: ['fruite'], tags: ['Mon mot'], subcategory: 'single-malt', type_details: { peat_level: 'none', cask_strength: true }, country: 'Écosse', country_code: 'GB' });
-    expect(origins(r.form, r.filled)).toEqual({ country: 'deduit', families: 'deduit', subcategory: 'deduit', type_details: 'page' });
-    expect(proofs(r.form, r.filled)).toMatchObject({ country: 'Scotland', families: 'dried fruit' });
+    expect(origins(r.form, r.filled)).toEqual({ country: 'deduit', families: 'deduit', subcategory: 'deduit', type_details: 'deduit' });
+    expect(proofs(r.form, r.filled)).toEqual({ country: 'Scotland' });
+    expect(choices(r.form, r.filled).families).toEqual([{ key: 'fruite', url: 'https://un-fictif.ch/a', passage: 'passage fruite' }]);
+    expect(choices(r.form, r.filled).type_details.map((p) => p.key)).toEqual(['cask_strength']);
+
+    // Relance partielle sur un autre site : la preuve déjà en place reste, la nouvelle valeur a la sienne.
+    const again = (value: Record<string, unknown>, ...proofs: ReturnType<typeof proof>[]): Research => ({ fields: [], story: null, classification: { type_details: { value, proofs } }, sources: [], message: null });
+    const more = complete(r.form, r.filled, again({ non_chill_filtered: true }, proof('non_chill_filtered', 'Oui', 'deux-fictif.ch')), false);
+    expect(choices(more.form, more.filled).type_details.map((p) => [p.key, p.url])).toEqual([['cask_strength', 'https://un-fictif.ch/a'], ['non_chill_filtered', 'https://deux-fictif.ch/a']]);
+    expect(more.conflicts).toEqual([]);
+    // Un site contredit ce qu'un autre avait posé : la valeur est retirée, les deux sont montrées, puis plus rien ne tranche seul.
+    const against = again({ cask_strength: false, peat_level: 'heavy' }, proof('cask_strength', 'Non', 'trois-fictif.ch'), proof('peat_level', 'Forte', 'trois-fictif.ch'));
+    const split = complete(more.form, more.filled, against, false);
+    expect(split.form.type_details).toEqual({ peat_level: 'none', non_chill_filtered: true });
+    expect(split.conflicts).toEqual([
+      { field: 'type_details', detail: 'cask_strength', label: 'cask_strength', values: [{ value: 'Oui', site: 'un-fictif.ch', url: 'https://un-fictif.ch/a' }, { value: 'Non', site: 'trois-fictif.ch', url: 'https://trois-fictif.ch/a' }] },
+    ]);
+    expect(complete(split.form, split.filled, against, false, ['cask_strength']).form.type_details).toEqual({ peat_level: 'none', non_chill_filtered: true });
+    // Une caractéristique corrigée par l'hôte perd sa preuve, les autres la gardent.
+    expect(choices({ ...more.form, type_details: { ...more.form.type_details, cask_strength: false } }, more.filled).type_details.map((p) => p.key)).toEqual(['non_chill_filtered']);
     // Une seconde page ne remplace pas une déduction déjà tirée d'une page.
     expect(complete(r.form, r.filled, { ...found, fields: [{ ...found.fields[0], value: 'Irlande' }] }, false).form.country).toBe('Écosse');
     expect(origins({ ...r.form, families: ['fruite', 'boise'] }, r.filled)).not.toHaveProperty('families');
@@ -70,7 +89,9 @@ describe('préremplissage par les photos', () => {
     });
   });
   it('dit ce qui manque et ce qui est sans objet pour le type', () => {
-    const has = { subcategories: false, details: true };
+    const has = { subcategories: false, details: ['peat_level', 'cask_strength'] };
+    expect(gaps({ ...emptyForm('whisky'), type_details: { peat_level: 'none' } }, has).missing).toContain('type_details');
+    expect(gaps({ ...emptyForm('whisky'), type_details: { peat_level: 'none', cask_strength: false } }, has).missing).not.toContain('type_details');
     const gin = gaps({ ...emptyForm('gin'), nose: 'Genièvre.' }, has);
     expect(gin.notApplicable).toEqual(['age_statement', 'cask']);
     expect(gin.missing).toContain('palate');

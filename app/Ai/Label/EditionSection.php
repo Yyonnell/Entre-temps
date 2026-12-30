@@ -17,7 +17,14 @@ final class EditionSection
 
     /** Mêmes notions écrites autrement d'un site ou d'une langue à l'autre. */
     private const SAME = ['tokay' => 'tokaj', 'fut' => 'cask', 'futs' => 'cask', 'casks' => 'cask', 'barrel' => 'cask', 'barrels' => 'cask', 'finished' => 'finish', 'affine' => 'finish',
-        'affinage' => 'finish', 'limitee' => 'limited', 'speciale' => 'special', 'millesime' => 'vintage', 'white' => 'blanc'];
+        'affinage' => 'finish', 'limitee' => 'limited', 'speciale' => 'special', 'millesime' => 'vintage', 'white' => 'blanc', 'blanche' => 'blanc',
+        'noir' => 'black', 'noire' => 'black', 'rouge' => 'red', 'bleu' => 'blue', 'bleue' => 'blue', 'vert' => 'green', 'verte' => 'green', 'argent' => 'silver', 'jaune' => 'yellow', 'platine' => 'platinum'];
+
+    /** Façons de nommer une maison, souvent omises : les seuls mots du nom dont l'absence est admise, à degré égal. */
+    private const HOUSE = ['habitation', 'maison', 'domaine', 'chateau', 'estate', 'plantation', 'company', 'compagnie', 'freres', 'brothers', 'fils', 'sons'];
+
+    /** Mentions que les sites oublient souvent : leur absence n'est pas une contradiction. */
+    private const OPTIONAL = ['limited', 'special', 'single', 'small', 'batch', 'vintage'];
 
     /** Bois ou vins qui nomment à eux seuls une finition : « Tokaj » et « Tokaj Cask Finish » sont la même bouteille. */
     private const WOODS = ['sherry', 'porto', 'port', 'tokaj', 'bourbon', 'madere', 'madeira', 'sauternes', 'mizunara', 'oloroso', 'moscatel'];
@@ -28,29 +35,30 @@ final class EditionSection
     /** Mots qui distinguent deux éditions d'une même maison. */
     private const EDITIONS = ['brut', 'cask', 'strength', 'finish', 'reserve', 'limited', 'special', 'single', 'small', 'batch', 'xo', 'vs', 'vsop',
         'hors', 'sherry', 'porto', 'port', 'tokaj', 'peated', 'tourbe', 'double', 'triple', 'extra', 'vieux', 'blanc', 'ambre', 'dark', 'gold', 'black', 'vintage',
-        'navy', 'overproof'];
+        'navy', 'overproof', 'red', 'blue', 'green', 'silver', 'yellow', 'orange', 'purple', 'platinum', 'bronze', 'copper', 'rose', 'premium', 'heritage', 'signature', 'classic', 'original'];
 
     /** Titres qui ouvrent sur d'autres bouteilles. */
     private const ELSEWHERE = '/\b(aussi|similaires?|autres?|related|similar|others?|also|like|recommand\w*|recommend\w*|decouvrez|avis|commentaires?|reviews?)\b/';
 
-    /** @param  list<array{level: int, title: string, text: string}>  $blocks */
-    public static function of(string $name, array $blocks, ?float $abv = null): ?string
+    /**
+     * @param  list<array{level: int, title: string, text: string}>  $blocks
+     * @param  array<string, scalar|null>  $known  autres repères connus : âge, millésime, édition
+     */
+    public static function of(string $name, array $blocks, ?float $abv = null, array $known = []): ?string
     {
         $words = self::words($name);
+        // Repères connus que le titre peut porter sans annoncer une autre bouteille.
+        $extra = self::words(implode(' ', array_filter(array_map(fn (string $k) => (string) ($known[$k] ?? ''), ['edition', 'expression', 'age_statement', 'age_years', 'vintage']))));
         if ($words === []) {
             return null;
         }
         // Le titre qui porte tout le nom sans annoncer une autre édition ; un titre de section passe avant celui de la page.
-        $whole = fn (array $b) => self::missing($words, $b['title']) === [] && self::others($words, $b['title']) === [];
+        $whole = fn (array $b) => self::missing($words, $b['title']) === [] && self::others([...$words, ...$extra], $b['title']) === [];
         $start = self::first($blocks, $whole);
-        // À défaut, un titre où ne manque qu'un mot sans portée d'édition : il faut alors que la page porte le degré connu.
+        // À défaut, un titre où ne manque que « Maison », « Habitation »… et sans mot étranger : la page doit porter le degré connu.
         $near = $start === null && $abv !== null;
-        $start ??= $near ? self::first($blocks, function (array $b) use ($words) {
-            $missing = self::missing($words, $b['title']);
-
-            return self::others($words, $b['title']) === [] && count($words) - count($missing) >= max(2, (int) ceil(count($words) / 2))
-                && array_filter($missing, fn (string $w) => ctype_digit($w) || in_array($w, self::EDITIONS, true)) === [];
-        }) : null;
+        $start ??= $near ? self::first($blocks, fn (array $b) => count(array_diff($words, self::HOUSE)) >= 2
+            && array_diff(self::missing($words, $b['title']), self::HOUSE) === [] && self::strangers([...$words, ...$extra], $b['title']) === []) : null;
         if ($start === null) {
             return null;
         }
@@ -60,16 +68,47 @@ final class EditionSection
             $title = DuplicateFinder::normalize($b['title']);
             $rubric = preg_match(self::RUBRICS, $title) === 1;
             $cousin = array_intersect($words, self::words($b['title'])) !== [];
-            if ($i > 0 && ! $rubric && (($level > 0 && $b['level'] <= $level) || preg_match(self::ELSEWHERE, $title) || ($cousin && self::others($words, $b['title']) !== []))) {
+            if ($i > 0 && ! $rubric && (($level > 0 && $b['level'] <= $level) || preg_match(self::ELSEWHERE, $title) || ($cousin && self::others([...$words, ...$extra], $b['title']) !== []))) {
                 break;
             }
             array_push($text, $b['title'], $b['text']);
         }
         $text = mb_substr(trim(implode(' ', array_filter($text))), 0, PageText::MAX);
         $degrees = self::degrees($text);
+        // Une édition connue (« Boréal ») que la page ne nomme pas, sous un titre qui porte un autre mot (« Zéphyr ») : on ne sait pas.
+        $edition = self::words((string) ($known['edition'] ?? ''));
+        $unnamed = $edition !== [] && array_diff($edition, self::words($text)) === $edition && self::strangers([...$words, ...$extra], $blocks[$start]['title']) !== [];
+        if ($unnamed || self::contradicts($text, $known)) {
+            return null;
+        }
 
         // Deux degrés : deux bouteilles, dont rien ne dit laquelle porte quel fait. Un autre degré que le sien : une autre édition.
         return ($near && $degrees !== [$abv]) || count($degrees) > 1 || ($abv !== null && $degrees !== [] && $degrees !== [$abv]) ? null : $text;
+    }
+
+    /**
+     * La partie lue donne-t-elle un autre âge, un autre millésime ou une autre édition que ceux de la bouteille ?
+     *
+     * @param  array<string, scalar|null>  $known
+     */
+    private static function contradicts(string $text, array $known): bool
+    {
+        $numbers = function (string $pattern) use ($text): array {
+            preg_match_all($pattern, $text, $m);
+
+            return array_map(intval(...), $m[1]);
+        };
+        $age = is_numeric($known['age_years'] ?? null) ? (int) $known['age_years'] : null;
+        // « Depuis 150 ans » parle de la maison : seuls les âges possibles d'une bouteille comptent.
+        $ages = array_filter($age === null ? [] : $numbers('/(?<!\d)(\d{1,2})\s*(?:ans\b|years?\b|yo\b|y\.o)/iu'), fn (int $n) => $n >= 2);
+        $vintage = is_numeric($known['vintage'] ?? null) ? (int) $known['vintage'] : null;
+        $years = $vintage === null ? [] : $numbers('/(?:mill[ée]sime|vintage|distill(?:ed|[ée]e?)(?:\s+(?:in|en))?|r[ée]colte)\s*:?\s*((?:19|20)\d{2})/iu');
+        // Ce qui nomme l'édition (« Tokaj », « Brut », « Blue ») doit se retrouver dans la page.
+        $edition = array_diff(array_intersect(self::words((string) ($known['edition'] ?? '')), self::EDITIONS), self::OPTIONAL);
+        $page = self::words($text);
+
+        return ($ages !== [] && ! in_array($age, $ages, true)) || ($years !== [] && ! in_array($vintage, $years, true))
+            || array_diff($edition, $page, self::soft(array_values($edition), $page)) !== [];
     }
 
     /** @return list<float> degrés d'alcool écrits, sans doublon */
@@ -119,6 +158,19 @@ final class EditionSection
         $there = self::words($title);
 
         return array_values(array_filter(array_diff($there, $words, self::soft($words, $there)), fn (string $w) => ctype_digit($w) || in_array($w, self::EDITIONS, true)));
+    }
+
+    /**
+     * Tout mot distinctif du titre absent du nom, connu ou non comme mot d'édition.
+     *
+     * @param  list<string>  $words
+     * @return list<string>
+     */
+    private static function strangers(array $words, string $title): array
+    {
+        $there = self::words($title);
+
+        return array_values(array_diff($there, $words, self::soft($words, $there), self::HOUSE));
     }
 
     /**

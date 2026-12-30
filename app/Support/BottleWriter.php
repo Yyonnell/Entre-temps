@@ -89,7 +89,7 @@ final class BottleWriter
             }
 
             if (! empty($data['ai_origins'])) {
-                self::origins($bottle, $data['ai_origins'], $data['ai_page'] ?? null, $data['ai_sources'] ?? [], $data['ai_proofs'] ?? []);
+                self::origins($bottle, $data['ai_origins'], $data['ai_page'] ?? null, $data['ai_sources'] ?? [], $data['ai_proofs'] ?? [], $data['ai_choices'] ?? []);
             }
 
             return $bottle->refresh();
@@ -103,10 +103,17 @@ final class BottleWriter
      * @param  array<string, string>  $origins
      * @param  array<string, string>  $pages  adresse propre à un champ (décision 0079) ; sinon la page collée
      * @param  array<string, string>  $proofs  passage lu qui justifie la valeur (décision 0084)
+     * @param  array<string, list<array{key: string, url: string, passage: string}>>  $choices  preuve de chaque valeur classée, avec son site
      */
-    private static function origins(Bottle $bottle, array $origins, ?string $pasted, array $pages, array $proofs): void
+    private static function origins(Bottle $bottle, array $origins, ?string $pasted, array $pages, array $proofs, array $choices): void
     {
         $sources = [];
+        $source = function (?string $url) use ($bottle, &$sources): int {
+            return $sources[$url ?? 'label'] ??= Source::query()->firstOrCreate(
+                ['bottle_id' => $bottle->id, 'url' => $url, 'title' => $url !== null ? mb_substr((string) preg_replace('/\Awww\./', '', (string) parse_url($url, PHP_URL_HOST)), 0, 200) : 'Étiquette de la bouteille'],
+                ['type' => $url !== null ? 'other' : 'label', 'retrieved_at' => now()->toDateString()],
+            )->id;
+        };
         $keys = ['story_text' => 'story.text', 'families' => 'aromas.families', 'tags' => 'aromas.tags', 'subcategory' => 'identity.subcategory'];
         foreach ($origins as $field => $origin) {
             $empty = match ($field) {
@@ -132,14 +139,19 @@ final class BottleWriter
             $cited = $sourced || isset($pages[$field]);
             $note = isset($proofs[$field]) ? mb_strimwidth('Rédigé ou classé par IA d’après : « '.$proofs[$field], 0, 296, '…').' »' : ($cited ? 'Lecture de la page par IA' : 'Lecture des photos par IA');
             $row->fill(['certainty' => $sourced ? 'sourced' : 'estimated', 'confidence' => $origin === BottleReading::DEDUCED ? 'low' : 'medium', 'note' => $note])->save();
-            $kind = $cited ? $page : 'label';
-            $sources[$kind] ??= Source::query()->firstOrCreate(
-                ['bottle_id' => $bottle->id, 'url' => $cited ? $page : null, 'title' => $cited ? mb_substr((string) preg_replace('/\Awww\./', '', (string) parse_url($page, PHP_URL_HOST)), 0, 200) : 'Étiquette de la bouteille'],
-                ['type' => $cited ? 'other' : 'label', 'retrieved_at' => now()->toDateString()],
-            )->id;
-            $row->sources()->sync([$sources[$kind]]);
+            $id = $source($cited ? $page : null);
+            $each = $choices[$field] ?? [];
+            $row->sources()->sync($each === [] ? [$id] : array_values(array_unique(array_map(fn (array $c) => $source($c['url']), $each))));
+            // Chaque valeur classée garde sa propre preuve : son passage, sa page.
+            foreach (collect($each)->groupBy('key') as $value => $of) {
+                $own = FieldProvenance::query()->firstOrNew(['bottle_id' => $bottle->id, 'field' => mb_substr($key.'.'.$value, 0, 60)]);
+                if ($own->certainty !== 'verified_by_owner') {
+                    $own->fill(['certainty' => 'estimated', 'confidence' => 'low', 'note' => mb_strimwidth('Classé par IA d’après : « '.$of->map(fn (array $c) => mb_strimwidth($c['passage'], 0, intdiv(260, count($of)), '…'))->implode(' » et « ').' »', 0, 298, '…')])->save();
+                    $own->sources()->sync($of->map(fn (array $c) => $source($c['url']))->unique()->all());
+                }
+            }
             if ($field === 'story_text') {
-                Source::query()->whereKey($sources[$kind])->whereNull('notes')->update(['notes' => 'Source de l’anecdote']);
+                Source::query()->whereKey($id)->whereNull('notes')->update(['notes' => 'Source de l’anecdote']);
             }
         }
     }

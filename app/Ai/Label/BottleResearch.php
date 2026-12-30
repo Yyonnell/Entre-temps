@@ -80,7 +80,7 @@ final class BottleResearch
             $links = [];
         }
         $links = array_values(array_filter($links, fn (string $u) => ! in_array(self::site($u), $seen, true)));
-        $pages = $this->read(array_values(array_unique(array_filter([$page, ...$links]))), $name, is_numeric($known['abv'] ?? null) ? (float) $known['abv'] : null, $sites);
+        $pages = $this->read(array_values(array_unique(array_filter([$page, ...$links]))), $name, $known, $sites);
         $empty['sites'] = $sites;
         if ($pages === []) {
             // Rien de lisible : aucun appel facturé.
@@ -104,8 +104,9 @@ final class BottleResearch
         $list = fn (string $key) => is_array($d[$key] ?? null) ? $d[$key] : [];
         [$fields, $conflicts] = self::fields($name, $list('fields'), $pages, $wanted);
         $story = in_array(self::STORY, $wanted, true) ? self::story($name, $list('histoire'), $pages) : null;
-        $classification = self::classification($name, $d, $pages, $lists, $type, $wanted);
-        $used = array_unique(array_filter([...array_column($fields, 'url'), $story['url'] ?? null, ...array_column($classification ?? [], 'url'), ...array_merge([], ...array_map(fn ($c) => array_column($c['values'], 'url'), $conflicts))]));
+        [$classification, $disputed] = self::classification($name, $d, $pages, $lists, $type, $wanted);
+        array_push($conflicts, ...$disputed);
+        $used = array_unique(array_filter([...array_column($fields, 'url'), $story['url'] ?? null, ...array_merge([], ...array_map(fn ($c) => array_column($c['proofs'], 'url'), array_values($classification ?? []))), ...array_merge([], ...array_map(fn ($c) => array_column($c['values'], 'url'), $conflicts))]));
 
         return ['fields' => $fields, 'story' => $story, 'classification' => $classification, 'conflicts' => $conflicts, 'sites' => $sites,
             'sources' => array_values(array_map(fn ($p) => ['url' => $p['url'], 'site' => $p['site']], array_filter($pages, fn ($p) => in_array($p['url'], $used, true)))),
@@ -172,7 +173,7 @@ final class BottleResearch
      * @param  list<array{site: string, state: string}>  $sites  ce que chaque site a donné, dit à l'hôte
      * @return list<array{url: string, site: string, text: string}>
      */
-    private function read(array $links, string $name, ?float $abv, array &$sites): array
+    private function read(array $links, string $name, array $known, array &$sites): array
     {
         $end = microtime(true) + self::SECONDS;
         $before = $this->pages->reads();
@@ -190,7 +191,7 @@ final class BottleResearch
 
                 continue;
             }
-            $section = EditionSection::of($name, $page['blocks'], $abv);
+            $section = EditionSection::of($name, $page['blocks'], is_numeric($known['abv'] ?? null) ? (float) $known['abv'] : null, $known);
             $sites[] = ['site' => $page['site'], 'state' => $section === null ? 'autre' : 'lu'];
             if ($section !== null) {
                 $pages[] = ['url' => $page['url'], 'site' => $page['site'], 'text' => $section];
@@ -337,26 +338,27 @@ final class BottleResearch
     }
 
     /**
-     * Classement dans les référentiels de l'application, chaque choix appuyé sur un passage. Rien n'est créé.
+     * Classement dans les référentiels de l'application, chaque choix avec sa page et son passage. Rien n'est créé. Deux sites
+     * qui se contredisent sur un sous-type ou une caractéristique : rien n'est posé, l'hôte voit les valeurs.
      *
      * @param  array<string, mixed>  $d
      * @param  list<array{url: string, site: string, text: string}>  $pages
      * @param  array<string, array<string, mixed>>  $lists
      * @param  list<string>  $wanted
-     * @return ?array<string, array{value: mixed, url: string, passage: string}>
+     * @return array{0: ?array<string, array{value: mixed, proofs: list<array{key: string, label: string, value: string, url: string, site: string, passage: string}>}>, 1: list<array<string, mixed>>}
      */
-    private static function classification(string $name, array $d, array $pages, array $lists, ?Category $type, array $wanted): ?array
+    private static function classification(string $name, array $d, array $pages, array $lists, ?Category $type, array $wanted): array
     {
-        $out = [];
+        $out = $conflicts = [];
         foreach (['families' => 'familles', 'tags' => 'mots_cles', 'subcategory' => 'sous_types', self::DETAILS => 'caracteristiques'] as $field => $key) {
             if (! in_array($field, $wanted, true)) {
                 continue;
             }
-            $kept = $proofs = [];
+            $kept = $proofs = $seen = [];
             foreach (is_array($d[$key] ?? null) ? $d[$key] : [] as $c) {
                 $proof = self::proof($name, $c, $pages, 3);
                 $choice = is_array($c) ? ($c['cle'] ?? null) : null;
-                if ($proof === null || ! is_string($choice) || isset($kept[$choice])) {
+                if ($proof === null || ! is_string($choice)) {
                     continue;
                 }
                 $value = match ($field) {
@@ -365,24 +367,64 @@ final class BottleResearch
                     'tags' => in_array($choice, $lists['tags'], true) ? $choice : null,
                     default => self::detail($type, $choice, $c['valeur'] ?? null),
                 };
-                if ($value !== null) {
+                if ($value === null) {
+                    continue;
+                }
+                $label = match ($field) {
+                    'families' => $lists['families'][$choice], 'subcategory' => $lists['subcategories'][$choice], 'tags' => $choice, default => $lists['details'][$choice]['sens'],
+                };
+                $said = self::shown($field, $lists, $choice, $value);
+                $row = ['key' => $choice, 'label' => $label, 'value' => $said, 'url' => $proof['url'], 'site' => $proof['site'], 'passage' => $proof['quote']];
+                $seen[$choice][] = ['value' => $said, 'site' => $proof['site'], 'url' => $proof['url'], 'raw' => $value];
+                if (! isset($kept[$choice])) {
                     $kept[$choice] = $value;
-                    $proofs[] = $proof;
+                    $proofs[] = $row;
+                } elseif (is_array($value) && array_diff($value, $kept[$choice]) !== []) {
+                    // Une liste se complète d'un site à l'autre ; chaque site garde son passage.
+                    $kept[$choice] = array_values(array_unique([...$kept[$choice], ...$value]));
+                    $proofs[] = $row;
+                }
+            }
+            $dispute = fn (array $values, array $more = []) => ['field' => $field, 'values' => array_map(fn ($v) => array_diff_key($v, ['raw' => 1]), array_slice(array_values(collect($values)->unique('value')->all()), 0, 3))] + $more;
+            if ($field === 'subcategory' && count($kept) > 1) {
+                $conflicts[] = $dispute(array_merge(...array_values($seen)));
+                $kept = [];
+            }
+            foreach ($field === self::DETAILS ? $seen : [] as $choice => $values) {
+                if (! is_array($values[0]['raw']) && collect($values)->contains(fn ($v) => $v['raw'] !== $values[0]['raw'])) {
+                    $conflicts[] = $dispute($values, ['detail' => $choice, 'label' => $lists['details'][$choice]['sens']]);
+                    unset($kept[$choice]);
                 }
             }
             $kept = match ($field) {
-                'families' => array_slice(array_values($kept), 0, 4),
-                'tags' => array_slice(array_values($kept), 0, 6),
-                // Deux styles possibles : l'IA ne tranche pas.
-                'subcategory' => count($kept) === 1 ? reset($kept) : null,
+                'families' => array_slice($kept, 0, 4, true),
+                'tags' => array_slice($kept, 0, 6, true),
                 default => $kept,
             };
-            if ($kept !== [] && $kept !== null) {
-                $out[$field] = ['value' => $kept, 'url' => $proofs[0]['url'], 'passage' => mb_substr(implode(' … ', array_unique(array_column($proofs, 'quote'))), 0, 600)];
+            if ($kept !== []) {
+                $out[$field] = [
+                    'value' => match ($field) {
+                        'subcategory' => reset($kept), self::DETAILS => $kept, default => array_values($kept)
+                    },
+                    'proofs' => array_values(array_filter($proofs, fn ($p) => array_key_exists($p['key'], $kept))),
+                ];
             }
         }
 
-        return $out === [] ? null : $out;
+        return [$out === [] ? null : $out, $conflicts];
+    }
+
+    /** Valeur dite à l'hôte, avec les mots de l'application. */
+    private static function shown(string $field, array $lists, string $choice, mixed $value): string
+    {
+        return match (true) {
+            $field === 'subcategory' => $lists['subcategories'][$choice],
+            $field === 'families' => $lists['families'][$choice],
+            $field !== self::DETAILS => $choice,
+            is_bool($value) => $value ? 'Oui' : 'Non',
+            is_array($value) => implode(', ', $value),
+            default => (string) ($lists['details'][$choice]['cles'][$value] ?? $value),
+        };
     }
 
     /** Valeur admise par le référentiel du type, sinon rien. */
@@ -409,7 +451,7 @@ final class BottleResearch
             'families' => AromaFamily::query()->orderBy('sort_order')->pluck('label', 'key')->all(),
             'subcategories' => $type === null ? [] : Category::query()->where('parent_id', $type->id)->orderBy('sort_order')->pluck('name', 'slug')->all(),
             // Seulement des mots-clés déjà montrés sur la carte, les plus employés d'abord.
-            'tags' => Tag::query()->whereHas('bottles', fn ($q) => $q->whereNotNull('published_at'))->withCount('bottles')->orderByDesc('bottles_count')->orderBy('label')->limit(120)->pluck('label')->all(),
+            'tags' => Tag::query()->whereHas('bottles', fn ($q) => $q->onCard())->withCount(['bottles' => fn ($q) => $q->onCard()])->orderByDesc('bottles_count')->orderBy('label')->limit(120)->pluck('label')->all(),
             'details' => array_map(fn (array $def) => match ($def['type']) {
                 'enum' => ['sens' => $def['label'], 'cles' => $def['options'] ?? []],
                 'bool' => ['sens' => $def['label'], 'cles' => ['oui' => 'Oui', 'non' => 'Non']],

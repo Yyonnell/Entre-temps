@@ -239,6 +239,10 @@ class BottleResearchTest extends TestCase
         $tag = Tag::query()->firstOrCreate(['label' => 'Fruits secs']);
         Bottle::query()->whereNotNull('published_at')->firstOrFail()->tags()->syncWithoutDetaching([$tag->id]);
         Tag::query()->create(['label' => 'Cadeau privé']);
+        // Publiée, mais plus dans le périmètre visible de la carte : son mot-clé ne part pas non plus.
+        $hidden = Bottle::query()->onCard()->latest('id')->firstOrFail();
+        $hidden->tags()->attach(Tag::query()->create(['label' => 'Hors carte'])->id);
+        $hidden->update(['status' => Bottle::STATUS_FINISHED]);
         $sub = Category::query()->firstOrCreate(['slug' => 'single-malt'], ['name' => 'Single malt', 'parent_id' => Category::query()->where('slug', 'whisky')->value('id')]);
         $f = fn ($field, $value, $quote) => ['field' => $field, 'value' => $value, 'confidence' => 0.9, 'source' => 1, 'passage' => $quote];
         $c = fn ($key, $quote, $more = []) => ['cle' => $key, 'source' => 1, 'passage' => $quote] + $more;
@@ -255,6 +259,7 @@ class BottleResearchTest extends TestCase
         $sent = $this->calls[0]['contents'][0]['parts'][0]['text'];
         $this->assertLessThan(strpos($sent, 'boutique-fictif.ch'), strpos($sent, 'glenfictif.com'), 'le producteur est lu d’abord');
         $this->assertStringNotContainsString('Cadeau privé', $sent);
+        $this->assertStringNotContainsString('Hors carte', $sent, 'mot-clé d’une bouteille publiée mais masquée de la carte');
         $got = collect($r['fields'])->keyBy('field');
         $this->assertSame(['country', 'region', 'age_statement', 'cask', 'nose', 'description'], $got->keys()->all(), 'ni chiffre inventé, ni passage absent, ni lot déduit');
         $this->assertSame(['Écosse', 'deduit'], [$got['country']['value'], $got['country']['origin']], 'traduit : à relire');
@@ -267,12 +272,39 @@ class BottleResearchTest extends TestCase
 
         // Enregistrées, les déductions restent des estimations, avec leur page et leur passage ; rien de cela sur la carte.
         $id = $this->postJson('/gestion/api/collection/bottles', ['category' => 'whisky', 'name' => 'Glenfictif Sherry', 'subcategory' => $sub->slug, 'families' => ['fruite'], 'tags' => ['Fruits secs'], 'nose' => 'Fruits secs et chocolat noir.', 'published' => true, 'sources' => [],
+            'ai_choices' => ['families' => [['key' => 'fruite', 'url' => 'https://glenfictif.com/a', 'passage' => 'dried fruit']]],
             'ai_origins' => ['families' => 'deduit', 'tags' => 'deduit', 'subcategory' => 'deduit', 'nose' => 'page'], 'ai_sources' => array_fill_keys(['families', 'tags', 'subcategory', 'nose'], 'https://glenfictif.com/a'), 'ai_proofs' => ['nose' => 'dried fruit and dark chocolate']])->assertCreated()->json('bottle.id');
         $rows = FieldProvenance::query()->whereHas('sources', fn ($q) => $q->where('url', 'https://glenfictif.com/a'))->pluck('certainty', 'field')->all();
         ksort($rows);
-        $this->assertSame(['aromas.families' => 'estimated', 'aromas.tags' => 'estimated', 'identity.subcategory' => 'estimated', 'tasting.nose' => 'sourced'], $rows);
+        $this->assertSame(['aromas.families' => 'estimated', 'aromas.families.fruite' => 'estimated', 'aromas.tags' => 'estimated', 'identity.subcategory' => 'estimated', 'tasting.nose' => 'sourced'], $rows);
         $this->assertStringContainsString('dried fruit and dark chocolate', (string) FieldProvenance::query()->where('field', 'tasting.nose')->whereHas('sources', fn ($q) => $q->where('url', 'https://glenfictif.com/a'))->value('note'));
         $this->assertStringNotContainsString('dried fruit', json_encode((new PublicBottleResource(Bottle::query()->where('uuid', $id)->firstOrFail()))->resolve()));
+    }
+
+    /** Revue de la PR 103 : chaque valeur garde son site et son passage ; deux sites qui se contredisent ne posent rien. */
+    public function test_each_classified_value_keeps_its_own_site_and_disputes_are_shown(): void
+    {
+        $c = fn (string $key, int $source, string $quote, array $more = []) => ['cle' => $key, 'source' => $source, 'passage' => $quote] + $more;
+        $this->answer = ['fields' => [], 'familles' => [$c('fruite', 1, 'des fruits secs'), $c('boise', 2, 'un boisé net')], 'caracteristiques' => [
+            $c('peat_level', 1, 'sans tourbe', ['valeur' => 'none']), $c('peat_level', 2, 'très tourbé', ['valeur' => 'heavy']), $c('non_chill_filtered', 1, 'non filtré à froid', ['valeur' => 'oui']), $c('cask_strength', 2, 'brut de fût', ['valeur' => 'oui'])]];
+        Http::fake(['*/robots.txt' => Http::response('', 404), 'api.tavily.com/*' => Http::response(['results' => [['url' => 'https://un-fictif.ch/a'], ['url' => 'https://deux-fictif.ch/a']]]),
+            'un-fictif.ch/*' => $this->page('46 %. Fumé sans tourbe, avec des fruits secs, non filtré à froid.', 'Glenfictif'), 'deux-fictif.ch/*' => $this->page('46 %. Il est très tourbé, avec un boisé net, brut de fût.', 'Glenfictif')]);
+        $r = $this->search(['name' => 'Glenfictif', 'category' => 'whisky', 'known' => ['abv' => 46]]);
+        $by = fn (string $field) => array_map(fn ($p) => [$p['key'], $p['site'], $p['passage']], $r['classification'][$field]['proofs']);
+        $this->assertSame([['fruite', 'un-fictif.ch', 'des fruits secs'], ['boise', 'deux-fictif.ch', 'un boisé net']], array_map(fn ($p) => [$p[0], $p[1], rtrim($p[2], ',')], $by('families')));
+        $this->assertSame(['non_chill_filtered' => true, 'cask_strength' => true], $r['classification']['type_details']['value']);
+        $this->assertSame(['un-fictif.ch', 'deux-fictif.ch'], array_column($by('type_details'), 1));
+        $this->assertSame([['type_details', 'peat_level', ['un-fictif.ch', 'deux-fictif.ch']]], array_map(fn ($x) => [$x['field'], $x['detail'], array_column($x['values'], 'site')], $r['conflicts']));
+
+        $choices = array_map(fn ($p) => ['key' => $p['key'], 'url' => $p['url'], 'passage' => $p['passage']], $r['classification']['type_details']['proofs']);
+        $body = ['category' => 'whisky', 'name' => 'Glenfictif', 'type_details' => ['non_chill_filtered' => true, 'cask_strength' => true], 'published' => false, 'sources' => [], 'ai_origins' => ['type_details' => 'deduit'], 'ai_sources' => ['type_details' => $choices[0]['url']], 'ai_choices' => ['type_details' => $choices]];
+        $id = $this->postJson('/gestion/api/collection/bottles', $body)->assertCreated()->json('bottle.id');
+        $rows = FieldProvenance::query()->where('bottle_id', Bottle::query()->where('uuid', $id)->value('id'))->with('sources')->get()->keyBy('field');
+        $this->assertSame(['estimated', 2], [$rows['identity.type_details']->certainty, $rows['identity.type_details']->sources->count()]);
+        $own = $rows['identity.type_details.cask_strength'];
+        $this->assertSame(['estimated', ['https://deux-fictif.ch/a']], [$own->certainty, $own->sources->pluck('url')->all()]);
+        $this->assertStringContainsString('brut de fût', $own->note);
+        $this->postJson('/gestion/api/collection/bottles', ['name' => 'Autre', 'ai_choices' => ['type_details' => [['key' => 'x', 'url' => 'http://un-fictif.ch', 'passage' => 'y']]]] + $body)->assertUnprocessable();
     }
 
     public function test_a_retry_asks_only_what_is_missing_on_other_sites_and_the_pasted_page_comes_first(): void
@@ -312,6 +344,20 @@ class BottleResearchTest extends TestCase
         $close = fn (string $text) => [['level' => 1, 'title' => 'Fictif Ambré Vieux', 'text' => $text]];
         $this->assertNotNull($of('Rhum Fictif Ambré Vieux Habitation', $close('46 % vol.'), 46.0), 'un mot sans portée manque, le degré concorde');
         $this->assertNull($of('Rhum Fictif Ambré Vieux Habitation', $close('Sans degré.'), 46.0));
+
+        // Revue de la PR 103 : même maison, même degré, deux éditions. Dans le doute, rien.
+        $at46 = fn (string $title, string $text = '46 % vol.') => [['level' => 1, 'title' => $title, 'text' => $text]];
+        $this->assertNotNull($of('Fictif Collection Blue', $at46('Fictif Collection Blue'), 46.0));
+        foreach (['Fictif Collection Red', 'Fictif Collection Zéphyr', 'Fictif Collection'] as $other) {
+            $this->assertNull($of('Fictif Collection Blue', $at46($other), 46.0), $other);
+            $this->assertNull($of('Fictif Collection Boréal', $at46($other), 46.0), $other);
+        }
+        $this->assertNull($of('Fictif Collection', $at46('Fictif Collection Red'), 46.0, ['edition' => 'Blue']));
+        $this->assertNull($of('Fictif Collection', $at46('Fictif Collection Zéphyr'), 46.0, ['edition' => 'Boréal']));
+        $this->assertNotNull($of('Fictif Collection', $at46('Fictif Collection Blue'), 46.0, ['edition' => 'Blue']), 'l’édition connue dans le titre');
+        $this->assertNull($of('Fictif Collection', $at46('Fictif Collection', '46 % vol. Vieilli 15 ans.'), 46.0, ['age_years' => 12]), 'autre âge');
+        $this->assertNotNull($of('Fictif Collection', $at46('Fictif Collection', '46 % vol. Vieilli 12 ans.'), 46.0, ['age_years' => 12]));
+        $this->assertNull($of('Fictif Collection', $at46('Fictif Collection', '46 % vol. Millésime 2009.'), 46.0, ['vintage' => 2011]), 'autre millésime');
 
         $section = 'Le Fictif Ambré est né en 1987. Le Fictif Brut a dormi en fût de sherry.';
         $this->assertTrue(EditionSection::speaksOf('Rhum Fictif Ambré', 'est né en 1987.', $section));

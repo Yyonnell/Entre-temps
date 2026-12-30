@@ -81,6 +81,13 @@ class BottleRequest extends FormRequest
             // Passage qui prouve la valeur ou la synthèse (décision 0084) : gardé dans la provenance, jamais montré aux invités.
             'ai_proofs' => ['sometimes', 'array:'.$byAi],
             'ai_proofs.*' => ['string', 'max:1000'],
+            // Classement : une preuve par valeur, avec son propre site.
+            'ai_choices' => ['sometimes', 'array:'.implode(',', [...BottleResearch::CLASSIFICATION, BottleResearch::DETAILS])],
+            'ai_choices.*' => ['array', 'list', 'max:40'],
+            'ai_choices.*.*' => ['array:key,url,passage'],
+            'ai_choices.*.*.key' => ['required', 'string', 'max:60'],
+            'ai_choices.*.*.url' => ['required', 'url:https', 'max:500'],
+            'ai_choices.*.*.passage' => ['required', 'string', 'max:1000'],
             // Création malgré une référence identique déjà présente (choix explicite de Lionel).
             'confirm_duplicate' => ['boolean'],
         ] + collect($axisKeys)->mapWithKeys(fn ($k) => ["axes.{$k}" => ['array']])->all();

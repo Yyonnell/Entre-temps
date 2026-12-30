@@ -3,7 +3,7 @@ import { httpMessage } from '../../shared/http';
 import { LiveAiNote, useLiveAi } from '../ia/live';
 import type { BottleForm } from './api';
 import { FIELDS } from '../ia/IaReview';
-import { gaps, ORIGIN, readLabels, untouchedByHost, type Filled, type Origin, type Reading, type Research, type SearchOptions } from './labels';
+import { gaps, ORIGIN, proofsOf, readLabels, untouchedByHost, type Filled, type Origin, type Reading, type Research, type SearchOptions } from './labels';
 
 const LABELS: Record<string, string> = { ...FIELDS, story_text: 'Histoire', subcategory: 'Sous-catégorie', families: 'Familles aromatiques', tags: 'Mots-clés', type_details: 'Détails propres au type' };
 const names = (keys: string[]) => keys.map((k) => LABELS[k] ?? k).join(', ');
@@ -18,7 +18,7 @@ const joined = (before: Research | null, r: Research): Research =>
         story: r.story ?? before.story,
         sources: [...before.sources, ...r.sources.filter((s) => !before.sources.some((b) => b.url === s.url))],
         sites: [...(before.sites ?? []), ...(r.sites ?? [])],
-        conflicts: [...(before.conflicts ?? []).filter((c) => !(r.conflicts ?? []).some((n) => n.field === c.field)), ...(r.conflicts ?? [])],
+        conflicts: [...(before.conflicts ?? []).filter((c) => !(r.conflicts ?? []).some((n) => n.field === c.field && n.detail === c.detail)), ...(r.conflicts ?? [])],
       };
 
 /**
@@ -40,7 +40,7 @@ export function LabelAssist({
   form: BottleForm;
   filled: Filled;
   /** Ce que le type de spiritueux propose : style et caractéristiques propres. */
-  has: { subcategories: boolean; details: boolean };
+  has: { subcategories: boolean; details: Record<string, string> };
   /** Rend les champs déjà saisis par l'hôte, donc gardés. */
   onReading: (r: Reading) => (keyof BottleForm)[];
   /** Cherche la bouteille nommée sur plusieurs sites et complète le formulaire (décision 0079). */
@@ -111,7 +111,7 @@ export function LabelAssist({
     setBusy('web');
     setError(null);
     try {
-      const r = await onSearch(() => shownNow.current?.face === face && shownNow.current?.back === back, only ? { only, seen: (found?.sites ?? []).map((s) => s.site) } : { link: pasted });
+      const r = await onSearch(() => shownNow.current?.face === face && shownNow.current?.back === back, only ? { only, seen: (found?.sites ?? []).map((s) => s.site), disputed } : { link: pasted });
       if (shownNow.current) setFound(only ? joined(found, r) : r);
     } catch (e) {
       setError(httpMessage(e, 'La recherche sur Internet n’a pas abouti.') + ' Ce qui vient des photos est gardé.');
@@ -122,10 +122,20 @@ export function LabelAssist({
   };
 
   const shown = Object.entries(filled).filter(([k]) => k !== 'story_title' && untouchedByHost(form, filled, k as keyof BottleForm)) as [keyof BottleForm, { origin: Origin; url?: string; passage?: string }][];
-  const { missing, notApplicable } = gaps(form, has);
-  const conflicts = (found?.conflicts ?? []).filter((c) => form[c.field] === null || form[c.field] === '');
+  const empty = (v: unknown) => v === undefined || v === null || v === '';
+  const conflicts = (found?.conflicts ?? []).filter((c) => empty(c.detail ? form.type_details[c.detail] : form[c.field]));
+  // Une caractéristique en désaccord se tranche sur la bouteille ; les autres peuvent encore se chercher.
+  const disputed = conflicts.flatMap((c) => c.detail ?? []);
+  const sought = Object.keys(has.details).filter((d) => !disputed.includes(d));
+  const { missing: all, notApplicable } = gaps(form, { ...has, details: sought });
+  const missing = all.filter((k) => k === 'type_details' || !conflicts.some((c) => c.field === k));
+  const lacking = missing.map((k) => (k === 'type_details' ? `${names([k])} (${sought.filter((d) => empty(form.type_details[d])).map((d) => has.details[d]).join(', ')})` : names([k]))).join(', ');
   const aside = (found?.sites ?? []).filter((s) => s.state !== 'lu');
-  const quoted = shown.filter(([, f]) => f.passage && f.url);
+  const quoted = shown.flatMap(([k, f]) => {
+    const each = proofsOf(form, filled, k);
+    if (each.length > 0) return each.map((p) => ({ id: `${k}-${p.key}-${p.url}`, name: p.label === p.value ? `${names([k])}, ${p.value}` : `${p.label}, ${p.value}`, url: p.url, passage: p.passage }));
+    return f.passage && f.url ? [{ id: k as string, name: names([k]), url: f.url, passage: f.passage }] : [];
+  });
 
   return (
     <fieldset className="editor-block" data-testid="lecture-photos">
@@ -216,16 +226,16 @@ export function LabelAssist({
           {found && busy === null && (
             <div data-testid="bilan-recherche">
               {conflicts.map((c) => (
-                <p key={c.field} className="small">
-                  <strong>{names([c.field])} : les sites se contredisent.</strong> {c.values.map((v) => `${v.value} (${v.site})`).join(' ; ')}. À trancher sur la bouteille.
+                <p key={c.field + (c.detail ?? '')} className="small">
+                  <strong>{c.label ?? names([c.field])} : les sites se contredisent.</strong> {c.values.map((v) => `${v.value} (${v.site})`).join(' ; ')}. À trancher sur la bouteille.
                 </p>
               ))}
-              {missing.filter((k) => !conflicts.some((c) => c.field === k)).length > 0 && (
+              {missing.length > 0 && (
                 <>
                   <p className="small">
-                    <strong>Non trouvé :</strong> {names(missing.filter((k) => !conflicts.some((c) => c.field === k)))}.
+                    <strong>Non trouvé :</strong> {lacking}.
                   </p>
-                  <button type="button" className="btn" onClick={() => void search(missing.filter((k) => !conflicts.some((c) => c.field === k)))}>
+                  <button type="button" className="btn" onClick={() => void search(missing)}>
                     Chercher ce qui manque (un appel)
                   </button>
                 </>
@@ -255,11 +265,11 @@ export function LabelAssist({
             <details className="small" data-testid="passages-lus">
               <summary>Passages lus pour chaque champ</summary>
               <ul className="plain-list small">
-                {quoted.map(([k, f]) => (
-                  <li key={k}>
-                    <strong>{names([k])}</strong> : « {f.passage} »{' '}
+                {quoted.map((f) => (
+                  <li key={f.id}>
+                    <strong>{f.name}</strong> : « {f.passage} »{' '}
                     <a href={f.url} target="_blank" rel="noreferrer noopener">
-                      {new URL(f.url ?? '').hostname.replace(/^www\./, '')}
+                      {new URL(f.url).hostname.replace(/^www\./, '')}
                     </a>
                   </li>
                 ))}
