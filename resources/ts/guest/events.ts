@@ -65,6 +65,8 @@ export interface EventDetail extends EventSummary {
   /** Prénom facultatif donné sans compte, vu des hôtes. */
   name: string | null;
   axes: RefItem[];
+  /** Verres ajoutés d'eux-mêmes au carnet de ce participant : aucun ajout à la main. */
+  auto_notebook?: boolean;
   glasses: Glass[];
 }
 

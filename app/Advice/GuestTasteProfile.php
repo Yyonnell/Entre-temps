@@ -5,6 +5,7 @@ namespace App\Advice;
 use App\Models\AromaFamily;
 use App\Models\Axis;
 use App\Models\Bottle;
+use App\Models\Category;
 use App\Models\Guest;
 use App\Models\GuestTasting;
 use App\Support\Perceptions;
@@ -30,21 +31,27 @@ final class GuestTasteProfile
     /** Écart minimal (échelle 0 à 5) entre appréciées et moins appréciées pour parler de tendance. */
     private const TREND_GAP = 1.0;
 
+    /** Références appréciées ou moins appréciées nécessaires pour qu'un type de spiritueux ait son propre profil, comme chez les hôtes. */
+    public const CATEGORY_MIN = TasteProfile::CATEGORY_BASIS_MIN;
+
     /** Valeurs admises pour une correction d'axe : niveau 1 à 5, ou « ignore » (ne pas en tenir compte). */
     public const CORRECTIONS = [1, 2, 3, 4, 5, 'ignore'];
 
     /**
      * @param  array<string, int|string>  $corrections
+     * @param  ?Category  $category  seulement les références de ce type ; null : toutes
      * @return array<string, mixed>
      */
-    public static function build(Guest $guest, array $corrections = [], bool $forHosts = false): array
+    public static function build(Guest $guest, array $corrections = [], bool $forHosts = false, ?Category $category = null): array
     {
-        $tastings = $guest->tastings()->whereNotNull('bottle_id')
+        $inType = fn ($q) => $q->whereHas('bottle', fn ($b) => $b->where('category_id', $category?->id));
+        // Un verre seulement prévu n'a pas été goûté : il ne compte nulle part.
+        $tastings = $guest->tastings()->whereNotNull('bottle_id')->where('planned', false)->when($category, $inType)
             // Vue des hôtes : ni les souvenirs privés, ni un avis transmis anonymement ne doivent y être reconnaissables.
             ->when($forHosts, fn ($q) => $q->visibleToHosts())->orderBy('tasted_on')->orderBy('id')->get();
         // Dernier avis noté par référence : une appréciation plus récente remplace l'ancienne dans le profil.
         $latest = $tastings->whereNotNull('rating')->groupBy('bottle_id')->map(fn ($g) => $g->last());
-        $favorites = $guest->favorites()->whereNotNull('bottle_id')->when($forHosts, fn ($q) => $q->visibleToHosts())->pluck('bottle_name', 'bottle_id');
+        $favorites = $guest->favorites()->whereNotNull('bottle_id')->when($category, $inType)->when($forHosts, fn ($q) => $q->visibleToHosts())->pluck('bottle_name', 'bottle_id');
 
         $ids = $latest->keys()->merge($favorites->keys())->unique()->values();
         $bottles = Bottle::query()->whereIn('id', $ids)->with(['category:id,name', 'axisValues', 'aromaFamilies:id,key'])->get()->keyBy('id');
@@ -96,13 +103,16 @@ final class GuestTasteProfile
             // Références qui fondent le profil : nom et appréciation de l'invité seulement.
             'liked' => array_map(fn ($e) => ['name' => $e['name'], 'why' => $e['why']], $liked),
             'disliked' => array_map(fn ($e) => ['name' => $e['name'], 'why' => $e['why']], $disliked),
-            'basis' => ['liked' => count($liked), 'disliked' => count($disliked), 'unrated' => $tastings->whereNull('rating')->unique('bottle_id')->count()],
+            'basis' => ['liked' => count($liked), 'disliked' => count($disliked), 'unrated' => $tastings->whereNull('rating')->unique('bottle_id')->count(), 'tastings' => $tastings->count()],
             'axes' => $axes,
             'families' => ['liked' => self::families($liked), 'disliked' => self::families($disliked)],
             // Sensibilité, tirée de toutes ses dégustations, notées ou non : jamais lue comme une préférence.
             'perception' => self::perception($tastings),
             'categories' => collect($liked)->groupBy(fn ($e) => $e['bottle']->category?->name ?? '—')
                 ->map(fn ($g, $name) => ['name' => $name, 'count' => $g->count()])->sortByDesc('count')->values()->all(),
+            // Types qu'il a dégustés, même si la carte n'en montre plus.
+            'types' => Category::query()->whereIn('id', Bottle::query()->whereIn('id', $tastings->pluck('bottle_id'))->select('category_id'))->orderBy('sort_order')
+                ->get()->map(fn (Category $c) => ['key' => $c->slug, 'label' => $c->name])->all(),
             'confidence' => self::confidence(count($liked)),
         ];
     }

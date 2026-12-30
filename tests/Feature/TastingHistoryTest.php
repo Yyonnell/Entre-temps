@@ -219,6 +219,9 @@ class TastingHistoryTest extends TestCase
         $this->join($ana, $token);
         $this->desk()->postJson(self::DESK."/{$id}/participants", ['guests' => [Guest::query()->where('email', 'zoe@exemple.ch')->value('uuid')]])->assertCreated();
         $this->assertSame([], $this->notebook($ana), 'rien avant le début');
+        // « Ajouter à mon carnet » (décision 0082) : retiré seulement à qui profite vraiment de l'ajout d'office.
+        $auto = fn (string $who, bool $on) => $this->as($who)->getJson(self::EVENTS."/{$id}")->assertOk()->assertJsonPath('event.auto_notebook', $on);
+        $auto($ana, false);
 
         $this->move($id, 'en_cours', 'Soirée', 'classique', $day);
         $planned = [['Glen d’Or 18 ans', true, null], ['Kumo Harmony', true, null]];
@@ -230,6 +233,7 @@ class TastingHistoryTest extends TestCase
         $this->as($zoe)->getJson(self::EVENTS."/{$id}")->assertOk();
         $this->move($id, 'en_cours', 'Soirée', 'classique', $day);
         $this->assertSame([$planned, $planned], [$this->lines($ben), $this->lines($zoe)]);
+        array_map(fn ($who) => $auto($who, true), [$ana, $ben, $zoe]);
         $this->desk()->getJson('/gestion/api/avis')->assertJsonCount(0, 'tastings');
 
         // Avis : même entrée, désormais dégustée. Pas goûté ou supprimé : le verre sort et ne revient pas.
@@ -251,6 +255,16 @@ class TastingHistoryTest extends TestCase
         $this->desk()->putJson(self::DESK."/{$id}/participants/{$cut}", ['open' => false])->assertOk();
         $this->desk()->postJson(self::DESK."/{$id}/bouteilles", ['bottle' => $this->bottle('Port Royal Réserve')->uuid])->assertCreated();
         $this->assertCount(1, $this->notebook($ben));
+        // Fin : venu, il garde l'ajout d'office ; invité qui n'ouvre qu'après la fin, il garde l'ajout à la main.
+        $this->identify('max@exemple.ch');
+        $this->desk()->postJson(self::DESK."/{$id}/participants", ['guests' => [Guest::query()->where('email', 'max@exemple.ch')->value('uuid')]])->assertCreated();
+        $this->move($id, 'terminee', 'Soirée', 'classique', $day);
+        $auto($ana, true);
+        $max = $this->identify('max@exemple.ch');
+        $auto($max, false);
+        $this->assertSame([], $this->notebook($max));
+        $this->as($max)->postJson(self::EVENTS."/{$id}/verres/1/carnet")->assertOk()->assertJsonPath('event.glasses.0.in_notebook', true);
+        $this->assertCount(1, $this->notebook($max));
     }
 
     public function test_an_interrupted_event_never_counts_a_glass_nobody_reached(): void

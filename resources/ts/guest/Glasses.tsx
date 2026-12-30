@@ -20,7 +20,7 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen }: {
   open: boolean;
   busy: boolean;
   onRate: (glass: Glass, opinion: GlassOpinion) => void;
-  /** Absent sans compte : l'enregistrement est proposé une fois, à la fin. */
+  /** Absent sans compte (l'enregistrement est proposé une fois, à la fin) et quand les verres entrent d'eux-mêmes au carnet. */
   onAdd: ((glass: Glass) => void) | null;
   onOpen: (id: string) => void;
 }) {
@@ -107,6 +107,7 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen }: {
             expanded={g.key === shown}
             now={g.key === now}
             busy={busy}
+            mine={event.account}
             onToggle={() => setChosen(g.key === shown ? '' : g.key)}
             onLater={() => later(g)}
             onOpen={onOpen}
@@ -123,7 +124,7 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen }: {
   );
 }
 
-function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, onToggle, onLater, onRate, onAdd, onOpen }: {
+function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, mine, onToggle, onLater, onRate, onAdd, onOpen }: {
   /** Repère de la saisie en cours, retrouvée en revenant sur la dégustation. */
   draftKey: string;
   glass: Glass;
@@ -134,6 +135,8 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
   /** Verre présenté par l'hôte. */
   now: boolean;
   busy: boolean;
+  /** Participation d'un compte. */
+  mine: boolean;
   onToggle: () => void;
   onLater: () => void;
   onRate: (opinion: GlassOpinion) => void;
@@ -243,18 +246,12 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
           {glass.results.unrated ? `, ${glass.results.unrated} avis sans note` : ''}
         </p>
       )}
-      {onAdd &&
-        glass.revealed &&
-        glass.can_add &&
-        (glass.in_notebook ? (
-          <p className="muted small">Dans ton carnet.</p>
-        ) : (
-          (expanded || finished) && (
-            <button type="button" className="link" disabled={busy} onClick={onAdd}>
-              Ajouter à mon carnet
-            </button>
-          )
-        ))}
+      {glass.in_notebook && mine && <p className="muted small">Dans ton carnet.</p>}
+      {onAdd && glass.revealed && glass.can_add && !glass.in_notebook && (expanded || finished) && (
+        <button type="button" className="link" disabled={busy} onClick={onAdd}>
+          Ajouter à mon carnet
+        </button>
+      )}
     </li>
   );
 }

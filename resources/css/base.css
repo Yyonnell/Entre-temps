@@ -346,6 +346,7 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
 /* Visuel détouré : silhouette plus haute, sans cadre, l'espace autour sert au halo. */
 .fiche-photo.cutout { aspect-ratio: 5 / 8; }
 .compare-photo { height: 170px; }
+.compare-scroll:is([data-cols="2"], [data-cols="3"]) .compare-head .compare-photo { height: 140px; }
 .compare-actions { padding-top: 10px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .chip-action { min-height: 34px; padding: 4px 10px; white-space: nowrap; overflow-wrap: normal; border-radius: 99px; border: 1px solid var(--line); background: var(--surface-2); color: var(--champagne); font-size: 12.5px; }
 .chip-action:hover, .chip-action:focus-visible { border-color: var(--gold); }
@@ -396,7 +397,7 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .compare-tools, .compare-summary, .compare-scroll h3, .compare-scroll .footnote, .compare-line h4, .compare-near { position: sticky; left: 0; max-width: calc(100vw - 28px); }
 .compare-summary { box-sizing: border-box; }
 /* Téléphone : en-tête épinglé bas, pour que les lignes comparées restent visibles. */
-@media (max-width: 480px) { .compare-row > div { font-size: 13px; } .compare-photo { height: 116px; } .compare-open strong { font-size: 15px; } }
+@media (max-width: 480px) { .compare-row > div { font-size: 13px; } .compare-photo { height: 116px; } .compare-scroll:is([data-cols="2"], [data-cols="3"]) .compare-head .compare-photo { height: 96px; } .compare-open strong { font-size: 15px; } }
 .compare-pending { position: sticky; left: 0; max-width: calc(100vw - 28px); margin: 0 0 12px; padding: 12px; border: 1px solid var(--gold); border-radius: var(--radius); background: var(--surface-2); }
 .compare-pending p { margin: 0 0 8px; }
 .compare-pending-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -1020,11 +1021,6 @@ button.stats-tile:hover { border-color: var(--gold); }
 .carnet-join .tabbar-icon { stroke: currentColor; }
 
 /* Me conseiller : rester dans son profil ou s'en écarter (décision 0066) */
-.advisor-mode { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-.advisor-mode label { display: grid; place-items: center; min-height: 48px; padding: 6px 8px; font-size: 14px; line-height: 1.25; text-align: center; cursor: pointer; }
-.advisor-mode label.on { background: color-mix(in srgb, var(--gold) 18%, var(--surface)); box-shadow: inset 0 0 0 1.5px var(--gold); color: var(--champagne); font-weight: 600; }
-.advisor-mode label:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
-.advisor-mode input { position: absolute; opacity: 0; pointer-events: none; }
 
 /* Intensités perçues (décision 0067) : mêmes axes et même échelle que les fiches, invités et hôtes. */
 .aroma-scales { border: 1px solid var(--line); border-radius: var(--radius); padding: 0 12px; }
@@ -1036,11 +1032,14 @@ button.stats-tile:hover { border-color: var(--gold); }
 .aroma-scales li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; min-height: 72px; padding: 0; border: 0; }
 .aroma-scales .scale-value { display: inline-flex; align-items: center; }
 .aroma-clear { min-width: 36px; min-height: 28px; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; }
-.aroma-levels { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
-.aroma-levels label { position: relative; display: grid; place-items: center; min-height: 40px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); color: var(--muted); font-size: 13px; cursor: pointer; }
-.aroma-levels label.on { border-color: var(--gold); background: #3a3024; color: var(--champagne); }
+.aroma-levels { grid-column: 1 / -1; display: grid; grid-template-columns: 44px repeat(5, minmax(0, 1fr)); }
+.aroma-levels label { position: relative; display: flex; align-items: center; min-height: 44px; padding: 0 1.5px; border-radius: 6px; cursor: pointer; }
 .aroma-levels input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.aroma-levels label:has(input:checked) { font-weight: 700; background: var(--gold); color: #1d1a16; }
+.aroma-levels span { flex: 1; height: 12px; border-radius: 3px; background: #48454c; }
+.aroma-levels label.on span { background: var(--gold); }
+.aroma-levels label:first-child span { flex: 0 0 16px; height: 16px; margin: 0 auto; border: 2px solid #857e88; border-radius: 50%; background: none; }
+.aroma-levels label.on:first-child span { border-color: var(--gold); background: var(--gold); }
+@media (hover: hover) { .aroma-levels label:not(.on):hover span { background: #6a656f; } }
 .aroma-levels label:has(input:focus-visible) { outline: 2px solid var(--champagne); outline-offset: 2px; }
 .carnet-waiting { color: var(--gold); font-weight: 600; }
 .tasting-share { display: flex; align-items: center; gap: 10px; min-height: 44px; }

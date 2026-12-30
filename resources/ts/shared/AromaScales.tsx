@@ -54,11 +54,12 @@ export function AromaScales({ axes, value, onChange }: { axes: AxisRef[]; value:
                   </button>
                 </span>
               )}
+              {/* L'échelle des profils et des fiches, à remplir : le rond pour « Absent », puis cinq crans. */}
               <span className="aroma-levels">
                 {INTENSITY.map((label, n) => (
                   <label key={n} className={level !== undefined && (n === 0 ? level === 0 : n <= level) ? 'on' : undefined} title={label}>
                     <input type="radio" name={`${id}-${a.key}`} value={n} checked={level === n} aria-label={label} onChange={() => set(a.key, n)} />
-                    <span aria-hidden="true">{n}</span>
+                    <span aria-hidden="true" />
                   </label>
                 ))}
               </span>

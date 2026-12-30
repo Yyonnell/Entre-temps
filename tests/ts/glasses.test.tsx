@@ -47,6 +47,12 @@ describe('verres dont l’ordre change', () => {
     expect(onAdd.mock.calls[0][0]).toMatchObject({ key: 'a', position: 2 });
   });
 
+  it('ne propose aucun ajout au participant dont les verres entrent d’eux-mêmes au carnet', () => {
+    render(view(event([glass('a', 1, { revealed: true, can_add: true, name: 'A', in_notebook: true })], { current: 1, account: true, auto_notebook: true })));
+    expect(screen.queryByText('Ajouter à mon carnet')).toBeNull();
+    expect(screen.getByText('Dans ton carnet.')).toBeTruthy();
+  });
+
   it('suit l’étape de l’hôte quand rien n’est commencé, même après avoir tout replié', () => {
     const glasses = [glass('a', 1), glass('b', 2)];
     const { rerender } = render(view(event(glasses, { current: 1 })));

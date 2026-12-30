@@ -244,6 +244,14 @@ final class Participation
         }
     }
 
+    /** Participant que `fillNotebooks` sert vraiment : pas avant le début, ni celui qui n'est venu qu'après la fin. */
+    private static function filled(TastingEventParticipant $p): bool
+    {
+        $e = $p->event;
+
+        return $e->status !== 'brouillon' && $e->access_closed_at === null && ! $p->pending && $p->revoked_at === null && (! $e->isFinished() || $p->noted_at !== null);
+    }
+
     /**
      * Fin de la dégustation, avant que tout soit dévoilé : aux verres où l'hôte est passé s'ajoutent ceux qu'il a révélés et
      * ceux dont quelqu'un a donné son avis. L'ordre n'est pas une preuve ; le reste n'est pas supposé bu.
@@ -426,6 +434,8 @@ final class Participation
             'account' => $account,
             'name' => $account ? null : $p->display_name,
             'axes' => Perceptions::axes(),
+            // Ses verres entrent d'eux-mêmes dans son carnet (décision 0076) : rien à ajouter à la main.
+            'auto_notebook' => $account && self::filled($p),
             'glasses' => $items->map(function (TastingEventBottle $i) use ($e, $p, $account, $kept, $card, $people) {
                 $mine = $account ? $i->ratings->firstWhere('guest_id', $p->guest_id) : $i->deviceRatings->firstWhere('device_id', $p->id);
                 $revealed = $e->isRevealed($i);

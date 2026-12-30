@@ -77,6 +77,7 @@ export function Carnet({
   data,
   onData,
   bottles,
+  types,
   families,
   axes,
   onOpen,
@@ -113,6 +114,8 @@ export function Carnet({
   data: NotebookData | null;
   onData: (d: NotebookData) => void;
   bottles: PublicBottle[];
+  /** Types de spiritueux de la carte. */
+  types: RefItem[];
   families: RefItem[];
   axes: RefItem[];
   onOpen: (id: string, ids?: string[]) => void;
@@ -249,7 +252,7 @@ export function Carnet({
     return (
       <Page key={view} view={view} onBack={home}>
         {view === 'reglages' && <CarnetSettings identity={identity} onIdentity={onIdentity} onStale={onStale} onNotice={onNotice} />}
-        {view === 'profil' && <ProfileSection ownerRef={identity.ref} revision={data} onStale={onStale} onChange={onProfileChange} />}
+        {view === 'profil' && <ProfileSection ownerRef={identity.ref} types={types} revision={data} onStale={onStale} onChange={onProfileChange} />}
         {view === 'organisees' && organised(identity.ref)}
         {(view === 'degustations' || view === 'favoris') &&
           (data === null ? (

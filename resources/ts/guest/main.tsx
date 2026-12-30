@@ -791,6 +791,7 @@ function App() {
                   data={carnetData}
                   onData={setCarnet}
                   bottles={state.catalog.bottles}
+                  types={state.catalog.categories}
                   families={state.catalog.families}
                   axes={state.catalog.axes}
                   onOpen={(id, ids) => openFiche(id, ids ?? state.catalog.bottles.map((b) => b.id))}
