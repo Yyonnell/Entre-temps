@@ -185,7 +185,7 @@ final class PurchaseAnalysis
             'reasons' => $reasons,
             'counter' => $counter,
             'estimated' => $estimated,
-            'identity' => $sameName ? ['status' => 'à confirmer', 'note' => 'Même nom que '.implode(', ', $sameName).' : vérifiez l’expression exacte (âge, degré, édition, format).'] : ['status' => 'non vérifiée', 'note' => 'Expression non vérifiée : aucune recherche externe dans cette version.'],
+            'identity' => $sameName ? ['status' => 'à confirmer', 'note' => 'Même nom que '.implode(', ', $sameName).' : vérifiez l’expression exacte (âge, degré, édition, format).'] : ['status' => 'non vérifiée', 'note' => 'Expression à vérifier : cette analyse part de vos seules fiches.'],
             'dimensions' => [
                 'affinite' => ['level' => $affinity['level'], 'confidence' => $profile['confidence'], 'scope' => $basis['scope'], 'basis' => $basis['note'], 'category_note' => $categoryNote, 'bottle_profile' => $candidate['axes'] || $candidate['families']],
                 'complementarite' => match (true) {
@@ -196,10 +196,10 @@ final class PurchaseAnalysis
                     default => 'pas de doublon parmi les références comparables',
                 },
                 'diversification' => self::diversification($bottles, $candidate['category']),
-                'qualite' => 'Non documentée : aucune source externe consultée dans cette version.',
+                'qualite' => 'Non documentée par cette analyse, fondée sur vos seules fiches.',
                 'prix' => $price === null
                     ? 'Aucun prix : pas de verdict financier.'
-                    : 'Prix indiqué '.number_format((float) $price, 2, '.', '’').' CHF, non vérifié (livraison, taxes et format inconnus) ; comparables suisses non recherchés : pas de conclusion sur le rapport qualité-prix.',
+                    : 'Prix indiqué '.number_format((float) $price, 2, '.', '’').' CHF, non vérifié ici : cette analyse ne juge pas le prix, et les prix relevés chez les marchands sont montrés à part.',
             ],
             'similar' => $similar->filter(fn ($x) => $x['shared_axes'] >= self::MIN_SHARED)->take(3)->values()->all(),
             'missing' => $missing,

@@ -272,6 +272,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('envies/{idea}', [LiveAiController::class, 'offer'])->whereUuid('idea')->middleware('throttle:6,1,ia-offre');
             // Offre et suggestions (décision 0071).
             Route::post('identification', [LiveAiController::class, 'identify'])->middleware('throttle:6,1,ia-identification');
+            Route::post('offre', [LiveAiController::class, 'offerResearch'])->middleware('throttle:6,1,ia-offre-recherche');
             Route::post('capture', [LiveAiController::class, 'capture'])->middleware('throttle:6,1,ia-capture');
             Route::post('etiquettes', [LiveAiController::class, 'labels'])->middleware('throttle:6,1,ia-etiquettes');
             Route::post('recherche', [LiveAiController::class, 'research'])->middleware('throttle:6,1,ia-recherche');
@@ -315,6 +316,8 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::prefix('offre')->withoutMiddleware('serialize.writes')->group(function () {
                 Route::post('nom', [OfferController::class, 'name'])->middleware('throttle:30,1,offre-nom');
                 Route::post('lien', [OfferController::class, 'link'])->middleware('throttle:10,1,offre-lien');
+                Route::post('prix', [OfferController::class, 'prices'])->middleware('throttle:20,1,offre-prix');
+                Route::post('budget', [OfferController::class, 'budget'])->middleware('throttle:4,1,offre-budget');
             });
             // Mon sommelier en trois entrées (mandat du 27.12) : suggestion locale et retours sur le profil.
             Route::post('suggestion', [AdviceController::class, 'suggest'])->middleware('throttle:30,1,conseils-suggestion');

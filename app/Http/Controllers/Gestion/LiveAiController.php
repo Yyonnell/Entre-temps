@@ -66,6 +66,21 @@ class LiveAiController extends Controller
         return response()->json($advice->identify(trim($data['name']), $data['about'] ?? null));
     }
 
+    /** Offre à juger (décision 0085) : la bouteille nommée est cherchée sur des sites, puis un seul appel. Rien n'est créé. */
+    public function offerResearch(Request $request, BottleResearch $research): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'min:3', 'max:200', 'not_regex:/https?:|www\./i'],
+            'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
+            'abv' => ['nullable', 'numeric', 'between:10,85'],
+            'lien' => ['nullable', 'url:https', 'max:500'],
+        ]);
+        $type = empty($data['category']) ? null : Category::query()->where('slug', $data['category'])->first();
+        $only = ['country', 'region', 'distillery', 'abv', 'age_years', 'age_statement', 'cask', 'description', 'nose', 'palate', 'finish', 'families', ...BottleResearch::OFFER];
+
+        return response()->json($research->complete(trim($data['name']), $type, isset($data['abv']) ? ['abv' => (float) $data['abv']] : [], $data['lien'] ?? null, $only, kind: AiUsage::OFFER_WEB));
+    }
+
     /** Capture d'une page marchande : lue puis oubliée, jamais enregistrée. */
     public function capture(Request $request, LiveAdvice $advice): JsonResponse
     {

@@ -104,7 +104,7 @@ class PurchaseAdviceTest extends TestCase
         $this->assertSame('Informations insuffisantes', $a['verdict']);
         $this->assertSame('à confirmer', $a['identity']['status']);
         $this->assertStringContainsString('non vérifié', $a['dimensions']['prix']);
-        $this->assertStringContainsString('pas de conclusion', $a['dimensions']['prix']);
+        $this->assertStringContainsString('ne juge pas le prix', $a['dimensions']['prix']);
         $this->assertContains('profil gustatif (aucun axe renseigné)', $a['missing']);
         // Rien n'est écrit : l'analyse ne crée ni bouteille ni évaluation.
         $this->assertSame(8, Bottle::query()->count());

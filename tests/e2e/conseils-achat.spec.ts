@@ -21,16 +21,11 @@ test('profil expliqué puis analyse critique sans prix inventé', async ({ page 
   await page.getByRole('button', { name: 'Analyser', exact: true }).click();
   const result = page.getByRole('status');
   await expect(result).toContainText('Informations insuffisantes');
-  await expect(result).toContainText('Aucun prix : pas de verdict financier.');
-  // Mandat du 28.12 : résultat en cinq points, ce qui n'est pas connu est dit.
-  await expect(result.getByTestId('analyse-synthese').locator('dt')).toHaveText([
-    'Adéquation à vos goûts',
-    'Intérêt de la bouteille',
-    'Complémentarité avec la collection',
-    'Rapport qualité-prix',
-    'Recommandation',
-  ]);
-  await expect(result.getByTestId('analyse-synthese')).toContainText('Le goût de cette bouteille n’est pas connu.');
+  // Décision 0085 : un seul résultat ; ce qui n'est pas connu est dit, et le prix est jugé à part du goût.
+  await expect(result.getByTestId('analyse-synthese')).toContainText('aucun avis sur le prix');
+  await expect(result.getByTestId('offre-prix').locator('dt')).toHaveText(['Votre prix', 'Prix relevés', 'Écart']);
+  await expect(result.getByTestId('offre-prix')).toContainText('pas ouverte');
+  await expect(result.getByTestId('offre-gouts')).toContainText('Le goût de cette bouteille n’est pas connu.');
   await expect(result).not.toContainText('élevée');
 
   await page.getByTestId('offre-avancee').locator('> summary').click();
@@ -41,7 +36,7 @@ test('profil expliqué puis analyse critique sans prix inventé', async ({ page 
   await page.getByLabel('Prix proposé (CHF, facultatif)').fill('89');
   await page.getByRole('button', { name: 'Analyser', exact: true }).click();
   await expect(result).not.toContainText('Informations insuffisantes');
-  await expect(result).toContainText('pas de conclusion sur le rapport qualité-prix');
+  await expect(result).toContainText('pas de conclusion, faute de prix comparable');
   await expect(result).toContainText('La décision vous appartient.');
 
   // Liste d'envies (lot 4b) : l'analyse est conservée, datée, réanalysable, puis retirée.
@@ -237,10 +232,10 @@ test('nom ou lien avec l’IA : un geste, un appel, bouteille confirmée par l�
   await expect(result.getByRole('heading', { level: 3 })).toHaveText('Rhum Fictif Tokaj Cask Finish');
   await expect(result).not.toContainText('À préciser');
   await expect(result.getByTestId('offre-avis')).toContainText('affiné en fût de Tokaj');
-  await expect(result.getByTestId('offre-avis')).toContainText('Édition à vérifier');
+  await expect(result.getByTestId('offre-avis')).toContainText('certitude moyenne');
+  await expect(result).toContainText('Édition à vérifier');
   await expect(result.getByTestId('offre-avis')).toContainText('sans source : à confirmer · certitude moyenne');
-  await result.getByText('Voir le détail de l’analyse').click();
-  await expect(result).toContainText('estimé, non vérifié');
+  await expect(result.getByTestId('offre-gouts')).toContainText('profil de la bouteille estimé');
   await page.getByTestId('offre-avancee').locator('> summary').click();
   await expect(page.getByText('estimé, à confirmer').first()).toBeVisible();
   await expect(page.getByLabel('Degré (% vol., facultatif)')).toHaveValue('46.2');
@@ -277,6 +272,147 @@ test('nom ou lien avec l’IA : un geste, un appel, bouteille confirmée par l�
   await expect(page.getByTestId('idees-ia')).toContainText('ni prix ni disponibilité');
   await page.getByRole('button', { name: 'Proposer des pistes' }).click();
   await expect(page.getByTestId('suggestion')).toContainText('n’est pas pris en compte');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
+/** IA et recherche ouvertes, réponses fictives. */
+const live = { active: true, web: true, web_message: null, status: 'disponible', message: 'Moteur réel prêt.', remaining_chf: 4.5 };
+const shop = (merchant: string, amount: number, cl: number, more: Record<string, unknown> = {}) => ({
+  amount_chf: amount, volume_cl: cl, per_70cl: Math.round((amount * 7000) / cl) / 100, merchant, source_url: `https://${merchant}/x`, observed_on: '2026-12-30', status: 'en vente', delivery_chf: null, abv: 40, comparable: true, ...more,
+});
+
+test('offre pauvre : pages lues, prix comparés au même format, prix saisi prioritaire, un seul résultat (décision 0085)', async ({ page }) => {
+  await page.route('**/gestion/api/ia-directe', (r) => r.fulfill({ json: live }));
+  await page.route('**/gestion/api/conseils/offre/lien', (r) => r.fulfill({ json: { offer: { seller: 'Boutique fictive', url: 'https://boutique.exemple.invalid/x', title: 'x', status: 'en vente', read_at: '2026-12-30T09:00:00+01:00', more: 0, about: null, sure: true, items: [{ name: 'Fictif Grande Réserve 12 ans', price_chf: 65, volume_cl: null, abv: null, bundle: false, mixed: true }] } } }));
+  const web: Record<string, unknown>[] = [];
+  let memory = 0;
+  await page.route('**/gestion/api/ia-directe/identification', (r) => (memory++, r.fulfill({ json: { source: '', candidates: [], message: 'x' } })));
+  await page.route('**/gestion/api/ia-directe/offre', (r) => {
+    web.push(r.request().postDataJSON() as Record<string, unknown>);
+    const f = (field: string, value: string | number, passage: string) => ({ field, value, origin: 'page', confidence: 0.9, url: 'https://avis.exemple.invalid/x', passage });
+    return r.fulfill({ json: {
+      fields: [f('country', 'Martinique', 'from Martinique'), f('age_years', 12, 'aged 12 years'), f('abv', '46.2', '46.2%'), f('description', 'Rhum agricole longuement vieilli.', 'long aged')],
+      story: null, conflicts: [], message: null, sites: [{ site: 'avis.exemple.invalid', state: 'lu' }], sources: [{ url: 'https://avis.exemple.invalid/x', site: 'avis.exemple.invalid' }],
+      classification: { families: { value: ['fruite'], url: 'https://avis.exemple.invalid/x', passage: 'ripe fruit' } },
+      offer: { axes: { fruite: { value: 4, url: 'https://avis.exemple.invalid/x', passage: 'ripe fruit' }, boise: { value: 4, url: 'https://avis.exemple.invalid/x', passage: 'very woody' } }, category: { slug: 'rhum', name: 'Rhum' }, points: [{ side: 'qualite', text: 'Longue maturation.', url: 'https://avis.exemple.invalid/x', site: 'avis.exemple.invalid' }, { side: 'vigilance', text: 'Finale sèche.', url: 'https://avis.exemple.invalid/x', site: 'avis.exemple.invalid' }] },
+    } });
+  });
+  const asked: Record<string, unknown>[] = [];
+  await page.route('**/gestion/api/conseils/offre/prix', (r) => {
+    const b = r.request().postDataJSON() as { price_chf: number | null; price_volume_cl: number | null };
+    asked.push(b);
+    const seen = b.price_chf !== null && b.price_volume_cl === 70 ? b.price_chf : null;
+    return r.fulfill({ json: { searched: true, sites: [], message: null, observations: [shop('cave-une.exemple.invalid', 70, 70, { delivery_chf: 9 }), shop('cave-deux.exemple.invalid', 110, 100), shop('cave-trois.exemple.invalid', 60, 70, { status: 'épuisée', comparable: false, abv: null, doubt: 'degré non précisé' })], range: { min: 70, max: 77, sources: 2, latest: '2026-12-30' }, position: seen === null ? null : 'sous la fourchette relevée', summary: null, notes: [], caveat: '',
+      comparison: { reference: 'moyenne des 2 prix relevés', reference_chf: 73.5, seen_chf: seen, gap_chf: seen === null ? null : -13.5, gap_percent: seen === null ? null : -18.4, sources: 2, unit: 'pour 70 cl' } } });
+  });
+  await page.goto('/gestion/sommelier/conseils');
+  // Prix saisi avant la lecture : il prime sur celui de la page, et les deux sont dits.
+  await page.getByLabel('Prix proposé (CHF, facultatif)').fill('60');
+  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('https://boutique.exemple.invalid/x');
+  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  const result = page.locator('.advice-result');
+  await expect(result).toHaveCount(1);
+  await expect(result.getByRole('heading', { level: 3 })).toHaveText('Fictif Grande Réserve 12 ans');
+  const price = result.getByTestId('offre-prix');
+  await expect(price).toContainText('format à préciser');
+  await expect(price.getByTestId('offre-prix-lu')).toContainText('65.00');
+  await price.getByRole('button', { name: 'C’est une bouteille de 70 cl' }).click();
+  await expect(price).toContainText('−18.4 %');
+  await expect(price).toContainText('à la moyenne des 2 prix relevés');
+  await expect(result.getByTestId('analyse-synthese')).toContainText('favorable, sous les prix relevés');
+  const shops = price.getByTestId('offre-marchands').getByRole('listitem');
+  await expect(shops).toHaveCount(3);
+  await expect(shops.nth(0)).toContainText('en plus');
+  await expect(shops.nth(1)).toContainText('les 100 cl');
+  await expect(shops.nth(1)).toContainText('frais de livraison non précisés');
+  await expect(shops.nth(2)).toContainText('degré non précisé');
+  await expect(shops.nth(2)).toContainText('non compté : édition à confirmer');
+  await expect(page.getByTestId('offre-lue')).toContainText('plusieurs offres aux conditions différentes');
+  await expect(shops.nth(0).getByRole('link')).toHaveAttribute('rel', /noopener/);
+  // La bouteille : faits lus et sourcés, sans avis de mémoire ni second résultat.
+  const bottle = result.getByTestId('offre-avis');
+  for (const t of ['Rhum', 'Martinique', '12 ans', '46.2 %', 'un seul site lu']) await expect(bottle).toContainText(t);
+  await expect(result).toContainText('Longue maturation.');
+  await expect(result).toContainText('Finale sèche.');
+  await result.getByText('Sources et détail de l’analyse').click();
+  await expect(result).toContainText('« aged 12 years »');
+  await page.screenshot({ path: `storage/e2e-results/offre-complete-${test.info().project.name}.png`, fullPage: true });
+  expect(memory).toBe(0);
+  expect(web).toEqual([{ name: 'Fictif Grande Réserve 12 ans', category: null, abv: null, lien: 'https://boutique.exemple.invalid/x' }]);
+  expect(asked.at(-1)).toMatchObject({ name: 'Fictif Grande Réserve 12 ans', category: 'rhum', price_chf: 60, price_volume_cl: 70 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('nom seul et douteux : choix demandé, puis recherche du nom exact ; recherche vaine dite, jamais inventée (décision 0085)', async ({ page }) => {
+  await page.route('**/gestion/api/ia-directe', (r) => r.fulfill({ json: live }));
+  const web: string[] = [];
+  await page.route('**/gestion/api/ia-directe/offre', (r) => {
+    web.push((r.request().postDataJSON() as { name: string }).name);
+    return r.fulfill({ json: { fields: [], story: null, classification: null, offer: null, conflicts: [], sources: [], sites: [], message: 'Aucun site lisible ne parle de cette bouteille.' } });
+  });
+  const c = (name: string) => ({ name, category: { slug: 'rhum', name: 'Rhum' }, country: 'Martinique', abv: 46, families: ['fruite'], axes: { fruite: 4 }, confidence: 'moyenne', about: null, qualities: [], cautions: [] });
+  await page.route('**/gestion/api/ia-directe/identification', (r) => r.fulfill({ json: { source: 'Estimé par IA (Gemini) de mémoire, sans source : à confirmer', message: null, candidates: [c('Rhum Fictif XO'), c('Rhum Fictif VSOP')] } }));
+  await page.route('**/gestion/api/conseils/offre/prix', (r) => r.fulfill({ json: { searched: true, sites: [], observations: [], range: null, position: null, comparison: null, message: 'Aucun prix en francs suisses trouvé pour cette bouteille précise.' } }));
+  await page.goto('/gestion/sommelier/conseils');
+  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('Rhum Fictif X');
+  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await page.getByRole('button', { name: 'C’est Rhum Fictif XO' }).click();
+  const result = page.locator('.advice-result');
+  await expect(result.getByTestId('offre-notice')).toContainText('Aucun site lisible');
+  await expect(result.getByTestId('offre-avis')).toContainText('sans source');
+  await expect(result.getByTestId('offre-prix')).toContainText('Aucun prix en francs suisses');
+  await expect(result.getByTestId('analyse-synthese')).toContainText('aucun avis sur le prix');
+  expect(web).toEqual(['Rhum Fictif X', 'Rhum Fictif XO']);
+  // Un prix ajouté ensuite ne relance ni recherche ni IA.
+  await page.getByLabel('Prix proposé (CHF, facultatif)').fill('80');
+  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await expect(result.getByTestId('analyse-synthese')).toContainText('faute de prix comparable');
+  expect(web).toHaveLength(2);
+});
+
+test('suggestion avec budget : seules les bouteilles au prix vérifié sont proposées, dans les deux approches (décision 0085)', async ({ page }) => {
+  await page.route('**/gestion/api/ia-directe', (r) => r.fulfill({ json: live }));
+  const idea = (name: string) => ({ name, why: 'Fruité.', check: null, owned: false });
+  const asked: { budget_chf: number | null; approche: string }[] = [];
+  await page.route('**/gestion/api/ia-directe/suggestion', (r) => {
+    asked.push(r.request().postDataJSON() as (typeof asked)[number]);
+    return r.fulfill({ json: { source: 'Idées de l’IA (Gemini) de mémoire, à vérifier', basis_note: null, message: null, ideas: [idea('Rhum Fictif Juste'), idea('Rhum Fictif Cher'), idea('Rhum Fictif Inconnu')] } });
+  });
+  const checks: Record<string, unknown>[] = [];
+  await page.route('**/gestion/api/conseils/offre/budget', (r) => {
+    checks.push(r.request().postDataJSON() as Record<string, unknown>);
+    return r.fulfill({ json: { within: [{ name: 'Rhum Fictif Juste', offer: { ...shop('cave-une.exemple.invalid', 1190, 70, { delivery_chf: 10 }), payable_chf: 1200 } }], over: [{ name: 'Rhum Fictif Cher', offer: { ...shop('cave-deux.exemple.invalid', 1300, 70), payable_chf: 1300 } }], unverified: [{ name: 'Rhum Fictif Inconnu', why: 'aucun prix en francs suisses trouvé' }], message: 'Écartées : 1 au-dessus du budget, 1 sans prix vérifiable.' } });
+  });
+  await page.goto('/gestion/sommelier/conseils');
+  await page.getByRole('button', { name: 'Demander une suggestion' }).click();
+  const budget = page.getByLabel('Budget (CHF, facultatif)');
+  const go = page.getByRole('button', { name: 'Proposer des bouteilles avec l’IA' });
+  await budget.fill('environ 80');
+  await go.click();
+  await expect(page.getByRole('alert')).toContainText('Budget illisible');
+  expect(asked).toEqual([]);
+  for (const approach of ['Selon mes goûts', 'Découvrir autre chose']) {
+    await page.getByRole('button', { name: approach }).click();
+    await budget.fill('1’200');
+    await go.click();
+    const ideas = page.getByTestId('idees-ia');
+    await expect(ideas.getByTestId('idees-budget').getByRole('listitem')).toHaveCount(1);
+    await expect(ideas.getByTestId('idees-budget')).toContainText('Total');
+    await expect(ideas).toContainText('1 au-dessus du budget');
+    await expect(ideas).not.toContainText('Rhum Fictif Cher');
+    await ideas.getByRole('button', { name: 'Voir les bouteilles écartées' }).click();
+    await expect(ideas.getByTestId('idees-ecartees')).toContainText('Rhum Fictif Cher');
+    await expect(ideas.getByTestId('idees-ecartees')).toContainText('aucun prix en francs suisses trouvé');
+  }
+  await page.screenshot({ path: `storage/e2e-results/suggestion-budget-${test.info().project.name}.png`, fullPage: true });
+  // Une demande par geste ; un budget changé efface la réponse, sans appel.
+  expect(asked.map((a) => [a.budget_chf, a.approche])).toEqual([[1200, 'gouts'], [1200, 'decouvrir']]);
+  expect(checks).toHaveLength(2);
+  await budget.fill('50');
+  await expect(page.getByTestId('idees-ia')).toHaveCount(0);
+  expect(asked).toHaveLength(2);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });

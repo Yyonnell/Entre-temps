@@ -9,6 +9,7 @@ use App\Merchant\OfferUnreadable;
 use App\Merchant\PageText;
 use App\Merchant\WebSearch;
 use App\Models\AromaFamily;
+use App\Models\Axis;
 use App\Models\Category;
 use App\Models\Tag;
 use App\Support\CategoryFields;
@@ -37,6 +38,9 @@ final class BottleResearch
 
     public const DETAILS = 'type_details';
 
+    /** Demandés en plus pour juger une offre (décision 0085) : jamais écrits dans une fiche. */
+    public const OFFER = ['axes', 'qualities', 'cautions'];
+
     /** Longueur des synthèses : la carte montre des phrases courtes. */
     private const LENGTHS = ['character' => 120, 'description' => 500, 'nose' => 350, 'palate' => 350, 'finish' => 350];
 
@@ -62,10 +66,10 @@ final class BottleResearch
      * @param  list<string>  $seen  sites déjà lus, laissés de côté par une relance
      * @return array<string, mixed>
      */
-    public function complete(string $name, ?Category $type, array $known, ?string $page = null, array $only = [], array $seen = []): array
+    public function complete(string $name, ?Category $type, array $known, ?string $page = null, array $only = [], array $seen = [], string $kind = AiUsage::WEB_READ): array
     {
-        $empty = ['fields' => [], 'story' => null, 'classification' => null, 'sources' => [], 'conflicts' => [], 'sites' => [], 'message' => null];
-        $state = $this->engine->state(AiUsage::ENRICHMENT);
+        $empty = ['fields' => [], 'story' => null, 'classification' => null, 'offer' => null, 'sources' => [], 'conflicts' => [], 'sites' => [], 'message' => null];
+        $state = $this->engine->state(AiUsage::forKind($kind));
         if (! $state->available()) {
             return ['message' => $state->message] + $empty;
         }
@@ -90,13 +94,15 @@ final class BottleResearch
         if (count(array_unique(array_merge(...array_map(fn ($p) => EditionSection::degrees($p['text']), $pages)), SORT_REGULAR)) > 1) {
             return ['message' => 'Les sites trouvés décrivent plusieurs éditions. Saisissez le degré de la vôtre, puis relancez la recherche.'] + $empty;
         }
-        $lists = self::references($type);
-        $reply = $this->engine->ask(AiUsage::WEB_READ, self::SYSTEM."\n".LiveText::RULES, array_filter([
+        $lists = self::references($type) + ['axes' => array_intersect(self::OFFER, $wanted) === [] ? [] : Axis::query()->orderBy('sort_order')->pluck('label', 'key')->all()];
+        // Type inconnu : les pages le disent souvent (« single malt »), et l'avis en dépend.
+        $lists['types'] = $lists['axes'] === [] || $type !== null ? [] : Category::query()->whereNull('parent_id')->orderBy('sort_order')->pluck('name', 'slug')->all();
+        $reply = $this->engine->ask($kind, self::SYSTEM.($lists['axes'] === [] ? '' : self::OFFER_RULES)."\n".LiveText::RULES, array_filter([
             'bouteille' => ['nom' => $name, 'type' => $type?->name] + $known,
             'champs_voulus' => $wanted,
             'pages' => array_map(fn ($p, $i) => ['source' => $i + 1, 'site' => $p['site'], 'texte' => $p['text']], $pages, array_keys($pages)),
-            'familles' => $lists['families'], 'sous_types' => $lists['subcategories'], 'mots_cles' => $lists['tags'], 'caracteristiques' => $lists['details'],
-        ]), self::schema($lists), maxOutput: 5000);
+            'familles' => $lists['families'], 'sous_types' => $lists['subcategories'], 'mots_cles' => $lists['tags'], 'caracteristiques' => $lists['details'], 'axes' => $lists['axes'], 'types' => $lists['types'],
+        ]), self::schema($lists), repeatable: $kind === AiUsage::OFFER_WEB, maxOutput: 5000);
         if ($reply->data === null) {
             return ['message' => $reply->why] + $empty;
         }
@@ -106,11 +112,12 @@ final class BottleResearch
         $story = in_array(self::STORY, $wanted, true) ? self::story($name, $list('histoire'), $pages) : null;
         [$classification, $disputed] = self::classification($name, $d, $pages, $lists, $type, $wanted);
         array_push($conflicts, ...$disputed);
-        $used = array_unique(array_filter([...array_column($fields, 'url'), $story['url'] ?? null, ...array_merge([], ...array_map(fn ($c) => array_column($c['proofs'], 'url'), array_values($classification ?? []))), ...array_merge([], ...array_map(fn ($c) => array_column($c['values'], 'url'), $conflicts))]));
+        $offer = $lists['axes'] === [] ? null : self::judged($name, $list, $pages, $lists['axes'], $lists['types']);
+        $used = array_unique(array_filter([...array_column($fields, 'url'), ...array_column($offer['points'] ?? [], 'url'), ...array_column($offer['axes'] ?? [], 'url'), $story['url'] ?? null, ...array_merge([], ...array_map(fn ($c) => array_column($c['proofs'], 'url'), array_values($classification ?? []))), ...array_merge([], ...array_map(fn ($c) => array_column($c['values'], 'url'), $conflicts))]));
 
-        return ['fields' => $fields, 'story' => $story, 'classification' => $classification, 'conflicts' => $conflicts, 'sites' => $sites,
+        return ['fields' => $fields, 'story' => $story, 'classification' => $classification, 'offer' => $offer, 'conflicts' => $conflicts, 'sites' => $sites,
             'sources' => array_values(array_map(fn ($p) => ['url' => $p['url'], 'site' => $p['site']], array_filter($pages, fn ($p) => in_array($p['url'], $used, true)))),
-            'message' => $fields === [] && $story === null && $classification === null && $conflicts === [] ? 'Les sites lus n’ajoutent rien de sûr sur cette bouteille.' : null];
+            'message' => $fields === [] && $story === null && $classification === null && $offer === null && $conflicts === [] ? 'Les sites lus n’ajoutent rien de sûr sur cette bouteille.' : null];
     }
 
     /**
@@ -191,7 +198,7 @@ final class BottleResearch
 
                 continue;
             }
-            $section = EditionSection::of($name, $page['blocks'], is_numeric($known['abv'] ?? null) ? (float) $known['abv'] : null, $known);
+            $section = EditionSection::of($name, $page['blocks'], is_numeric($known['abv'] ?? null) ? (float) $known['abv'] : null, $known, $page['site']);
             $sites[] = ['site' => $page['site'], 'state' => $section === null ? 'autre' : 'lu'];
             if ($section !== null) {
                 $pages[] = ['url' => $page['url'], 'site' => $page['site'], 'text' => $section];
@@ -427,6 +434,41 @@ final class BottleResearch
         };
     }
 
+    /**
+     * Intensités, qualités et points de vigilance tirés des pages, chacun avec son passage ; aucun prix n'y est repris.
+     *
+     * @param  \Closure(string): array<mixed>  $list
+     * @param  list<array{url: string, site: string, text: string}>  $pages
+     * @param  array<string, string>  $axes
+     * @return ?array{axes: array<string, array{value: int, url: string, passage: string}>, category: ?array{slug: string, name: string}, points: list<array{side: string, text: string, url: string, site: string}>}
+     */
+    private static function judged(string $name, \Closure $list, array $pages, array $axes, array $types): ?array
+    {
+        $levels = $points = [];
+        foreach ($list('intensites') as $a) {
+            $proof = self::proof($name, $a, $pages, 3);
+            $value = is_array($a) ? ($a['valeur'] ?? null) : null;
+            if ($proof !== null && is_string($a['cle'] ?? null) && isset($axes[$a['cle']]) && is_int($value) && $value >= 0 && $value <= 5) {
+                $levels[$a['cle']] ??= ['value' => $value, 'url' => $proof['url'], 'passage' => $proof['quote']];
+            }
+        }
+        foreach (['qualites' => 'qualite', 'vigilance' => 'vigilance'] as $key => $side) {
+            foreach (array_slice($list($key), 0, 3) as $p) {
+                $proof = self::proof($name, $p, $pages, 8);
+                $text = $proof === null ? null : self::synthesis($p['texte'] ?? null, $proof, 160);
+                if ($text !== null && ! preg_match('/\b(?:chf|eur|usd|francs?|euros?)\b|[€$£]/iu', $text)) {
+                    $points[] = ['side' => $side, 'text' => $text, 'url' => $proof['url'], 'site' => $proof['site']];
+                }
+            }
+        }
+
+        $found = array_values(array_unique(array_filter(array_map(fn ($t) => self::proof($name, $t, $pages, 3) === null || ! is_string($t['cle'] ?? null) ? null : $t['cle'], $list('types')))));
+        // Deux types possibles : l'IA ne tranche pas.
+        $type = count($found) === 1 && isset($types[$found[0]]) ? ['slug' => $found[0], 'name' => $types[$found[0]]] : null;
+
+        return $levels === [] && $points === [] && $type === null ? null : ['axes' => $levels, 'points' => $points, 'category' => $type];
+    }
+
     /** Valeur admise par le référentiel du type, sinon rien. */
     private static function detail(?Category $type, string $key, mixed $value): mixed
     {
@@ -476,7 +518,17 @@ sites. Vise une fiche complète : cherche chaque élément de « champs_voulus �
 - histoire : titre court et texte de deux à quatre phrases en français, avec tes mots, sur un fait intéressant propre à cette
   bouteille, son édition, sa distillerie ou son vieillissement. passage contient tout ce que le texte affirme. Sinon tout vide, source 0.
 - familles, mots_cles, sous_types, caracteristiques : seulement les clés ou mots des listes reçues, et seulement si un passage les
-  justifie clairement. Dans le doute, omets.
+  justifie clairement. Dans le doute, omets. Si deux pages donnent un style ou une caractéristique différents, donne une entrée
+  par page, sans trancher.
+TXT;
+
+    private const OFFER_RULES = <<<'TXT'
+
+- intensites : pour chaque axe reçu dans « axes » que les notes de dégustation décrivent, une valeur de 0 (absent) à 5 (très marqué),
+  avec le passage qui la justifie. Un axe non décrit est omis.
+- qualites et vigilance : au plus trois points courts chacun, utiles à un acheteur, tirés des pages (élaboration, maturation, avis
+  de sources spécialisées), avec leur passage. Un argument commercial n'est pas une qualité. Aucun prix.
+- types, si la liste est reçue : le type de spiritueux de la bouteille, avec le passage qui le dit.
 TXT;
 
     /**
@@ -489,6 +541,8 @@ TXT;
         $proof = ['source' => ['type' => 'integer'], 'passage' => $text];
         $choices = fn (array $keys, int $max, array $more = []) => ['type' => 'array', 'maxItems' => $max, 'items' => LiveText::object(['cle' => ['type' => 'string', 'enum' => array_map('strval', $keys)]] + $more + $proof)];
 
+        $points = ['type' => 'array', 'maxItems' => 3, 'items' => LiveText::object(['texte' => $text] + $proof)];
+
         return LiveText::object(array_filter([
             'fields' => ['type' => 'array', 'maxItems' => 2 * count(BottleReading::FIELDS), 'items' => LiveText::object([
                 'field' => ['type' => 'string', 'enum' => array_values(array_diff(BottleReading::FIELDS, ['name']))], 'value' => $text, 'confidence' => ['type' => 'number'],
@@ -497,7 +551,11 @@ TXT;
             'familles' => $lists['families'] === [] ? null : $choices(array_keys($lists['families']), 4),
             'mots_cles' => $lists['tags'] === [] ? null : $choices($lists['tags'], 6),
             'sous_types' => $lists['subcategories'] === [] ? null : $choices(array_keys($lists['subcategories']), 2),
-            'caracteristiques' => $lists['details'] === [] ? null : $choices(array_keys($lists['details']), 8, ['valeur' => $text]),
+            'caracteristiques' => $lists['details'] === [] ? null : $choices(array_keys($lists['details']), 12, ['valeur' => $text]),
+            'intensites' => ($lists['axes'] ?? []) === [] ? null : $choices(array_keys($lists['axes']), 8, ['valeur' => ['type' => 'integer']]),
+            'types' => ($lists['types'] ?? []) === [] ? null : $choices(array_keys($lists['types']), 2),
+            'qualites' => ($lists['axes'] ?? []) === [] ? null : $points,
+            'vigilance' => ($lists['axes'] ?? []) === [] ? null : $points,
         ]));
     }
 }

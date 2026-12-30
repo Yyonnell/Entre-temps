@@ -3,6 +3,9 @@ import { httpMessage, requestJson } from '../../shared/http';
 import { chf } from '../../shared/money';
 import { LiveAiNote, useLiveAi } from '../ia/live';
 import { navigate } from '../router';
+import { number } from './offerForm';
+import { MerchantPrice } from './OfferResult';
+import type { MarketOffer } from './offerResult';
 
 interface Suggestion {
   request: string;
@@ -26,6 +29,14 @@ interface Ideas {
   message: string | null;
 }
 
+/** Prix vérifiés face au budget (décision 0085). */
+interface Budget {
+  within: { name: string; offer: MarketOffer & { payable_chf: number } }[];
+  over: { name: string; offer: MarketOffer & { payable_chf: number } }[];
+  unverified: { name: string; why: string }[];
+  message: string | null;
+}
+
 const fiche = (id: string) => `/gestion/collection?fiche=${id}`;
 
 /**
@@ -42,26 +53,48 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
   const [busy, setBusy] = useState(false);
 
   const [ideas, setIdeas] = useState<Ideas | null>(null);
+  const [check, setCheck] = useState<Budget | 'loading' | null>(null);
+  const [showOver, setShowOver] = useState(false);
   const live = useLiveAi();
   const turn = useRef(0);
-  const criteria = () => ({ request: request.trim() || null, category: category || null, budget_chf: budget === '' ? null : Number(budget.replace(',', '.')), approche: approach });
+  const criteria = () => ({ request: request.trim() || null, category: category || null, budget_chf: number(budget), approche: approach });
   /** Un critère changé rend la réponse affichée caduque ; aucun appel ne part tout seul. */
   const change = (apply: () => void) => {
     apply();
     turn.current++;
     setIdeas(null);
+    setCheck(null);
     setResult(null);
     setError(null);
   };
+  /** Un budget illisible n'est jamais ignoré en silence. */
+  const budgetError = () => {
+    const b = number(budget);
+    if (b === null || (Number.isFinite(b) && b > 0)) return false;
+    setError('Budget illisible : indiquez un montant en francs, par exemple 80.');
+    return true;
+  };
   /** Bouteilles précises : sur ce geste seulement. */
   const askAi = async () => {
+    if (budgetError()) return;
     setBusy(true);
     setError(null);
     setIdeas(null);
+    setCheck(null);
+    setShowOver(false);
     const mine = ++turn.current;
     try {
       const r = await requestJson<Ideas>('POST', '/gestion/api/ia-directe/suggestion', criteria());
-      if (mine === turn.current) setIdeas(r);
+      if (mine !== turn.current) return;
+      setIdeas(r);
+      const limit = number(budget);
+      if (limit === null || r.ideas.length === 0) return;
+      // Avec un budget, une bouteille n'est montrée qu'une fois son prix trouvé chez un marchand.
+      setCheck('loading');
+      const verified = await requestJson<Budget>('POST', '/gestion/api/conseils/offre/budget', { names: r.ideas.map((i) => i.name), budget_chf: limit, category: category || null }).catch(
+        (e: unknown): Budget => ({ within: [], over: [], unverified: r.ideas.map((i) => ({ name: i.name, why: 'prix non vérifié' })), message: httpMessage(e, 'Les prix n’ont pas pu être vérifiés : aucune bouteille n’est proposée pour ce budget.') }),
+      );
+      if (mine === turn.current) setCheck(verified);
     } catch (e) {
       if (mine === turn.current) setError(httpMessage(e, 'Suggestion impossible.'));
     } finally {
@@ -70,6 +103,7 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
     }
   };
   const submit = async () => {
+    if (budgetError()) return;
     setBusy(true);
     setError(null);
     setResult(null);
@@ -82,6 +116,28 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
     } finally {
       setBusy(false);
     }
+  };
+  const idea = (name: string, offer?: Budget['within'][number]['offer']) => {
+    const i = ideas?.ideas.find((x) => x.name === name);
+    return (
+      <li key={name}>
+        <strong>{name}</strong>
+        {i?.owned && ' (déjà dans vos fiches)'}
+        {i?.why && ` : ${i.why}`}
+        {i?.check && <span className="muted small"> À vérifier : {i.check}</span>}
+        {offer && (
+          <p className="idea-price">
+            <MerchantPrice offer={offer} />
+            {offer.payable_chf !== offer.amount_chf && (
+              <>
+                {' '}
+                Total : <strong className="amount">{chf(offer.payable_chf)}</strong>
+              </>
+            )}
+          </p>
+        )}
+      </li>
+    );
   };
   const link = (to: string, label: string) => (
     <a href={to} onClick={(e) => (e.preventDefault(), navigate(to))}>
@@ -131,6 +187,7 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
         <label className="field">
           <span>Budget (CHF, facultatif)</span>
           <input inputMode="decimal" value={budget} onChange={(e) => change(() => setBudget(e.target.value))} />
+          <small>Un plafond : une bouteille n’est proposée par l’IA que si un prix trouvé chez un marchand le respecte.</small>
         </label>
         <button className="btn btn-primary" type="submit" disabled={busy}>
           Proposer des pistes
@@ -152,16 +209,41 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
             <>
               <p className="muted small">{ideas.source}</p>
               {ideas.basis_note && <p className="muted small">{ideas.basis_note}</p>}
-              <ul>
-                {ideas.ideas.map((i) => (
-                  <li key={i.name}>
-                    <strong>{i.name}</strong>
-                    {i.owned && ' (déjà dans vos fiches)'}
-                    {i.why && ` : ${i.why}`}
-                    {i.check && <span className="muted small"> À vérifier : {i.check}</span>}
-                  </li>
-                ))}
-              </ul>
+              {check === null && <ul>{ideas.ideas.map((i) => idea(i.name))}</ul>}
+              {check === 'loading' && <p className="muted">Vérification des prix chez les marchands…</p>}
+              {check !== null && check !== 'loading' && (
+                <>
+                  {check.within.length > 0 && <ul data-testid="idees-budget">{check.within.map((w) => idea(w.name, w.offer))}</ul>}
+                  {check.message && <p className={check.within.length > 0 ? 'muted small' : undefined}>{check.message}</p>}
+                  {check.over.length + check.unverified.length > 0 && (
+                    <button type="button" className="btn" aria-expanded={showOver} onClick={() => setShowOver(!showOver)}>
+                      {showOver ? 'Masquer les bouteilles écartées' : 'Voir les bouteilles écartées'}
+                    </button>
+                  )}
+                  {showOver && (
+                    <div data-testid="idees-ecartees">
+                      {check.over.length > 0 && (
+                        <>
+                          <h4>Au-dessus de votre budget</h4>
+                          <ul>{check.over.map((w) => idea(w.name, w.offer))}</ul>
+                        </>
+                      )}
+                      {check.unverified.length > 0 && (
+                        <>
+                          <h4>Prix non vérifié</h4>
+                          <ul>
+                            {check.unverified.map((u) => (
+                              <li key={u.name}>
+                                <strong>{u.name}</strong> <span className="muted small">{u.why}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
             </>
           )}
         </div>
@@ -209,6 +291,7 @@ export function SuggestionPanel({ categories }: { categories: { slug: string; na
                 <li key={w.id}>
                   {w.name}
                   {w.price_chf !== null && <> · <span className="amount">{chf(w.price_chf)}</span> vus</>}
+                  {w.price_chf === null && result.budget_chf !== null && <span className="muted small"> · prix non noté, budget non vérifié</span>}
                 </li>
               ))}
             </ul>

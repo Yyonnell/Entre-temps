@@ -1,5 +1,5 @@
 /** D'où vient une valeur ; une saisie de l'hôte l'emporte toujours et n'est jamais remplacée. */
-export type Origin = 'saisi' | 'nom' | 'maison' | 'fiche' | 'offre' | 'capture' | 'estime';
+export type Origin = 'saisi' | 'nom' | 'maison' | 'fiche' | 'offre' | 'capture' | 'pages' | 'estime';
 export type Field = 'category' | 'abv' | 'price' | 'volume' | 'profile';
 export interface Form {
   offer: string;
@@ -70,13 +70,16 @@ export function readItem(f: Form, item: { price_chf: number | null; volume_cl: n
   return next;
 }
 
+/** Déduit par l'IA, de mémoire ou de pages lues : jamais une valeur sûre. */
+export const guess: (Origin | undefined)[] = ['estime', 'pages'];
+
 /** Complète sans jamais remplacer une saisie ; une valeur absente reste inconnue. */
 export function fill(f: Form, v: { category?: string | null; abv?: number | null; price?: number | null; volume?: number | null; axes?: Record<string, number>; families?: string[] }, origin: Origin, categoryOrigin: Origin = origin): Form {
   const next: Form = { ...f, origin: { ...f.origin } };
-  // Une estimation ne remplace jamais ce qui est écrit dans le nom, sur l'offre ou dans une fiche.
+  // Une estimation, ou ce qu'en disent d'autres sites, ne remplace jamais ce qui est écrit dans le nom, sur l'offre ou dans une fiche.
   const free = (k: Field) => {
     const current = f.origin[k];
-    return current !== 'saisi' && (origin !== 'estime' || current === undefined || current === 'estime' || current === 'maison');
+    return current !== 'saisi' && (!guess.includes(origin) || current === undefined || current === 'maison' || guess.includes(current));
   };
   if (v.category && free('category')) [next.category, next.origin.category] = [v.category, categoryOrigin];
   if (v.abv != null && free('abv')) [next.abv, next.origin.abv] = [String(v.abv), origin];

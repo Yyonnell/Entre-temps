@@ -39,8 +39,11 @@ class WebSearch
             && (string) config('entretemps.ai.web_search_key') !== '';
     }
 
-    /** @return list<string> adresses, dans l'ordre du moteur, une par site */
-    public function links(string $name, ?string $type): array
+    /**
+     * @param  bool  $swiss  préfère les pages suisses, pour des prix en francs
+     * @return list<string> adresses, dans l'ordre du moteur, une par site
+     */
+    public function links(string $name, ?string $type, bool $swiss = false): array
     {
         if (! self::available()) {
             throw new OfferUnreadable('La recherche sur Internet n’est pas ouverte.');
@@ -54,7 +57,7 @@ class WebSearch
                 // « basic » : un crédit par recherche ; ni réponse rédigée, ni contenu repris du moteur.
                 'query' => $query, 'search_depth' => 'basic', 'topic' => 'general', 'max_results' => self::MAX_LINKS * 2, 'auto_parameters' => false,
                 'include_answer' => false, 'include_raw_content' => false, 'include_images' => false, 'exclude_domains' => self::EXCLUDED,
-            ]);
+            ] + ($swiss ? ['country' => 'switzerland'] : []));
         } catch (ConnectionException|RequestException) {
             throw new OfferUnreadable('La recherche sur Internet n’a pas répondu.');
         }

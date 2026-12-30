@@ -23,6 +23,14 @@ final class EditionSection
     /** Façons de nommer une maison, souvent omises : les seuls mots du nom dont l'absence est admise, à degré égal. */
     private const HOUSE = ['habitation', 'maison', 'domaine', 'chateau', 'estate', 'plantation', 'company', 'compagnie', 'freres', 'brothers', 'fils', 'sons'];
 
+    /** Mots de boutique ou de rubrique ajoutés à un titre : ils ne nomment aucune édition. */
+    private const NEUTRAL = ['vol', 'alc', 'alcool', 'alcohol', 'acheter', 'achat', 'achetez', 'commander', 'buy', 'kaufen', 'online', 'ligne', 'shop', 'boutique', 'prix', 'price', 'preis', 'chf',
+        'etui', 'tube', 'gb', 'avec', 'with', 'mit', 'dans', 'chez', 'suisse', 'schweiz', 'switzerland', 'livraison', 'avis', 'review', 'reviews', 'test', 'note', 'notes', 'degustation', 'tasting', 'fiche', 'technique', 'spiritueux', 'scotch'];
+
+    /** Provenances souvent ajoutées au nom : admises seulement quand la page porte exactement le degré connu. */
+    private const ORIGINS = ['martinique', 'guadeloupe', 'jamaique', 'jamaica', 'barbade', 'barbados', 'ecosse', 'scotland', 'islay', 'speyside', 'highland', 'highlands', 'japon', 'japan', 'france', 'irlande', 'ireland',
+        'cuba', 'haiti', 'venezuela', 'guatemala', 'guyana', 'trinidad'];
+
     /** Mentions que les sites oublient souvent : leur absence n'est pas une contradiction. */
     private const OPTIONAL = ['limited', 'special', 'single', 'small', 'batch', 'vintage'];
 
@@ -43,8 +51,9 @@ final class EditionSection
     /**
      * @param  list<array{level: int, title: string, text: string}>  $blocks
      * @param  array<string, scalar|null>  $known  autres repères connus : âge, millésime, édition
+     * @param  string  $site  hôte de la page : son propre nom en fin de titre ne désigne pas une édition
      */
-    public static function of(string $name, array $blocks, ?float $abv = null, array $known = []): ?string
+    public static function of(string $name, array $blocks, ?float $abv = null, array $known = [], string $site = ''): ?string
     {
         $words = self::words($name);
         // Repères connus que le titre peut porter sans annoncer une autre bouteille.
@@ -52,13 +61,15 @@ final class EditionSection
         if ($words === []) {
             return null;
         }
-        // Le titre qui porte tout le nom sans annoncer une autre édition ; un titre de section passe avant celui de la page.
-        $whole = fn (array $b) => self::missing($words, $b['title']) === [] && self::others([...$words, ...$extra], $b['title']) === [];
+        $blocks = array_map(fn (array $b) => ['title' => self::unsigned($b['title'], $site)] + $b, $blocks);
+        $foreign = fn (string $title) => self::strangers([...$words, ...$extra], $title);
+        // Le titre qui porte tout le nom, sans aucun mot étranger : un suffixe inconnu peut nommer une autre édition ; un titre de section passe avant celui de la page.
+        $whole = fn (array $b) => self::missing($words, $b['title']) === [] && array_diff($foreign($b['title']), $abv === null ? [] : self::ORIGINS) === [];
         $start = self::first($blocks, $whole);
         // À défaut, un titre où ne manque que « Maison », « Habitation »… et sans mot étranger : la page doit porter le degré connu.
         $near = $start === null && $abv !== null;
         $start ??= $near ? self::first($blocks, fn (array $b) => count(array_diff($words, self::HOUSE)) >= 2
-            && array_diff(self::missing($words, $b['title']), self::HOUSE) === [] && self::strangers([...$words, ...$extra], $b['title']) === []) : null;
+            && array_diff(self::missing($words, $b['title']), self::HOUSE) === [] && $foreign($b['title']) === []) : null;
         if ($start === null) {
             return null;
         }
@@ -68,22 +79,36 @@ final class EditionSection
             $title = DuplicateFinder::normalize($b['title']);
             $rubric = preg_match(self::RUBRICS, $title) === 1;
             $cousin = array_intersect($words, self::words($b['title'])) !== [];
-            if ($i > 0 && ! $rubric && (($level > 0 && $b['level'] <= $level) || preg_match(self::ELSEWHERE, $title) || ($cousin && self::others([...$words, ...$extra], $b['title']) !== []))) {
+            if ($i > 0 && ! $rubric && (($level > 0 && $b['level'] <= $level) || preg_match(self::ELSEWHERE, $title) || ($cousin && self::others([...$words, ...$extra], $b['title']) !== [])
+                || (self::missing($words, $b['title']) === [] && $foreign($b['title']) !== []))) {
                 break;
             }
             array_push($text, $b['title'], $b['text']);
         }
         $text = mb_substr(trim(implode(' ', array_filter($text))), 0, PageText::MAX);
         $degrees = self::degrees($text);
-        // Une édition connue (« Boréal ») que la page ne nomme pas, sous un titre qui porte un autre mot (« Zéphyr ») : on ne sait pas.
-        $edition = self::words((string) ($known['edition'] ?? ''));
-        $unnamed = $edition !== [] && array_diff($edition, self::words($text)) === $edition && self::strangers([...$words, ...$extra], $blocks[$start]['title']) !== [];
-        if ($unnamed || self::contradicts($text, $known)) {
+        if (self::contradicts($text, $known) || ($foreign($blocks[$start]['title']) !== [] && $degrees !== [$abv])) {
             return null;
         }
 
         // Deux degrés : deux bouteilles, dont rien ne dit laquelle porte quel fait. Un autre degré que le sien : une autre édition.
         return ($near && $degrees !== [$abv]) || count($degrees) > 1 || ($abv !== null && $degrees !== [] && $degrees !== [$abv]) ? null : $text;
+    }
+
+    /**
+     * Un titre d'offre désigne-t-il cette bouteille et cette édition ? Un mot étranger au nom, un degré différent, ou absent alors
+     * que celui de la bouteille est connu : on ne sait pas, donc non.
+     */
+    public static function same(string $name, string $title, ?float $abv, ?float $theirs): bool
+    {
+        $words = self::words($name);
+        if ($words === [] || self::strangers($words, $title) !== [] || ($abv !== null && ($theirs === null || abs($abv - $theirs) > 0.05))) {
+            return false;
+        }
+        $missing = self::missing($words, $title);
+
+        // Un mot de maison (« Habitation ») peut manquer, si les deux degrés sont connus et égaux.
+        return $missing === [] || ($abv !== null && count(array_diff($words, self::HOUSE)) >= 2 && array_diff($missing, self::HOUSE) === []);
     }
 
     /**
@@ -170,7 +195,7 @@ final class EditionSection
     {
         $there = self::words($title);
 
-        return array_values(array_diff($there, $words, self::soft($words, $there), self::HOUSE));
+        return array_values(array_diff($there, $words, self::soft($words, $there), self::HOUSE, self::NEUTRAL));
     }
 
     /**
@@ -210,6 +235,18 @@ final class EditionSection
         return array_values(array_filter($found, fn (int $i) => $blocks[$i]['level'] > 0))[0] ?? $found[0] ?? null;
     }
 
+    /** Titre sans le nom du site qui le termine (« Rhum Exemple | Cave Exemple »). */
+    private static function unsigned(string $title, string $site): string
+    {
+        $host = (string) preg_replace('/[^a-z0-9]/', '', strtolower($site));
+        $parts = preg_split('/\s+[|–—·•-]\s+/u', $title) ?: [$title];
+        while ($host !== '' && count($parts) > 1 && array_filter(array_diff(self::words((string) end($parts)), self::NEUTRAL), fn (string $w) => ! str_contains($host, $w)) === []) {
+            array_pop($parts);
+        }
+
+        return implode(' - ', $parts);
+    }
+
     private static function canonical(string $text): string
     {
         return implode(' ', array_map(fn (string $w) => self::SAME[$w] ?? $w, explode(' ', DuplicateFinder::normalize($text))));
@@ -219,7 +256,8 @@ final class EditionSection
     private static function words(string $text): array
     {
         $text = (string) preg_replace('/(?:chf|eur|€|fr\.?)\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:cl|ml|l|%|°|vol|chf|eur|€|fr\.?)(?![\p{L}])/iu', ' ', $text);
-        $all = array_filter(explode(' ', self::canonical($text)), fn (string $w) => strlen($w) >= 3 || ctype_digit($w) || in_array($w, self::EDITIONS, true));
+        // « Single malt » dit un type, pas une édition.
+        $all = array_filter(explode(' ', (string) preg_replace('/\bsingle malt\b/', ' ', self::canonical($text))), fn (string $w) => strlen($w) >= 3 || ctype_digit($w) || in_array($w, self::EDITIONS, true));
 
         return array_values(array_unique(array_diff($all, self::FILLERS) ?: $all));
     }
