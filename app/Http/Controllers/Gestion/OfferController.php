@@ -2,16 +2,21 @@
 
 namespace App\Http\Controllers\Gestion;
 
+use App\Advice\BudgetCheck;
 use App\Advice\OfferIdentity;
+use App\Advice\PriceEvidence;
 use App\Http\Controllers\Controller;
 use App\Merchant\OfferLink;
 use App\Merchant\OfferUnreadable;
 use App\Merchant\PageLink;
 use App\Merchant\PageOffer;
+use App\Merchant\PriceSearch;
 use App\Merchant\QoqaOffer;
+use App\Models\Category;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 use Throwable;
 
 /** Offre à analyser (décision 0071) : ce que dit le nom, ou la lecture d'un lien public (0074). Rien n'est écrit. */
@@ -22,6 +27,37 @@ class OfferController extends Controller
         $data = $request->validate(['name' => ['required', 'string', 'max:200', 'not_regex:/^\s*(https?:|www\.)/i']]);
 
         return response()->json(OfferIdentity::describe(trim($data['name'])));
+    }
+
+    /** Prix relevés chez des marchands, sans IA, et place du prix de l'hôte parmi eux (décision 0085). */
+    public function prices(Request $request, PriceSearch $search): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'min:3', 'max:200', 'not_regex:/https?:|www\./i'],
+            'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
+            'abv' => ['nullable', 'numeric', 'between:10,85'],
+            'price_chf' => ['nullable', 'numeric', 'gt:0', 'max:100000'],
+            'price_volume_cl' => ['nullable', 'integer', 'between:3,500'],
+            'url' => ['nullable', 'url:https', 'max:500'],
+        ]);
+        $type = empty($data['category']) ? null : Category::query()->where('slug', $data['category'])->value('name');
+        $found = $search->find(trim($data['name']), $type, isset($data['abv']) ? (float) $data['abv'] : null, $data['url'] ?? null);
+
+        return response()->json(array_diff_key($found, ['offers' => 1])
+            + PriceEvidence::summarize($found['offers'], isset($data['price_chf']) ? (float) $data['price_chf'] : null, isset($data['price_volume_cl']) ? (int) $data['price_volume_cl'] : null));
+    }
+
+    /** Prix vérifiés des bouteilles suggérées, face au budget de l'hôte (décision 0085). */
+    public function budget(Request $request, BudgetCheck $check): JsonResponse
+    {
+        $data = $request->validate([
+            'names' => ['required', 'array', 'min:1', 'max:'.BudgetCheck::MAX],
+            'names.*' => ['string', 'min:3', 'max:200', 'not_regex:/https?:|www\./i'],
+            'budget_chf' => ['required', 'numeric', 'gt:0', 'max:100000'],
+            'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
+        ]);
+
+        return response()->json($check->check($data['names'], (float) $data['budget_chf'], empty($data['category']) ? null : Category::query()->where('slug', $data['category'])->first()));
     }
 
     public function link(Request $request, QoqaOffer $qoqa, PageOffer $page): JsonResponse

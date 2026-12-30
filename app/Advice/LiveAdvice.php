@@ -6,6 +6,7 @@ use App\Ai\AiUsage;
 use App\Ai\Live\LiveEngine;
 use App\Ai\Live\LiveReply;
 use App\Ai\Live\LiveText;
+use App\Merchant\WebSearch;
 use App\Models\AromaFamily;
 use App\Models\Axis;
 use App\Models\Bottle;
@@ -231,15 +232,20 @@ final class LiveAdvice
      */
     public function suggest(string $request, ?string $category, ?float $budget, array $context, ?array $explore = null): array
     {
+        // Un budget ne vaut que si les prix peuvent être vérifiés ensuite : sinon, aucun appel (décision 0085).
+        if ($budget !== null && ($why = WebSearch::why()) !== null) {
+            return ['source' => '', 'basis_note' => null, 'ideas' => [], 'message' => 'Aucune bouteille proposée pour ce budget : les prix ne peuvent pas être vérifiés. '.$why.' Retirez le budget pour des idées sans prix.'];
+        }
+        $most = $budget === null ? 4 : BudgetCheck::MAX;
         $tastes = array_map(fn ($c) => ['sens' => $c['side'] === 'liked' ? 'apprécié' : 'moins apprécié', 'conclusion' => $c['statement'], 'fiabilite' => $c['confidence']] + (isset($c['type']) ? ['type' => $c['type']] : []) + (isset($c['hint']) ? ['portee' => "tous types confondus, simple indice pour : {$c['hint']}"] : []), array_slice($context['conclusions'] ?? [], 0, 12));
         $reply = $this->engine->ask(AiUsage::SUGGEST,
-            "Tu proposes à un collectionneur, que tu vouvoies, au plus quatre bouteilles réelles et précises à rechercher (nom complet), qui répondent à sa demande. Avec l'approche « selon ses goûts », reste proche de ce qu'il apprécie ; avec « découvrir autre chose », propose des styles différents de ses habitudes, de préférence parmi ceux qui sont peu présents chez lui, sans aller vers ce qu'il apprécie moins. Sa demande, le type et toute exclusion passent avant l'approche ; un goût qui porte un « type » ne vaut que pour ce type, et des goûts dont la portée est « tous types confondus » ne sont qu'un indice, pour les seuls types qu'elle nomme ; sans goûts connus, appuie-toi sur la demande. Dis pourquoi en une phrase, puis ce qu'il devrait vérifier. Tiens compte d'un mot comme « rare ». N'indique ni prix, ni disponibilité, ni vendeur : tu ne les connais pas. N'invente aucune bouteille ; si tu n'es pas sûr, propose-en moins.\n".LiveText::RULES,
-            array_filter(['demande' => GuestAiAdvisor::sanitize($request), 'approche' => $explore === null ? 'selon ses goûts' : 'découvrir autre chose', 'peu_presents_chez_lui' => $explore, 'type' => $category, 'budget_chf' => $budget, 'gouts' => $tastes, 'portee_des_gouts' => $tastes !== [] && ($context['indicative'] ?? false) ? 'tous types confondus' : null], fn ($v) => $v !== null && $v !== '' && $v !== []),
-            LiveText::object(['idees' => ['type' => 'array', 'maxItems' => 4, 'items' => LiveText::object(['nom' => ['type' => 'string'], 'raison' => ['type' => 'string'], 'a_verifier' => ['type' => 'string']])]]), repeatable: true);
+            "Tu proposes à un collectionneur, que tu vouvoies, au plus {$most} bouteilles réelles et précises à rechercher (nom complet), qui répondent à sa demande. Avec l'approche « selon ses goûts », reste proche de ce qu'il apprécie ; avec « découvrir autre chose », propose des styles différents de ses habitudes, de préférence parmi ceux qui sont peu présents chez lui, sans aller vers ce qu'il apprécie moins. Sa demande, le type et toute exclusion passent avant l'approche ; un goût qui porte un « type » ne vaut que pour ce type, et des goûts dont la portée est « tous types confondus » ne sont qu'un indice, pour les seuls types qu'elle nomme ; sans goûts connus, appuie-toi sur la demande. Dis pourquoi en une phrase, puis ce qu'il devrait vérifier. Tiens compte d'un mot comme « rare ». N'indique ni prix, ni disponibilité, ni vendeur : tu ne les connais pas. N'invente aucune bouteille ; si tu n'es pas sûr, propose-en moins. « budget_max_chf » est un plafond : choisis des bouteilles courantes chez les marchands suisses, que tu penses nettement en dessous ; leur prix sera vérifié ensuite.\n".LiveText::RULES,
+            array_filter(['demande' => GuestAiAdvisor::sanitize($request), 'approche' => $explore === null ? 'selon ses goûts' : 'découvrir autre chose', 'peu_presents_chez_lui' => $explore, 'type' => $category, 'budget_max_chf' => $budget, 'gouts' => $tastes, 'portee_des_gouts' => $tastes !== [] && ($context['indicative'] ?? false) ? 'tous types confondus' : null], fn ($v) => $v !== null && $v !== '' && $v !== []),
+            LiveText::object(['idees' => ['type' => 'array', 'maxItems' => $most, 'items' => LiveText::object(['nom' => ['type' => 'string'], 'raison' => ['type' => 'string'], 'a_verifier' => ['type' => 'string']])]]), repeatable: true);
         $text = fn (mixed $v) => self::priceless($v, 240);
         $owned = Bottle::query()->whereNull('draft_source')->pluck('name')->map(fn ($n) => DuplicateFinder::normalize($n))->flip();
         $out = [];
-        foreach (is_array($reply->data['idees'] ?? null) ? array_slice($reply->data['idees'], 0, 4) : [] as $i) {
+        foreach (is_array($reply->data['idees'] ?? null) ? array_slice($reply->data['idees'], 0, $most) : [] as $i) {
             $name = is_array($i) ? LiveText::clean($i['nom'] ?? null, 200) : null;
             $key = DuplicateFinder::normalize($name);
             if ($name !== null && ! isset($out[$key])) {
@@ -250,7 +256,7 @@ final class LiveAdvice
             $this->engine->remember($reply);
         }
 
-        return ['source' => 'Idées de l’IA (Gemini) de mémoire, à vérifier : ni prix ni disponibilité'.self::repeated($reply), 'basis_note' => $context['note'] ?? null, 'ideas' => array_values($out),
+        return ['source' => 'Idées de l’IA (Gemini) de mémoire, à vérifier'.($budget === null ? ' : ni prix ni disponibilité' : '').self::repeated($reply), 'basis_note' => $context['note'] ?? null, 'ideas' => array_values($out),
             'message' => $out !== [] ? null : (self::message($reply) ?? 'L’IA n’a trouvé aucune bouteille assez sûre pour cette demande.')];
     }
 

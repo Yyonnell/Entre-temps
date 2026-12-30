@@ -39,6 +39,7 @@ final class AiUsage
         self::SUGGEST => 'Suggestion d’achat',
         self::LABELS_READ => 'Lecture des étiquettes',
         self::WEB_READ => 'Lecture de pages sur une bouteille',
+        self::OFFER_WEB => 'Recherche sur une offre',
     ];
 
     /** Offre et suggestions (décision 0071). */
@@ -53,6 +54,9 @@ final class AiUsage
 
     /** Pages trouvées sur Internet (décision 0079). */
     public const WEB_READ = 'lecture_pages';
+
+    /** Pages lues pour juger une offre (décision 0085). */
+    public const OFFER_WEB = 'lecture_pages_offre';
 
     public const LABELS = [
         self::ENRICHMENT => 'Enrichissement des fiches',
@@ -77,7 +81,7 @@ final class AiUsage
     {
         return match ($kind) {
             self::GUEST_ADVICE => self::GUESTS,
-            self::HOST_ADVICE, self::OFFER, self::ROUTE, self::PROFILE, self::IDENTIFY, self::CAPTURE, self::SUGGEST => self::SOMMELIER,
+            self::HOST_ADVICE, self::OFFER, self::ROUTE, self::PROFILE, self::IDENTIFY, self::CAPTURE, self::SUGGEST, self::OFFER_WEB => self::SOMMELIER,
             default => self::ENRICHMENT,
         };
     }

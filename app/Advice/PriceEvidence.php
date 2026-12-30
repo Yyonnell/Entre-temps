@@ -29,11 +29,11 @@ final class PriceEvidence
         $rows = [];
         foreach ($observations as $o) {
             $date = CarbonImmutable::parse($o['observed_on']);
-            $per70 = ! empty($o['volume_cl']) ? round((float) $o['amount_chf'] * self::REFERENCE_CL / (int) $o['volume_cl'], 2) : null;
+            $per70 = ! empty($o['volume_cl']) ? self::per70((float) $o['amount_chf'], (int) $o['volume_cl']) : null;
             $rows[] = $o + ['per_70cl' => $per70, 'age_days' => (int) $date->diffInDays($today), 'fresh' => $date->diffInDays($today) <= self::FRESH_DAYS];
         }
         usort($rows, fn ($a, $b) => strcmp($b['observed_on'], $a['observed_on']));
-        $fresh = array_values(array_filter($rows, fn ($r) => $r['fresh'] && $r['per_70cl'] !== null));
+        $fresh = array_values(array_filter($rows, fn ($r) => $r['fresh'] && $r['per_70cl'] !== null && ($r['comparable'] ?? true)));
         $merchants = array_unique(array_map(fn ($r) => mb_strtolower($r['merchant']), $fresh));
         $range = null;
         if (count($merchants) >= 2) {
@@ -59,7 +59,7 @@ final class PriceEvidence
 
         // Position du prix vu seulement dans la même unité : format inconnu = aucune position (revue 1/2).
         $position = null;
-        $seenPer70 = $seenPrice !== null && $seenVolumeCl ? round($seenPrice * self::REFERENCE_CL / $seenVolumeCl, 2) : null;
+        $seenPer70 = $seenPrice !== null && $seenVolumeCl ? self::per70($seenPrice, $seenVolumeCl) : null;
         if ($range !== null && $seenPer70 !== null) {
             $position = match (true) {
                 $seenPer70 < $range['min'] => 'sous la fourchette relevée',
@@ -74,6 +74,7 @@ final class PriceEvidence
             'observations' => $rows,
             'range' => $range,
             'position' => $position,
+            'comparison' => self::comparison($fresh, $seenPer70),
             'summary' => $range === null ? null : sprintf(
                 'Fourchette indicative %s – %s CHF pour 70 cl (%d sources, relevé le plus récent le %s)%s.',
                 self::chf($range['min']), self::chf($range['max']), $range['sources'], CarbonImmutable::parse($range['latest'])->format('d.m.Y'),
@@ -81,6 +82,40 @@ final class PriceEvidence
             ),
             'notes' => $notes,
             'caveat' => 'Prix indicatifs : livraison, frais, millésime ou édition peuvent différer. L’application ne décide ni ne passe aucun achat.',
+        ];
+    }
+
+    public static function per70(float $amount, int $volumeCl): float
+    {
+        return round($amount * self::REFERENCE_CL / $volumeCl, 2);
+    }
+
+    /**
+     * Écart du prix vu, toujours pour 70 cl : à la médiane des vendeurs (leur prix le plus bas chacun), ou au seul prix relevé,
+     * qui n'est alors ni une fourchette ni un verdict.
+     *
+     * @param  list<array<string, mixed>>  $fresh
+     * @return ?array{reference: string, reference_chf: float, seen_chf: ?float, gap_chf: ?float, gap_percent: ?float, sources: int, unit: string}
+     */
+    private static function comparison(array $fresh, ?float $seen): ?array
+    {
+        $by = [];
+        foreach ($fresh as $r) {
+            $m = mb_strtolower($r['merchant']);
+            $by[$m] = min($by[$m] ?? INF, $r['per_70cl']);
+        }
+        if ($by === []) {
+            return null;
+        }
+        $values = array_values($by);
+        sort($values);
+        $n = count($values);
+        $reference = round(($values[intdiv($n - 1, 2)] + $values[intdiv($n, 2)]) / 2, 2);
+
+        return [
+            'reference' => $n === 1 ? 'seul prix relevé' : ($n === 2 ? 'moyenne des 2 prix relevés' : "prix médian de {$n} vendeurs"), 'reference_chf' => $reference, 'seen_chf' => $seen,
+            'gap_chf' => $seen === null ? null : round($seen - $reference, 2), 'gap_percent' => $seen === null ? null : round(($seen - $reference) * 100 / $reference, 1),
+            'sources' => $n, 'unit' => 'pour '.self::REFERENCE_CL.' cl',
         ];
     }
 

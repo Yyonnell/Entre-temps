@@ -17,7 +17,7 @@ export function SommelierHome() {
   return (
     <section className="plus advice" aria-labelledby="sommelier-titre">
       <h1 id="sommelier-titre">Mon sommelier</h1>
-      <p className="muted">Tout est calculé ici, à partir de vos évaluations : aucune recherche externe, aucune offre ni aucun prix inventé.</p>
+      <p className="muted">Vos goûts sont calculés ici, à partir de vos évaluations. Un prix ou une source vient toujours d’un site cité, jamais inventé.</p>
       <nav aria-label="Entrées de Mon sommelier">
         <ul className="tiles tiles-main">
           {ENTRIES.map((t) => (

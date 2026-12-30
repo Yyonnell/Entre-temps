@@ -86,6 +86,20 @@ final class EditionSection
         return ($near && $degrees !== [$abv]) || count($degrees) > 1 || ($abv !== null && $degrees !== [] && $degrees !== [$abv]) ? null : $text;
     }
 
+    /** Un titre d'offre désigne-t-il cette bouteille et cette édition ? Un degré différent suffit à répondre non. */
+    public static function same(string $name, string $title, ?float $abv, ?float $theirs): bool
+    {
+        $words = self::words($name);
+        if ($words === [] || self::others($words, $title) !== [] || ($abv !== null && $theirs !== null && abs($abv - $theirs) > 0.05)) {
+            return false;
+        }
+        $missing = self::missing($words, $title);
+
+        // Un mot de maison (« Habitation ») peut manquer, si les deux degrés sont connus et égaux et si le titre n'ajoute rien.
+        return $missing === [] || ($abv !== null && $theirs !== null && count(array_diff($words, self::HOUSE)) >= 2
+            && array_diff($missing, self::HOUSE) === [] && self::strangers($words, $title) === []);
+    }
+
     /**
      * La partie lue donne-t-elle un autre âge, un autre millésime ou une autre édition que ceux de la bouteille ?
      *

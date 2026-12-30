@@ -729,12 +729,18 @@ class LiveAiTest extends TestCase
             ['nom' => 'Port Royal Réserve', 'raison' => 'Rond.', 'a_verifier' => 'Le millésime.'], ['nom' => 'rhum fictif rare', 'raison' => 'doublon', 'a_verifier' => ''],
         ]];
         $url = '/gestion/api/ia-directe/suggestion';
+        // Budget sans recherche de prix possible : rien ne serait vérifiable, donc aucun appel.
+        $this->admin()->postJson($url, ['request' => 'Rhum rare', 'budget_chf' => 150])->assertOk()->assertJsonPath('ideas', [])
+            ->assertJsonPath('message', fn ($m) => str_contains($m, 'prix ne peuvent pas être vérifiés'));
+        $this->assertSame([], $this->calls);
+        config(['entretemps.ai.web_search_unlocked' => true, 'entretemps.ai.web_search_environments' => ['testing'], 'entretemps.ai.web_search_key' => 'recherche-fictive']);
         $r = $this->admin()->postJson($url, ['request' => 'Rhum rare', 'budget_chf' => 150])->assertOk()->json();
         $this->assertSame(['Rhum Fictif Rare', 'Port Royal Réserve'], array_column($r['ideas'], 'name'));
         $this->assertNull($r['ideas'][0]['check'], 'un prix sans source est retiré');
         $this->assertSame([false, true], array_column($r['ideas'], 'owned'));
         $sent = json_decode($this->calls[0]['contents'][0]['parts'][0]['text'], true);
         $this->assertSame(['Rhum rare', 'Rhum', 'selon ses goûts'], [$sent['demande'], $sent['type'], $sent['approche']]);
+        $this->assertEquals(150, $sent['budget_max_chf']);
         $this->assertArrayNotHasKey('peu_presents_chez_lui', $sent);
         $this->admin()->postJson($url, ['request' => 'Rhum rare', 'budget_chf' => 150, 'approche' => 'decouvrir'])->assertOk();
         $sent = json_decode($this->calls[1]['contents'][0]['parts'][0]['text'], true);

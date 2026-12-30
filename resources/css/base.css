@@ -940,11 +940,20 @@ button.stats-tile:hover { border-color: var(--gold); }
 /* Conseils d'achat : les deux parcours côte à côte ; analyse synthétique. */
 .advice-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: 520px; margin: 0 0 12px; }
 .advice-paths .btn { justify-content: center; padding-inline: 8px; white-space: normal; line-height: 1.2; text-align: center; }
-.advice-summary { display: grid; gap: 10px; margin: 10px 0; }
-.advice-summary div { padding-left: 12px; border-left: 3px solid var(--line); }
-.advice-summary dt { color: var(--muted); font-size: 14px; }
-.advice-summary dd { margin: 0; }
-.advice-summary .advice-reco { border-left-color: var(--gold); }
+.advice-result h4 { margin: 14px 0 4px; font-size: 15px; font-weight: 600; color: var(--champagne); }
+.advice-result p { margin: 4px 0; }
+.advice-result ul { margin: 4px 0; padding-left: 18px; }
+.offer-verdict { display: grid; gap: 2px; padding-left: 12px; border-left: 3px solid var(--gold); }
+.offer-verdict strong { font-size: 19px; }
+.offer-facts { display: grid; gap: 4px; margin: 6px 0; }
+.offer-facts > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; }
+.offer-facts dt, .offer-price-grid dt { color: var(--muted); font-size: 14px; }
+.offer-facts dd, .offer-price-grid dd { margin: 0; }
+.offer-price-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1px; margin: 6px 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--line); overflow: hidden; }
+.offer-price-grid > div { padding: 10px 12px; background: var(--surface); }
+.offer-price-grid dd { display: grid; justify-items: start; }
+.offer-price-grid strong { font-size: 18px; }
+.idea-price { margin: 2px 0 8px; }
 .advice-more > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--gold); }
 /* Carte invités : QR du bar en grand, sur fond blanc pour rester lisible par un téléphone. */
 .bar-qr { display: grid; justify-items: center; gap: 12px; margin: 12px 0 18px; padding: 16px; border: 1px solid var(--gold); border-radius: var(--radius); background: var(--surface); text-align: center; }

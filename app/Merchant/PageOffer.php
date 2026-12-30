@@ -76,7 +76,7 @@ final class PageOffer
             }
             [$price, $state] = self::price($p['offers'] ?? null);
             $status ??= $state;
-            $items[$name] ??= self::item($name, count($products) === 1 ? (string) $about : '', $price);
+            $items[$name] ??= self::item($name, count($products) === 1 ? (string) $about : '', $price, self::terms($p));
         }
         if ($items === [] && $heading !== null) {
             $name = self::title($heading, $site);
@@ -154,14 +154,39 @@ final class PageOffer
         return is_numeric($v) && $v > 0 && $v <= 100_000 ? round((float) $v, 2) : null;
     }
 
-    /** @return array<string, mixed> */
-    private static function item(string $name, string $about, ?float $price): array
+    /**
+     * État et livraison, seulement s'ils sont publiés et sans équivoque.
+     *
+     * @param  array<string, mixed>  $product
+     * @return array{used: bool, delivery_chf: ?float}
+     */
+    private static function terms(array $product): array
+    {
+        $offer = is_array($product['offers'] ?? null) ? $product['offers'] : [];
+        $offer = array_is_list($offer) ? ($offer[0] ?? []) : $offer;
+        $offer = is_array($offer) ? $offer : [];
+        $condition = $offer['itemCondition'] ?? $product['itemCondition'] ?? null;
+        $shipping = $offer['shippingDetails'] ?? null;
+        // Plusieurs tarifs de livraison : lequel s'applique n'est pas connu.
+        $shipping = is_array($shipping) && array_is_list($shipping) ? (count($shipping) === 1 ? $shipping[0] : null) : $shipping;
+        $rate = is_array($shipping) ? ($shipping['shippingRate'] ?? null) : null;
+        $value = is_array($rate) && ($rate['currency'] ?? null) === 'CHF' ? ($rate['value'] ?? null) : null;
+
+        return ['used' => is_string($condition) && preg_match('/(?:used|refurbished|damaged)condition\z/i', $condition) === 1,
+            'delivery_chf' => is_numeric($value) && $value >= 0 && $value <= 1000 ? round((float) $value, 2) : null];
+    }
+
+    /**
+     * @param  array{used: bool, delivery_chf: ?float}  $terms
+     * @return array<string, mixed>
+     */
+    private static function item(string $name, string $about, ?float $price, array $terms = ['used' => false, 'delivery_chf' => null]): array
     {
         return [
             'name' => $name, 'price_chf' => $price,
             'abv' => OfferText::abv($name) ?? OfferText::abv($about), 'volume_cl' => OfferText::volumeCl($name) ?? OfferText::volumeCl($about),
             'bundle' => OfferText::isBundle($name),
-        ];
+        ] + $terms;
     }
 
     /** « Rhum Exemple 12 ans | Cave Exemple » : le nom du site n'est pas celui de la bouteille. */

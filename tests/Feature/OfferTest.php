@@ -326,7 +326,7 @@ class OfferTest extends TestCase
         ]);
         $o = $this->link('https://boutique.exemple-fictif.ch/rhum')->assertOk()->json('offer');
         $this->assertSame(['Boutique Fictive', 'https://boutique.exemple-fictif.ch/fr/rhum', 'en vente', true], [$o['seller'], $o['url'], $o['status'], $o['sure']]);
-        $this->assertEquals([['name' => 'Rhum Fictif Tokaj Cask Finish 70 cl', 'price_chf' => 59.9, 'abv' => 46.5, 'volume_cl' => 70, 'bundle' => false]], $o['items']);
+        $this->assertEquals([['name' => 'Rhum Fictif Tokaj Cask Finish 70 cl', 'price_chf' => 59.9, 'abv' => 46.5, 'volume_cl' => 70, 'bundle' => false, 'used' => false, 'delivery_chf' => null]], $o['items']);
         $this->assertStringNotContainsString('http', $o['about']);
         $this->assertStringNotContainsString('<', $o['about']);
         Http::assertSent(fn (Request $r) => ! $r->hasHeader('Cookie') && ! $r->hasHeader('Authorization') && $r->header('User-Agent') === ['Lecture-offre/1.0']);
