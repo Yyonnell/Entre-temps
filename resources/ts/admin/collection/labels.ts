@@ -16,9 +16,37 @@ export interface Reading {
 }
 
 /** Valeurs posées par l'IA dans le formulaire : tant qu'elles n'ont pas changé, leur origine reste connue. */
-export type Filled = Partial<Record<keyof BottleForm, { value: string | number; origin: Origin; url?: string }>>;
+export type Filled = Partial<Record<keyof BottleForm, { value: unknown; origin: Origin; url?: string; passage?: string; proofs?: Proof[] }>>;
+/** Preuve d'une valeur classée : le passage lu et son site, pour cette valeur seulement. */
+export interface Proof {
+  key: string;
+  label: string;
+  /** Valeur avec les mots de l'application. */
+  value: string;
+  url: string;
+  site: string;
+  passage: string;
+}
 
 export const ORIGIN: Record<Origin, string> = { etiquette: 'lu sur l’étiquette', page: 'lu sur la page', deduit: 'déduit, à vérifier' };
+
+/** Listes et caractéristiques comprises : la valeur posée par l'IA est-elle encore celle de la fiche ? */
+const same = (a: unknown, b: unknown) => a === b || (typeof a === 'object' && typeof b === 'object' && JSON.stringify(a) === JSON.stringify(b));
+
+/** Caractéristiques du type posées par l'IA et laissées telles quelles par l'hôte. */
+const ourDetails = (form: BottleForm, filled: Filled): Record<string, unknown> =>
+  Object.fromEntries(Object.entries((filled.type_details?.value ?? {}) as Record<string, unknown>).filter(([k, v]) => same(form.type_details[k], v)));
+
+/** Champ encore tel que l'IA l'a posé. Pour les caractéristiques du type : au moins une l'est encore. */
+export const untouchedByHost = (form: BottleForm, filled: Filled, key: keyof BottleForm): boolean => {
+  const f = filled[key];
+  if (!f) return false;
+  if (key === 'type_details') return Object.keys(ourDetails(form, filled)).length > 0;
+  return same(form[key], f.value);
+};
+
+/** Champ sans valeur, listes comprises. */
+const blank = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 
 /**
  * Remplit seulement ce qui est vide ou posé par une lecture précédente : une saisie de l'hôte n'est jamais remplacée.
@@ -28,11 +56,14 @@ export function prefill(form: BottleForm, filled: Filled, reading: Reading, unto
   const next = { ...form } as BottleForm & Record<string, unknown>;
   const now: Filled = {};
   const kept: (keyof BottleForm)[] = [];
-  const free = (key: keyof BottleForm) =>
-    form[key] === null || form[key] === '' || (filled[key] !== undefined && filled[key].value === form[key]) || (key === 'volume_ml' && untouched.volume);
+  const free = (key: keyof BottleForm) => blank(form[key]) || untouchedByHost(form, filled, key) || (key === 'volume_ml' && untouched.volume);
   // Une valeur d'une lecture précédente, absente de la nouvelle, ne reste pas : elle pouvait venir d'une autre photo.
-  for (const key of Object.keys(filled) as (keyof BottleForm)[])
-    if (filled[key]?.value === form[key]) (next as Record<string, unknown>)[key] = key === 'name' ? '' : key === 'volume_ml' ? 700 : null;
+  for (const key of Object.keys(filled) as (keyof BottleForm)[]) {
+    if (key === 'type_details') {
+      const ours = filled.type_details?.value as Record<string, unknown>;
+      next.type_details = Object.fromEntries(Object.entries(form.type_details).filter(([k, v]) => !(k in ours && same(ours[k], v))));
+    } else if (untouchedByHost(form, filled, key)) (next as Record<string, unknown>)[key] = key === 'name' ? '' : key === 'volume_ml' ? 700 : key === 'families' || key === 'tags' ? [] : null;
+  }
   for (const f of reading.fields) {
     if (!free(f.field)) {
       if (form[f.field] !== f.value) kept.push(f.field);
@@ -65,8 +96,8 @@ export const withdraw = (form: BottleForm, filled: Filled): BottleForm =>
 /** Origines à enregistrer : seulement les champs encore tels que l'IA les a posés, anecdote comprise (sa validation reste à part). */
 export function origins(form: BottleForm, filled: Filled): Record<string, Origin> {
   const out: Record<string, Origin> = {};
-  for (const [key, f] of Object.entries(filled) as [keyof BottleForm, { value: string | number; origin: Origin }][])
-    if (key !== 'story_title' && form[key] === f.value) out[key] = f.origin;
+  for (const [key, f] of Object.entries(filled) as [keyof BottleForm, { value: unknown; origin: Origin }][])
+    if (key !== 'story_title' && untouchedByHost(form, filled, key)) out[key] = f.origin;
   return out;
 }
 
@@ -76,10 +107,43 @@ export function sources(form: BottleForm, filled: Filled): Record<string, string
   return Object.fromEntries(Object.entries(filled).flatMap(([k, f]) => (f.url && kept[k] ? [[k, f.url]] : [])));
 }
 
+/** Passages lus qui justifient chaque valeur encore en place (décision 0084). */
+export function proofs(form: BottleForm, filled: Filled): Record<string, string> {
+  const kept = origins(form, filled);
+  return Object.fromEntries(Object.entries(filled).flatMap(([k, f]) => (f.passage && kept[k] ? [[k, f.passage]] : [])));
+}
+
+/** Preuves d'un champ classé, pour les seules valeurs encore en place. */
+export const proofsOf = (form: BottleForm, filled: Filled, key: keyof BottleForm): Proof[] =>
+  untouchedByHost(form, filled, key) ? (filled[key]?.proofs ?? []).filter((p) => key !== 'type_details' || p.key in ourDetails(form, filled)) : [];
+
+/** Preuves des classements encore en place, valeur par valeur, à enregistrer. */
+export function choices(form: BottleForm, filled: Filled): Record<string, Pick<Proof, 'key' | 'url' | 'passage'>[]> {
+  const of = (Object.keys(filled) as (keyof BottleForm)[]).map((k) => [k, proofsOf(form, filled, k).map(({ key, url, passage }) => ({ key, url, passage }))] as const);
+  return Object.fromEntries(of.filter(([, p]) => p.length > 0));
+}
+
+/** Choix dans les référentiels de l'application, déduits des textes lus. */
+interface Choice<T> {
+  value: T;
+  proofs: Proof[];
+}
+/** Sites qui se contredisent ; `detail` précise la caractéristique du type en cause. */
+export interface Conflict {
+  field: keyof BottleForm;
+  detail?: string;
+  label?: string;
+  values: { value: string | number; site: string; url: string }[];
+}
 export interface Research {
-  fields: { field: keyof BottleForm; value: string | number; origin: 'page'; confidence: number; url: string }[];
-  story: { title: null; text: string; origin: 'page'; url: string } | null;
+  fields: { field: keyof BottleForm; value: string | number; origin: 'page' | 'deduit'; confidence: number; url: string; passage?: string }[];
+  story: { title: string | null; text: string; origin: 'page'; url: string; passage?: string } | null;
+  classification?: { families?: Choice<string[]>; tags?: Choice<string[]>; subcategory?: Choice<string>; type_details?: Choice<Record<string, unknown>> } | null;
   sources: { url: string; site: string }[];
+  /** Sites qui se contredisent : rien n'est posé, l'hôte voit les valeurs. */
+  conflicts?: Conflict[];
+  /** Ce que chaque site a donné : lu, autre bouteille, lecture refusée ou page illisible. */
+  sites?: { site: string; state: 'lu' | 'autre' | 'refuse' | 'illisible' }[];
   message: string | null;
 }
 
@@ -90,7 +154,7 @@ export function known(form: BottleForm, filled: Filled, volumeChosen: boolean): 
   const out: Record<string, string | number> = {};
   for (const k of KNOWN) {
     const v = form[k];
-    if (v === null || v === '' || (filled[k]?.value === v && filled[k]?.origin === 'deduit') || (k === 'volume_ml' && !volumeChosen && filled[k]?.value !== v)) continue;
+    if (v === null || v === '' || typeof v === 'object' || (filled[k]?.value === v && filled[k]?.origin === 'deduit') || (k === 'volume_ml' && !volumeChosen && filled[k]?.value !== v)) continue;
     out[k] = v;
   }
   return out;
@@ -120,29 +184,93 @@ export function withdrawWeb(form: BottleForm, filled: Filled): { form: BottleFor
   return { form: withdraw(form, pick(true)), filled: pick(false) };
 }
 
-/** Complète seulement ce qui est vide ou simplement déduit : ni l'étiquette, ni une saisie ne sont remplacées. */
-export function complete(form: BottleForm, filled: Filled, found: Research, volumeChosen: boolean): { form: BottleForm; filled: Filled } {
+/**
+ * Complète seulement ce qui est vide ou simplement déduit : ni l'étiquette, ni une saisie ne sont remplacées. `disputed` :
+ * caractéristiques déjà en désaccord entre des sites ; une relance ne les tranche pas. `conflicts` : désaccords avec ce
+ * qu'une recherche précédente avait posé, alors retiré.
+ */
+export function complete(form: BottleForm, filled: Filled, found: Research, volumeChosen: boolean, disputed: string[] = []): { form: BottleForm; filled: Filled; conflicts: Conflict[] } {
   const next = { ...form } as BottleForm & Record<string, unknown>;
   const now: Filled = { ...filled };
+  // Une déduction faite d'après la photo cède à un fait lu ; une déduction déjà tirée d'une page, non.
   const free = (key: keyof BottleForm) =>
-    form[key] === null || form[key] === '' || (filled[key]?.value === form[key] && filled[key]?.origin === 'deduit') || (key === 'volume_ml' && !volumeChosen && filled[key] === undefined);
-  for (const f of found.fields) {
-    if (!free(f.field)) continue;
-    (next as Record<string, unknown>)[f.field] = f.value;
-    now[f.field] = { value: f.value, origin: 'page', url: f.url };
+    blank(form[key]) || (untouchedByHost(form, filled, key) && filled[key]?.origin === 'deduit' && filled[key]?.url === undefined) || (key === 'volume_ml' && !volumeChosen && filled[key] === undefined);
+  const put = (key: keyof BottleForm, value: unknown, from: { origin: Origin; url: string; passage?: string }) => {
+    (next as Record<string, unknown>)[key] = value;
+    now[key] = { value, origin: from.origin, url: from.url, passage: from.passage };
+  };
+  for (const f of found.fields) if (free(f.field)) put(f.field, f.value, f);
+  const c = found.classification ?? {};
+  for (const key of ['families', 'tags', 'subcategory'] as const) if (c[key] && free(key)) {
+    put(key, c[key].value, { origin: 'deduit', url: c[key].proofs[0]?.url ?? '' });
+    now[key] = { ...now[key]!, proofs: c[key].proofs };
+  }
+  const conflicts: Conflict[] = [];
+  if (c.type_details || found.conflicts?.some((x) => x.detail)) {
+    // Caractéristique par caractéristique, chacune avec ses preuves : celles déjà choisies restent.
+    const details = { ...form.type_details };
+    const ours = ourDetails(form, filled);
+    let proofs = proofsOf(form, filled, 'type_details');
+    const drop = (k: string) => {
+      delete details[k];
+      delete ours[k];
+      proofs = proofs.filter((p) => p.key !== k);
+    };
+    for (const x of found.conflicts ?? []) if (x.detail && x.detail in ours) drop(x.detail);
+    for (const [k, v] of Object.entries(c.type_details?.value ?? {})) {
+      const theirs = c.type_details!.proofs.filter((p) => p.key === k);
+      if (disputed.includes(k)) continue;
+      if (blank(details[k])) {
+        details[k] = v;
+        ours[k] = v;
+        proofs.push(...theirs);
+      } else if (k in ours && !same(ours[k], v) && !Array.isArray(v)) {
+        // Une seconde recherche contredit la première : rien ne reste posé, l'hôte tranche.
+        const said = proofs.find((p) => p.key === k);
+        conflicts.push({ field: 'type_details', detail: k, label: theirs[0]?.label ?? said?.label ?? k, values: [...(said ? [{ value: said.value, site: said.site, url: said.url }] : []), ...theirs.slice(0, 1).map((p) => ({ value: p.value, site: p.site, url: p.url }))] });
+        drop(k);
+      }
+    }
+    next.type_details = details;
+    if (Object.keys(ours).length > 0) now.type_details = { value: ours, origin: 'deduit', url: proofs[0]?.url, proofs };
+    else delete now.type_details;
   }
   if (next.country !== form.country && (form.country_code === null || form.country_code === countryCode(form.country))) next.country_code = countryCode(next.country);
   if (found.story && free('story_text')) {
     next.story_title = found.story.title;
     next.story_text = found.story.text;
     next.story_validated = false;
-    now.story_text = { value: found.story.text, origin: 'page', url: found.story.url };
+    now.story_text = { value: found.story.text, origin: 'page', url: found.story.url, passage: found.story.passage };
     delete now.story_title;
+    if (found.story.title) now.story_title = { value: found.story.title, origin: 'page', url: found.story.url };
   }
-  return { form: next, filled: now };
+  return { form: next, filled: now, conflicts };
 }
 
-export const searchPages = (a: Asked): Promise<Research> => requestJson<Research>('POST', '/gestion/api/ia-directe/recherche', a);
+/** Ce qu'une fiche complète contient, hors saisie personnelle ; l'année ou le lot, souvent absents, ne sont pas réclamés. */
+const EXPECTED = ['brand', 'distillery', 'country', 'region', 'abv', 'age_statement', 'cask', 'description', 'character', 'nose', 'palate', 'finish', 'story_text', 'subcategory', 'families', 'tags', 'type_details'] as const;
+/** Spiritueux sans vieillissement en fût, en règle générale : ni âge ni fût à chercher. */
+const UNAGED = ['gin', 'vodka', 'liqueurs', 'vermouths-et-aperitifs'];
+
+/** Champs encore vides après la recherche, et ceux qui n'ont pas de sens pour ce type de spiritueux. Une caractéristique vide parmi d'autres remplies manque aussi. */
+export function gaps(form: BottleForm, has: { subcategories: boolean; details: string[] }): { missing: (keyof BottleForm)[]; notApplicable: (keyof BottleForm)[] } {
+  const none = (k: (typeof EXPECTED)[number]) =>
+    (UNAGED.includes(form.category) && (k === 'age_statement' || k === 'cask')) || (k === 'subcategory' && !has.subcategories) || (k === 'type_details' && has.details.length === 0);
+  const empty = EXPECTED.filter((k) => (k === 'age_statement' ? blank(form.age_statement) && form.age_years === null : k === 'type_details' ? has.details.some((d) => blank(form.type_details[d])) : blank(form[k])));
+  return { missing: empty.filter((k) => !none(k)), notApplicable: empty.filter((k) => none(k) && k !== 'subcategory' && k !== 'type_details') };
+}
+
+export interface SearchOptions {
+  /** Page choisie par l'hôte, lue en premier. */
+  link?: string;
+  /** Relance : seulement ces champs, sur d'autres sites. */
+  only?: (keyof BottleForm)[];
+  seen?: string[];
+  /** Caractéristiques déjà en désaccord : une relance ne les tranche pas. */
+  disputed?: string[];
+}
+export const searchPages = (a: Asked, o: SearchOptions = {}): Promise<Research> =>
+  requestJson<Research>('POST', '/gestion/api/ia-directe/recherche', { ...a, ...(o.link ? { lien: o.link } : {}), ...(o.only ? { seulement: o.only.includes('age_statement') ? [...o.only, 'age_years'] : o.only, deja: o.seen ?? [] } : {}) });
 
 export async function readLabels(face: File, back: File | null, link: string): Promise<Reading> {
   const body = new FormData();

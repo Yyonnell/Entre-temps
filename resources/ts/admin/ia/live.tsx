@@ -8,6 +8,8 @@ export interface LiveState {
   remaining_chf: number;
   /** Recherche de pages sur une bouteille ouverte (décision 0079). */
   web?: boolean;
+  /** Pourquoi la recherche sur Internet ne sert pas. */
+  web_message?: string | null;
 }
 
 /**

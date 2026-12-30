@@ -51,7 +51,9 @@ final class PageText
     public static function blocks(string $html): array
     {
         $x = self::visible($html);
-        $blocks = [['level' => 0, 'title' => preg_match('#<title[^>]*>(.*?)</title>#is', $html, $m) ? [$m[1]] : [], 'text' => []]];
+        // Le résumé que la page donne d'elle-même : souvent le seul texte lisible d'une boutique en ligne.
+        $summary = preg_match('#<meta\s[^>]*(?:name|property)=["\'](?:og:)?description["\'][^>]*>#i', $html, $tag) && preg_match('#content=(["\'])(.*?)\1#is', $tag[0], $said) ? [$said[2].' '] : [];
+        $blocks = [['level' => 0, 'title' => preg_match('#<title[^>]*>(.*?)</title>#is', $html, $m) ? [$m[1]] : [], 'text' => $summary]];
         $open = null;
         foreach ($x?->query('//body//text()') ?: [] as $t) {
             $heading = $x->query('ancestor::*[self::h1 or self::h2 or self::h3 or self::h4 or self::h5 or self::h6][1]', $t)->item(0);

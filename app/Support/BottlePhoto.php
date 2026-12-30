@@ -267,7 +267,7 @@ final class BottlePhoto
         $canvas = imagecreatetruecolor($cw, $ch);
         if (self::hasTransparency($src)) {
             // Marges transparentes retirées : la bouteille détourée occupe la hauteur prévue (rien d'elle n'est coupé).
-            $trimmed = imagecropauto($src, IMG_CROP_THRESHOLD, 0.5, imagecolorallocatealpha($src, 0, 0, 0, 127));
+            $trimmed = imagecrop($src, self::silhouette($src));
             if ($trimmed instanceof GdImage) {
                 imagealphablending($trimmed, false);
                 imagesavealpha($trimmed, true);
@@ -287,6 +287,37 @@ final class BottlePhoto
         imagecopyresampled($canvas, $src, intdiv($cw - $dw, 2), intdiv($ch - $dh, 2), 0, 0, $dw, $dh, $sw, $sh);
 
         return $canvas;
+    }
+
+    /**
+     * Cadre de la bouteille dans un visuel détouré : du bouchon au pied, sans se laisser élargir par un voile presque
+     * transparent ou un point isolé laissé par le masque. Une marge infime évite de rogner un bord adouci.
+     *
+     * @return array{x: int, y: int, width: int, height: int}
+     */
+    public static function silhouette(GdImage $img): array
+    {
+        [$w, $h] = [imagesx($img), imagesy($img)];
+        $step = max(1, intdiv(max($w, $h), 800));
+        $rows = $cols = [];
+        for ($y = 0; $y < $h; $y += $step) {
+            for ($x = 0; $x < $w; $x += $step) {
+                // 127 = transparent en GD : au moins un quart d'opacité.
+                if (((imagecolorat($img, $x, $y) >> 24) & 0x7F) < 96) {
+                    $rows[$y] = ($rows[$y] ?? 0) + 1;
+                    $cols[$x] = ($cols[$x] ?? 0) + 1;
+                }
+            }
+        }
+        $solid = fn (array $counts) => array_keys(array_filter($counts, fn (int $n) => $n >= 3));
+        [$ys, $xs] = [$solid($rows), $solid($cols)];
+        if ($ys === [] || $xs === []) {
+            return ['x' => 0, 'y' => 0, 'width' => $w, 'height' => $h];
+        }
+        $pad = $step - 1 + (int) ceil(max($w, $h) / 300);
+        [$left, $top] = [max(0, min($xs) - $pad), max(0, min($ys) - $pad)];
+
+        return ['x' => $left, 'y' => $top, 'width' => min($w, max($xs) + $pad + 1) - $left, 'height' => min($h, max($ys) + $pad + 1) - $top];
     }
 
     private static function orient(GdImage $img, string $path): GdImage
