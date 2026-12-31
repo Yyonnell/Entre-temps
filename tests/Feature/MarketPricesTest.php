@@ -250,6 +250,9 @@ class MarketPricesTest extends TestCase
         $this->assertSame([[], [], 5], [$r['within'], $r['over'], count($r['unverified'])]);
         $this->assertStringStartsWith('Aucune bouteille dont le prix vérifié respecte 50.00 CHF', $r['message']);
         $this->postJson('/gestion/api/conseils/offre/budget', ['budget_chf' => 0] + $body)->assertUnprocessable();
+        // Sans plafond : simple relevé, rien n'est au-dessus.
+        $free = $this->postJson('/gestion/api/conseils/offre/budget', ['budget_chf' => null] + $body)->assertOk()->json();
+        $this->assertSame([], $free['over']);
     }
 
     /** Retour de recette du 30.12 : des titres de boutique ordinaires étaient pris pour d'autres éditions. */

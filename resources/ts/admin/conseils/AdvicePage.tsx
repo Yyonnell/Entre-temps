@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { requestJson } from '../../shared/http';
+import type { Prefill } from './IdeaCard';
 import { OfferAnalysis } from './OfferAnalysis';
 import { type CategoryProfile, type Profile } from './ProfileView';
 import { SuggestionPanel } from './SuggestionPanel';
@@ -26,6 +27,9 @@ const base = '/gestion/api/conseils';
  */
 export function AdvicePage() {
   const [path, setPath] = useState<'analyse' | 'suggestion'>('analyse');
+  // Les suggestions restent montées une fois demandées : revenir d'une analyse ne coûte pas un nouvel appel.
+  const [asked, setAsked] = useState(false);
+  const [prefill, setPrefill] = useState<Prefill | null>(null);
   const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,19 +49,27 @@ export function AdvicePage() {
         n’est inventé.
       </p>
       <div className="advice-paths" role="group" aria-label="Parcours">
-        <button className="btn btn-pill" type="button" aria-pressed={path === 'analyse'} onClick={() => setPath('analyse')}>
+        <button className="btn btn-pill" type="button" aria-pressed={path === 'analyse'} onClick={() => path !== 'analyse' && (setPrefill(null), setPath('analyse'))}>
           Analyser une offre
         </button>
-        <button className="btn btn-pill" type="button" aria-pressed={path === 'suggestion'} onClick={() => setPath('suggestion')}>
+        <button className="btn btn-pill" type="button" aria-pressed={path === 'suggestion'} onClick={() => (setAsked(true), setPath('suggestion'))}>
           Demander une suggestion
         </button>
       </div>
 
-      {path === 'suggestion' ? (
-        <SuggestionPanel categories={state.categories} />
-      ) : (
-        <OfferAnalysis axes={state.axes} families={state.families} categories={state.categories} />
+      {asked && (
+        <div hidden={path !== 'suggestion'}>
+          <SuggestionPanel
+            categories={state.categories}
+            onAnalyse={(p) => {
+              setPrefill(p);
+              setPath('analyse');
+              window.scrollTo(0, 0);
+            }}
+          />
+        </div>
       )}
+      {path === 'analyse' && <OfferAnalysis axes={state.axes} families={state.families} categories={state.categories} prefill={prefill} />}
     </section>
   );
 }

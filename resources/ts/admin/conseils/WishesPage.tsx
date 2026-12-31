@@ -16,7 +16,7 @@ export function WishesPage() {
     <section className="plus advice" aria-labelledby="envies-titre">
       <h1 id="envies-titre">Ma liste d’envies</h1>
       <p className="muted">
-        Une envie se note depuis{' '}
+        Une envie s’ajoute ici, ou depuis{' '}
         <a href="/gestion/sommelier/conseils" onClick={(e) => (e.preventDefault(), navigate('/gestion/sommelier/conseils'))}>
           Conseils d’achat
         </a>{' '}

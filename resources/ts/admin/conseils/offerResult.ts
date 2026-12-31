@@ -44,6 +44,8 @@ export interface MarketOffer {
   /** Pourquoi ce prix ne désigne peut-être pas cette édition. */
   doubt?: string | null;
 }
+/** Offre retenue pour une suggestion : montant à payer, livraison comprise quand elle est connue. */
+export type PricedOffer = MarketOffer & { payable_chf: number };
 export interface Market {
   observations: MarketOffer[];
   range: { min: number; max: number; sources: number } | null;

@@ -149,7 +149,12 @@ class LiveAiController extends Controller
 
         return response()->json($advice->suggest((string) ($data['request'] ?? ''), $chosen->pluck('name')->implode(' ou ') ?: null, isset($data['budget_chf']) ? (float) $data['budget_chf'] : null,
             SommelierReading::forTypes($types),
-            ($data['approche'] ?? null) === 'decouvrir' ? PurchaseSuggestion::unexploredIn($types) : null));
+            $data['approche'] ?? 'gouts',
+            match ($data['approche'] ?? null) {
+                'decouvrir' => ['gaps' => PurchaseSuggestion::unexploredIn($types), 'note' => null],
+                'completer' => PurchaseSuggestion::gapsIn($types),
+                default => ['gaps' => [], 'note' => null],
+            }));
     }
 
     public function route(Request $request, TastingEvent $event, LiveRoute $route): JsonResponse

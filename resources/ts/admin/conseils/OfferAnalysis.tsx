@@ -4,6 +4,7 @@ import { chf } from '../../shared/money';
 import { LiveAiNote, useLiveAi } from '../ia/live';
 import { navigate } from '../router';
 import type { Analysis } from './AnalysisView';
+import type { Prefill } from './IdeaCard';
 import { OfferResult } from './OfferResult';
 import { offerUrl } from './offer';
 import { EMPTY, type Field, type Form, type Origin, fill, guess, hasOwn, number, otherBottle, readItem, sameBottle, takeBack, withoutEstimate } from './offerForm';
@@ -89,13 +90,21 @@ const ORIGINS: Partial<Record<Origin, string>> = {
   estime: 'estimé, à confirmer',
 };
 
+/** Suggestion reprise (décision 0087) : référence exacte, prix et format vus ; rien n'est lancé. */
+const taken = (p: Prefill | null): Form => {
+  if (!p) return EMPTY;
+  const link = p.offer && offerUrl(p.offer.source_url) ? p.offer.source_url : null;
+  const f = fill({ ...EMPTY, ...(link ? { offer: link, name: p.name } : { offer: p.name }) }, { category: p.category }, 'nom');
+  return p.offer ? fill(f, { price: p.offer.amount_chf, volume: p.offer.volume_cl, abv: p.offer.abv }, 'offre') : f;
+};
+
 /**
  * « Analyser une offre » (décisions 0071 et 0074) : un nom, l'adresse d'une page publique, ou une capture. Le même geste
  * reconnaît la bouteille, la cherche sur des sites (0085, deux appels d'IA au plus), relève des prix et donne l'avis complet. Ce qui est lu, estimé ou inconnu est distingué ; tout reste modifiable, et rien d'estimé n'est présenté
  * comme vérifié. Une orthographe douteuse est proposée, jamais corrigée d'office.
  */
-export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; families: Ref[]; categories: { slug: string; name: string }[] }) {
-  const [form, setForm] = useState<Form>(EMPTY);
+export function OfferAnalysis({ axes, families, categories, prefill = null }: { axes: Ref[]; families: Ref[]; categories: { slug: string; name: string }[]; prefill?: Prefill | null }) {
+  const [form, setForm] = useState<Form>(() => taken(prefill));
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [offer, setOffer] = useState<Offer | null>(null);
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
@@ -506,7 +515,12 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
             )}
           </div>
         )}
-        {url && (linkProblem || offer) && (
+        {prefill && !identity && !analysis && (
+          <p className="notice small" role="note" data-testid="offre-reprise">
+            Suggestion reprise : vérifiez, puis touchez « Analyser ».
+          </p>
+        )}
+        {url && (linkProblem || offer || prefill) && (
           <label className="field">
             <span>Nom de la bouteille</span>
             <input value={form.name} onChange={(e) => rename({ name: e.target.value })} required maxLength={200} />

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Gestion;
 
 use App\Advice\OfferCriteria;
+use App\Advice\OwnedReference;
 use App\Advice\PriceEvidence;
 use App\Advice\PriceResearch;
 use App\Advice\PurchaseAnalysis;
@@ -11,6 +12,7 @@ use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\PurchaseIdea;
 use App\Support\BottleWriter;
+use App\Support\DuplicateFinder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -43,7 +45,11 @@ class PurchaseIdeaController extends Controller
     public function store(Request $request): JsonResponse
     {
         $criteria = OfferCriteria::from($request);
-        $data = $request->validate(['note' => ['nullable', 'string', 'max:2000'], 'reference_url' => self::URL_RULE]);
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:2000'], 'reference_url' => self::URL_RULE, 'verifier' => ['sometimes', 'boolean']]);
+        // Ajout direct (décision 0087) : un doublon est dit avant d'être créé ; l'hôte peut l'ajouter quand même.
+        if (($data['verifier'] ?? false) && ($why = self::already($criteria['name'])) !== null) {
+            return response()->json(['error' => 'duplicate', 'message' => $why], 409);
+        }
         $idea = PurchaseIdea::query()->create([
             'uuid' => (string) Str::uuid7(),
             'name' => $criteria['name'],
@@ -57,6 +63,21 @@ class PurchaseIdeaController extends Controller
         AuditLog::record('purchase_idea.created', $idea);
 
         return response()->json(['idea' => $this->present($idea)], 201);
+    }
+
+    private static function already(string $name): ?string
+    {
+        $key = DuplicateFinder::normalize($name);
+        if (PurchaseIdea::query()->where('status', 'envie')->pluck('name')->contains(fn (string $n) => DuplicateFinder::normalize($n) === $key)) {
+            return 'Cette bouteille est déjà dans votre liste d’envies.';
+        }
+        $known = (new OwnedReference)->of($name);
+
+        return match ($known['state'] ?? null) {
+            'collection' => "Vous avez déjà cette bouteille : « {$known['bottle']->name} ».",
+            'terminee' => "Vous avez déjà eu cette bouteille : « {$known['bottle']->name} », terminée.",
+            default => null,
+        };
     }
 
     public function update(Request $request, string $idea): JsonResponse
