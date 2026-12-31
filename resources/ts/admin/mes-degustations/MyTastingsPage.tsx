@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'reac
 import { perceptionText } from '../../shared/AromaScales';
 import { api, explain, type HistoryRating, type Meta, type Rating, type Row, type UnfinishedRating } from '../collection/api';
 import { RatingPanel } from '../collection/RatingPanel';
-import { navigate } from '../router';
+import { navigate, useOnReturn } from '../router';
 import { CardThumb, Choices, count, Filters, matches, Pick } from '../ListTools';
 import { todayInZurich } from '../../shared/today';
 import { filterHistory, groupHistory, NO_FILTER, SCORES, type HistoryFilters } from './history';
@@ -51,6 +51,8 @@ export function MyTastingsPage() {
       .catch((e: unknown) => setError(explain(e)));
     loadHistory();
   }, [loadHistory]);
+
+  useOnReturn(loadHistory);
 
   const labels = useMemo(
     () => Object.fromEntries(meta ? [...meta.signals.positive, ...meta.signals.negative].map((s) => [s.key, s.label]) : []),

@@ -9,6 +9,7 @@ import { AdminFiche } from './AdminFiche';
 import { RatingPanel } from './RatingPanel';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { api, explain, uploadCutout, type AdminBottle, type Meta, type Row, type Status } from './api';
+import { backToOrigin } from '../router';
 import { BottleEditor } from './BottleEditor';
 
 interface Toast {
@@ -499,7 +500,11 @@ export function CollectionPage() {
             reload();
             if (ficheFromCompare) void refreshCompared();
           }}
-          onClose={closeCompareFiche}
+          onClose={() => {
+            // Fiche ouverte depuis une autre page : on y revient, là où l'on était.
+            if (!ficheFromCompare && backToOrigin()) return;
+            closeCompareFiche();
+          }}
         />
       )}
     </section>

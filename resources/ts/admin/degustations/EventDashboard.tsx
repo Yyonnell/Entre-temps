@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { HttpError, requestJson } from '../../shared/http';
+import { requestJson } from '../../shared/http';
 import { count } from '../ListTools';
 import { TastingRecap } from '../../shared/TastingRecap';
 import { TastingSheet } from '../../shared/TastingSheet';
@@ -220,16 +220,9 @@ function Participation({ event, busy, run, onAdd }: { event: HostedEvent; busy: 
   const [invite, setInvite] = useState<{ url: string; qr: string } | null>(null);
   const createLink = () =>
     void run(async () => {
-      try {
-        const r = await requestJson<{ url: string; qr: string; event: HostedEvent }>('POST', `${url}/lien`);
-        setInvite(r);
-        return { event: r.event };
-      } catch (e) {
-        // 423 : confirmation récente (mot de passe + code) exigée, comme pour les QR de la carte.
-        if (!(e instanceof HttpError && e.status === 423)) throw e;
-        window.location.assign(`/gestion/confirmer?retour=${encodeURIComponent(`/gestion/degustations/${event.id}`)}`);
-        return {};
-      }
+      const r = await requestJson<{ url: string; qr: string; event: HostedEvent }>('POST', `${url}/lien`);
+      setInvite(r);
+      return { event: r.event };
     });
   const access = (open: boolean) => void run(() => requestJson('PUT', `${url}/acces`, { open })).then(() => setInvite(null));
 

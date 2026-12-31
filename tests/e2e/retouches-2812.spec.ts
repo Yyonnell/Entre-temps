@@ -116,6 +116,8 @@ test('carte invités : aucun QR affiché tant que celui du bar n’est pas dési
   await expect(page.getByTestId('qr-bar-a-designer')).toBeVisible();
   await expect(page.getByTestId('qr-bar')).toHaveCount(0);
   await page.getByRole('button', { name: 'Afficher le QR', exact: true }).click();
-  await expect(page).toHaveURL(/\/gestion\/(confirmer|acces)/);
+  await expect(page.getByRole('dialog', { name: 'Confirmez votre identité' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('alert')).toContainText('rien n’a été fait');
   await expect(page.getByTestId('qr-bar')).toHaveCount(0);
 });

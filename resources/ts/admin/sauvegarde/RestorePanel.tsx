@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { HttpError, requestJson } from '../../shared/http';
+import { confirmed, HttpError, requestJson } from '../../shared/http';
 import { explain } from '../collection/api';
 
 export interface ExportChoice {
@@ -96,14 +96,17 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
     try {
       const body = new FormData();
       body.append('archive', file);
-      const response = await fetch(`${base}/televersement`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrf() },
-        body,
+      const data = await confirmed(async () => {
+        const response = await fetch(`${base}/televersement`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrf() },
+          body,
+        });
+        const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+        if (!response.ok) throw new HttpError(response.status, typeof json.error === 'string' ? json.error : null, json);
+        return json;
       });
-      const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-      if (!response.ok) throw new HttpError(response.status, typeof data.error === 'string' ? data.error : null, data);
       choose({ source: 'upload', id: String(data.token), label: file.name });
     } catch (e) {
       setError(e instanceof HttpError && e.status === 413 ? 'Archive trop volumineuse pour l’hébergement : utilisez un export présent sur l’hébergement.' : explain(e));
@@ -146,10 +149,6 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
       reset();
       onDone();
     } catch (err) {
-      if (err instanceof HttpError && err.status === 423) {
-        window.location.assign(confirmUrl);
-        return;
-      }
       if (err instanceof HttpError && (err.status === 409 || err.status === 503) && typeof err.body.message === 'string') {
         // Aperçu périmé ou opération concurrente : rien n'a été modifié, il faut contrôler à nouveau.
         setPreview(null);

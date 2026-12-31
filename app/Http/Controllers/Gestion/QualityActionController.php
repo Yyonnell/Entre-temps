@@ -48,7 +48,7 @@ class QualityActionController extends Controller
         }
         // Le coût a pu changer (moteur, fiches) depuis l'affichage : nouvelle estimation à valider.
         if (abs((float) $request->input('estimate_chf') - $estimation['total_chf']) > 0.004) {
-            return response()->json(['message' => 'L’estimation a changé : vérifie-la avant de valider.', 'estimation' => $estimation], 409);
+            return response()->json(['message' => 'L’estimation a changé : vérifiez-la avant de valider.', 'estimation' => $estimation], 409);
         }
         $eligible = collect($estimation['items'])->where('eligible', true)->pluck('id');
         $created = DB::transaction(fn () => $bottles->whereIn('uuid', $eligible)

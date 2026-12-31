@@ -210,24 +210,28 @@ class BottleController extends Controller
         $except = isset($data['except']) ? Bottle::query()->where('uuid', $data['except'])->value('id') : null;
         $found = $this->find($data, $except);
 
-        return response()->json($found ?? ['same' => [], 'similar' => []]);
+        return response()->json($found ?? ['same' => [], 'possible' => [], 'similar' => []]);
     }
 
-    /** 409 avec les candidats si une référence identique existe et que Lionel n'a pas confirmé. */
+    /** 409 avec les candidats si une référence identique, ou peut-être la même, existe et que Lionel n'a pas confirmé. */
     private function duplicates(array $data, ?Bottle $bottle): ?JsonResponse
     {
         if ($data['confirm_duplicate'] ?? false) {
             return null;
         }
         $found = $this->find($data, $bottle?->id);
-        if ($found === null || $found['same'] === []) {
+        // À la création, une saisie incomplète peut désigner une bouteille déjà présente : c'est à l'hôte de trancher.
+        if ($found === null || ($found['same'] === [] && ($bottle !== null || $found['possible'] === []))) {
             return null;
         }
 
-        return response()->json(['message' => 'Une référence identique existe déjà.', 'duplicates' => $found], 409);
+        return response()->json([
+            'message' => $found['same'] !== [] ? 'Une référence identique existe déjà.' : 'Cette bouteille est peut-être déjà dans la collection.',
+            'duplicates' => $found,
+        ], 409);
     }
 
-    /** @return array{same: list<array<string, mixed>>, similar: list<array<string, mixed>>}|null */
+    /** @return array{same: list<array<string, mixed>>, possible: list<array<string, mixed>>, similar: list<array<string, mixed>>}|null */
     private function find(array $data, ?int $exceptId): ?array
     {
         $category = Category::query()->where('slug', $data['category'])->first();
@@ -237,6 +241,16 @@ class BottleController extends Controller
         $found = DuplicateFinder::find(['category_id' => $category->id] + $data, $exceptId);
         $present = fn (Bottle $b) => AdminBottleResource::row($b->load(['category', 'media', 'ownerRatings', 'ownerNote', 'hostNotes']));
 
-        return ['same' => array_map($present, $found['same']), 'similar' => array_map($present, $found['similar'])];
+        $possible = $similar = [];
+        foreach ($found['similar'] as $b) {
+            $unsaid = DuplicateFinder::unsaid(['category_id' => $category->id] + $data, $b);
+            if ($unsaid === []) {
+                $similar[] = $present($b);
+            } else {
+                $possible[] = $present($b) + ['unsaid' => $unsaid];
+            }
+        }
+
+        return ['same' => array_map($present, $found['same']), 'possible' => $possible, 'similar' => $similar];
     }
 }

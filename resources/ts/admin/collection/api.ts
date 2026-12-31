@@ -193,6 +193,8 @@ export interface Meta {
 
 export interface Duplicates {
   same: Row[];
+  /** Saisie incomplète, sans contradiction avec cette fiche : peut-être la même bouteille. */
+  possible: (Row & { unsaid: string[] })[];
   similar: Row[];
 }
 
@@ -300,19 +302,21 @@ export async function uploadCutout(id: string, mask: Blob, original: string, sha
   return ((await response.json()) as { bottle: AdminBottle }).bottle;
 }
 
-/** Message lisible ; 423 = confirmation récente exigée (renvoi vers la page de confirmation). */
+/** Motif rendu par la fenêtre de confirmation. */
+export const confirmationMessage = (e: HttpError): string => (typeof e.body.message === 'string' ? e.body.message : 'Confirmation requise : rien n’a été fait.');
+
+/** Message lisible ; 423 = confirmation annulée ou expirée (voir ConfirmIdentity) : rien n'a été exécuté. */
 export function explain(e: unknown): string {
   if (e instanceof HttpError) {
-    if (e.status === 423) {
-      window.location.assign(`/gestion/confirmer?retour=${encodeURIComponent(location.pathname)}`);
-      return 'Confirmation requise…';
-    }
+    if (e.status === 423) return confirmationMessage(e);
     if (e.status === 422) {
       const errors = e.body.errors as Record<string, string[]> | undefined;
       const first = errors ? Object.values(errors)[0]?.[0] : undefined;
       return first ?? (typeof e.body.message === 'string' ? e.body.message : 'Certaines valeurs sont invalides.');
     }
-    if (e.status === 409) return 'Une référence identique existe déjà.';
+    if (e.status === 401 || e.status === 419) return 'Votre session a expiré : rechargez la page, puis reconnectez-vous.';
+    if (e.status === 429) return 'Trop de demandes en peu de temps : réessayez dans une minute.';
+    if (e.status === 409) return typeof e.body.message === 'string' ? e.body.message : 'Une référence identique existe déjà.';
     if (e.status === 503 && typeof e.body.message === 'string') return e.body.message;
   }
   return 'L’action a échoué. Rechargez la page et réessayez.';

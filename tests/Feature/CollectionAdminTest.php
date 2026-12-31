@@ -150,6 +150,22 @@ class CollectionAdminTest extends TestCase
         ])->assertOk()->assertJsonCount(0, 'same')->assertJsonCount(2, 'similar');
     }
 
+    /** Décision 0091 : une saisie incomplète, sans contradiction, demande confirmation ; rien n'est fusionné. */
+    public function test_an_incomplete_entry_that_may_be_the_same_bottle_needs_a_confirmation(): void
+    {
+        $this->create();
+        $vague = $this->payload(['volume_ml' => null, 'abv' => null]);
+        $r = $this->actingAs($this->admin)->postJson('/gestion/api/collection/bottles', $vague)->assertStatus(409)
+            ->assertJsonCount(0, 'duplicates.same')->assertJsonCount(1, 'duplicates.possible');
+        $this->assertSame(['la contenance', 'le degré'], $r->json('duplicates.possible.0.unsaid'));
+
+        // Une seule valeur contraire suffit : c'est une autre bouteille.
+        $this->actingAs($this->admin)->postJson('/gestion/api/collection/bottles', $this->payload(['volume_ml' => 500, 'abv' => null]))->assertCreated();
+        $id = $this->actingAs($this->admin)->postJson('/gestion/api/collection/bottles', ['confirm_duplicate' => true] + $vague)->assertCreated()->json('bottle.id');
+        // Modifier une fiche existante reste possible sans cette question.
+        $this->actingAs($this->admin)->putJson("/gestion/api/collection/bottles/{$id}", ['description' => 'Autre'] + $vague)->assertOk();
+    }
+
     public function test_editing_a_record_does_not_flag_itself_as_duplicate(): void
     {
         $b = $this->create();

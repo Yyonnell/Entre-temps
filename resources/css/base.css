@@ -1453,3 +1453,8 @@ input[role='switch']:focus-visible { outline: 2px solid var(--champagne); outlin
 .events > .field { margin: 0; }
 .wishlist-filter { margin: 12px 0; }
 .wishlist-filter .btn[aria-pressed='true'] { border-color: var(--gold); color: var(--gold); }
+.confirm-identity { width: min(420px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--gold); border-radius: var(--radius); background: var(--surface); color: inherit; }
+.confirm-identity::backdrop { background: rgb(0 0 0 / .7); }
+.confirm-identity h2 { font-size: 22px; }
+.confirm-identity > .btn { width: 100%; justify-content: center; margin-bottom: 14px; }
+.confirm-identity .row { display: flex; align-items: center; gap: 16px; }

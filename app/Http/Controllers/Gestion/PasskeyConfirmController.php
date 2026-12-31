@@ -44,6 +44,6 @@ class PasskeyConfirmController extends Controller
         $request->session()->regenerate();
         AuditLog::record('auth.confirmed', $user, ['method' => 'passkey', 'passkey_id' => $passkey->getKey()]);
 
-        return response()->json(['redirect' => redirect()->intended('/gestion/acces')->getTargetUrl()]);
+        return response()->json(['redirect' => redirect()->intended('/gestion/acces')->getTargetUrl(), 'csrf' => $request->session()->token()]);
     }
 }

@@ -72,17 +72,33 @@ test.describe('clé d’accès administrateur', () => {
     await page.waitForURL('**/gestion');
     await expect(page.getByRole('navigation', { name: 'Accès principaux' }).getByRole('link', { name: /^Collection/ })).toBeVisible();
 
-    // 3. Confirmation récente par clé : autorisée pour les actions courantes.
-    await page.goto('/gestion/confirmer?retour=securite');
-    await page.getByRole('button', { name: 'Confirmer avec une clé d’accès' }).click();
-    await page.waitForURL('**/gestion/securite');
+    // 3. Sans confirmation récente, l'action demandée attend, puis reprend seule après la clé (décision 0091).
+    const link = `Accès repris ${testInfo.project.name} ${Date.now()}`;
+    const created: number[] = [];
+    page.on('response', (r) => void (r.request().method() === 'POST' && r.url().endsWith('/api/card-links') && created.push(r.status())));
+    await page.goto('/gestion/acces');
+    await page.getByRole('button', { name: '+ Créer un nouvel accès' }).click();
+    await page.getByLabel('Nom du nouvel accès').fill(link);
+    await page.getByLabel(/En faire le QR du bar/).setChecked(false);
+    await page.getByRole('button', { name: 'Créer l’accès' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Confirmez votre identité' });
+    await dialog.getByRole('button', { name: 'Annuler' }).click();
+    await expect(page.getByRole('alert')).toContainText('rien n’a été fait');
+    await expect(page.getByLabel('Nom du nouvel accès')).toHaveValue(link);
+    await page.getByRole('button', { name: 'Créer l’accès' }).click();
+    await dialog.getByRole('button', { name: 'Confirmer avec une clé d’accès' }).click();
+    await expect(page.getByRole('status')).toContainText(`« ${link} » créé`);
+    await expect(page.getByTestId('card-link').filter({ hasText: link })).toHaveCount(1);
+    expect(created).toEqual([423, 423, 201]);
+    await page.goto('/gestion/securite');
     await expect(page.getByTestId('passkey').filter({ hasText: name })).toContainText('Dernière utilisation');
 
     // 4. …mais pas pour inscrire une autre clé : mot de passe + code exigés.
     await page.getByRole('button', { name: 'Inscrire une clé sur cet appareil' }).click();
-    await page.waitForURL('**/gestion/confirmer?retour=securite&fort=1');
-    await expect(page.getByRole('button', { name: 'Confirmer avec une clé d’accès' })).toHaveCount(0);
-    await expect(page.getByLabel('Code à 6 chiffres')).toBeVisible();
+    await expect(dialog.getByLabel('Code à 6 chiffres')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Confirmer avec une clé d’accès' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Annuler' }).click();
+    await expect(page.getByRole('alert')).toContainText('Confirmation annulée');
   });
 
   test('une clé inconnue ne connecte pas', async ({ browser, baseURL }) => {

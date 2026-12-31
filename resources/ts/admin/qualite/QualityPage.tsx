@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useOnReturn } from '../router';
 import { HttpError, requestJson } from '../../shared/http';
 import { chf } from '../../shared/money';
 import { IaJobs } from '../ia/IaJobs';
@@ -150,6 +151,7 @@ export function QualityPage() {
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [load]);
+  useOnReturn(load);
 
   if (!report) return <section className="plus">{error ? <p role="alert">{error}</p> : <p>Chargement…</p>}</section>;
   const items = report.items.filter(
