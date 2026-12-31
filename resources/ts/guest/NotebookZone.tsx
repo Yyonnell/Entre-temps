@@ -120,6 +120,8 @@ export function NotebookZone({
       const ref = await currentRef();
       if (ref === null) {
         if (!putDraft({ ...input, key, bottle: bottle.id, name: bottle.name })) return keepHere(false, '');
+        // Gardée ici, elle n'est plus inachevée : sinon « Mes évaluations », ouvert pendant l'envoi, la reproposait à saisir.
+        unfinished.forget(draftKey);
         setLastKey(key);
         const sent = !isPending(input) && (await shareDraft(key));
         setMessage(sent || isPending(input) ? 'Dégustation gardée sur cet appareil.' : 'Dégustation gardée sur cet appareil. L’envoi à tes hôtes n’a pas abouti.');

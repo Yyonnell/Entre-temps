@@ -41,3 +41,34 @@ test('mes évaluations : synthèse, courbe, ajout, retour à la fiche', async ({
   await page.keyboard.press('Escape');
   await expect(fiche).toHaveCount(0);
 });
+
+test('mes évaluations ouvert pendant l’envoi aux hôtes : l’évaluation enregistrée n’est pas reproposée à saisir', async ({ page }, testInfo) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/card/moi/avis-anonymes', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(artisan('card:link', `E2E envoi lent ${testInfo.project.name}`).replace(/^https?:\/\/[^/]+/, ''));
+  await page.locator('article.bottle').filter({ hasText: 'Glen d’Or' }).getByRole('button').first().click();
+  const zone = page.getByRole('dialog', { name: /Glen d’Or/ }).locator('.notebook-zone');
+  await zone.getByRole('button', { name: 'J’ai dégusté' }).click();
+  await zone.getByText('Coup de cœur').click();
+  await zone.getByRole('button', { name: /^Enregistrer/ }).click();
+  await zone.getByRole('button', { name: 'Mes évaluations (1)' }).click();
+
+  const mine = page.getByTestId('mes-evaluations');
+  await expect(mine.getByRole('button', { name: 'Ajouter une dégustation' })).toBeVisible();
+  await expect(mine.getByLabel('Date')).toHaveCount(0);
+
+  // Même cas depuis « Mes évaluations » : quitté pendant l'envoi, puis rouvert.
+  await mine.getByRole('button', { name: 'Ajouter une dégustation' }).click();
+  await mine.getByText('Très apprécié').first().click();
+  await mine.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(mine.getByTestId('evaluations-synthese')).toContainText('2 dégustations');
+  await page.keyboard.press('Escape');
+  await zone.getByRole('button', { name: 'Mes évaluations (2)' }).click();
+  await expect(mine.getByRole('button', { name: 'Ajouter une dégustation' })).toBeVisible();
+  release();
+  await expect(mine.getByTestId('evaluations-synthese')).toContainText('2 dégustations');
+});

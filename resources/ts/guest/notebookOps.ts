@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { dropDraft, getDrafts, patchDraft, putDraft, setDraftFavorite } from './drafts';
 import { anonymousApi, isGuestChanged, isPending, notebookData, notebookError, type NotebookData, type TastingInput } from './notebook';
 import { shareDraft, withdrawReview } from './reviews';
+import { unfinished } from './unfinished';
 
 export const formatDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -32,6 +33,8 @@ export const remoteOps = (ref: string, onData: (d: NotebookData) => void): Noteb
 export const localOps: NotebookOps = {
   add: async (bottle, input, key) => {
     if (!putDraft({ ...input, key, bottle: bottle.id, name: bottle.name })) throw new Error('stockage');
+    // Gardée ici, elle n'est plus inachevée, même si l'envoi aux hôtes traîne.
+    unfinished.forget(`fiche:${bottle.id}`);
     if (!isPending(input)) await shareDraft(key);
   },
   update: async (id, input) => {
