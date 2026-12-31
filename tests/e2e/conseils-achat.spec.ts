@@ -268,12 +268,22 @@ test('nom ou lien avec l’IA : un geste, un appel, bouteille confirmée par l�
   await page.getByLabel('Ce que vous cherchez (facultatif)').fill('Rhum rare');
   await page.getByRole('button', { name: 'Découvrir autre chose' }).click();
   const demand = page.waitForRequest('**/gestion/api/ia-directe/suggestion');
-  await page.getByRole('button', { name: 'Proposer des bouteilles avec l’IA' }).click();
+  await page.getByRole('button', { name: 'Trouver des bouteilles' }).click();
   expect((await demand).postDataJSON()).toMatchObject({ approche: 'decouvrir', request: 'Rhum rare' });
   await expect(page.getByTestId('idees-ia')).toContainText('Rhum Fictif Rare');
   await expect(page.getByTestId('idees-ia')).toContainText('ni prix ni disponibilité');
-  await page.getByRole('button', { name: 'Proposer des pistes' }).click();
-  await expect(page.getByTestId('suggestion')).toContainText('n’est pas pris en compte');
+  // Les pistes locales suivent, repliées ; « Analyser » reprend la référence exacte sans rien lancer.
+  await expect(page.getByTestId('pistes')).not.toHaveAttribute('open', '');
+  await expect(page.getByTestId('pistes')).toContainText('n’est pas pris en compte');
+  const launched: string[] = [];
+  page.on('request', (r) => r.method() === 'POST' && launched.push(r.url()));
+  await page.getByRole('button', { name: 'Analyser Rhum Fictif Rare' }).click();
+  await expect(page.getByTestId('offre-reprise')).toBeVisible();
+  await expect(page.getByLabel('Nom de la bouteille ou adresse du site marchand')).toHaveValue('Rhum Fictif Rare');
+  expect(launched).toEqual([]);
+  await page.getByRole('button', { name: 'Demander une suggestion' }).click();
+  await expect(page.getByTestId('idees-ia')).toContainText('Rhum Fictif Rare');
+  expect(launched).toEqual([]);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
@@ -390,27 +400,28 @@ test('suggestion avec budget : seules les bouteilles au prix vérifié sont prop
   await page.goto('/gestion/sommelier/conseils');
   await page.getByRole('button', { name: 'Demander une suggestion' }).click();
   const budget = page.getByLabel('Budget (CHF, facultatif)');
-  const go = page.getByRole('button', { name: 'Proposer des bouteilles avec l’IA' });
+  const go = page.getByRole('button', { name: 'Trouver des bouteilles' });
   await budget.fill('environ 80');
   await go.click();
   await expect(page.getByRole('alert')).toContainText('Budget illisible');
   expect(asked).toEqual([]);
-  for (const approach of ['Selon mes goûts', 'Découvrir autre chose']) {
+  for (const approach of ['Selon mes goûts', 'Compléter ma collection']) {
     await page.getByRole('button', { name: approach }).click();
     await budget.fill('1’200');
     await go.click();
     const ideas = page.getByTestId('idees-ia');
     await expect(ideas.getByTestId('idees-budget').getByRole('listitem')).toHaveCount(1);
     await expect(ideas.getByTestId('idees-budget')).toContainText('Total');
+    await expect(ideas.getByTestId('idees-compte')).toContainText('1 sur 3');
     await expect(ideas).toContainText('1 au-dessus du budget');
     await expect(ideas).not.toContainText('Rhum Fictif Cher');
-    await ideas.getByRole('button', { name: 'Voir les bouteilles écartées' }).click();
+    await ideas.getByRole('button', { name: 'Voir les références écartées' }).click();
     await expect(ideas.getByTestId('idees-ecartees')).toContainText('Rhum Fictif Cher');
     await expect(ideas.getByTestId('idees-ecartees')).toContainText('aucun prix en francs suisses trouvé');
   }
   await page.screenshot({ path: `storage/e2e-results/suggestion-budget-${test.info().project.name}.png`, fullPage: true });
   // Une demande par geste ; un budget changé efface la réponse, sans appel.
-  expect(asked.map((a) => [a.budget_chf, a.approche])).toEqual([[1200, 'gouts'], [1200, 'decouvrir']]);
+  expect(asked.map((a) => [a.budget_chf, a.approche])).toEqual([[1200, 'gouts'], [1200, 'completer']]);
   expect(checks).toHaveLength(2);
   await budget.fill('50');
   await expect(page.getByTestId('idees-ia')).toHaveCount(0);
@@ -455,7 +466,7 @@ test('Mon sommelier : profils par catégorie, possédé et apprécié distingué
   const profil = page.getByTestId('profil-aromatique');
   await profil.getByTestId('gouts-details').locator('> summary').click();
   await expect(profil.getByRole('heading', { name: 'Profil global', level: 3 })).toBeVisible();
-  await profil.getByLabel('Profil').selectOption('whisky/');
+  await profil.getByLabel('Type de spiritueux').selectOption('whisky/');
   await expect(profil.getByRole('heading', { name: 'Whisky', level: 3 })).toBeVisible();
   await expect(profil.getByTestId('possede-apprecie')).toContainText('Posséder une bouteille ne veut pas dire l’apprécier.');
   await expect(profil.getByTestId('dimensions-categorie')).toContainText('Tourbe');
@@ -467,8 +478,10 @@ test('Mon sommelier : profils par catégorie, possédé et apprécié distingué
 test('Mes goûts : synthèse lisible, « juste » et « à corriger » gardés, détail en second plan (mandat du 27.12)', async ({ page }) => {
   await page.goto('/gestion/sommelier/gouts');
   const synthese = page.getByTestId('gouts-synthese');
-  await expect(synthese.getByRole('heading', { name: 'Vous appréciez', exact: true, level: 4 })).toBeVisible();
+  await expect(synthese.getByRole('heading', { name: 'Je préfère', exact: true, level: 4 })).toBeVisible();
   await expect(page.getByTestId('gouts-details')).not.toHaveAttribute('open', '');
+  await expect(synthese.getByTestId('gouts-echelles').getByRole('listitem').first()).toBeVisible();
+  await page.screenshot({ path: `storage/e2e-results/gouts-${test.info().project.name}.png`, fullPage: true });
   const first = synthese.getByTestId('conclusion').first();
   await first.getByRole('button', { name: 'À corriger' }).click();
   await first.getByLabel('Ce qui serait plus juste (facultatif)').fill('Seulement en finale');
@@ -496,10 +509,10 @@ test('Conseils d’achat : « Demander une suggestion » donne des pistes locale
   await page.getByRole('button', { name: 'Demander une suggestion' }).click();
   const panel = page.getByTestId('suggestion');
   await panel.getByLabel('Ce que vous cherchez (facultatif)').fill('Un whisky pour l’hiver');
-  await panel.getByLabel('Catégorie').selectOption({ label: 'Whisky' });
+  await panel.getByLabel('Type').selectOption({ label: 'Whisky' });
   await panel.getByLabel('Budget (CHF, facultatif)').fill('80');
-  await panel.getByRole('button', { name: 'Proposer des pistes' }).click();
-  const result = panel.getByRole('status');
+  await panel.getByRole('button', { name: 'Trouver des bouteilles' }).click();
+  const result = panel.getByTestId('pistes');
   await expect(result.getByRole('heading', { name: 'À rechercher' })).toBeVisible();
   await expect(result).toContainText('ce ne sont pas des bouteilles');
   await expect(result.getByRole('link', { name: 'Voir ma liste d’envies' })).toBeVisible();
@@ -507,7 +520,7 @@ test('Conseils d’achat : « Demander une suggestion » donne des pistes locale
   await expect(panel.getByRole('button', { name: 'Selon mes goûts' })).toHaveAttribute('aria-pressed', 'true');
   await panel.getByRole('button', { name: 'Découvrir autre chose' }).click();
   await expect(result).toHaveCount(0);
-  await panel.getByRole('button', { name: 'Proposer des pistes' }).click();
+  await panel.getByRole('button', { name: 'Trouver des bouteilles' }).click();
   await expect(result.getByRole('heading', { name: 'À explorer' })).toBeVisible();
   expect(outside).toEqual([]);
 });
@@ -515,7 +528,6 @@ test('Conseils d’achat : « Demander une suggestion » donne des pistes locale
 test('Mes goûts : lecture du sommelier simulée, prudente, données transmissibles consultables (lot 9C)', async ({ page }) => {
   await page.goto('/gestion/sommelier/gouts');
   const panel = page.getByTestId('gouts-synthese').getByTestId('lecture-sommelier');
-  await panel.getByRole('button', { name: 'Lecture du sommelier' }).click();
   await expect(panel).toContainText('Moteur simulé');
   await expect(panel).toContainText('Ce que vous possédez n’est pas ce que vous appréciez');
   await panel.getByText('Données qui seraient transmises au moteur').click();
@@ -526,7 +538,6 @@ test('Mes goûts : lecture du sommelier simulée, prudente, données transmissib
 });
 
 test('lecture du sommelier liée au profil affiché, même si la réponse arrive après un changement de filtre (lot 9C)', async ({ page }) => {
-  await page.goto('/gestion/sommelier/gouts');
   const profil = page.getByTestId('profil-aromatique');
   let release: () => void = () => {};
   const held = new Promise<void>((r) => (release = r));
@@ -534,16 +545,13 @@ test('lecture du sommelier liée au profil affiché, même si la réponse arrive
     await held;
     await route.continue();
   });
+  await page.goto('/gestion/sommelier/gouts');
   const panel = page.getByTestId('lecture-sommelier');
-  await panel.getByRole('button', { name: 'Lecture du sommelier' }).click();
   // Filtre changé pendant la demande globale : la réponse globale ne s'affiche pas sous « Whisky ».
-  await profil.getByLabel('Profil').selectOption('whisky/');
+  await profil.getByLabel('Type de spiritueux').selectOption('whisky/');
   await expect(panel).toHaveAttribute('data-scope', 'whisky/');
   release();
   await page.waitForTimeout(500);
-  await expect(panel).not.toContainText('Moteur simulé');
-  await page.unroute('**/gestion/api/conseils/lecture');
-  await panel.getByRole('button', { name: 'Lecture du sommelier' }).click();
   await expect(panel).toContainText('Moteur simulé');
   await panel.getByText('Données qui seraient transmises au moteur').click();
   await expect(panel.locator('pre')).toContainText('"scope": "whisky"');
@@ -598,4 +606,30 @@ test('prix suisses relevés, datés et sourcés, recherche simulée sans prix in
   page.once('dialog', (d) => void d.accept());
   await wish.getByRole('button', { name: 'Retirer', exact: true }).click();
   await expect(wish).toHaveCount(0);
+});
+
+test('liste d’envies : ajout direct avec un seul nom, doublon dit, sans IA ni fiche (décision 0087)', async ({ page }) => {
+  const name = `Envie directe ${test.info().project.name} ${Date.now()}`;
+  const posted: string[] = [];
+  page.on('request', (r) => r.method() === 'POST' && posted.push(new URL(r.url()).pathname));
+  await page.goto('/gestion/sommelier/envies');
+  const add = async () => {
+    await page.getByRole('button', { name: 'Ajouter une bouteille' }).click();
+    await page.getByLabel('Nom de la bouteille').fill(name);
+    await page.getByRole('button', { name: 'Ajouter à la liste' }).click();
+  };
+  await add();
+  const wish = page.getByTestId('wish').filter({ hasText: name });
+  await expect(wish).toHaveCount(1);
+  await expect(wish.getByRole('button', { name: 'Ajouter à ma collection' })).toBeVisible();
+  await add();
+  await expect(page.getByRole('alert')).toContainText('déjà dans votre liste d’envies');
+  await page.screenshot({ path: `storage/e2e-results/envie-directe-${test.info().project.name}.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Annuler' }).click();
+  await expect(wish).toHaveCount(1);
+  expect(posted.every((u) => u.endsWith('/conseils/envies'))).toBe(true);
+  page.once('dialog', (d) => void d.accept());
+  await wish.getByRole('button', { name: 'Retirer' }).click();
+  await expect(wish).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 });

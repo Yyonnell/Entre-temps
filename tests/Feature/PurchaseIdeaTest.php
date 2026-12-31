@@ -40,6 +40,21 @@ class PurchaseIdeaTest extends TestCase
         $this->assertSame(0, PurchaseIdea::query()->count());
     }
 
+    public function test_a_direct_addition_needs_only_a_name_and_says_duplicates(): void
+    {
+        $this->actingAs($this->makeAdmin());
+        $r = $this->postJson(self::BASE, ['name' => 'Envie Fictive Directe', 'verifier' => true])->assertCreated()->json('idea');
+        $this->assertSame([null, null, null], [$r['criteria']['price_chf'], $r['referenceUrl'], $r['bottle']]);
+        $this->postJson(self::BASE, ['name' => 'envie  fictive directe', 'verifier' => true])->assertStatus(409)->assertJsonPath('error', 'duplicate');
+        $before = Bottle::query()->count();
+        $owned = Bottle::query()->where('status', 'available')->firstOrFail();
+        $this->postJson(self::BASE, ['name' => $owned->name, 'verifier' => true])->assertStatus(409)
+            ->assertJsonPath('message', fn ($m) => str_contains($m, 'déjà cette bouteille'));
+        // Sur demande explicite, elle s'ajoute quand même ; aucune fiche n'est créée.
+        $this->postJson(self::BASE, ['name' => $owned->name])->assertCreated();
+        $this->assertSame([2, $before], [PurchaseIdea::query()->count(), Bottle::query()->count()]);
+    }
+
     public function test_saving_keeps_a_dated_server_side_analysis_never_the_clients(): void
     {
         $admin = $this->makeAdmin();

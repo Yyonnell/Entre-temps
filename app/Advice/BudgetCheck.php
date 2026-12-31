@@ -7,7 +7,7 @@ use App\Models\Category;
 
 /**
  * Budget d'une suggestion (décision 0085) : un plafond en CHF, vérifié bouteille par bouteille sur un prix trouvé chez un
- * marchand. Sans prix vérifié, une bouteille n'est jamais présentée comme respectant le budget.
+ * marchand ; sans plafond, simple relevé. Sans prix vérifié, une bouteille n'est jamais présentée comme respectant le budget.
  */
 final class BudgetCheck
 {
@@ -26,7 +26,7 @@ final class BudgetCheck
      * @param  list<string>  $names
      * @return array{within: list<array<string, mixed>>, over: list<array<string, mixed>>, unverified: list<array{name: string, why: string}>, message: ?string}
      */
-    public function check(array $names, float $budget, ?Category $type = null): array
+    public function check(array $names, ?float $budget, ?Category $type = null): array
     {
         $end = microtime(true) + self::SECONDS;
         $within = $over = $unverified = [];
@@ -55,7 +55,7 @@ final class BudgetCheck
             }
             usort($offers, fn (array $a, array $b) => $a['payable_chf'] <=> $b['payable_chf']);
             $row = ['name' => $name, 'offer' => $offers[0]];
-            $offers[0]['payable_chf'] <= $budget ? $within[] = $row : $over[] = $row;
+            $budget === null || $offers[0]['payable_chf'] <= $budget ? $within[] = $row : $over[] = $row;
         }
 
         return ['within' => $within, 'over' => $over, 'unverified' => $unverified, 'message' => self::explain($within, $over, $unverified, $budget)];
@@ -67,8 +67,11 @@ final class BudgetCheck
         return $offer + ['payable_chf' => round($offer['amount_chf'] + ($offer['delivery_chf'] ?? 0.0), 2), 'per_70cl' => PriceEvidence::per70($offer['amount_chf'], $offer['volume_cl'])];
     }
 
-    private static function explain(array $within, array $over, array $unverified, float $budget): ?string
+    private static function explain(array $within, array $over, array $unverified, ?float $budget): ?string
     {
+        if ($budget === null) {
+            return $within === [] ? 'Aucun prix en francs suisses trouvé pour ces bouteilles.' : null;
+        }
         $parts = array_filter([
             $over === [] ? null : count($over).' au-dessus du budget',
             $unverified === [] ? null : count($unverified).' sans prix vérifiable',

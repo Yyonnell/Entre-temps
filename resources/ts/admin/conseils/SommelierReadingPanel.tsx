@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { requestJson } from '../../shared/http';
+import { useEffect, useState } from 'react';
+import { httpMessage, requestJson } from '../../shared/http';
 import { LiveAiNote, useLiveAi } from '../ia/live';
 
 interface Reading {
@@ -8,46 +8,45 @@ interface Reading {
 }
 
 /**
- * Lot 9C (décision 0050) : lecture « sommelier » d'un profil, à la demande. Rien n'est envoyé sans demande explicite au moteur réel.
- * Les données minimisées que recevrait le futur moteur sont consultables telles quelles.
+ * « Analyse de mes goûts » (décisions 0050 et 0087) : synthèse locale affichée d'office, sans appel ni coût. « Approfondir avec
+ * l'IA » y ajoute une interprétation, sur ce geste seulement ; les données minimisées transmises sont consultables telles quelles.
  */
 export function SommelierReadingPanel({ category, subcategory }: { category: string | null; subcategory: string | null }) {
   const [data, setData] = useState<Reading | null>(null);
+  const [deeper, setDeeper] = useState<Reading['reading'] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Le composant est monté par profil (clé = portée, voir TastesPage) : changer de filtre repart d'une lecture vide,
   // et une réponse arrivée après ce changement tombe sur l'ancienne instance, démontée (revue ChatGPT 1/2, PR 73).
   const scope = `${category ?? 'global'}/${subcategory ?? ''}`;
   const { state, active: ai, refresh } = useLiveAi();
-  const load = async (live: boolean) => {
+  useEffect(() => {
+    let alive = true;
+    const q = new URLSearchParams();
+    if (category) q.set('categorie', category);
+    if (subcategory) q.set('sous_categorie', subcategory);
+    requestJson<Reading>('GET', `/gestion/api/conseils/lecture${q.size ? `?${q}` : ''}`)
+      .then((r) => alive && setData(r))
+      .catch(() => alive && setError('Analyse indisponible.'));
+    return () => {
+      alive = false;
+    };
+  }, [category, subcategory]);
+  const deepen = async () => {
     setBusy(true);
     setError(null);
     try {
-      const q = new URLSearchParams();
-      if (category) q.set('categorie', category);
-      if (subcategory) q.set('sous_categorie', subcategory);
-      const r = live
-        ? await requestJson<Reading>('POST', '/gestion/api/ia-directe/lecture', { categorie: category, sous_categorie: subcategory })
-        : await requestJson<Reading>('GET', `/gestion/api/conseils/lecture${q.size ? `?${q}` : ''}`);
-      setData(r);
-    } catch {
-      setError('Lecture indisponible.');
+      setDeeper((await requestJson<Reading>('POST', '/gestion/api/ia-directe/lecture', { categorie: category, sous_categorie: subcategory })).reading);
+    } catch (e) {
+      setError(httpMessage(e, 'L’IA n’a pas pu approfondir l’analyse.'));
     } finally {
       setBusy(false);
-      if (live) refresh();
+      refresh();
     }
   };
   return (
     <div className="sommelier-reading" data-testid="lecture-sommelier" data-scope={scope}>
-      <button className="btn" type="button" disabled={busy} onClick={() => void load(false)}>
-        {data ? 'Relire' : 'Lecture du sommelier'}
-      </button>{' '}
-      {ai && (
-        <button className="btn" type="button" disabled={busy} onClick={() => void load(true)}>
-          Lecture par l’IA
-        </button>
-      )}
-      <LiveAiNote state={state} />
+      <h4>Analyse de mes goûts</h4>
       {data && (
         <>
           <p className="muted small">{data.reading.source}</p>
@@ -63,8 +62,29 @@ export function SommelierReadingPanel({ category, subcategory }: { category: str
               {c}
             </p>
           ))}
+          {ai && data.context.enough && (
+            <button className="btn" type="button" disabled={busy || deeper !== null} onClick={() => void deepen()}>
+              {busy ? 'Un instant…' : 'Approfondir avec l’IA'}
+            </button>
+          )}
+          <LiveAiNote state={state} />
+          {deeper && (
+            <div role="status" data-testid="analyse-ia">
+              <p className="muted small">{deeper.source}</p>
+              {deeper.sentences.map((x) => (
+                <p key={x}>{x}</p>
+              ))}
+              {deeper.caveats
+                .filter((c) => !data.reading.caveats.includes(c))
+                .map((c) => (
+                  <p key={c} className="muted small">
+                    {c}
+                  </p>
+                ))}
+            </div>
+          )}
           <details>
-            <summary>{ai ? 'Données transmises au moteur pour une lecture par l’IA' : 'Données qui seraient transmises au moteur'}</summary>
+            <summary>{ai ? 'Données transmises au moteur si vous approfondissez' : 'Données qui seraient transmises au moteur'}</summary>
             <p className="muted small">Votre profil seul, sans nom, prix, invité ni texte de commentaire. {ai ? 'Rien n’est envoyé sans votre demande.' : 'Rien n’est envoyé tant que le moteur est simulé.'}</p>
             <pre className="ia-payload">{JSON.stringify(data.context, null, 2)}</pre>
           </details>

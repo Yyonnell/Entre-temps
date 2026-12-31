@@ -53,11 +53,11 @@ class OfferController extends Controller
         $data = $request->validate([
             'names' => ['required', 'array', 'min:1', 'max:'.BudgetCheck::MAX],
             'names.*' => ['string', 'min:3', 'max:200', 'not_regex:/https?:|www\./i'],
-            'budget_chf' => ['required', 'numeric', 'gt:0', 'max:100000'],
+            'budget_chf' => ['present', 'nullable', 'numeric', 'gt:0', 'max:100000'],
             'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
         ]);
 
-        return response()->json($check->check($data['names'], (float) $data['budget_chf'], empty($data['category']) ? null : Category::query()->where('slug', $data['category'])->first()));
+        return response()->json($check->check($data['names'], isset($data['budget_chf']) ? (float) $data['budget_chf'] : null, empty($data['category']) ? null : Category::query()->where('slug', $data['category'])->first()));
     }
 
     public function link(Request $request, QoqaOffer $qoqa, PageOffer $page): JsonResponse

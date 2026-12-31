@@ -72,11 +72,11 @@ export function ProfileView({
 
   return (
     <div className="plus-block" data-testid="profil-aromatique">
-      <h2>{summary ? 'Mes goûts' : 'Profils aromatiques'}</h2>
+      {!summary && <h2>Profils aromatiques</h2>}
       <label className="field">
-        <span>Profil</span>
+        <span>Type de spiritueux</span>
         <select value={selected} onChange={(e) => setSelected(e.target.value)}>
-          <option value={keyOf(global)}>Profil global</option>
+          <option value={keyOf(global)}>Tous (profil global)</option>
           {byCategory.map((c) => [
             <option key={keyOf(c)} value={keyOf(c)}>
               {c.scope.category_name} ({c.basis} avis)
@@ -91,7 +91,7 @@ export function ProfileView({
       </label>
       <h3>{titleOf(p)}</h3>
       <p>
-        Fiabilité : <strong>{p.confidence}</strong> ({p.basis} référence(s) appréciée(s) ou moins appréciée(s)).
+        Fiabilité : <strong>{p.confidence}</strong>, d’après {p.owned.rated} bouteille{p.owned.rated > 1 ? 's' : ''} évaluée{p.owned.rated > 1 ? 's' : ''}, dont {p.basis} avec un avis net.
         {p.scope.category && p.confidence === 'faible' && ' Les conseils dans cette catégorie s’appuient sur le profil global tant que les avis manquent.'}
       </p>
       {summary?.(p)}
@@ -164,7 +164,7 @@ export function ProfileView({
         <div data-testid="profil-signaux">
           <h4>Mes impressions de dégustation</h4>
           <p className="muted small">
-            Ce que tu as noté apprécier ou regretter, distinct des intensités des fiches. Une tendance demande au moins deux bouteilles ; ne rien noter n’est pas un rejet.
+            Ce que vous avez noté apprécier ou regretter, distinct des intensités des fiches. Une tendance demande au moins deux bouteilles ; ne rien noter n’est pas un rejet.
           </p>
           {(['liked', 'disliked'] as const).map((side) => {
             const list = p.signals!.filter((x) => x.side === side);

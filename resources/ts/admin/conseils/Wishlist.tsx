@@ -5,6 +5,7 @@ import { type Analysis, AnalysisDetails } from './AnalysisView';
 import { LiveAiNote, useLiveAi } from '../ia/live';
 import { OfferOpinion } from './OfferOpinion';
 import { PricePanel, type Prices } from './PricePanel';
+import { WishForm } from './WishForm';
 
 interface Idea {
   id: string;
@@ -39,6 +40,7 @@ const ficheUrl = (id: string) => `/gestion/collection?fiche=${id}`;
 export function Wishlist({ version, categories }: { version: number; categories: { slug: string; name: string }[] }) {
   const { state: live, active: ai, refresh } = useLiveAi();
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
+  const [adding, setAdding] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [filter, setFilter] = useState<'envie' | 'toutes'>('envie');
   const [editing, setEditing] = useState<{ id: string; note: string; link: string } | null>(null);
@@ -67,7 +69,21 @@ export function Wishlist({ version, categories }: { version: number; categories:
 
   return (
     <section className="wishlist" aria-labelledby="envies-titre">
-      <h2 id="envies-titre">Ma liste d’envies</h2>
+      {adding ? (
+        <WishForm
+          categories={categories}
+          onClose={() => setAdding(false)}
+          onAdded={(name) => {
+            setAdding(false);
+            setMessage(`« ${name} » ajoutée à votre liste.`);
+            load();
+          }}
+        />
+      ) : (
+        <button type="button" className="btn btn-primary" onClick={() => (setMessage(null), setAdding(true))}>
+          Ajouter une bouteille
+        </button>
+      )}
       <div className="wishlist-filter" role="group" aria-label="Afficher">
         <button type="button" className="btn" aria-pressed={filter === 'envie'} onClick={() => setFilter('envie')}>
           Envies en cours
@@ -81,7 +97,7 @@ export function Wishlist({ version, categories }: { version: number; categories:
       {ideas === null ? (
         <p className="muted">Chargement…</p>
       ) : shown.length === 0 ? (
-        <p className="muted">Aucune envie pour l’instant : analysez une bouteille, puis gardez-la dans la liste.</p>
+        <p className="muted">Aucune envie pour l’instant : ajoutez une bouteille, ou gardez-en une après une analyse.</p>
       ) : (
         <ul className="wishlist-list">
           {shown.map((i) => (

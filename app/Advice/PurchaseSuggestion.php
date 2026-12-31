@@ -6,6 +6,7 @@ use App\Models\AromaFamily;
 use App\Models\Bottle;
 use App\Models\Category;
 use App\Models\PurchaseIdea;
+use Illuminate\Support\Collection;
 
 /**
  * Mon sommelier › Conseils d'achat › « Demander une suggestion » (mandat ergonomie du 27.12).
@@ -18,8 +19,14 @@ use App\Models\PurchaseIdea;
  */
 final class PurchaseSuggestion
 {
-    /** « Selon mes goûts » par défaut ; « Découvrir autre chose » s'en écarte volontairement (décision 0074). */
-    public const APPROACHES = ['gouts', 'decouvrir'];
+    /** « Selon mes goûts » par défaut ; les deux autres s'en écartent volontairement (décisions 0074 et 0087). */
+    public const APPROACHES = ['gouts', 'decouvrir', 'completer'];
+
+    /** Bouteilles disponibles nécessaires pour parler d'une lacune. */
+    private const GAPS_MIN = 3;
+
+    /** Part d'une même origine à partir de laquelle les autres sont dites sous-représentées. */
+    private const DOMINANT = 0.6;
 
     /** En dessous, un type ou une famille est peu présent dans la collection. */
     private const RARE = 2;
@@ -42,10 +49,13 @@ final class PurchaseSuggestion
         $merge = fn (int $side) => array_merge(...array_map(fn ($t) => array_slice($t[$side], 0, $several ? 3 : 6), array_values($tracks)));
         [$seek, $avoid] = [$merge(0), $merge(1)];
 
-        $explore = ($data['approche'] ?? null) === 'decouvrir';
+        $approach = $data['approche'] ?? 'gouts';
+        $explore = $approach !== 'gouts';
+        $basis = null;
         if ($explore) {
             // Ce qui plaît déjà n'est pas une découverte ; ce qui plaît moins reste à éviter.
-            $seek = self::unexploredIn(Category::query()->whereIn('slug', $slugs)->orderBy('sort_order')->get()->all());
+            $types = Category::query()->whereIn('slug', $slugs)->orderBy('sort_order')->get()->all();
+            ['gaps' => $seek, 'note' => $basis] = $approach === 'completer' ? self::gapsIn($types) : ['gaps' => self::unexploredIn($types), 'note' => 'D’après ce qui est peu présent dans votre collection disponible.'];
         }
 
         $wishes = PurchaseIdea::query()->where('status', 'envie')->latest('updated_at')->limit(50)->get()
@@ -62,11 +72,11 @@ final class PurchaseSuggestion
             ->values()->all();
 
         return [
-            'approach' => $explore ? 'decouvrir' : 'gouts',
+            'approach' => $approach,
             'request' => trim((string) ($data['request'] ?? '')),
             'budget_chf' => $budget,
             'scope' => implode(', ', array_keys($tracks)),
-            'basis_note' => $explore ? 'D’après ce qui est peu présent dans votre collection disponible.' : implode(' ', array_unique(array_column($advices, 'note'))),
+            'basis_note' => $basis ?? implode(' ', array_unique(array_column($advices, 'note'))),
             'confidence' => collect(['faible', 'moyenne', 'élevée'])->first(fn (string $c) => in_array($c, array_column(array_column($advices, 'profile'), 'confidence'), true)),
             'seek' => array_values(array_slice($seek, 0, $several ? 9 : 6)),
             'avoid' => array_values(array_slice($avoid, 0, $several ? 9 : 6)),
@@ -107,6 +117,56 @@ final class PurchaseSuggestion
     }
 
     /**
+     * Ce qui manque à la collection disponible, type par type : styles et familles peu présents, origine dominante. Trop peu de
+     * bouteilles, ou des fiches trop incomplètes : c'est dit, sans inventer de lacune. Aucun nom de bouteille.
+     *
+     * @param  list<Category>  $types  aucun : toute la collection
+     * @return array{gaps: list<string>, note: string}
+     */
+    public static function gapsIn(array $types): array
+    {
+        $gaps = $few = $unclear = [];
+        foreach ($types === [] ? [null] : $types as $type) {
+            $label = $type?->name ?? 'toute la collection';
+            $bottles = self::available($type);
+            if ($bottles->count() < self::GAPS_MIN) {
+                $few[] = $type === null ? 'dans la collection' : "en {$label}";
+
+                continue;
+            }
+            // Une famille absente des fiches n'est une lacune que si la plupart des fiches disent leurs familles.
+            $described = $bottles->filter(fn (Bottle $b) => $b->aromaFamilies->isNotEmpty())->count() * 2 >= $bottles->count();
+            if (! $described) {
+                $unclear[] = $label;
+            }
+            $found = array_values(array_filter(self::unexplored($type), fn (string $g) => $described || ! str_starts_with($g, 'Famille ')));
+            $origins = $bottles->pluck('country')->filter()->countBy()->sortDesc();
+            if ($origins->sum() >= self::GAPS_MIN && $origins->first() / $origins->sum() >= self::DOMINANT) {
+                $found[] = "Origines autres que {$origins->keys()->first()} ({$origins->first()} bouteilles sur {$origins->sum()})";
+            }
+            array_push($gaps, ...array_map(fn (string $g) => count($types) > 1 ? "{$label} : {$g}" : $g, array_slice($found, 0, count($types) > 1 ? 3 : 6)));
+        }
+        $note = implode(' ', array_filter([
+            $gaps === [] ? null : 'D’après ce qui est peu présent dans votre collection disponible.',
+            $few === [] ? null : 'Moins de '.self::GAPS_MIN.' bouteilles disponibles '.implode(' et ', $few).' : trop peu pour parler de lacune.',
+            $unclear === [] ? null : 'Familles aromatiques trop peu renseignées pour '.implode(', ', $unclear).' : elles ne sont pas comptées.',
+            $gaps === [] && $few === [] ? 'Aucune lacune nette dans votre collection disponible.' : null,
+        ]));
+
+        return ['gaps' => $gaps, 'note' => $note];
+    }
+
+    /** @return Collection<int, Bottle> */
+    private static function available(?Category $category): Collection
+    {
+        $root = $category?->parent_id ? Category::query()->find($category->parent_id) : $category;
+
+        return Bottle::query()->whereNull('draft_source')->where('status', Bottle::STATUS_AVAILABLE)
+            ->when($root, fn ($q) => $q->where(fn ($q) => $q->where('category_id', $root->id)->orWhereIn('category_id', Category::query()->where('parent_id', $root->id)->pluck('id'))))
+            ->with(['category:id,parent_id', 'aromaFamilies:id,key'])->get();
+    }
+
+    /**
      * @param  list<Category>  $types  aucun : toute la collection
      * @return list<string>
      */
@@ -124,9 +184,7 @@ final class PurchaseSuggestion
     public static function unexplored(?Category $category = null, int $max = 6): array
     {
         $root = $category?->parent_id ? Category::query()->find($category->parent_id) : $category;
-        $bottles = Bottle::query()->whereNull('draft_source')->where('status', Bottle::STATUS_AVAILABLE)
-            ->when($root, fn ($q) => $q->where(fn ($q) => $q->where('category_id', $root->id)->orWhereIn('category_id', Category::query()->where('parent_id', $root->id)->pluck('id'))))
-            ->with(['category:id,parent_id', 'aromaFamilies:id,key'])->get();
+        $bottles = self::available($category);
         $count = fn (int $n) => $n === 0 ? 'aucune bouteille chez vous' : $n.' bouteille'.($n > 1 ? 's' : '').' seulement';
         $types = Category::query()->where('parent_id', $root?->id)->orderBy('sort_order')->get(['id', 'name', 'parent_id'])
             ->map(fn (Category $c) => [$c->name, $bottles->filter(fn (Bottle $b) => $b->category_id === $c->id || $b->subcategory_id === $c->id || $b->category?->parent_id === $c->id)->count()])

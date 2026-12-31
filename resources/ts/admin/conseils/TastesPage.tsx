@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { AROMA_ICONS } from '../../guest/aromas';
 import { httpMessage, requestJson } from '../../shared/http';
 import { type CategoryProfile, type Profile, ProfileView, keyOf } from './ProfileView';
 import { SommelierReadingPanel } from './SommelierReadingPanel';
+import { TasteScales } from './TasteScales';
 
 interface Feedback {
   scope: string;
@@ -21,6 +23,7 @@ interface Conclusion {
   key: string;
   side: 'liked' | 'disliked';
   statement: string;
+  family?: string;
 }
 
 /**
@@ -34,8 +37,8 @@ export function conclusionsOf(p: Profile): Conclusion[] {
     if (a.trend === 'plutôt discret') out.push({ key: `axe:${a.key}:disliked`, side: 'disliked', statement: `${a.label} marqué` });
   }
   for (const f of p.families) {
-    if (f.tendency === 'appréciée') out.push({ key: `famille:${f.key}:liked`, side: 'liked', statement: `Famille ${f.label.toLowerCase()}` });
-    if (f.tendency === 'moins appréciée') out.push({ key: `famille:${f.key}:disliked`, side: 'disliked', statement: `Famille ${f.label.toLowerCase()}` });
+    if (f.tendency === 'appréciée') out.push({ key: `famille:${f.key}:liked`, side: 'liked', statement: `Famille ${f.label.toLowerCase()}`, family: f.key });
+    if (f.tendency === 'moins appréciée') out.push({ key: `famille:${f.key}:disliked`, side: 'disliked', statement: `Famille ${f.label.toLowerCase()}`, family: f.key });
   }
   for (const s of p.signals ?? []) if (s.trend) out.push({ key: `signal:${s.key}:${s.side}`, side: s.side, statement: s.label });
   return out;
@@ -88,8 +91,11 @@ export function TastesPage() {
       const open = editing?.scope === scope && editing.key === c.key;
       return (
         <li key={c.key} className="taste-item" data-testid="conclusion">
-          <span className="taste-statement">{c.statement}</span>
-          <span className="taste-actions">
+          <span className="taste-statement">
+            {c.family && AROMA_ICONS[c.family] && <img src={AROMA_ICONS[c.family]} alt="" width={28} height={28} />}
+            {c.statement}
+          </span>
+          <span className="taste-actions" role="group" aria-label={`Votre avis : ${c.statement}`}>
             <button className="btn btn-pill" type="button" aria-pressed={f?.verdict === 'right'} disabled={busy} onClick={() => void send(scope, c, f?.verdict === 'right' ? null : 'right')}>
               Juste
             </button>
@@ -98,12 +104,19 @@ export function TastesPage() {
               type="button"
               aria-pressed={f?.verdict === 'wrong'}
               disabled={busy}
-              onClick={() => (f?.verdict === 'wrong' ? void send(scope, c, null) : setEditing({ scope, key: c.key, comment: '' }))}
+              aria-expanded={open || undefined}
+              onClick={() => (f?.verdict === 'wrong' ? void send(scope, c, null) : setEditing(open ? null : { scope, key: c.key, comment: '' }))}
             >
               À corriger
             </button>
           </span>
-          {f?.verdict === 'wrong' && f.comment && <span className="muted small taste-comment">Votre correction : {f.comment}</span>}
+          {f?.verdict === 'wrong' && f.comment && !open && (
+            <span className="muted small taste-comment">Votre correction : {f.comment}{' '}
+              <button type="button" className="btn-link" disabled={busy} onClick={() => setEditing({ scope, key: c.key, comment: f.comment ?? '' })}>
+                Modifier
+              </button>
+            </span>
+          )}
           {open && (
             <form
               className="taste-correct"
@@ -129,18 +142,25 @@ export function TastesPage() {
     };
     const liked = list.filter((c) => c.side === 'liked');
     const disliked = list.filter((c) => c.side === 'disliked');
+    const scales = p.axes.map((a) => ({ key: a.key, label: a.label, host: a.liked_mean }));
     return (
       <div className="taste-summary" data-testid="gouts-synthese">
+        {scales.some((s) => s.host !== null) && (
+          <div className="offer-card taste-wide" data-testid="gouts-echelles">
+            <h4>Intensités que vous appréciez</h4>
+            <TasteScales scales={scales} hostLabel="Vos goûts, moyenne sur 5" />
+          </div>
+        )}
         {list.length === 0 ? (
           <p className="muted">Pas encore de tendance nette : évaluez quelques bouteilles de plus pour que la synthèse apparaisse.</p>
         ) : (
           <>
             <div>
-              <h4>Vous appréciez</h4>
+              <h4>Je préfère</h4>
               {liked.length ? <ul className="plain-list">{liked.map(item)}</ul> : <p className="muted small">Aucune tendance nette.</p>}
             </div>
             <div>
-              <h4>Vous appréciez moins</h4>
+              <h4>J’apprécie moins</h4>
               {disliked.length ? <ul className="plain-list">{disliked.map(item)}</ul> : <p className="muted small">Aucune tendance nette.</p>}
             </div>
             <p className="muted small">

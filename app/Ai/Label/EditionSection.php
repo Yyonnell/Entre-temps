@@ -114,6 +114,14 @@ final class EditionSection
         return $missing === [] || ($abv !== null && count(array_diff($words, self::HOUSE)) >= 2 && array_diff($missing, self::HOUSE) === []);
     }
 
+    /** Le titre ne dit que des mots du nom, mais pas tous : peut-être cette bouteille, peut-être une autre édition. */
+    public static function within(string $name, string $title): bool
+    {
+        $words = self::words($name);
+
+        return count(array_intersect(self::words($title), $words)) >= 2 && self::strangers($words, $title) === [] && self::missing($words, $title) !== [];
+    }
+
     /**
      * La partie lue donne-t-elle un autre âge, un autre millésime ou une autre édition que ceux de la bouteille ?
      *

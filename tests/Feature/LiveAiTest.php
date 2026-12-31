@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Advice\GuestAiAdvisor;
+use App\Advice\OwnedReference;
+use App\Advice\PurchaseSuggestion;
 use App\Ai\AiBudget;
 use App\Ai\AiLedger;
 use App\Ai\AiSettings;
@@ -735,9 +737,10 @@ class LiveAiTest extends TestCase
         $this->assertSame([], $this->calls);
         config(['entretemps.ai.web_search_unlocked' => true, 'entretemps.ai.web_search_environments' => ['testing'], 'entretemps.ai.web_search_key' => 'recherche-fictive']);
         $r = $this->admin()->postJson($url, ['request' => 'Rhum rare', 'budget_chf' => 150])->assertOk()->json();
-        $this->assertSame(['Rhum Fictif Rare', 'Port Royal Réserve'], array_column($r['ideas'], 'name'));
+        // Une bouteille déjà dans la collection est écartée ici, après la réponse ; un doublon aussi.
+        $this->assertSame(['Rhum Fictif Rare'], array_column($r['ideas'], 'name'));
+        $this->assertSame(1, $r['owned']);
         $this->assertNull($r['ideas'][0]['check'], 'un prix sans source est retiré');
-        $this->assertSame([false, true], array_column($r['ideas'], 'owned'));
         $sent = json_decode($this->calls[0]['contents'][0]['parts'][0]['text'], true);
         $this->assertSame(['Rhum rare', 'Rhum', 'selon ses goûts'], [$sent['demande'], $sent['type'], $sent['approche']]);
         $this->assertEquals(150, $sent['budget_max_chf']);
@@ -749,9 +752,71 @@ class LiveAiTest extends TestCase
         foreach (['Port Royal', '/100', E2eSeeder::CANARY_COMMENT, $this->admin->name] as $leak) {
             $this->assertStringNotContainsString($leak, $this->sent(), $leak);
         }
+        // Un rachat demandé garde la bouteille, signalée comme possédée.
+        $r = $this->admin()->postJson($url, ['request' => 'Racheter un rhum que j’ai aimé'])->assertOk()->json();
+        $this->assertSame([null, 'collection'], array_column($r['ideas'], 'known'));
         $this->app['auth']->forgetGuards();
         $this->flushSession();
         $this->postJson($url, ['request' => 'x'])->assertUnauthorized();
+    }
+
+    public function test_a_malformed_idea_is_ignored_and_the_valid_ones_remain(): void
+    {
+        $url = '/gestion/api/ia-directe/suggestion';
+        $bad = [['raison' => 'Sans nom.', 'a_verifier' => ''], ['nom' => null], ['nom' => ['x']], ['nom' => ' … '], 'texte', null];
+        $this->reply = fn () => ['idees' => $bad];
+        $this->admin()->postJson($url, ['request' => 'Rhum rare'])->assertOk()->assertJsonPath('ideas', [])->assertJsonPath('owned', 0)
+            ->assertJsonPath('message', 'L’IA n’a trouvé aucune bouteille assez sûre pour cette demande.');
+
+        $this->reply = fn () => ['idees' => [$bad[0], ['nom' => 'Rhum Fictif Rare', 'raison' => 'Fruité.', 'a_verifier' => 'Le degré.'], $bad[2], $bad[3], ['nom' => 'Rhum Fictif Ambré'], $bad[4]]];
+        $r = $this->admin()->postJson($url, ['request' => 'Rhum ambré'])->assertOk()->json();
+        $this->assertSame(['Rhum Fictif Rare', 'Rhum Fictif Ambré'], array_column($r['ideas'], 'name'));
+        $this->assertNull($r['ideas'][1]['why']);
+        $this->assertStringNotContainsString('Port Royal', $this->sent());
+    }
+
+    public function test_only_the_same_edition_counts_as_owned(): void
+    {
+        $b = Bottle::query()->where('status', 'available')->firstOrFail();
+        $b->forceFill(['name' => 'Distillerie Fictive 12 ans', 'brand' => null, 'expression' => null, 'edition' => 'Port Cask', 'age_years' => 12, 'vintage' => null, 'abv' => 46.0])->save();
+        $owned = new OwnedReference;
+        $state = fn (string $n) => $owned->of($n)['state'] ?? null;
+        $this->assertSame('collection', $state('Distillerie Fictive 12 ans Port Cask'));
+        $this->assertSame('collection', $state('distillerie fictive port cask 12 ans 46%'));
+        $this->assertNull($state('Distillerie Fictive 12 ans Port Cask 52 %'), 'autre degré');
+        $this->assertNull($state('Distillerie Fictive 18 ans Port Cask'), 'autre âge');
+        $this->assertNull($state('Distillerie Fictive 12 ans Sherry Cask'), 'autre finition');
+        $this->assertSame('voisine', $state('Distillerie Fictive Port Cask'), 'âge non dit : à vérifier');
+        $b->update(['status' => 'finished']);
+        $this->assertSame('terminee', (new OwnedReference)->of('Distillerie Fictive 12 ans Port Cask')['state']);
+    }
+
+    public function test_completing_the_collection_needs_real_gaps(): void
+    {
+        $url = '/gestion/api/ia-directe/suggestion';
+        $this->reply = fn () => ['idees' => [['nom' => 'Whisky Fictif Tourbé', 'raison' => 'Apporte un style absent.', 'a_verifier' => '']]];
+        $whisky = Category::query()->where('slug', 'whisky')->firstOrFail();
+        Bottle::query()->update(['status' => 'finished']);
+        // Rien à compléter avec certitude : dit, sans appel.
+        $r = $this->admin()->postJson($url, ['request' => 'Un whisky', 'approche' => 'completer'])->assertOk()->json();
+        $this->assertSame([[], []], [$r['ideas'], $this->calls]);
+        $this->assertStringContainsString('trop peu pour parler de lacune', $r['message']);
+        $local = $this->postJson('/gestion/api/conseils/suggestion', ['category' => 'whisky', 'approche' => 'completer'])->assertOk()->json('suggestion');
+        $this->assertSame(['completer', []], [$local['approach'], $local['seek']]);
+
+        foreach (range(1, 4) as $n) {
+            Bottle::query()->create(['uuid' => (string) str()->uuid7(), 'name' => "Secret prive {$n}", 'category_id' => $whisky->id, 'status' => 'available', 'country' => 'Écosse']);
+        }
+        ['gaps' => $gaps, 'note' => $note] = PurchaseSuggestion::gapsIn([$whisky]);
+        $this->assertContains('Origines autres que Écosse (4 bouteilles sur 4)', $gaps);
+        $this->assertStringContainsString('Familles aromatiques trop peu renseignées', $note);
+        $this->assertSame([], array_filter($gaps, fn ($g) => str_starts_with($g, 'Famille ')), 'une fiche muette n’est pas une lacune');
+        $r = $this->postJson($url, ['request' => 'Un whisky', 'approche' => 'completer'])->assertOk()->json();
+        $this->assertSame(['Whisky Fictif Tourbé'], array_column($r['ideas'], 'name'));
+        $sent = json_decode($this->calls[0]['contents'][0]['parts'][0]['text'], true);
+        $this->assertSame(['compléter sa collection', $gaps], [$sent['approche'], $sent['peu_presents_chez_lui']]);
+        $this->assertStringNotContainsString('Secret prive', $this->sent());
+        $this->assertCount(1, $this->calls);
     }
 
     public function test_a_route_out_of_order_is_replaced_by_the_local_one(): void
