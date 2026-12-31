@@ -7,7 +7,7 @@ import type { Analysis } from './AnalysisView';
 import type { Prefill } from './IdeaCard';
 import { OfferResult } from './OfferResult';
 import { offerUrl } from './offer';
-import { EMPTY, type Field, type Form, type Origin, type Pack, fill, guess, hasOwn, number, otherBottle, readItem, sameBottle, takeBack, withoutEstimate } from './offerForm';
+import { EMPTY, type Field, type Form, type Origin, type Pack, bottlePrice, fill, guess, hasOwn, number, otherBottle, readItem, sameBottle, takeBack, withoutEstimate } from './offerForm';
 import { type Market, type Opinion, type WebOffer, billed, evident, exploitable, foundSomething, fromPages, otherPrice } from './offerResult';
 
 interface Ref {
@@ -42,6 +42,8 @@ interface Identity {
   typos: { from: string; to: string; name: string }[];
   references: Reference[];
 }
+const LIMIT = 'Deux demandes à l’IA ont déjà servi pour cette offre : cet avis n’en fait pas d’autre. Pour une nouvelle recherche, analysez le nom seul.';
+
 interface Item {
   name: string;
   price_chf: number | null;
@@ -140,6 +142,9 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
   /** Travail réellement en cours, dit tel quel. */
   const [step, setStep] = useState<string | null>(null);
   const seq = useRef(0);
+  /** Demandes à l'IA déjà faites pour cette offre : deux au plus, choix et corrections compris. Un autre nom ou lien repart de zéro. */
+  const spent = useRef(0);
+  const CALLS = 2;
   const live = useLiveAi();
 
   const url = offerUrl(form.offer);
@@ -172,6 +177,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
     setCandidates(null);
     setCaptured(null);
     if (patch.offer !== undefined) {
+      spent.current = 0;
       setOffer(null);
       setLinkProblem(null);
     }
@@ -250,18 +256,21 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
   const labelOf = (f: Form) => (offerUrl(f.offer) ? f.name : f.offer).trim();
   const keyOf = (label: string, f: Form) => `${label}|${known(f) ?? ''}`;
   /** Pages lues sur cette bouteille ; `null` si elles n'apprennent rien. */
-  const research = async (label: string, f: Form, mine: () => boolean): Promise<{ data: WebOffer | null; plain: Form; message: string | null; paid: boolean }> => {
+  const research = async (label: string, f: Form, mine: () => boolean): Promise<{ data: WebOffer | null; plain: Form; message: string | null }> => {
     const seen = { key: keyOf(label, f), message: null as string | null };
     researched.current = seen;
     setStep('Recherche de la bouteille sur plusieurs sites…');
     try {
       const r = await requestJson<WebOffer>('POST', '/gestion/api/ia-directe/offre', { name: label, category: f.category || null, abv: known(f), volume_cl: number(f.volume), lien: secure(offerUrl(f.offer)) });
       seen.message = r.message;
+      if (billed(r)) spent.current++;
       // Sans réponse exploitable de l'IA, le type et le degré que les pages disent toutes restent acquis.
-      return { data: foundSomething(r) ? r : null, plain: fill(f, { category: r.read?.category?.slug, abv: r.read?.abv?.value }, 'pages'), message: r.message, paid: billed(r) };
+      return { data: foundSomething(r) ? r : null, plain: fill(f, { category: r.read?.category?.slug, abv: r.read?.abv?.value }, 'pages'), message: r.message };
     } catch (e) {
+      // Sans réponse, rien ne dit que la demande n'a pas été comptée.
+      spent.current++;
       seen.message = httpMessage(e, 'La recherche sur Internet n’a pas abouti.');
-      return { data: null, plain: f, message: seen.message, paid: true };
+      return { data: null, plain: f, message: seen.message };
     } finally {
       if (mine()) live.refresh();
     }
@@ -286,13 +295,15 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
     let full = await describe(f, mine);
     if (!mine()) return;
     const label = labelOf(full);
+    /** Recherche encore possible : sites ouverts, jamais faite pour ce nom et ce degré, et deux demandes non atteintes. */
+    const searchable = Boolean(live.state?.web) && researched.current?.key !== keyOf(label, full) && spent.current < CALLS;
     // Avis donné de mémoire, puis degré précisé par l'hôte : les pages peuvent maintenant être départagées.
-    if (ask && live.active && live.state?.web && opinion?.name === label && !opinion.read && full.origin.abv === 'saisi' && researched.current?.key !== keyOf(label, full)) {
+    if (ask && live.active && searchable && opinion?.name === label && !opinion.read && full.origin.abv === 'saisi') {
       const web = await research(label, full, mine);
       if (!mine()) return;
       if (web.data) return learn(label, web.data, false, full, mine);
       setNotice(web.message);
-    } else if (ask && live.active && full.origin.profile === 'saisi' && live.state?.web && label.length >= 3 && opinion?.name !== label && researched.current?.key !== keyOf(label, full)) {
+    } else if (ask && live.active && full.origin.profile === 'saisi' && searchable && label.length >= 3 && opinion?.name !== label) {
       // Goût déjà décrit par l'hôte : il reste ; les pages apportent le reste (origine, âge, fût, format).
       const web = await research(label, full, mine);
       if (!mine()) return;
@@ -302,17 +313,21 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
       setForm(full);
     } else if (ask && live.active && !full.origin.profile && label.length >= 3 && declined.current !== label && opinion?.name !== label) {
       let why: string | null = live.state?.web ? (researched.current?.key === keyOf(label, full) ? researched.current.message : null) : (live.state?.web_message ?? null);
-      let paid = false;
-      if (live.state?.web && researched.current?.key !== keyOf(label, full)) {
+      if (searchable) {
         const web = await research(label, full, mine);
         if (!mine()) return;
         if (web.data) return learn(label, web.data, false, full, mine);
-        [why, paid] = [web.message, web.paid];
+        why = web.message;
         full = web.plain;
         researched.current = { key: keyOf(label, full), message: web.message };
         setForm(full);
       }
+      if (spent.current >= CALLS) {
+        setNotice(LIMIT);
+        return analyse(full, mine);
+      }
       let r: { source: string; candidates: Candidate[]; message: string | null };
+      spent.current++;
       setStep('Reconnaissance de la bouteille…');
       try {
         r = await requestJson('POST', '/gestion/api/ia-directe/identification', { name: label, about });
@@ -323,7 +338,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
       if (!mine()) return;
       setNotice(why);
       const only = evident(label, r.candidates);
-      if (only) return adopt(only, r.source, true, full, mine, paid);
+      if (only) return adopt(only, r.source, true, full, mine);
       setCandidates({ source: r.source, list: r.candidates, message: r.message });
       // Plusieurs bouteilles possibles : l'hôte choisit avant l'avis. L'offre nomme déjà la sienne : l'avis n'attend pas.
       if (r.candidates.length > 0 && !named) return;
@@ -331,11 +346,11 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
     await analyse(full, mine);
   };
   /** Bouteille reconnue : son prix reste, une estimation précédente non. Son nom exact est cherché s'il ne l'a pas encore été. */
-  const adopt = async (c: Candidate, source: string, auto: boolean, f: Form, mine: () => boolean, paid = false) => {
+  const adopt = async (c: Candidate, source: string, auto: boolean, f: Form, mine: () => boolean) => {
     const named = { ...withoutEstimate(f), ...(offerUrl(f.offer) ? { name: c.name } : { offer: c.name }) };
     const next = fill(named, { category: c.category?.slug, abv: c.abv, axes: c.axes, families: c.families }, 'estime');
     setCandidates(null);
-    if (live.state?.web && !paid && researched.current?.key !== keyOf(c.name, named)) {
+    if (live.state?.web && spent.current < CALLS && researched.current?.key !== keyOf(c.name, named)) {
       const web = await research(c.name, fill(named, { category: c.category?.slug }, 'estime'), mine);
       if (!mine()) return;
       if (web.data) return learn(c.name, web.data, auto, await describe(next, mine), mine);
@@ -361,9 +376,11 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
     setOpinion(null);
     setNotice(null);
     setCandidates(null);
-    setReadPrice(item.bundle ? null : item.price_chf);
+    setReadPrice(bottlePrice(item));
     // Le même article choisi deux fois garde sa saisie ; un autre repart de zéro.
     const bottle = item.bottle ?? item.name;
+    // Une autre bouteille de la même page, choisie par l'hôte, est une autre offre.
+    if (origin === 'offre' && subject !== null && subject !== bottle && (offer?.items.length ?? 0) > 1) spent.current = 0;
     const kept = subject === bottle ? from : otherBottle(from, subject !== null);
     const next = readItem({ ...kept, offer: from.offer, name: bottle }, item, origin);
     setForm(next);
@@ -429,6 +446,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
         setError(data.message ?? 'Capture illisible.');
         return;
       }
+      spent.current = 0;
       setCaptured({ source: data.source, seller: data.seller });
       if (subject !== null && subject !== data.item.name) setPrevious({ name: subject, form });
       setIdentity(null);
@@ -597,8 +615,9 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
         </label>
         {form.lot && (
           <p className="warning small" role="note" data-testid="offre-lot">
-            Cette offre semble être un lot{form.lot.price !== null && <> à <span className="amount">{chf(form.lot.price)}</span></>}{form.lot.quantity !== undefined && form.lot.quantity > 1 && ` pour ${form.lot.quantity} bouteilles`}. Ce montant n’est pas utilisé : indiquez le prix d’une seule bouteille pour l’analyser.
-            {form.lot.unit != null && (
+            Cette offre semble être un lot{form.lot.price !== null && <> à <span className="amount">{chf(form.lot.price)}</span></>}{form.lot.quantity !== undefined && form.lot.quantity > 1 && ` pour ${form.lot.quantity} bouteilles`}.{' '}
+            {form.lot.used && form.origin.price === 'offre' ? <>L’avis porte sur une bouteille, à <span className="amount">{chf(form.lot.unit!)}</span>.</> : 'Ce montant n’est pas utilisé : indiquez le prix d’une seule bouteille pour l’analyser.'}
+            {form.lot.unit != null && !(form.lot.used && form.origin.price === 'offre') && (
               <>
                 {' '}
                 <button type="button" className="btn-link" disabled={busy} onClick={() => void run(async (mine) => {

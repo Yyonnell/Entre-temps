@@ -266,7 +266,7 @@ final class PageOffer
         return [
             'name' => $name, 'price_chf' => $price,
             'abv' => OfferText::abv($name) ?? OfferText::abv($about), 'volume_cl' => OfferText::volumeCl($name) ?? OfferText::volumeCl($about),
-            'bundle' => OfferText::isBundle($name),
+            'bundle' => OfferText::isBundle($name), 'mixed_lot' => OfferText::mixed($about),
         ] + $terms;
     }
 

@@ -160,6 +160,9 @@ class OfferTest extends TestCase
             '*offers/2?*' => $of([['name' => 'Équinoxe', 'variants' => [$v('14 ans', 80), $v('18 ans', 120), $v('18 ans · 2 bouteilles', 220)]]]),
             '*offers/3?*' => $of([['name' => 'Équinoxe 14 ans', 'variants' => [$v('2 bouteilles', 150), $v('3 bouteilles', 210)]]]),
             '*offers/4?*' => $of([['name' => 'Équinoxe 14 ans', 'variants' => [$v('1 bouteille', 80), $v('Coffret avec 2 verres', 95)]]]),
+            '*offers/5?*' => $of([['name' => 'Équinoxe 14 ans', 'variants' => [$v('3 bouteilles', 210)]]]),
+            '*offers/6?*' => $of([['name' => 'Coffret 2 bouteilles', 'variants' => [$v('Standard', 150)]], ['name' => 'Équinoxe et Solstice', 'variants' => [$v('2 bouteilles', 150)]], ['name' => 'Assortiment boréal, 2 bouteilles', 'variants' => [$v('Unité', 160)]]]),
+            '*offers/7?*' => $of([['name' => 'Équinoxe 14 ans', 'variants' => [$v('2 bouteilles', 150), $v('Lot de 2 bouteilles', 140)]]]),
         ]);
         $read = fn (int $n) => $this->link('https://www.qoqa.ch/fr/offers/'.$n)->assertOk()->json('offer.items');
         $one = $read(1);
@@ -173,6 +176,21 @@ class OfferTest extends TestCase
         $lot = $read(3);
         $this->assertCount(1, $lot);
         $this->assertEquals([true, 150, 'Équinoxe 14 ans', 75], [$lot[0]['bundle'], $lot[0]['price_chf'], $lot[0]['bottle'], $lot[0]['packs'][0]['unit_chf']]);
+        // Une seule variante, vendue par trois : quantité et total gardés, bouteille nommée sans eux, format individuel certain.
+        $three = $read(5);
+        $this->assertCount(1, $three);
+        $this->assertEquals([true, 210, 'Équinoxe 14 ans', 70, [['quantity' => 3, 'price_chf' => 210, 'unit_chf' => 70]]],
+            [$three[0]['bundle'], $three[0]['price_chf'], $three[0]['bottle'], $three[0]['volume_cl'], $three[0]['packs']]);
+        $this->assertStringContainsString('3 bouteilles', $three[0]['name']);
+        // Coffret de deux bouteilles, assortiment ou deux noms : quantité dite, jamais divisée.
+        foreach ($read(6) as $mixed) {
+            $this->assertEquals([true, 2, null, null], [$mixed['bundle'], $mixed['packs'][0]['quantity'], $mixed['packs'][0]['unit_chf'], $mixed['volume_cl']], $mixed['name']);
+        }
+        // Deux prix pour le même lot : aucun n'est retenu.
+        $this->assertEquals([null, null], [$read(7)[0]['price_chf'], $read(7)[0]['packs'][0]['unit_chf']]);
+        // Total possible : le format d'une bouteille reste inconnu.
+        $this->assertNull(OfferText::eachVolume('Rhum 2 bouteilles 140 cl', 2));
+        $this->assertSame([70, 70, 5], [OfferText::eachVolume('Rhum 3 x 70 cl', 3), OfferText::eachVolume('Lot de 2 Rhum 70 cl', 2), OfferText::eachVolume('Lot de 10, 5 cl', 10)]);
         // Un coffret n'est pas un multiple de la bouteille.
         $gift = $read(4);
         $this->assertSame([false, true], array_column($gift, 'bundle'));

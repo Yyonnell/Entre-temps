@@ -49,11 +49,35 @@ final class OfferText
         return trim((string) preg_replace('/^(?:[\s·|–—,:;\/-]+|(?:de|of|von|à)\s+|(?:karton|carton|caisse|pack)\b\s*)+|[\s·|–—,:;\/-]+$/iu', '', $text));
     }
 
+    /** Lot attesté de bouteilles identiques : une quantité écrite, sans aucun mot ni signe d'un contenu mêlé. Le doute vaut non. */
+    public static function identical(string $text): bool
+    {
+        return (self::quantity($text) ?? 0) > 1 && ! self::mixed($text)
+            && preg_match('/\b(?:box|verres?|glas|gläser|glass(?:es)?|mix|découvertes?|discovery|entdeck\w*|dégustation|tasting|probier\w*|sélections?|selection|collections?|trio|duo|au choix|et|und|and)\b|\s[+&\/]\s/iu', $text) !== 1;
+    }
+
+    /** Coffret ou assortiment annoncé, dans le nom ou la présentation. */
+    public static function mixed(string $text): bool
+    {
+        return preg_match('/\b(?:coffrets?|geschenk\w*|gift|assorti\w*|mixtes?|mixed|panach\w*|variety|différente?s|verschiedene\w*)\b/iu', $text) === 1;
+    }
+
+    /** Format d'une seule bouteille d'un lot. « 2 bouteilles 140 cl » peut être le total : inconnu. */
+    public static function eachVolume(string $text, int $quantity): ?int
+    {
+        $volume = self::volumeCl($text);
+        if ($volume === null || $volume <= 50 || in_array($volume, [70, 75], true) || preg_match('/(?<![\d.,])\d{1,2}\s?[x×]\s?\d{1,4}(?:[.,]\d{1,2})?\s?(?:cl|ml|l)\b/iu', $text) === 1) {
+            return $volume;
+        }
+
+        return in_array(intdiv($volume, $quantity), [20, 35, 50, 70, 75, 100, 150], true) && $volume % $quantity === 0 ? null : $volume;
+    }
+
     /**
      * Une bouteille, plusieurs conditionnements : un seul article. L'offre à l'unité sert de prix quand elle existe ; les lots
-     * restent des options. Deux éditions, degrés ou formats différents ne sont jamais réunis.
+     * restent des options, sans prix par bouteille si leur contenu n'est pas attesté identique. Deux éditions, degrés ou formats différents ne sont jamais réunis.
      *
-     * @param  list<array<string, mixed>>  $items  chaque article avec son libellé complet (`name`)
+     * @param  list<array<string, mixed>>  $items  chaque article avec son libellé complet (`name`), et `mixed_lot` si l'offre annonce un contenu mêlé
      * @return list<array<string, mixed>>
      */
     public static function grouped(array $items): array
@@ -62,10 +86,12 @@ final class OfferText
         foreach ($items as $i => $item) {
             $count = self::quantity($item['name']);
             $name = $count === null ? $item['name'] : self::bare($item['name']);
-            // Un coffret au contenu non dit, ou un nom réduit à sa quantité, reste à part.
-            $alone = $name === '' || ($count === null && $item['bundle']);
+            // Un coffret, un lot au contenu non dit ou mêlé, ou un nom réduit à sa quantité, reste à part.
+            $same = $count === null || $count === 1 || (self::identical($item['name']) && ! ($item['mixed_lot'] ?? false));
+            $alone = $name === '' || ! $same || (($count ?? 1) === 1 && $item['bundle']);
+            $name = $alone ? $item['name'] : $name;
             $key = $alone ? "#{$i}" : DuplicateFinder::normalize($name).'|'.($item['abv'] ?? '').'|'.($item['volume_cl'] ?? '');
-            $groups[$key][] = ['quantity' => $alone ? $count : $count ?? 1, 'name' => $name === '' ? $item['name'] : $name, 'label' => $item['name']] + $item;
+            $groups[$key][] = ['quantity' => $alone ? $count : $count ?? 1, 'same' => $same && ! $alone, 'name' => $name, 'label' => $item['name']] + $item;
         }
         $out = [];
         foreach ($groups as $group) {
@@ -76,11 +102,14 @@ final class OfferText
             $single = fn (?int $q) => count($prices($q)) === 1 ? $prices($q)[0] : null;
             $packs = [];
             foreach (array_unique(array_filter(array_column($group, 'quantity'), fn ($q) => $q !== null)) as $q) {
-                $packs[] = ['quantity' => $q, 'price_chf' => $single($q), 'unit_chf' => $single($q) === null ? null : round($single($q) / $q, 2)];
+                $packs[] = ['quantity' => $q, 'price_chf' => $single($q), 'unit_chf' => $single($q) === null || ! $first['same'] ? null : round($single($q) / $q, 2)];
             }
             $lot = ($first['quantity'] ?? 1) > 1;
+            if ($lot) {
+                $first['volume_cl'] = $first['same'] ? self::eachVolume($first['label'], $first['quantity']) ?? ($first['volume_cl'] === self::volumeCl($first['label']) ? null : $first['volume_cl']) : null;
+            }
             $out[] = ['name' => $lot ? $first['label'] : $first['name'], 'price_chf' => count($group) > 1 ? $single($first['quantity']) : $first['price_chf'],
-                'bundle' => $lot || $first['bundle'], 'packs' => count($packs) > 1 || $lot ? $packs : [], 'bottle' => $first['name']] + array_diff_key($first, ['quantity' => 1, 'label' => 1]);
+                'bundle' => $lot || $first['bundle'], 'packs' => count($packs) > 1 || $lot ? $packs : [], 'bottle' => $first['name']] + array_diff_key($first, ['quantity' => 1, 'label' => 1, 'same' => 1, 'mixed_lot' => 1]);
         }
 
         return $out;

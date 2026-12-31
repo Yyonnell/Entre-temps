@@ -19,7 +19,7 @@ export interface Form {
   volume: string;
   origin: Partial<Record<Field, Origin>>;
   /** Offre d'un lot : son montant est montré à part, jamais comme prix d'une bouteille. */
-  lot: { price: number | null; quantity?: number; unit?: number | null } | null;
+  lot: { price: number | null; quantity?: number; unit?: number | null; used?: boolean } | null;
 }
 
 export const EMPTY: Form = { offer: '', name: '', category: '', axes: {}, families: [], abv: '', price: '', volume: '', origin: {}, lot: null };
@@ -64,16 +64,29 @@ export function takeBack(f: Form, previous: Form): Form {
 }
 export const hasOwn = (f: Form) => f.lot !== null || Object.keys(sameBottle(f).origin).length > 0;
 
-/** Article lu : pour un lot, le montant et le format restent à part et le prix d'une bouteille reste inconnu. */
-export function readItem(f: Form, item: { price_chf: number | null; volume_cl: number | null; abv: number | null; bundle: boolean; packs?: Pack[] }, origin: 'offre' | 'capture'): Form {
+interface Read {
+  price_chf: number | null;
+  volume_cl: number | null;
+  abv: number | null;
+  bundle: boolean;
+  packs?: Pack[];
+}
+/** Prix d'une seule bouteille : celui de l'offre, ou celui qu'un lot attesté de bouteilles identiques donne au format connu. */
+export const bottlePrice = (item: Read) => (item.bundle ? (item.volume_cl === null ? null : (item.packs?.[0]?.unit_chf ?? null)) : item.price_chf);
+
+/** Article lu : le total d'un lot reste à part ; sans prix par bouteille ni format certains, ils restent inconnus. */
+export function readItem(f: Form, item: Read, origin: 'offre' | 'capture'): Form {
   if (!item.bundle) return fill({ ...f, lot: null }, { price: item.price_chf, volume: item.volume_cl, abv: item.abv }, origin);
-  const next = fill({ ...f, lot: { price: item.price_chf, quantity: item.packs?.[0]?.quantity, unit: item.packs?.[0]?.unit_chf } }, { abv: item.abv }, origin);
+  const start: Form = { ...f, origin: { ...f.origin } };
   // Un montant saisi avant la lecture et égal à celui du lot était celui du lot.
-  if (item.price_chf !== null && number(next.price) === item.price_chf) {
-    next.price = '';
-    delete next.origin.price;
+  if (item.price_chf !== null && number(start.price) === item.price_chf) {
+    start.price = '';
+    delete start.origin.price;
   }
-  return next;
+  const unit = bottlePrice(item);
+  const pack = item.packs?.[0];
+  const next = fill(start, { abv: item.abv, price: unit, volume: unit === null ? null : item.volume_cl }, origin);
+  return { ...next, lot: { price: item.price_chf, quantity: pack?.quantity, unit: pack?.unit_chf, ...(unit !== null && next.origin.price === origin ? { used: true } : {}) } };
 }
 
 /** Déduit par l'IA, de mémoire ou de pages lues : jamais une valeur sûre. */

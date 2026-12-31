@@ -8,12 +8,13 @@ Date : 31.12.2026. Statut : accepté (issue 26 : 8250518489, 8251906023, 8251934
 - Un titre exploitable suffit : un candidat de la mémoire à la confiance moyenne n'arrête plus l'analyse, et rien n'en est repris sans preuve.
 - Un profil déjà saisi n'empêche plus la recherche : seuls les champs vides se complètent. La contenance connue accompagne la recherche ; une page qui en atteste une autre ne la remplace pas.
 - Ce qui manque est dit avec sa cause : page refusée, autre édition, budget, ou information absente des pages. Un type inconnu ne compte pas contre la bouteille.
-- L'appel d'IA est compté d'après le serveur (`billed`), non d'après la lecture d'une page. Toujours deux appels au plus par offre.
+- L'appel d'IA est compté d'après le serveur (`billed`), non d'après la lecture d'une page. Toujours deux appels au plus par offre, choix d'un candidat et corrections compris ; au-delà, l'avis local continue et l'écran le dit.
 
 ## Bouteille et conditionnement
 
 - « 1 bouteille », « 3 × 70 cl » ou « lot de 6 » décrivent un conditionnement, pas une autre bouteille. Les articles de même nom, édition, degré et format sont réunis ; l'offre à l'unité sert de prix, les lots deviennent des options avec leur prix par bouteille.
 - Deux éditions, degrés ou formats différents restent deux choix. Un coffret, un lot au contenu non dit, ou deux prix pour la même quantité ne donnent pas de prix unitaire.
+- La quantité est gardée même si l'offre n'a qu'une variante. Un lot attesté de bouteilles identiques, au format individuel certain, est comparé dès le premier avis au prix d'une bouteille ; son total reste affiché. Au moindre signe d'un contenu mêlé, rien n'est divisé.
 
 ## Photo du marchand
 

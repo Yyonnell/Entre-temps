@@ -41,6 +41,15 @@ describe('offre : lot', () => {
     const f = readItem(EMPTY, item, 'offre');
     expect([f.price, f.volume, f.abv, f.lot]).toEqual(['', '', '42', { price: 300 }]);
   });
+  it('compare d’emblée au prix d’une bouteille quand un lot attesté donne prix et format', () => {
+    const pack = { ...item, price_chf: 210, packs: [{ quantity: 3, price_chf: 210, unit_chf: 70 }] };
+    const f = readItem({ ...EMPTY, price: '210', origin: { price: 'saisi' } }, pack, 'offre');
+    expect([f.price, f.volume, f.lot]).toEqual(['70', '70', { price: 210, quantity: 3, unit: 70, used: true }]);
+    // Format d'une bouteille incertain, ou contenu mêlé : rien n'est repris.
+    expect([readItem(EMPTY, { ...pack, volume_cl: null }, 'offre').price, readItem(EMPTY, { ...pack, packs: [{ quantity: 2, price_chf: 210, unit_chf: null }] }, 'offre').price]).toEqual(['', '']);
+    // Un prix saisi reste.
+    expect(readItem({ ...EMPTY, price: '65', origin: { price: 'saisi' } }, pack, 'offre')).toMatchObject({ price: '65', lot: { price: 210, unit: 70 } });
+  });
   it('retire un prix saisi égal à celui du lot, garde celui d’une seule bouteille', () => {
     const typed = (price: string): Form => ({ ...EMPTY, price, origin: { price: 'saisi' } });
     expect(readItem(typed('300'), item, 'capture').price).toBe('');
