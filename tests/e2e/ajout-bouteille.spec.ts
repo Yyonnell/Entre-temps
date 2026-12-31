@@ -11,19 +11,19 @@ async function openAdd(page: Page) {
   return editor;
 }
 
-test('photo et identification en tête, le reste replié, sans doublon de champ', async ({ page }) => {
+test('photo et identification en tête, l’avancé replié, sans doublon de champ', async ({ page }) => {
   const editor = await openAdd(page);
-  await expect(editor.locator('legend')).toHaveText(['Photo', 'Analyse par l’IA (facultative)', 'Identification', 'Histoire ou anecdote']);
+  await expect(editor.locator('legend')).toHaveText(['Photo']);
   for (const label of ['Nom *', 'Catégorie *', 'Marque', 'Distillerie', 'Pays', 'Région', 'Degré (% vol.)', 'Âge en années', /^Mention d’âge/])
     await expect(editor.getByLabel(label, { exact: typeof label === 'string' })).toBeVisible();
   await expect(editor.locator('details > summary')).toHaveText([
-    'Description',
-    'Nez, bouche, finale',
-    'Signature et profil aromatique',
+    'Identité',
+    'Description et histoire',
+    'Profil aromatique',
     'Détails techniques',
-    'Sources et fiabilité',
+    'Classement et mots-clés',
   ]);
-  await expect(editor.locator('details[open]')).toHaveCount(0);
+  await expect(editor.locator('details[open] > summary')).toHaveText(['Identité', 'Description et histoire']);
   // Aucun champ en double (chaque identifiant de saisie est unique).
   const ids = await editor.locator('[id^="f-"]').evaluateAll((els) => els.map((e) => e.id));
   expect(new Set(ids).size).toBe(ids.length);

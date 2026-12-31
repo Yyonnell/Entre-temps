@@ -837,6 +837,27 @@ button.stats-tile:hover { border-color: var(--gold); }
 /* Lot 8a : formulaire Ajouter, photo et identification en tête, sections repliables */
 .editor-photo-preview { display: block; max-height: 220px; max-width: 100%; margin: 0 auto 10px; object-fit: contain; border-radius: var(--radius); }
 .editor-fold > summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.editor-fold > summary .fold-count { margin-left: auto; font-weight: 400; }
+.editor-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; font-size: 14px; color: var(--muted); }
+.editor-steps li { padding-top: 8px; border-top: 2px solid var(--line); }
+.editor-steps li[aria-current] { border-color: var(--gold); color: var(--ink); font-weight: 600; }
+.sheet-head { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 14px; align-items: center; margin: 0 0 14px; }
+.sheet-head h3 { margin: 0; font-family: var(--serif); font-size: 21px; line-height: 1.2; overflow-wrap: anywhere; }
+.sheet-head p { margin: 4px 0 0; }
+.assist { display: grid; gap: 10px; margin: 0 0 14px; }
+.assist > .btn { justify-content: center; }
+.assist p { margin: 0; }
+.assist-back { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.assist-back img { width: 56px; height: 70px; object-fit: contain; border-radius: 8px; background: var(--slate); }
+.assist-back .btn { flex: 1 1 200px; justify-content: center; }
+.assist-steps { display: grid; gap: 10px; margin: 0; padding: 14px; list-style: none; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.assist-steps li[data-step='todo'] { color: var(--muted); }
+.assist-steps li[data-step='now'] { font-weight: 600; }
+.assist-steps li > span:first-child { display: inline-block; width: 1.4em; color: var(--gold); }
+.assist-report, .assist-report > div { display: grid; gap: 8px; }
+.assist-report { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.assist-report h3 { margin: 0; font-size: 17px; color: var(--champagne); }
+.assist-report .btn { justify-self: start; }
 .editor-sub { display: grid; gap: 8px; margin-top: 8px; }
 .editor-sub h4 { margin: 8px 0 0; font-size: 0.95em; color: var(--muted); }
 

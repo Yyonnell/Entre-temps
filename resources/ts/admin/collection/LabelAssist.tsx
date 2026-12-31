@@ -1,12 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { httpMessage } from '../../shared/http';
-import { LiveAiNote, useLiveAi } from '../ia/live';
+import type { LiveState } from '../ia/live';
 import type { BottleForm } from './api';
 import { FIELDS } from '../ia/IaReview';
 import { gaps, ORIGIN, proofsOf, readLabels, untouchedByHost, type Filled, type Origin, type Reading, type Research, type SearchOptions } from './labels';
 
-const LABELS: Record<string, string> = { ...FIELDS, story_text: 'Histoire', subcategory: 'Sous-catégorie', families: 'Familles aromatiques', tags: 'Mots-clés', type_details: 'Détails propres au type' };
+const LABELS: Record<string, string> = { ...FIELDS, story_text: 'Histoire', subcategory: 'Sous-catégorie', families: 'Familles aromatiques', axes: 'Intensités', tags: 'Mots-clés', type_details: 'Détails propres au type' };
+const empty = (v: unknown) => v === undefined || v === null || v === '';
 const names = (keys: string[]) => keys.map((k) => LABELS[k] ?? k).join(', ');
+export type Stage = 'photo' | 'recherche' | 'fiche';
+/** Avancement réel : chaque étape change quand le travail commence ou finit, jamais sur une minuterie. */
+type Step = 'todo' | 'now' | 'done' | 'none' | 'off';
+interface Steps {
+  photos: Step;
+  web: Step;
+  more: Step;
+}
+const IDLE: Steps = { photos: 'off', web: 'off', more: 'off' };
+const MARK: Record<Step, string> = { todo: '○', now: '…', done: '✓', none: '–', off: '' };
+const SAY: Record<Step, string> = { todo: 'à venir', now: 'en cours', done: 'fait', none: 'sans résultat', off: '' };
 const SITE = { autre: 'autre bouteille ou page générale', refuse: 'lecture refusée par le site', illisible: 'page illisible' };
 
 /** Une relance s'ajoute à la recherche précédente ; un champ trouvé entre-temps n'est plus en désaccord. */
@@ -22,11 +34,18 @@ const joined = (before: Research | null, r: Research): Research =>
       };
 
 /**
- * Étapes 2 et 3 de l'ajout par photo (décision 0078) : contre-étiquette et page facultatives, puis UNE analyse demandée. Elle
- * préremplit le formulaire, qui reste entièrement modifiable ; sans IA, la saisie manuelle reste complète.
+ * Ajout guidé en trois étapes (décisions 0078, 0079, 0084 et 0088) : photos, recherche, fiche prête. Un seul geste lit les photos,
+ * cherche la bouteille, puis cherche une seconde fois ce qui manque encore. Le même bilan sert à compléter une fiche existante.
+ * Rien n'est enregistré ici ; sans IA, la saisie manuelle reste complète.
  */
 export function LabelAssist({
+  live,
+  refresh,
+  stage,
+  onStage,
+  existing = false,
   face,
+  photoStep,
   form,
   filled,
   has,
@@ -35,26 +54,38 @@ export function LabelAssist({
   searched,
   onStale,
   onName,
+  onManual,
 }: {
+  live: LiveState | null;
+  refresh: () => void;
+  stage: Stage;
+  onStage: (s: Stage) => void;
+  /** Fiche déjà enregistrée : recherche seulement, ses valeurs restent. */
+  existing?: boolean;
   face: File | null;
+  /** Détourage sur l'appareil, en parallèle. */
+  photoStep: Step;
   form: BottleForm;
   filled: Filled;
   /** Ce que le type de spiritueux propose : style et caractéristiques propres. */
-  has: { subcategories: boolean; details: Record<string, string> };
+  has: (category: string) => { subcategories: boolean; details: Record<string, string> };
   /** Rend les champs déjà saisis par l'hôte, donc gardés. */
   onReading: (r: Reading) => (keyof BottleForm)[];
-  /** Cherche la bouteille nommée sur plusieurs sites et complète le formulaire (décision 0079). */
-  onSearch: (still: () => boolean, options?: SearchOptions) => Promise<Research>;
+  /** Cherche la bouteille nommée sur plusieurs sites et complète le formulaire (décision 0079) ; `after` : la fiche complétée. */
+  onSearch: (still: () => boolean, options?: SearchOptions) => Promise<Research & { after?: BottleForm }>;
   /** La fiche décrit toujours la bouteille de la dernière recherche. */
   searched: boolean;
   /** Contre-étiquette changée : les suggestions des anciennes photos sont retirées. */
   onStale: () => void;
   onName: (name: string) => void;
+  onManual: () => void;
 }) {
-  const { state, active, refresh } = useLiveAi();
+  const active = live?.active ?? false;
   const [back, setBack] = useState<File | null>(null);
   const [link, setLink] = useState('');
-  const [busy, setBusy] = useState<'photos' | 'web' | null>(null);
+  const [steps, setSteps] = useState<Steps>(IDLE);
+  const [busy, setBusy] = useState(false);
+  const [stopped, setStopped] = useState(false);
   const [web, setWeb] = useState(true);
   const [lastFound, setFound] = useState<Research | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,14 +93,14 @@ export function LabelAssist({
   const backUrl = useMemo(() => (back ? URL.createObjectURL(back) : null), [back]);
   useEffect(() => () => void (backUrl && URL.revokeObjectURL(backUrl)), [backUrl]);
 
-  // Photos affichées maintenant ; vide une fois la fiche enregistrée ou fermée.
-  const shownNow = useRef<{ face: File | null; back: File | null } | null>(null);
-  useEffect(() => {
-    shownNow.current = { face, back };
-    return () => {
-      shownNow.current = null;
-    };
-  }, [face, back]);
+  // Une demande arrêtée, une photo changée ou un écran fermé rendent la réponse attendue sans objet.
+  const turn = useRef(0);
+  useEffect(() => () => void turn.current++, []);
+  const [shownFace, setShownFace] = useState(face);
+  if (shownFace !== face) {
+    setShownFace(face);
+    setError(null);
+  }
 
   // Une lecture ne vaut que pour les photos affichées.
   const result = last && last.face === face && last.back === back ? last : null;
@@ -78,58 +109,113 @@ export function LabelAssist({
   const found = searched ? lastFound : null;
   const story = found?.story ?? (result?.reading.story && result.reading.page ? { ...result.reading.story, url: result.reading.page.url } : null);
 
-  const searching = web && Boolean(state?.web);
+  const searching = web && Boolean(live?.web);
   const pasted = /^https:\/\//i.test(link.trim()) ? link.trim() : undefined;
 
-  const analyse = async () => {
-    if (!face) return;
-    setBusy('photos');
-    setError(null);
-    setFound(null);
-    try {
-      // La page collée est lue une seule fois : par la recherche si elle suit, sinon avec les photos.
-      const reading = await readLabels(face, back, searching ? '' : link);
-      // Réponse arrivée trop tard : elle parle d'une autre bouteille que celle affichée.
-      if (!shownNow.current) return;
-      if (shownNow.current.face !== face || shownNow.current.back !== back) {
-        setError('Une photo a changé pendant l’analyse : relancez-la.');
-        return;
-      }
-      const read = !(reading.message && reading.fields.length === 0);
-      setResult({ reading, kept: read ? onReading(reading) : [], face, back });
-      // Bouteille reconnue sans hésitation : la recherche suit, si l'hôte l'a laissée cochée.
-      if (read && searching && reading.candidates.length === 0) await search();
-    } catch (e) {
-      setError(httpMessage(e, 'L’analyse n’a pas abouti.'));
-    } finally {
-      setBusy(null);
-      refresh();
-    }
+  /** Désaccords encore ouverts, et champs qui restent à chercher. */
+  const review = (f: BottleForm, r: Research | null) => {
+    const type = has(f.category);
+    const conflicts = (r?.conflicts ?? []).filter((c) => empty(c.detail ? f.type_details[c.detail] : f[c.field]));
+    // Une caractéristique en désaccord se tranche sur la bouteille ; les autres peuvent encore se chercher.
+    const disputed = conflicts.flatMap((c) => c.detail ?? []);
+    const sought = Object.keys(type.details).filter((d) => !disputed.includes(d));
+    const { missing: all, notApplicable } = gaps(f, { ...type, details: sought });
+    return { conflicts, disputed, sought, notApplicable, missing: all.filter((k) => k === 'type_details' || !conflicts.some((c) => c.field === k)) };
   };
 
-  const search = async (only?: (keyof BottleForm)[]) => {
-    setBusy('web');
+  const search = async (mine: number, only?: (keyof BottleForm)[]) => {
+    const still = () => turn.current === mine;
+    const ask = async (before: Research | null, only?: (keyof BottleForm)[], disputed: string[] = []) => {
+      const r = await onSearch(still, only ? { only, seen: (before?.sites ?? []).map((s) => s.site), disputed } : { link: pasted });
+      if (!still()) return null;
+      const all = only ? joined(before, r) : r;
+      setFound(all);
+      return { all, own: r, after: r.after ?? null };
+    };
     setError(null);
     try {
-      const r = await onSearch(() => shownNow.current?.face === face && shownNow.current?.back === back, only ? { only, seen: (found?.sites ?? []).map((s) => s.site), disputed } : { link: pasted });
-      if (shownNow.current) setFound(only ? joined(found, r) : r);
+      if (only) {
+        setSteps({ photos: 'off', web: 'off', more: 'now' });
+        const r = await ask(found, only, review(form, found).disputed);
+        if (r) setSteps((s) => ({ ...s, more: r.own.sources.length > 0 ? 'done' : 'none' }));
+        return;
+      }
+      setSteps((s) => ({ ...s, web: 'now', more: 'todo' }));
+      const first = await ask(null);
+      if (!first) return;
+      setSteps((s) => ({ ...s, web: first.all.sources.length > 0 ? 'done' : 'none' }));
+      // Seconde recherche, une seule fois, sur d'autres sites et pour ce qui manque. Inutile si le moteur n'a pas répondu ou si les
+      // pages décrivent plusieurs éditions : le résultat serait le même.
+      const lack = first.after ? review(first.after, first.all) : null;
+      const sites = first.all.sites ?? [];
+      const useful = first.all.message === null ? (lack?.missing.length ?? 0) > 0 : sites.length > 0 && !sites.some((s) => s.state === 'lu');
+      if (!lack || !useful) return setSteps((s) => ({ ...s, more: 'off' }));
+      setSteps((s) => ({ ...s, more: 'now' }));
+      const second = await ask(first.all, lack.missing, lack.disputed);
+      if (second) setSteps((s) => ({ ...s, more: second.own.sources.length > 0 ? 'done' : 'none' }));
     } catch (e) {
-      setError(httpMessage(e, 'La recherche sur Internet n’a pas abouti.') + ' Ce qui vient des photos est gardé.');
-    } finally {
-      setBusy(null);
-      refresh();
+      if (still()) setError(httpMessage(e, 'La recherche sur Internet n’a pas abouti.') + ' Ce qui est déjà rempli est gardé.');
     }
+  };
+  /** Une demande à la fois ; ce qui est arrêté ne revient plus à l'écran. */
+  const start = async (task: (mine: number) => Promise<void>) => {
+    const mine = ++turn.current;
+    setBusy(true);
+    setStopped(false);
+    try {
+      await task(mine);
+    } finally {
+      if (turn.current === mine) {
+        setBusy(false);
+        refresh();
+      }
+    }
+  };
+  const analyse = () =>
+    start(async (mine) => {
+      if (!face) return;
+      setError(null);
+      setFound(null);
+      setSteps({ photos: 'now', web: searching ? 'todo' : 'off', more: searching ? 'todo' : 'off' });
+      onStage('recherche');
+      try {
+        // La page collée est lue une seule fois : par la recherche si elle suit, sinon avec les photos.
+        const reading = await readLabels(face, back, searching ? '' : link);
+        if (turn.current !== mine) return;
+        if (reading.message && reading.fields.length === 0) {
+          setError(reading.message);
+          return onStage('photo');
+        }
+        setResult({ reading, kept: onReading(reading), face, back });
+        setSteps((s) => ({ ...s, photos: 'done' }));
+        // Bouteille incertaine : l'hôte choisit avant toute recherche.
+        if (reading.candidates.length > 0) return;
+        if (searching) await search(mine);
+        if (turn.current === mine) onStage('fiche');
+      } catch (e) {
+        if (turn.current !== mine) return;
+        setError(httpMessage(e, 'L’analyse n’a pas abouti.'));
+        onStage('photo');
+      }
+    });
+  const choose = (name: string) =>
+    start(async (mine) => {
+      onName(name);
+      if (searching) await search(mine);
+      if (turn.current === mine) onStage('fiche');
+    });
+  const complete = (only?: (keyof BottleForm)[]) => start((mine) => search(mine, only));
+  const stop = () => {
+    turn.current++;
+    setBusy(false);
+    setStopped(true);
+    if (!existing) onStage(result ? 'fiche' : 'photo');
   };
 
   const shown = Object.entries(filled).filter(([k]) => k !== 'story_title' && untouchedByHost(form, filled, k as keyof BottleForm)) as [keyof BottleForm, { origin: Origin; url?: string; passage?: string }][];
-  const empty = (v: unknown) => v === undefined || v === null || v === '';
-  const conflicts = (found?.conflicts ?? []).filter((c) => empty(c.detail ? form.type_details[c.detail] : form[c.field]));
-  // Une caractéristique en désaccord se tranche sur la bouteille ; les autres peuvent encore se chercher.
-  const disputed = conflicts.flatMap((c) => c.detail ?? []);
-  const sought = Object.keys(has.details).filter((d) => !disputed.includes(d));
-  const { missing: all, notApplicable } = gaps(form, { ...has, details: sought });
-  const missing = all.filter((k) => k === 'type_details' || !conflicts.some((c) => c.field === k));
-  const lacking = missing.map((k) => (k === 'type_details' ? `${names([k])} (${sought.filter((d) => empty(form.type_details[d])).map((d) => has.details[d]).join(', ')})` : names([k]))).join(', ');
+  const { conflicts, sought, notApplicable, missing } = review(form, found);
+  const details = has(form.category).details;
+  const lacking = missing.map((k) => (k === 'type_details' ? `${names([k])} (${sought.filter((d) => empty(form.type_details[d])).map((d) => details[d]).join(', ')})` : names([k]))).join(', ');
   const aside = (found?.sites ?? []).filter((s) => s.state !== 'lu');
   const quoted = shown.flatMap(([k, f]) => {
     const each = proofsOf(form, filled, k);
@@ -137,115 +223,167 @@ export function LabelAssist({
     return f.passage && f.url ? [{ id: k as string, name: names([k]), url: f.url, passage: f.passage }] : [];
   });
 
-  return (
-    <fieldset className="editor-block" data-testid="lecture-photos">
-      <legend>Analyse par l’IA (facultative)</legend>
-      <LiveAiNote state={state} />
-      {active && (
-        <>
-          {backUrl && <img className="editor-photo-preview" src={backUrl} alt="Aperçu de la contre-étiquette" />}
-          <label className="btn">
-            {back ? 'Remplacer la contre-étiquette…' : 'Ajouter la contre-étiquette…'}
-            <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => (setBack(e.target.files?.[0] ?? null), onStale())} />
-          </label>
-          {back && (
-            <button className="btn" type="button" onClick={() => (setBack(null), onStale())}>
-              Retirer la contre-étiquette
-            </button>
-          )}
-          <p className="muted small">Elle sert seulement à l’analyse : ni enregistrée, ni publiée.</p>
-          <div className="field">
-            <label htmlFor="f-lien-page">Page du producteur ou d’un marchand (facultatif)</label>
-            <input id="f-lien-page" type="url" inputMode="url" placeholder="https://…" maxLength={500} value={link} onChange={(e) => setLink(e.target.value)} />
-          </div>
-          {state?.web && (
-            <label className="check">
-              <input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} />
-              Chercher aussi la bouteille sur plusieurs sites (un second appel)
-            </label>
-          )}
-          <button className="btn btn-primary" type="button" disabled={busy !== null || !face} onClick={() => void analyse()}>
-            {busy === 'photos' ? 'Lecture des photos…' : busy === 'web' ? 'Recherche sur plusieurs sites…' : result ? 'Relancer l’analyse' : 'Analyser avec l’IA'}
-          </button>
-          <p className="muted small">
-            {face ? (state?.web && web ? 'Deux appels au plus. ' : 'Un seul appel. ') : 'Choisissez d’abord la photo de face. '}
-            {state?.web
-              ? 'L’IA reconnaît la bouteille d’après vos photos ; seuls son nom, son type, son degré et ses autres repères d’édition partent au moteur de recherche.'
-              : `L’IA lit vos photos et la page collée ; elle ne cherche pas sur Internet. ${state?.web_message ?? ''}`}
+  const deduced = shown.filter(([, f]) => f.origin === 'deduit').map(([k]) => k);
+  const lines: [string, Step][] = [
+    ['Reconnaissance d’après les photos', steps.photos],
+    ['Lecture de plusieurs sites', steps.web],
+    ['Seconde recherche de ce qui manque', steps.more],
+    ['Détourage de la photo', photoStep],
+  ];
+  const progress = (
+    <ul className="assist-steps" data-testid="recherche-etapes" aria-live="polite">
+      {lines
+        .filter(([, s]) => s !== 'off')
+        .map(([label, s]) => (
+          <li key={label} data-step={s}>
+            <span aria-hidden="true">{MARK[s]}</span> {label} <span className="muted small">{SAY[s]}</span>
+          </li>
+        ))}
+    </ul>
+  );
+  const alert = error && (
+    <p className="error" role="alert">
+      {error}
+    </p>
+  );
+  const stopButton = (
+    <button className="btn" type="button" onClick={stop}>
+      Arrêter
+    </button>
+  );
+
+  if (stage === 'photo')
+    return (
+      <div className="assist" data-testid="lecture-photos">
+        {alert}
+        {stopped && <p className="muted small">Recherche arrêtée. La reprendre avec les mêmes photos réutilise ce qui a déjà été obtenu.</p>}
+        {last && !result && face && !error && (
+          <p className="muted small" role="status">
+            Photo changée : les suggestions de l’analyse précédente sont retirées, votre saisie est gardée.
           </p>
+        )}
+        {active && (
+          <>
+            <div className="assist-back">
+              {backUrl && <img src={backUrl} alt="Aperçu de la contre-étiquette" />}
+              <label className="btn">
+                {back ? 'Remplacer la contre-étiquette' : 'Ajouter la contre-étiquette (facultatif)'}
+                <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => (setBack(e.target.files?.[0] ?? null), onStale())} />
+              </label>
+              {back && (
+                <button className="btn" type="button" onClick={() => (setBack(null), onStale())}>
+                  Retirer la contre-étiquette
+                </button>
+              )}
+            </div>
+            <button className="btn btn-primary" type="button" disabled={busy || !face} onClick={() => void analyse()}>
+              Identifier et compléter
+            </button>
+          </>
+        )}
+        <button className="btn" type="button" onClick={onManual}>
+          Saisir à la main
+        </button>
+        {active && (
+          <>
+            <p className="muted small">
+              {!face && 'Choisissez d’abord la photo de face. '}
+              {live?.web
+                ? `${searching ? 'Trois appels d’IA au plus. ' : 'Un seul appel d’IA. '}Vos photos servent à reconnaître la bouteille ; seuls son nom et ses repères d’édition partent au moteur de recherche. La contre-étiquette n’est ni enregistrée, ni publiée.`
+                : `Un seul appel. L’IA lit vos photos et la page collée ; elle ne cherche pas sur Internet. ${live?.web_message ?? ''}`}
+            </p>
+            <details className="small" data-testid="lecture-options">
+              <summary>Options</summary>
+              <div className="field">
+                <label htmlFor="f-lien-page">Page du producteur ou d’un marchand (facultatif)</label>
+                <input id="f-lien-page" type="url" inputMode="url" placeholder="https://…" maxLength={500} value={link} onChange={(e) => setLink(e.target.value)} />
+              </div>
+              {live?.web && (
+                <label className="check">
+                  <input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} />
+                  Chercher aussi la bouteille sur plusieurs sites
+                </label>
+              )}
+            </details>
+          </>
+        )}
+      </div>
+    );
+
+  if (stage === 'recherche')
+    return (
+      <div className="assist" data-testid="lecture-photos">
+        {progress}
+        {!busy && result && result.reading.candidates.length > 0 ? (
+          <div role="group" aria-label="Quelle bouteille ?">
+            <p>
+              <strong>Plusieurs bouteilles sont possibles. Laquelle est-ce ?</strong>
+            </p>
+            <div className="chips">
+              {result.reading.candidates.map((c) => (
+                <button key={c} type="button" className="btn btn-pill" onClick={() => void choose(c)}>
+                  {c}
+                </button>
+              ))}
+              <button type="button" className="btn btn-pill" onClick={() => onStage('fiche')}>
+                Aucune : je saisis le nom
+              </button>
+            </div>
+          </div>
+        ) : (
+          stopButton
+        )}
+      </div>
+    );
+
+  // Fiche prête, ou fiche existante à compléter.
+  return (
+    <div className="assist" data-testid="lecture-photos">
+      {busy && (
+        <>
+          {progress}
+          {stopButton}
         </>
       )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {last && !result && face && !busy && !error && (
-        <p className="muted small" role="status">
-          Photo changée : les suggestions de l’analyse précédente sont retirées, votre saisie est gardée. Relancez l’analyse.
-        </p>
-      )}
-      {result && (
-        <div role="status" data-testid="lecture-resultat">
-          {result.reading.message && <p>{result.reading.message}</p>}
-          {result.reading.page_message && <p className="muted small">{result.reading.page_message}</p>}
-          {result.reading.candidates.length > 0 && (
-            <div role="group" aria-label="Quelle bouteille ?">
-              <p>
-                <strong>Plusieurs bouteilles sont possibles. Laquelle est-ce ?</strong> Sinon, saisissez son nom ci-dessous.
+      {alert}
+      {stopped && !busy && <p className="muted small">Recherche arrêtée : ce qui a été trouvé avant reste dans la fiche.</p>}
+      {(result || found || lastFound) && !busy && (
+        <div className="assist-report" role="status" data-testid="lecture-resultat">
+          {result?.reading.message && <p>{result.reading.message}</p>}
+          {result?.reading.page_message && <p className="muted small">{result.reading.page_message}</p>}
+          {lastFound && !found && !lastFound.message && <p className="small">La bouteille a changé depuis la recherche : ce qu’Internet avait apporté est retiré, votre saisie est gardée.</p>}
+          {lastFound?.message && <p className="small">{lastFound.message}</p>}
+          <div data-testid="bilan-recherche">
+            {(conflicts.length > 0 || (found && missing.length > 0) || deduced.length > 0 || story) && <h3>À vérifier</h3>}
+            {conflicts.map((c) => (
+              <p key={c.field + (c.detail ?? '')} className="small">
+                <strong>{c.label ?? names([c.field])} : les sites se contredisent.</strong> {c.values.map((v) => `${v.value} (${v.site})`).join(' ; ')}. À trancher sur la bouteille.
               </p>
-              <div className="chips">
-                {result.reading.candidates.map((c) => (
-                  <button key={c} type="button" className="btn btn-pill" aria-pressed={form.name === c} onClick={() => onName(c)}>
-                    {c}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {shown.length > 0 && (
-            <>
-              <p>Fiche préremplie, à relire :</p>
-              <ul className="plain-list small">
-                {(['etiquette', 'page', 'deduit'] as const).map((o) => {
-                  const keys = shown.filter(([, f]) => f.origin === o).map(([k]) => k);
-                  return keys.length === 0 ? null : (
-                    <li key={o}>
-                      {names(keys)} : <em>{o === 'page' && found?.sources.length ? 'd’après les sites cités ci-dessous' : o === 'page' && result.reading.page ? `lu sur ${result.reading.page.site}` : ORIGIN[o]}</em>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          )}
-          {state?.web && !found && form.name.trim().length >= 3 && (
-            <button type="button" className="btn" disabled={busy !== null} onClick={() => void search()}>
+            ))}
+            {deduced.length > 0 && (
+              <p className="small">
+                <strong>Estimé :</strong> {names(deduced)}.
+              </p>
+            )}
+            {found && missing.length > 0 && (
+              <p className="small">
+                <strong>Non trouvé :</strong> {lacking}.
+              </p>
+            )}
+            {found && notApplicable.length > 0 && <p className="muted small">Sans objet en général pour ce type : {names(notApplicable)}.</p>}
+            {story && form.story_text === story.text && !form.story_validated && <p className="small">Histoire : à relire et à valider avant d’être montrée aux invités.</p>}
+            {result && result.kept.length > 0 && <p className="muted small">Votre saisie est gardée : {names(result.kept)}.</p>}
+            {found && missing.length > 0 && live?.web && (
+              <button type="button" className="btn" onClick={() => void complete(missing)}>
+                Chercher ce qui manque (un appel)
+              </button>
+            )}
+          </div>
+          {!existing && live?.web && !found && form.name.trim().length >= 3 && (
+            <button type="button" className="btn" onClick={() => void complete()}>
               Compléter avec Internet
             </button>
           )}
-          {found && busy === null && (
-            <div data-testid="bilan-recherche">
-              {conflicts.map((c) => (
-                <p key={c.field + (c.detail ?? '')} className="small">
-                  <strong>{c.label ?? names([c.field])} : les sites se contredisent.</strong> {c.values.map((v) => `${v.value} (${v.site})`).join(' ; ')}. À trancher sur la bouteille.
-                </p>
-              ))}
-              {missing.length > 0 && (
-                <>
-                  <p className="small">
-                    <strong>Non trouvé :</strong> {lacking}.
-                  </p>
-                  <button type="button" className="btn" onClick={() => void search(missing)}>
-                    Chercher ce qui manque (un appel)
-                  </button>
-                </>
-              )}
-              {notApplicable.length > 0 && <p className="muted small">Sans objet en général pour ce type : {names(notApplicable)}.</p>}
-              {aside.length > 0 && <p className="muted small">Sites écartés : {aside.map((s) => `${s.site} (${SITE[s.state as keyof typeof SITE]})`).join(', ')}.</p>}
-            </div>
-          )}
-          {lastFound && !found && !lastFound.message && busy === null && <p className="muted small">La bouteille a changé depuis la recherche : ce qu’Internet avait apporté est retiré, votre saisie est gardée.</p>}
-          {lastFound?.message && <p className="muted small">{lastFound.message}</p>}
           {found && found.sources.length > 0 && (
             <p className="muted small" data-testid="sources-trouvees">
               Sites lus :{' '}
@@ -260,11 +398,18 @@ export function LabelAssist({
               .
             </p>
           )}
-          {result.kept.length > 0 && <p className="muted small">Votre saisie est gardée : {names(result.kept)}.</p>}
-          {quoted.length > 0 && (
+          {(shown.length > 0 || aside.length > 0) && (
             <details className="small" data-testid="passages-lus">
-              <summary>Passages lus pour chaque champ</summary>
+              <summary>Origine de chaque valeur</summary>
               <ul className="plain-list small">
+                {(['etiquette', 'page', 'deduit'] as const).map((o) => {
+                  const keys = shown.filter(([, f]) => f.origin === o).map(([k]) => k);
+                  return keys.length === 0 ? null : (
+                    <li key={o}>
+                      {names(keys)} : <em>{o === 'page' && found?.sources.length ? 'd’après les sites cités' : o === 'page' && result?.reading.page ? `lu sur ${result.reading.page.site}` : ORIGIN[o]}</em>
+                    </li>
+                  );
+                })}
                 {quoted.map((f) => (
                   <li key={f.id}>
                     <strong>{f.name}</strong> : « {f.passage} »{' '}
@@ -274,20 +419,19 @@ export function LabelAssist({
                   </li>
                 ))}
               </ul>
+              {aside.length > 0 && <p className="muted small">Sites écartés : {aside.map((s) => `${s.site} (${SITE[s.state as keyof typeof SITE]})`).join(', ')}.</p>}
             </details>
           )}
-          {story && form.story_text === story.text && (
-            <p className="muted small">
-              Histoire : {found?.story ? 'courte synthèse d’après' : 'extrait mot pour mot de'}{' '}
-              <a href={story.url} target="_blank" rel="noreferrer noopener">
-                {new URL(story.url).hostname.replace(/^www\./, '')}
-              </a>
-              , à valider plus bas.
-            </p>
-          )}
-          {!result.reading.story && !found && busy === null && !result.reading.message && <p className="muted small">Pas d’anecdote : aucun fait écrit à citer.</p>}
         </div>
       )}
-    </fieldset>
+      {existing && active && live?.web && !busy && !found && form.name.trim().length >= 3 && (
+        <>
+          <button type="button" className="btn" onClick={() => void complete()}>
+            Compléter ce qui manque
+          </button>
+          <p className="muted small">Recherche sur plusieurs sites, deux appels d’IA au plus. Ce qui est déjà rempli n’est jamais remplacé ; rien n’est enregistré avant « Enregistrer ».</p>
+        </>
+      )}
+    </div>
   );
 }

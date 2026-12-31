@@ -45,8 +45,8 @@ export const untouchedByHost = (form: BottleForm, filled: Filled, key: keyof Bot
   return same(form[key], f.value);
 };
 
-/** Champ sans valeur, listes comprises. */
-const blank = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
+/** Champ sans valeur, listes et axes compris. */
+const blank = (v: unknown): boolean => v === null || v === undefined || v === '' || (Array.isArray(v) ? v.length === 0 : typeof v === 'object' && Object.values(v).every((x) => blank((x as { value?: unknown } | null)?.value)));
 
 /**
  * Remplit seulement ce qui est vide ou posé par une lecture précédente : une saisie de l'hôte n'est jamais remplacée.
@@ -62,7 +62,7 @@ export function prefill(form: BottleForm, filled: Filled, reading: Reading, unto
     if (key === 'type_details') {
       const ours = filled.type_details?.value as Record<string, unknown>;
       next.type_details = Object.fromEntries(Object.entries(form.type_details).filter(([k, v]) => !(k in ours && same(ours[k], v))));
-    } else if (untouchedByHost(form, filled, key)) (next as Record<string, unknown>)[key] = key === 'name' ? '' : key === 'volume_ml' ? 700 : key === 'families' || key === 'tags' ? [] : null;
+    } else if (untouchedByHost(form, filled, key)) (next as Record<string, unknown>)[key] = key === 'name' ? '' : key === 'volume_ml' ? 700 : key === 'families' || key === 'tags' ? [] : key === 'axes' ? {} : null;
   }
   for (const f of reading.fields) {
     if (!free(f.field)) {
@@ -97,7 +97,8 @@ export const withdraw = (form: BottleForm, filled: Filled): BottleForm =>
 export function origins(form: BottleForm, filled: Filled): Record<string, Origin> {
   const out: Record<string, Origin> = {};
   for (const [key, f] of Object.entries(filled) as [keyof BottleForm, { value: unknown; origin: Origin }][])
-    if (key !== 'story_title' && untouchedByHost(form, filled, key)) out[key] = f.origin;
+    // Les axes portent leur propre certitude, dans la fiche.
+    if (key !== 'story_title' && key !== 'axes' && untouchedByHost(form, filled, key)) out[key] = f.origin;
   return out;
 }
 
@@ -139,6 +140,8 @@ export interface Research {
   fields: { field: keyof BottleForm; value: string | number; origin: 'page' | 'deduit'; confidence: number; url: string; passage?: string }[];
   story: { title: string | null; text: string; origin: 'page'; url: string; passage?: string } | null;
   classification?: { families?: Choice<string[]>; tags?: Choice<string[]>; subcategory?: Choice<string>; type_details?: Choice<Record<string, unknown>> } | null;
+  /** Intensités de 0 à 5 tirées des notes de dégustation lues : une estimation. */
+  offer?: { axes: Record<string, { value: number; url: string; passage: string }> } | null;
   sources: { url: string; site: string }[];
   /** Sites qui se contredisent : rien n'est posé, l'hôte voit les valeurs. */
   conflicts?: Conflict[];
@@ -205,6 +208,8 @@ export function complete(form: BottleForm, filled: Filled, found: Research, volu
     put(key, c[key].value, { origin: 'deduit', url: c[key].proofs[0]?.url ?? '' });
     now[key] = { ...now[key]!, proofs: c[key].proofs };
   }
+  const axes = Object.entries(found.offer?.axes ?? {});
+  if (axes.length > 0 && free('axes')) put('axes', Object.fromEntries(axes.map(([k, a]) => [k, { value: a.value, certainty: 'estimated' }])), { origin: 'deduit', url: axes[0]![1].url, passage: axes[0]![1].passage });
   const conflicts: Conflict[] = [];
   if (c.type_details || found.conflicts?.some((x) => x.detail)) {
     // Caractéristique par caractéristique, chacune avec ses preuves : celles déjà choisies restent.
@@ -248,7 +253,7 @@ export function complete(form: BottleForm, filled: Filled, found: Research, volu
 }
 
 /** Ce qu'une fiche complète contient, hors saisie personnelle ; l'année ou le lot, souvent absents, ne sont pas réclamés. */
-const EXPECTED = ['brand', 'distillery', 'country', 'region', 'abv', 'age_statement', 'cask', 'description', 'character', 'nose', 'palate', 'finish', 'story_text', 'subcategory', 'families', 'tags', 'type_details'] as const;
+const EXPECTED = ['brand', 'distillery', 'country', 'region', 'abv', 'age_statement', 'cask', 'description', 'character', 'nose', 'palate', 'finish', 'story_text', 'subcategory', 'families', 'axes', 'tags', 'type_details'] as const;
 /** Spiritueux sans vieillissement en fût, en règle générale : ni âge ni fût à chercher. */
 const UNAGED = ['gin', 'vodka', 'liqueurs', 'vermouths-et-aperitifs'];
 

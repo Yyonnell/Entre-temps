@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HttpError } from '../../shared/http';
+import { LiveAiNote, useLiveAi } from '../ia/live';
 import { PhotoBatch } from '../ia/PhotoBatch';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { ClassificationPanel } from './ClassificationPanel';
-import { LabelAssist } from './LabelAssist';
+import { LabelAssist, type Stage } from './LabelAssist';
 import { asked as askedFor, choices, complete, origins, prefill, proofs, sameBottle, searchPages, sources, withdraw, withdrawWeb, type Asked, type Filled, type Reading, type SearchOptions } from './labels';
 import { ageConflicts, EXPLICIT, type Identity, type Provenance, withAge, withCode, withCountry, withStatement } from './identity';
 import { api, explain, uploadCutout, uploadPhoto, type AdminBottle, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
@@ -104,6 +105,15 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   // Mandat ergonomie du 27.12 : deux parcours simples, une bouteille ou une série (même formulaire).
   const [series, setSeries] = useState(false);
   const [added, setAdded] = useState(0);
+  // Ajout guidé (décision 0088) : photo, recherche, fiche. Décidé une fois, au premier état connu de l'IA ; sans elle, saisie directe.
+  const live = useLiveAi();
+  const [guided, setGuided] = useState<boolean | null>(id ? false : null);
+  if (guided === null && live.state !== null) setGuided(live.active);
+  const [stage, setStage] = useState<Stage>(id ? 'fiche' : 'photo');
+  const [manual, setManual] = useState(false);
+  const steps = guided !== false && !manual;
+  const sheet = !steps || stage === 'fiche';
+  const ready = steps && stage === 'fiche';
   const [form, setForm] = useState<BottleForm | null>(id ? null : emptyForm(meta.categories[0]?.key));
   const [photo, setPhoto] = useState<File | null>(null);
   // Aperçu local de la photo choisie (rien n'est envoyé avant l'enregistrement).
@@ -248,11 +258,14 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     // Photo, nom ou repère d'édition changé pendant la recherche : le résultat parle peut-être d'une autre bouteille.
     if (!now.form || !still() || !sameBottle(asked, now.form, now.filled)) return { ...found, fields: [], story: null, classification: null, sources: [], conflicts: [], message: 'La bouteille a changé pendant la recherche : relancez-la.' };
     const r = complete(withTags(now.form, now.tagText), now.filled, found, now.chosen.volume, options.disputed);
+    // La seconde recherche part aussitôt après, avant que l'écran soit redessiné.
+    const tags = r.form.tags.join(', ');
+    latest.current = { ...now, form: r.form, filled: r.filled, tagText: tags };
     setForm(r.form);
-    setTagText(r.form.tags.join(', '));
+    setTagText(tags);
     setFilled(r.filled);
     setSearched(asked);
-    return { ...found, conflicts: [...(found.conflicts ?? []), ...r.conflicts] };
+    return { ...found, conflicts: [...(found.conflicts ?? []), ...r.conflicts], after: r.form };
   };
   const forgetReading = () => {
     if (!form || (Object.keys(filled).length === 0 && priorCategory === null)) return;
@@ -394,7 +407,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     try {
       // « Garder en brouillon » : la fiche est enregistrée hors carte, retrouvable dans la Collection.
       const typed = withTags(form, tagText);
-      const payload = { ...typed, published: asDraft ? false : form.published, ...(id ? {} : { ai_origins: origins(typed, filled), ai_page: page, ai_sources: sources(typed, filled), ai_proofs: proofs(typed, filled), ai_choices: choices(typed, filled) }) };
+      const payload = { ...typed, published: asDraft ? false : form.published, ...(Object.keys(filled).length === 0 ? {} : { ai_origins: origins(typed, filled), ai_page: page, ai_sources: sources(typed, filled), ai_proofs: proofs(typed, filled), ai_choices: choices(typed, filled) }) };
       const target = id ?? createdId;
       // Avec une photo, une fiche pas encore publiée le reste tant que la photo n'est pas enregistrée :
       // un échec d'envoi ne publie jamais une fiche incomplète. Une fiche déjà publiée reste publiée,
@@ -448,6 +461,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         setDuplicates(null);
         setMustConfirm(false);
         setCreatedId(null);
+        setStage('photo');
         window.scrollTo({ top: 0 });
       } else {
         onClose(true);
@@ -485,6 +499,29 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     { label: 'Annuler', onClick: requestClose },
   ];
 
+  const hasFor = (category: string) => ({
+    subcategories: meta.categories.some((c) => c.parent === category),
+    details: Object.fromEntries(Object.entries(meta.typeFields[category] ?? {}).map(([k, d]) => [k, d.label])),
+  });
+  const filledIn = (keys: (keyof BottleForm)[]) => {
+    const n = keys.filter((k) => !(form[k] === null || form[k] === '' || (Array.isArray(form[k]) && (form[k] as unknown[]).length === 0))).length;
+    return <span className="muted small fold-count">{`${n} sur ${keys.length}`}</span>;
+  };
+  const known = [
+    meta.categories.find((c) => c.key === form.category)?.label,
+    form.age_statement ?? (form.age_years === null ? null : `${form.age_years} ans`),
+    form.abv === null ? null : `${String(form.abv).replace('.', ',')} %`,
+    form.volume_ml === null ? null : `${form.volume_ml / 10} cl`.replace('.', ','),
+  ].filter(Boolean);
+  const photoState = !autoCutout
+    ? 'Photo prête, gardée telle quelle.'
+    : preview?.url
+      ? 'Photo prête, bouteille détourée.'
+      : preview?.failed
+        ? 'Bouteille non détourée sur cette photo : la photo d’origine sera utilisée. Un fond plus uni aide.'
+        : 'Détourage en cours… Vous pouvez continuer, ou enregistrer sans attendre : il s’appliquera ensuite.';
+  const shot = preview?.url ?? photoUrl;
+
   const setSource = (i: number, patch: Partial<SourceInput>) =>
     set(
       'sources',
@@ -495,9 +532,11 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     <div className="editor-backdrop" role="dialog" aria-modal="true" aria-labelledby="editor-title">
       <form
         className="editor"
+        // Un champ à corriger peut être dans une rubrique repliée.
+        onInvalidCapture={(e) => (e.target as HTMLElement).closest('details')?.setAttribute('open', '')}
         onSubmit={(e) => {
           e.preventDefault();
-          void save(series && !id);
+          if (sheet) void save(series && !id);
         }}
       >
         <div className="editor-head">
@@ -535,9 +574,40 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           </ul>
         )}
 
-        {!id && series && <PhotoBatch category={form.category} onCreated={() => setChanged(true)} />}
+        {steps && (
+          <ol className="editor-steps" aria-label="Étapes">
+            {(['photo', 'recherche', 'fiche'] as const).map((k, i) => (
+              <li key={k} aria-current={stage === k ? 'step' : undefined}>
+                <span>{i + 1}</span> {{ photo: 'Photo', recherche: 'Recherche', fiche: 'Fiche' }[k]}
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {!id && series && stage === 'photo' && <PhotoBatch category={form.category} onCreated={() => setChanged(true)} />}
 
         {/* Lot 8a : photo et identification en tête, le reste en sections repliables, sans doublon visuel. */}
+        {steps && stage !== 'photo' && (
+          <div className="sheet-head" data-testid="fiche-prete">
+            <span className="offer-photo">{shot && <img src={shot} alt={preview?.url ? 'Bouteille détourée' : 'Photo choisie'} />}</span>
+            <div>
+              <h3>{form.name.trim() || (stage === 'recherche' ? 'Recherche en cours…' : 'Nom à compléter')}</h3>
+              {ready && <p>{known.join(' · ')}</p>}
+              {ready && (form.country || form.region) && <p className="muted small">{[form.region, form.country].filter(Boolean).join(', ')}</p>}
+              {ready && photo && (
+                <p className="muted small" data-testid="etat-photo">
+                  {photoState}
+                </p>
+              )}
+              {ready && (
+                <button type="button" className="btn-link" onClick={() => setStage('photo')}>
+                  Changer la photo ou relancer
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {(!steps || stage === 'photo') && (
         <fieldset className="editor-block">
           <legend>Photo</legend>
           {preview?.url ? (
@@ -547,13 +617,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           )}
           {photo && !id && (
             <p className="muted small" aria-live="polite" data-testid="etat-photo">
-              {!autoCutout
-                ? 'Photo prête, gardée telle quelle.'
-                : preview?.url
-                  ? 'Photo prête, bouteille détourée.'
-                  : preview?.failed
-                    ? 'Bouteille non détourée sur cette photo : la photo d’origine sera utilisée. Un fond plus uni aide.'
-                    : 'Détourage en cours… Vous pouvez continuer, ou enregistrer sans attendre : il s’appliquera ensuite.'}
+              {photoState}
             </p>
           )}
           <div className="link-actions">
@@ -579,7 +643,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
               </button>
             )}
           </div>
-          {!id && !photo && <p className="muted small">Commencez par l’étiquette de face, ou passez directement à la saisie.</p>}
+          {!id && !photo && <p className="muted small">Commencez par l’étiquette de face.</p>}
           <p className="muted small">L’original reste privé ; la carte affiche la bouteille entière, cadrée en 4:5 sans recadrage ni déformation.</p>
           {photo && id && <p className="muted small">La nouvelle photo remplacera l’actuelle à l’enregistrement ; le cadrage et le détourage se règlent ensuite ici.</p>}
           {stored && !photo && stored.photos.length > 0 && <PhotoTools bottle={stored} busy={busy || toolBusy || classif !== 'synced'} run={runTool} />}
@@ -595,11 +659,40 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
             </label>
           )}
         </fieldset>
+        )}
 
-        {!id && <LabelAssist key={added} face={photo} form={withTags(form, tagText)} filled={filled} has={{ subcategories: subcategories.length > 0, details: Object.fromEntries(Object.entries(typeFields).map(([k, d]) => [k, d.label])) }} onReading={applyReading} onStale={forgetReading} onSearch={searchWeb} searched={searched !== null} onName={(name) => (set('name', name), void checkDuplicates({ ...form, name }))} />}
+        {(id || steps) && (
+          <LabelAssist
+            key={added}
+            live={live.state}
+            refresh={live.refresh}
+            stage={stage}
+            onStage={setStage}
+            existing={id !== null}
+            face={photo}
+            photoStep={!photo || id || !autoCutout ? 'off' : preview?.url ? 'done' : preview?.failed ? 'none' : 'now'}
+            form={withTags(form, tagText)}
+            filled={filled}
+            has={hasFor}
+            onReading={applyReading}
+            onStale={forgetReading}
+            onSearch={searchWeb}
+            searched={searched !== null}
+            onName={(name) => {
+              const next = { ...form, name };
+              latest.current = { ...latest.current, form: next };
+              set('name', name);
+              void checkDuplicates(next);
+            }}
+            onManual={() => setManual(true)}
+          />
+        )}
+        {!id && !steps && <LiveAiNote state={live.state} />}
 
-        <fieldset className="editor-block">
-          <legend>Identification</legend>
+        {sheet && (
+        <>
+        <details className="editor-block editor-fold" open={!ready || form.name.trim() === ''} key={ready ? 'identite-prete' : 'identite'}>
+          <summary>Identité{ready && filledIn(['name', 'brand', 'distillery', 'expression', 'country', 'region', 'abv', 'age_statement'])}</summary>
           <div className="form-grid">
             {text('name', 'Nom', { max: 200, required: true })}
             <div className="field">
@@ -621,19 +714,6 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
                   ))}
               </select>
             </div>
-            {subcategories.length > 0 && (
-              <div className="field">
-                <label htmlFor="f-subcategory">Sous-catégorie</label>
-                <select id="f-subcategory" value={form.subcategory ?? ''} onChange={(e) => set('subcategory', e.target.value || null)}>
-                  <option value="">—</option>
-                  {subcategories.map((c) => (
-                    <option key={c.key} value={c.key}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
             {text('brand', 'Marque', { max: 120 })}
             {text('distillery', 'Distillerie', { max: 160 })}
             {text('expression', 'Expression', { max: 160 })}
@@ -665,35 +745,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
               L’âge ({form.age_years} ans) et la mention « {form.age_statement} » ne concordent pas : vérifie l’un des deux.
             </p>
           )}
-          <label className="check">
-            <input type="checkbox" checked={form.published} onChange={(e) => set('published', e.target.checked)} />
-            {id
-              ? 'Visible sur la carte des invités'
-              : 'Visible sur la carte des invités dès l’enregistrement réussi (photo comprise) ; modifiable ensuite'}
-          </label>
-        </fieldset>
-
-        {/* Mandat ergonomie du 27.12 : l'histoire fait partie des données de base, visible sans dépliage. */}
-        <fieldset className="editor-block" data-testid="editeur-histoire">
-          <legend>Histoire ou anecdote</legend>
-            {text('story_title', 'Titre', { max: 160 })}
-            {text('story_text', 'Texte', { max: 2000, area: true })}
-            {loadedStory && ((form.story_title ?? null) !== loadedStory.title || (form.story_text ?? null) !== loadedStory.text) ? (
-              <label className="check" data-testid="story-revalidate">
-                <input
-                  type="checkbox"
-                  checked={form.story_revalidated}
-                  onChange={(e) => set('story_revalidated', e.target.checked)}
-                />
-                Histoire modifiée : je l’ai relue et elle peut être montrée aux invités (sinon, elle sera masquée)
-              </label>
-            ) : (
-              <label className="check">
-                <input type="checkbox" checked={form.story_validated} onChange={(e) => set('story_validated', e.target.checked)} />
-                J’ai vérifié cette histoire : elle peut être montrée aux invités
-              </label>
-            )}
-        </fieldset>
+        </details>
 
         {duplicates && (
           <div className={`dup-notice${mustConfirm ? ' warning' : ''}`} role="status" data-testid="duplicates">
@@ -715,21 +767,37 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           </div>
         )}
 
-        <details className="editor-block editor-fold">
-          <summary>Description</summary>
+        <details className="editor-block editor-fold" open={!ready} key={ready ? 'histoire-prete' : 'histoire'}>
+          <summary>Description et histoire{ready && filledIn(['description', 'character', 'story_text'])}</summary>
           {text('description', 'Description courte', { max: 2000, area: true })}
           {text('character', 'Caractère en quelques mots', { max: 200 })}
+          <div data-testid="editeur-histoire">
+            <h4>Histoire ou anecdote</h4>
+            {text('story_title', 'Titre', { max: 160 })}
+            {text('story_text', 'Texte', { max: 2000, area: true })}
+            {loadedStory && ((form.story_title ?? null) !== loadedStory.title || (form.story_text ?? null) !== loadedStory.text) ? (
+              <label className="check" data-testid="story-revalidate">
+                <input
+                  type="checkbox"
+                  checked={form.story_revalidated}
+                  onChange={(e) => set('story_revalidated', e.target.checked)}
+                />
+                Histoire modifiée : je l’ai relue et elle peut être montrée aux invités (sinon, elle sera masquée)
+              </label>
+            ) : (
+              <label className="check">
+                <input type="checkbox" checked={form.story_validated} onChange={(e) => set('story_validated', e.target.checked)} />
+                J’ai vérifié cette histoire : elle peut être montrée aux invités
+              </label>
+            )}
+          </div>
         </details>
 
         <details className="editor-block editor-fold">
-          <summary>Nez, bouche, finale</summary>
+          <summary>Profil aromatique{ready && filledIn(['families', 'nose', 'palate', 'finish'])}</summary>
           {text('nose', 'Nez', { max: 1000, area: true })}
           {text('palate', 'Bouche', { max: 1000, area: true })}
           {text('finish', 'Finale', { max: 1000, area: true })}
-        </details>
-
-        <details className="editor-block editor-fold">
-          <summary>Signature et profil aromatique</summary>
           <div className="editor-sub">
             <h4>Familles aromatiques</h4>
             <div className="chips">
@@ -743,15 +811,6 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
                     {f.label}
                   </label>
                 ))}
-              </div>
-              <div className="field">
-                <label htmlFor="f-tags">Descripteurs (mots-clés, séparés par des virgules)</label>
-                <input id="f-tags" value={tagText} onChange={(e) => setTagText(e.target.value)} list="tag-suggestions" />
-                <datalist id="tag-suggestions">
-                  {meta.tags.map((t) => (
-                    <option key={t.id} value={t.label} />
-                  ))}
-                </datalist>
               </div>
           </div>
           <div className="editor-sub">
@@ -797,7 +856,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         </details>
 
         <details className="editor-block editor-fold">
-          <summary>Détails techniques</summary>
+          <summary>Détails techniques{ready && filledIn(['producer', 'bottler', 'volume_ml', 'cask'])}</summary>
           <div className="form-grid">
             {text('producer', 'Producteur', { max: 160 })}
             {text('bottler', 'Embouteilleur', { max: 160 })}
@@ -872,8 +931,34 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           )}
         </details>
 
-        <details className="editor-block editor-fold">
-          <summary>Sources et fiabilité</summary>
+        <details className="editor-block editor-fold" data-testid="editeur-classement">
+          <summary>Classement et mots-clés{ready && filledIn([...(subcategories.length > 0 ? (['subcategory'] as const) : []), 'tags'])}</summary>
+            {subcategories.length > 0 && (
+              <div className="field">
+                <label htmlFor="f-subcategory">Sous-catégorie</label>
+                <select id="f-subcategory" value={form.subcategory ?? ''} onChange={(e) => set('subcategory', e.target.value || null)}>
+                  <option value="">—</option>
+                  {subcategories.map((c) => (
+                    <option key={c.key} value={c.key}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+              <div className="field">
+                <label htmlFor="f-tags">Descripteurs (mots-clés, séparés par des virgules)</label>
+                <input id="f-tags" value={tagText} onChange={(e) => setTagText(e.target.value)} list="tag-suggestions" />
+                <datalist id="tag-suggestions">
+                  {meta.tags.map((t) => (
+                    <option key={t.id} value={t.label} />
+                  ))}
+                </datalist>
+              </div>
+          {id && stored && (
+            <ClassificationPanel bottleId={id} disabled={busy || toolBusy || classif !== 'synced'} onStart={() => setClassif('pending')} onRefused={() => setClassif('synced')} onApplied={classificationApplied} title="Propositions" />
+          )}
+          <h4>Sources et fiabilité</h4>
           <p className="muted small">La fiabilité de chaque axe du profil se règle à côté de sa valeur ; une valeur inconnue reste inconnue.</p>
             {form.sources.map((s, i) => (
               <div className="source-row" key={s.id ?? `nouvelle-${i}`}>
@@ -901,11 +986,13 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
             </button>
         </details>
 
-        {id && stored && (
-          <details className="editor-block editor-fold" data-testid="editeur-classement">
-            <summary>Classement et mots-clés proposés</summary>
-            <ClassificationPanel bottleId={id} disabled={busy || toolBusy || classif !== 'synced'} onStart={() => setClassif('pending')} onRefused={() => setClassif('synced')} onApplied={classificationApplied} title="Propositions" />
-          </details>
+          <label className="check">
+            <input type="checkbox" checked={form.published} onChange={(e) => set('published', e.target.checked)} />
+            {id
+              ? 'Visible sur la carte des invités'
+              : 'Visible sur la carte des invités dès l’enregistrement réussi (photo comprise) ; modifiable ensuite'}
+          </label>
+        </>
         )}
 
         {classif === 'stale' && (
@@ -918,10 +1005,10 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         )}
 
         {/* Mandat du 28.12 (option A) : une seule ligne opaque, l'action principale selon le mode, le reste dans « … ». */}
-        {!confirmLeave && (
+        {!confirmLeave && sheet && (
           <div className="editor-actions" data-testid="editeur-actions">
             <button className="btn btn-primary" type="submit" disabled={busy || classif !== 'synced'}>
-              {series && !id ? 'Enregistrer et ajouter la suivante' : 'Enregistrer'}
+              {series && !id ? 'Enregistrer et ajouter la suivante' : ready ? 'Enregistrer la bouteille' : 'Enregistrer'}
             </button>
             <ActionMenu actions={secondary} />
           </div>

@@ -45,7 +45,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await editor.getByLabel('Nom *').fill(NAME);
     await editor.getByLabel('Marque').fill('Anse fictive');
     await editor.getByLabel('Degré (% vol.)').fill('41.5');
-    await editor.getByText('Signature et profil aromatique').click();
+    await editor.locator('summary', { hasText: 'Profil aromatique' }).click();
     await editor.locator('#ax-fruite').selectOption('3');
     await editor.locator('#ax-fume').selectOption('0');
     await editor.getByLabel(/Visible sur la carte/).check();

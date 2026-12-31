@@ -64,7 +64,7 @@ test('saisie : une seule ligne d’actions, menu « … », action principale se
   await expect(bar.getByRole('group')).toHaveCount(0);
 
   // Dernier champ : au-dessus de la barre. La fermeture reste accessible en haut, même en bas du formulaire.
-  await editor.getByText('Sources et fiabilité').click();
+  await editor.locator('summary', { hasText: 'Classement et mots-clés' }).click();
   const last = editor.getByRole('button', { name: 'Ajouter une source' });
   await last.focus();
   await last.scrollIntoViewIfNeeded();

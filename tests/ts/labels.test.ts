@@ -107,6 +107,15 @@ describe('préremplissage par les photos', () => {
     expect(silhouette(alpha, w, h)).toEqual({ x: 39, y: 19, w: 22, h: 162 });
     expect(silhouette(new Uint8Array(w * h), w, h)).toEqual({ x: 0, y: 0, w, h });
   });
+  it('les intensités lues sont des estimations, posées seulement si l’hôte n’en a pas', () => {
+    const found: Research = { fields: [], story: null, offer: { axes: { fruite: { value: 4, url: 'https://un-fictif.ch/a', passage: 'fruit confit' } } }, sources: [], message: null };
+    const r = complete(emptyForm('rhum'), {}, found, true);
+    expect(r.form.axes).toEqual({ fruite: { value: 4, certainty: 'estimated' } });
+    expect(origins(r.form, r.filled)).toEqual({});
+    expect(withdrawWeb(r.form, r.filled).form.axes).toEqual({});
+    const own = { ...emptyForm('rhum'), axes: { fume: { value: 1, certainty: 'verified_by_owner' as const } } };
+    expect(complete(own, {}, found, true).form.axes).toEqual(own.axes);
+  });
   it('Internet complète le vide et les déductions, sans toucher à l’étiquette ni à la saisie', () => {
     const photos = prefill({ ...emptyForm(), region: 'Ma région' }, {}, reading({ story: null }), fresh);
     expect(known(photos.form, photos.filled, false)).toEqual({ abv: 43.5, volume_ml: 500 });

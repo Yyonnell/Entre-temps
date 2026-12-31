@@ -108,6 +108,24 @@ class BottleResearchTest extends TestCase
         return $this->actingAs($this->admin)->postJson('/gestion/api/ia-directe/recherche', $data + ['name' => self::NAME, 'category' => 'rhum', 'known' => ['abv' => 43.5, 'cask' => null, 'edition' => 'Fictive', 'batch' => 'L1']])->assertOk()->json();
     }
 
+    public function test_a_record_gets_estimated_intensities_and_the_same_search_is_not_paid_twice(): void
+    {
+        $this->web();
+        $this->answer['intensites'] = [
+            ['cle' => 'fruite', 'valeur' => 3, 'source' => 2, 'passage' => 'la poire mûre'],
+            ['cle' => 'fume', 'valeur' => 4, 'source' => 2, 'passage' => 'une fumée absente de la page'],
+            ['cle' => 'inconnu', 'valeur' => 4, 'source' => 2, 'passage' => 'la poire mûre'],
+        ];
+        $r = $this->search();
+        $this->assertSame(['fruite' => 3], array_map(fn ($a) => $a['value'], $r['offer']['axes']));
+        $this->assertEmpty($r['offer']['qualities'] ?? []);
+        $properties = $this->calls[0]['generationConfig']['responseSchema']['properties'] ?? $this->calls[0]['generationConfig']['responseJsonSchema']['properties'];
+        $this->assertArrayHasKey('intensites', $properties);
+        $this->assertArrayNotHasKey('qualites', $properties, 'qualités et vigilance restent propres à une offre');
+        $this->assertSame($r['fields'], $this->search()['fields']);
+        $this->assertCount(1, $this->calls, 'recherche reprise à l’identique : aucun nouvel appel');
+    }
+
     public function test_several_sites_are_read_and_only_facts_found_in_the_cited_page_are_kept(): void
     {
         $this->web();

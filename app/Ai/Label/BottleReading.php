@@ -62,13 +62,14 @@ final class BottleReading
             'images' => $back === null ? ['étiquette de face'] : ['étiquette de face', 'contre-étiquette de la même bouteille'],
             'page' => $page === null ? null : ['site' => $page['site'], 'texte' => $page['text']],
             'types' => $types->whereNull('parent_id')->mapWithKeys(fn ($c) => [$c->slug => $types->where('parent_id', $c->id)->pluck('name', 'slug')->all()])->all(),
-        ]), self::schema(), jpeg: array_values(array_filter([$face, $back])), maxOutput: 3000);
+        ]), self::schema(), repeatable: true, jpeg: array_values(array_filter([$face, $back])), maxOutput: 3000);
         $d = $reply->data;
         $empty = ['page' => $page === null ? null : ['url' => $page['url'], 'site' => $page['site']], 'page_message' => $why] + $empty;
         if ($d === null || ($d['readable'] ?? false) !== true) {
             return ['message' => $reply->why ?? 'Étiquette illisible : reprenez la photo de plus près, ou saisissez la fiche.'] + $empty;
         }
 
+        $this->engine->remember($reply);
         $fields = self::fields(is_array($d['fields'] ?? null) ? $d['fields'] : [], $page['text'] ?? '');
         $candidates = LiveText::lines($d['candidats'] ?? null, 4, 200);
         $sure = count($candidates) <= 1 && ($d['identite_certaine'] ?? false) === true;

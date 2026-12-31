@@ -42,8 +42,11 @@ final class BottleResearch
 
     public const DETAILS = 'type_details';
 
-    /** Demandés en plus pour juger une offre (décision 0085) : jamais écrits dans une fiche. */
-    public const OFFER = ['axes', 'qualities', 'cautions'];
+    /** Intensités tirées des notes de dégustation : une estimation, dans une fiche (décision 0088) comme pour une offre. */
+    public const AXES = 'axes';
+
+    /** Demandés en plus pour juger une offre (décision 0085) : qualités et vigilance ne vont jamais dans une fiche. */
+    public const OFFER = [self::AXES, 'qualities', 'cautions'];
 
     /** Longueur des synthèses : la carte montre des phrases courtes. */
     private const LENGTHS = ['character' => 120, 'description' => 500, 'nose' => 350, 'palate' => 350, 'finish' => 350];
@@ -60,7 +63,7 @@ final class BottleResearch
     /** @return list<string> tout ce que la recherche peut remplir */
     public static function targets(): array
     {
-        return [...array_values(array_diff(BottleReading::FIELDS, ['name'])), self::STORY, ...self::CLASSIFICATION, self::DETAILS];
+        return [...array_values(array_diff(BottleReading::FIELDS, ['name'])), self::STORY, ...self::CLASSIFICATION, self::DETAILS, self::AXES];
     }
 
     /**
@@ -99,15 +102,15 @@ final class BottleResearch
             return ['message' => 'Les sites trouvés décrivent plusieurs éditions. Saisissez le degré de la vôtre, puis relancez la recherche.'] + $empty;
         }
         $empty['read'] = self::plainly($name, $type, $pages);
-        $lists = self::references($type) + ['axes' => array_intersect(self::OFFER, $wanted) === [] ? [] : Axis::query()->orderBy('sort_order')->pluck('label', 'key')->all()];
+        $lists = self::references($type) + ['points' => array_intersect(['qualities', 'cautions'], $wanted) !== [], 'axes' => ! in_array(self::AXES, $wanted, true) ? [] : Axis::query()->orderBy('sort_order')->pluck('label', 'key')->all()];
         // Type inconnu : les pages le disent souvent (« single malt »), et l'avis en dépend.
         $lists['types'] = $lists['axes'] === [] || $type !== null ? [] : Category::query()->whereNull('parent_id')->orderBy('sort_order')->pluck('name', 'slug')->all();
-        $reply = $this->engine->ask($kind, self::SYSTEM.($lists['axes'] === [] ? '' : self::OFFER_RULES)."\n".LiveText::RULES, array_filter([
+        $reply = $this->engine->ask($kind, self::SYSTEM.($lists['axes'] === [] ? '' : self::AXES_RULES).($lists['points'] ? self::OFFER_RULES : '')."\n".LiveText::RULES, array_filter([
             'bouteille' => ['nom' => $name, 'type' => $type?->name] + $known,
             'champs_voulus' => $wanted,
             'pages' => array_map(fn ($p, $i) => ['source' => $i + 1, 'site' => $p['site'], 'texte' => $p['text']], $pages, array_keys($pages)),
             'familles' => $lists['families'], 'sous_types' => $lists['subcategories'], 'mots_cles' => $lists['tags'], 'caracteristiques' => $lists['details'], 'axes' => $lists['axes'], 'types' => $lists['types'],
-        ]), self::schema($lists), repeatable: $kind === AiUsage::OFFER_WEB, maxOutput: 5000);
+        ]), self::schema($lists), repeatable: true, maxOutput: 5000);
         if ($reply->data === null) {
             return ['message' => $reply->why] + $empty;
         }
@@ -120,6 +123,10 @@ final class BottleResearch
         [$classification, $disputed] = self::classification($name, $d, $pages, $lists, $type, $wanted);
         array_push($conflicts, ...$disputed);
         $offer = $lists['axes'] === [] ? null : self::judged($name, $list, $pages, $lists['axes'], $lists['types']);
+        // Annulée, reprise ou relancée à l'identique : la même recherche n'est pas payée deux fois.
+        if ($fields !== [] || $story !== null || $classification !== null || $offer !== null) {
+            $this->engine->remember($reply);
+        }
         $used = array_unique(array_filter([...array_column($fields, 'url'), ...array_column($offer['points'] ?? [], 'url'), ...array_column($offer['axes'] ?? [], 'url'), $story['url'] ?? null, ...array_merge([], ...array_map(fn ($c) => array_column($c['proofs'], 'url'), array_values($classification ?? []))), ...array_merge([], ...array_map(fn ($c) => array_column($c['values'], 'url'), $conflicts))]));
 
         return ['fields' => $fields, 'story' => $story, 'classification' => $classification, 'offer' => $offer, 'conflicts' => $conflicts, 'sites' => $sites, 'read' => $empty['read'],
@@ -557,10 +564,14 @@ sites. Vise une fiche complète : cherche chaque élément de « champs_voulus �
   par page, sans trancher.
 TXT;
 
-    private const OFFER_RULES = <<<'TXT'
+    private const AXES_RULES = <<<'TXT'
 
 - intensites : pour chaque axe reçu dans « axes » que les notes de dégustation décrivent, une valeur de 0 (absent) à 5 (très marqué),
   avec le passage qui la justifie. Un axe non décrit est omis.
+TXT;
+
+    private const OFFER_RULES = <<<'TXT'
+
 - qualites et vigilance : au plus trois points courts chacun, utiles à un acheteur, tirés des pages (élaboration, maturation, avis
   de sources spécialisées), avec leur passage. Un argument commercial n'est pas une qualité. Aucun prix.
 - types, si la liste est reçue : le type de spiritueux de la bouteille, avec le passage qui le dit.
@@ -580,7 +591,7 @@ TXT;
         $proof = ['source' => ['type' => 'integer'], 'passage' => $text];
         $list = fn (array $properties) => ['type' => 'array', 'items' => LiveText::object($properties + $proof)];
         $choices = fn (array $keys, array $more = []) => $keys === [] ? null : $list(['cle' => $text] + $more);
-        $judge = ($lists['axes'] ?? []) !== [];
+        $judge = $lists['points'] ?? false;
 
         return LiveText::object(array_filter([
             'fields' => $list(['field' => $text, 'value' => $text, 'confidence' => ['type' => 'number']]),
