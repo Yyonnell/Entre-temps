@@ -35,7 +35,7 @@ const importLot = (path: string) => UUID.exec(path)?.[1] ?? null;
  */
 const TABS: { key: string; label: string; to: string; icon: IconName }[] = [
   { key: 'accueil', label: 'Accueil', to: '/gestion', icon: 'home' },
-  { key: 'collection', label: 'Collection', to: '/gestion/collection', icon: 'bottle' },
+  { key: 'carte', label: 'Ma carte', to: '/gestion/carte', icon: 'bottle' },
   { key: 'degustations', label: 'Dégustations', to: '/gestion/degustations', icon: 'glass' },
   { key: 'sommelier', label: 'Sommelier', to: '/gestion/sommelier', icon: 'idea' },
   { key: 'parametres', label: 'Plus', to: '/gestion/parametres', icon: 'more' },
@@ -53,6 +53,8 @@ function pageFor(path: string, logoutUrl: string) {
   const home = isHomePage(path);
   return home ? (
     <HomePage />
+  ) : at('/gestion/carte') ? (
+    <CollectionPage consult />
   ) : at('/gestion/mes-degustations') ? (
     <MyTastingsPage />
   ) : at('/gestion/imports') ? (
@@ -137,7 +139,7 @@ function App({ logoutUrl }: { logoutUrl: string }) {
         })}
       </nav>
       <main className="admin-wrap" onClick={openFicheLink}>
-        {!isHome(path) && !home && !at('/gestion/collection') && !at('/gestion/imports') && (
+        {!isHome(path) && !home && !at('/gestion/imports') && (
           <p>
             <a href={back.to} onClick={go(back.to)}>
               ← {back.label}

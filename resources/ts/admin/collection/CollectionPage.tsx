@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Compare } from '../../guest/Compare';
+import { CardView, type CardMemory } from '../../guest/CardView';
 import { MAX_COMPARE } from '../../guest/compare';
+import { EMPTY_FILTERS } from '../../guest/filters';
 import { longestWord } from '../../guest/names';
 import { normalize } from '../../guest/search';
 import { HttpError } from '../../shared/http';
@@ -8,7 +10,8 @@ import type { PublicBottle } from '../../guest/types';
 import { AdminFiche } from './AdminFiche';
 import { RatingPanel } from './RatingPanel';
 import { FicheQuality } from '../qualite/FicheQuality';
-import { api, explain, uploadCutout, type AdminBottle, type Meta, type Row, type Status } from './api';
+import { api, explain, uploadCutout, type AdminBottle, type HostCard, type Meta, type Row, type Status } from './api';
+import type { HostTastes } from './tastes';
 import { backToOrigin } from '../router';
 import { BottleEditor } from './BottleEditor';
 
@@ -30,36 +33,45 @@ async function adminCards(ids: string[]): Promise<PublicBottle[]> {
  * libre, qui peut contenir une saisie privée, reste en mémoire seulement : elle disparaît au rechargement
  * et à la déconnexion (revue ChatGPT 1/2 de la PR 68, navigateur partagé).
  */
-const VIEW_KEY = 'et.gestion.collection.vue';
+const viewKey = (consult: boolean) => (consult ? 'et.gestion.carte.vue' : 'et.gestion.collection.vue');
 let rememberedQuery = '';
+/** « Ma carte » : recherche, filtres et tri, en mémoire seulement comme la recherche de la gestion. */
+const cardMemory: CardMemory = { query: '', filters: EMPTY_FILTERS, sort: 'name' };
+type Scope = Status | 'all';
+const SCOPES: Record<Scope, string> = { available: 'Disponibles', finished: 'Terminées', all: 'Toutes' };
 interface View {
-  status: Status;
+  status: Scope;
   query: string;
   scrollY: number;
 }
-function readView(): View | null {
+function readView(consult: boolean): View | null {
   try {
-    const v = JSON.parse(sessionStorage.getItem(VIEW_KEY) ?? 'null') as Partial<View> | null;
-    if (!v || (v.status !== 'available' && v.status !== 'finished')) return null;
+    const v = JSON.parse(sessionStorage.getItem(viewKey(consult)) ?? 'null') as Partial<View> | null;
+    if (!v || (v.status !== 'available' && v.status !== 'finished' && !(consult && v.status === 'all'))) return null;
     return { status: v.status, query: rememberedQuery, scrollY: Number(v.scrollY) || 0 };
   } catch {
     return null;
   }
 }
-function saveView(v: View) {
+function saveView(consult: boolean, v: View) {
   try {
-    rememberedQuery = v.query.slice(0, 200);
-    sessionStorage.setItem(VIEW_KEY, JSON.stringify({ status: v.status, scrollY: v.scrollY }));
+    if (!consult) rememberedQuery = v.query.slice(0, 200);
+    sessionStorage.setItem(viewKey(consult), JSON.stringify({ status: v.status, scrollY: v.scrollY }));
   } catch {
     // Stockage indisponible : la vue repart simplement de zéro.
   }
 }
 
-/** Collection de Lionel : onglets Disponible / Terminée, recherche, ajout, actions par référence et groupées. */
-export function CollectionPage() {
-  const [initialView] = useState(readView);
-  const [status, setStatus] = useState<Status>(initialView?.status ?? 'available');
+/**
+ * Les bouteilles des hôtes, en deux espaces qui partagent données, fiche, comparaison et saisie (décision 0095) : « Gérer mes
+ * bouteilles » (ajout, modification, archivage, actions groupées) et, avec `consult`, « Ma carte » (galerie, filtres et fiches).
+ */
+export function CollectionPage({ consult = false }: { consult?: boolean }) {
+  const [initialView] = useState(() => readView(consult));
+  const [status, setStatus] = useState<Scope>(initialView?.status ?? 'available');
   const [rows, setRows] = useState<Row[]>([]);
+  const [card, setCard] = useState<HostCard | null>(null);
+  const [tastes, setTastes] = useState<HostTastes | null>(null);
   const [counts, setCounts] = useState<Record<Status, number>>({ available: 0, finished: 0 });
   const [meta, setMeta] = useState<Meta | null>(null);
   const [query, setQuery] = useState(initialView?.query ?? '');
@@ -85,7 +97,7 @@ export function CollectionPage() {
    * Comparateur (1b-C) : références comparées, toujours lues par la gestion (notes et commentaires
    * de Lionel compris), et réserve pour l'ajout. La comparaison reste ouverte derrière une fiche.
    */
-  const [comparing, setComparing] = useState<{ bottles: PublicBottle[]; pool: PublicBottle[] } | null>(null);
+  const [comparing, setComparing] = useState<{ bottles: PublicBottle[]; pool: PublicBottle[]; /** Fiche à rouvrir en la quittant. */ back?: string } | null>(null);
   const [ficheFromCompare, setFicheFromCompare] = useState(false);
   // « Modifier » depuis une fiche : à la fermeture de la saisie, on retrouve cette fiche (mandat du 27.12).
   const [editReturn, setEditReturn] = useState<string | null>(null);
@@ -97,24 +109,52 @@ export function CollectionPage() {
   const view = useRef<View>({ status, query, scrollY: initialView?.scrollY ?? 0 });
   useEffect(() => {
     view.current = { ...view.current, status, query };
-    saveView(view.current);
-  }, [status, query]);
+    saveView(consult, view.current);
+  }, [consult, status, query]);
   useEffect(() => {
     const onScroll = () => (view.current.scrollY = window.scrollY);
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', onScroll);
-      saveView(view.current);
+      saveView(consult, view.current);
     };
-  }, []);
+  }, [consult]);
   const restored = useRef(false);
   useEffect(() => {
-    if (restored.current || rows.length === 0) return;
+    if (restored.current || (consult ? !card : rows.length === 0)) return;
     restored.current = true;
     if (initialView?.scrollY) window.scrollTo({ top: initialView.scrollY });
-  }, [rows, initialView]);
+  }, [consult, card, rows, initialView]);
+
+  // « Ma carte », et toute fiche ouverte (bouteilles similaires) : la collection entière dans la forme de la carte.
+  const opened = viewing !== null;
+  const wanted = consult || opened;
+  useEffect(() => {
+    if (!wanted) return;
+    let cancelled = false;
+    api
+      .card()
+      .then((c) => !cancelled && setCard(c))
+      .catch(() => !cancelled && consult && setError('Impossible de charger vos bouteilles.'));
+    return () => {
+      cancelled = true;
+    };
+  }, [wanted, consult, reloadKey]);
+  // Goûts de l'hôte connecté, relus après une évaluation ; sans eux, la fiche s'affiche sans l'accord.
+  useEffect(() => {
+    if (!opened) return;
+    let cancelled = false;
+    api
+      .tastes()
+      .then((t) => !cancelled && setTastes(t))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [opened, reloadKey]);
 
   useEffect(() => {
+    if (consult || status === 'all') return;
     let cancelled = false;
     api
       .list(status)
@@ -127,7 +167,7 @@ export function CollectionPage() {
     return () => {
       cancelled = true;
     };
-  }, [status, reloadKey]);
+  }, [consult, status, reloadKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -270,14 +310,47 @@ export function CollectionPage() {
   };
 
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-  const ids = visible.map((r) => r.id);
+  const [cardIds, setCardIds] = useState<string[]>([]);
+  const ids = consult ? cardIds : visible.map((r) => r.id);
+  const shownCard = useMemo(() => {
+    if (!card || status === 'all') return card;
+    const bottles = card.bottles.filter((b) => card.own[b.id]?.status === status);
+    const present = new Set(bottles.map((b) => b.categoryKey));
+    return { ...card, bottles, categories: card.categories.filter((c) => present.has(c.key)) };
+  }, [card, status]);
+  const totals: Record<Scope, number> = consult
+    ? { available: 0, finished: 0, all: 0, ...(card && { available: card.bottles.filter((b) => card.own[b.id]?.status === 'available').length, finished: card.bottles.filter((b) => card.own[b.id]?.status === 'finished').length, all: card.bottles.length }) }
+    : { ...counts, all: counts.available + counts.finished };
+  const scopes = (
+    <div className="tabs" role="tablist" aria-label="Statut">
+      {(consult ? (['available', 'finished', 'all'] as const) : (['available', 'finished'] as const)).map((s) => (
+        <button
+          key={s}
+          type="button"
+          role="tab"
+          aria-selected={status === s}
+          className="tab"
+          onClick={() => {
+            setStatus(s);
+            setSelected([]);
+          }}
+        >
+          {SCOPES[s]} <span className="badge">{totals[s]}</span>
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <section aria-labelledby="collection-titre" className="collection">
-      <div className="collection-head">
-        <h1 id="collection-titre">Collection</h1>
-        {/* Lot 8a : Contrôle qualité, Statistiques et Ajouter sont accessibles par les tuiles de l'accueil. */}
-      </div>
+      {!consult && (
+        <div className="collection-head">
+          <h1 id="collection-titre">Gérer mes bouteilles</h1>
+          <button className="btn btn-primary add-bottle" type="button" disabled={!meta} onClick={() => setEditing('new')}>
+            + Ajouter une bouteille
+          </button>
+        </div>
+      )}
 
       {checked && !editing && (
         <FicheQuality id={checked.id} version={checked.at} heading={`Contrôle qualité de « ${checked.name} »`}>
@@ -290,31 +363,16 @@ export function CollectionPage() {
         </FicheQuality>
       )}
 
-      <div className="tabs" role="tablist" aria-label="Statut">
-        {(['available', 'finished'] as const).map((s) => (
-          <button
-            key={s}
-            type="button"
-            role="tab"
-            aria-selected={status === s}
-            className="tab"
-            onClick={() => {
-              setStatus(s);
-              setSelected([]);
-            }}
-          >
-            {s === 'available' ? 'Disponible' : 'Terminée'} <span className="badge">{counts[s]}</span>
-          </button>
-        ))}
-      </div>
-
-      <label className="search admin-search">
-        <span className="search-icon" aria-hidden="true">
-          ⌕
-        </span>
-        <span className="sr-only">Rechercher dans la collection</span>
-        <input type="search" placeholder="Nom, marque, pays…" value={query} onChange={(e) => setQuery(e.target.value)} />
-      </label>
+      {!consult && scopes}
+      {!consult && (
+        <label className="search admin-search">
+          <span className="search-icon" aria-hidden="true">
+            ⌕
+          </span>
+          <span className="sr-only">Rechercher dans la collection</span>
+          <input type="search" placeholder="Nom, marque, pays…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+      )}
 
       {error && (
         <p className="error" role="alert">
@@ -358,7 +416,40 @@ export function CollectionPage() {
         </div>
       )}
 
-      {visible.length === 0 ? (
+      {consult ? (
+        shownCard ? (
+          <CardView
+            catalog={shownCard}
+            memory={cardMemory}
+            hosts={{
+              heading: (
+                <h1 id="collection-titre" className="card-title">
+                  Ma <span>carte</span>
+                </h1>
+              ),
+              filter: scopes,
+              note: (b) => {
+                const own = shownCard.own[b.id];
+                const text = [own?.score != null ? `${own.score}/100` : null, own?.status === 'finished' ? 'Terminée' : own?.published ? null : 'Non publiée'].filter(Boolean).join(' · ');
+                return (
+                  (own?.favorite || text) && (
+                    <span className="host-note small">
+                      {own?.favorite && <span aria-label="Favori">♥ </span>}
+                      {text}
+                    </span>
+                  )
+                );
+              },
+            }}
+            onOpen={(id, list) => {
+              setCardIds(list);
+              setViewing({ id });
+            }}
+          />
+        ) : (
+          !error && <h1 id="collection-titre">Ma carte</h1>
+        )
+      ) : visible.length === 0 ? (
         <div className="empty">
           {rows.length === 0
             ? status === 'available'
@@ -387,6 +478,9 @@ export function CollectionPage() {
                   </span>
                 </span>
               </button>
+              <button className="row-edit" type="button" aria-label={`Modifier ${r.name}`} title="Modifier" onClick={() => setEditing(r.id)}>
+                ✎
+              </button>
               {/* Évaluation rapide directement depuis la liste (lot 7b). */}
               <button className="row-rate" type="button" aria-label={`Évaluer ${r.name}`} title="Évaluer" onClick={() => setRating({ id: r.id, name: r.name })}>
                 ★
@@ -394,7 +488,7 @@ export function CollectionPage() {
               <details className="row-menu">
                 <summary aria-label={`Actions pour ${r.name}`}>⋯</summary>
                 <div className="row-menu-list">
-                  <button type="button" onClick={() => setEditing(r.id)}>
+                  <button className="row-menu-edit" type="button" onClick={() => setEditing(r.id)}>
                     Modifier
                   </button>
                   <button type="button" onClick={() => setViewing({ id: r.id, focus: 'rating' })}>
@@ -453,7 +547,7 @@ export function CollectionPage() {
           bottles={comparing.bottles}
           pool={comparing.pool}
           axes={meta.axes}
-          backLabel="Retour à la collection"
+          backLabel={comparing.back ? 'Retour à la fiche' : 'Retour à mes bouteilles'}
           onAdd={(id) => void compareWith(id, null)}
           onReplace={(index, id) => void compareWith(id, index)}
           onRemove={(id) => setComparing({ ...comparing, bottles: comparing.bottles.filter((x) => x.id !== id) })}
@@ -461,7 +555,10 @@ export function CollectionPage() {
             setFicheFromCompare(true);
             setViewing({ id });
           }}
-          onClose={() => setComparing(null)}
+          onClose={() => {
+            if (comparing.back) setViewing({ id: comparing.back });
+            setComparing(null);
+          }}
         />
       )}
 
@@ -485,6 +582,12 @@ export function CollectionPage() {
           compare={ficheFromCompare && comparing ? { label: '← Retour à la comparaison', onClick: closeCompareFiche } : undefined}
           meta={meta}
           focus={viewing.focus}
+          pool={card?.bottles ?? []}
+          tastes={tastes}
+          onCompare={(b) => {
+            setComparing({ bottles: [b], pool: card?.bottles ?? [], back: b.id });
+            setViewing(null);
+          }}
           onNavigate={(id) => setViewing({ id })}
           onEdit={(id) => {
             const fromCompare = ficheFromCompare;

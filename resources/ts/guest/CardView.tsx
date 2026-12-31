@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AROMA_ICONS } from './aromas';
 import {
   ABV_LABELS,
@@ -24,8 +24,18 @@ interface Props {
   onOpen: (id: string, ids: string[]) => void;
   /** Comparateur : mode sélection et références choisies (absent = pas de comparateur). */
   compare?: { selecting: boolean; selected: string[]; onToggle: (id: string) => void };
-  /** Change quand une fiche est consultée (relecture des dernières fiches). */
-  recentVersion: number;
+  /** Change quand une fiche est consultée (relecture des dernières fiches) ; absent : pas de dernières fiches. */
+  recentVersion?: number;
+  /** « Ma carte » des hôtes : titre, filtre de statut et mention sous chaque bouteille. Jamais côté invité. */
+  hosts?: { heading: ReactNode; filter: ReactNode; note: (b: PublicBottle) => ReactNode };
+  /** Recherche, filtres et tri retrouvés quand la vue est recréée ; en mémoire seulement. */
+  memory?: CardMemory;
+}
+
+export interface CardMemory {
+  query: string;
+  filters: Filters;
+  sort: SortKey;
 }
 
 const SORT_LABELS: Record<SortKey, string> = { name: 'Nom (A à Z)', category: 'Catégorie', recent: 'Ajouts récents' };
@@ -56,10 +66,13 @@ export function Photo({ bottle, size }: { bottle: PublicBottle; size: 'thumb' | 
   );
 }
 
-export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
-  const [query, setQuery] = useState('');
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
-  const [sort, setSort] = useState<SortKey>('name');
+export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memory }: Props) {
+  const [query, setQuery] = useState(memory?.query ?? '');
+  const [filters, setFilters] = useState<Filters>(memory?.filters ?? EMPTY_FILTERS);
+  const [sort, setSort] = useState<SortKey>(memory?.sort ?? 'name');
+  useEffect(() => {
+    if (memory) Object.assign(memory, { query, filters, sort });
+  }, [memory, query, filters, sort]);
   const [refine, setRefine] = useState(false);
   const [view, setView] = useState<ViewMode>(loadView);
   const deferredQuery = useDeferredValue(query);
@@ -86,11 +99,11 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
   }, [index, deferredQuery, synonyms, catalog.bottles, effective, sort, categoryOrder]);
 
   const recent = useMemo(() => {
+    if (recentVersion === undefined) return [];
     const byId = new Map(catalog.bottles.map((b) => [b.id, b]));
     return loadRecent()
       .map((id) => byId.get(id))
       .filter((b): b is PublicBottle => b !== undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog.bottles, recentVersion]);
 
   const extra = activeCount(effective);
@@ -116,7 +129,8 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
   return (
     <>
       <div className="hero">
-        <h1 className="card-title">
+        {hosts?.heading}
+        {!hosts && <h1 className="card-title">
           {compare?.selecting ? (
             <>
               Comparer des <span>bouteilles</span>
@@ -126,7 +140,7 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
               La carte des <span>spiritueux</span>
             </>
           )}
-        </h1>
+        </h1>}
         {compare?.selecting && <p className="muted">Choisis-en 2 à 4, puis sélectionne « Comparer ».</p>}
       </div>
 
@@ -145,6 +159,7 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
             enterKeyHint="search"
           />
         </label>
+        {hosts?.filter}
         <div className="toolbar-row">
           <label className="select">
             <span className="sr-only">Catégorie</span>
@@ -327,6 +342,7 @@ export function CardView({ catalog, onOpen, recentVersion, compare }: Props) {
                       </span>
                     )}
                     {view === 'list' && b.abv !== null && <span className="row-abv">{String(b.abv).replace('.', ',')} %</span>}
+                    {hosts?.note(b)}
                   </span>
                 </button>
               </article>

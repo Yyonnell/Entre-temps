@@ -144,7 +144,9 @@ class TastingParticipationTest extends TestCase
         // Fin : tout est dévoilé, résultats visibles des participants, appréciations closes, lien révoqué.
         $this->admin()->putJson("/gestion/api/degustations/{$id}", ['title' => 'Soirée', 'mode' => 'aveugle', 'status' => 'terminee'])->assertOk()->assertJsonPath('event.link_active', false);
         $end = $this->as($ben)->getJson("{$this->base}/{$id}")->assertOk();
-        $end->assertJsonPath('event.glasses.0.name', 'Glen d’Or 18 ans')->assertJsonPath('event.glasses.0.results.average', 4);
+        $end->assertJsonPath('event.glasses.0.name', 'Glen d’Or 18 ans')->assertJsonPath('event.glasses.0.results.count', 2)
+            // Deux notes : une moyenne donnerait à chacun celle de l'autre, même la soirée finie.
+            ->assertJsonPath('event.glasses.0.results.average', null)->assertJsonPath('event.glasses.0.results.favourites', 0);
         $this->assertArrayNotHasKey('comments', $end->json('event.glasses.0.results'));
         $this->as($ben)->putJson("{$this->base}/{$id}/verres/1", ['rating' => 4])->assertUnprocessable();
         $this->as($this->identify('cleo@exemple.ch'))->postJson("{$this->base}/rejoindre", ['token' => $token])->assertUnprocessable()

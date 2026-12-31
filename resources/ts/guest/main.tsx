@@ -9,6 +9,9 @@ import { eventsApi, extractEventToken, openEvent } from './events';
 import { JoinTasting } from './JoinTasting';
 import { OrganisedTastings } from './OrganisedTastings';
 import { arbitrate } from './gate';
+import { affinity, similar } from './affinity';
+import { targetLevels, type Level } from './advisor';
+import { AffinitySection, SimilarSection } from './FicheLinks';
 import { Carnet } from './Carnet';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
 import { attachDrafts, getDrafts, useDrafts } from './drafts';
@@ -621,6 +624,27 @@ function App() {
     window.setTimeout(() => opener.current?.focus({ preventScroll: true }), 0);
   }, []);
 
+  // Profil de l'invité pour l'accord montré dans une fiche : lu à la première fiche, puis après un nouvel avis ou une correction.
+  const [levels, setLevels] = useState<{ owner: string; all: Partial<Record<string, Level>>; types: Record<string, Partial<Record<string, Level>>> } | null>(null);
+  const ficheOpen = openId !== null;
+  useEffect(() => {
+    if (!NOTEBOOK_ENABLED || !owner || !ficheOpen) return;
+    let alive = true;
+    notebookData
+      .profile(owner)
+      .then((p) => {
+        if (!alive) return;
+        // Moins de trois avis marqués et aucun réglage : une seule bouteille ne fait pas un goût, rien n'est affirmé.
+        const enough = p.enabled && (p.basis.liked + p.basis.disliked >= 3 || p.axes.some((a) => typeof a.correction === 'number'));
+        setLevels(p.enabled ? { owner, all: Object.fromEntries((enough ? p.axes : []).flatMap((a) => (a.effective ? [[a.key, a.effective as Level]] : []))), types: (p.by_type ?? {}) as Record<string, Partial<Record<string, Level>>> } : null);
+      })
+      .catch(() => alive && setLevels(null));
+    return () => {
+      alive = false;
+    };
+  }, [owner, ficheOpen, profileEpoch, carnetData]);
+  const mine = levels && levels.owner === owner ? levels : null;
+
   const liveNavIds = navIds.filter((id) => byId.has(id));
   const open = openId ? byId.get(openId) : undefined;
   // Seules les références encore à la carte restent comparées (une bouteille terminée ou retirée en sort).
@@ -945,7 +969,8 @@ function App() {
           onClose={closeFiche}
           suspended={evaluating !== null}
           extra={
-            NOTEBOOK_ENABLED ? (
+            <>
+            {NOTEBOOK_ENABLED && (
               <NotebookZone
                 key={`${open.id}:${carnetEpoch}`}
                 onStale={refreshIdentity}
@@ -963,7 +988,17 @@ function App() {
                 onIdentity={setIdentity}
                 onData={setCarnet}
               />
-            ) : undefined
+            )}
+            {mine && (
+              <AffinitySection
+                affinity={affinity(open, targetLevels(mine.types[open.categoryKey ?? ''] ?? mine.all), state.catalog.axes)}
+                voice="tu"
+                basis={`D’après ${mine.types[open.categoryKey ?? ''] ? `tes avis en ${open.category}` : 'tous tes avis'} et tes réglages de profil. Calcul de l’application, sans IA.`}
+              />
+            )}
+            {/* Pendant une dégustation à l'aveugle, aucune bouteille n'est suggérée ; celles d'une dégustation en cours sont écartées. */}
+            {!state.catalog.advisor_paused && <SimilarSection list={similar(open, bottles, state.catalog.families, state.catalog.suggestion_exclusions)} onOpen={navigate} />}
+            </>
           }
           compare={
             ficheFromCompare && comparing

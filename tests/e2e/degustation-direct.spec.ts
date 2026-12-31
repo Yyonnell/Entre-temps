@@ -109,10 +109,10 @@ test('en direct : étape synchronisée, avis en cours préservé, révélation, 
   await board.getByRole('button', { name: 'Oui, terminer' }).click();
   const recap = again.getByTestId('bilan');
   await expect(recap).toContainText('1 avis sur 3 verres', { timeout: 15_000 });
-  await expect(recap.getByTestId('bilan-groupe')).toContainText('Glen d’Or 18 ans');
+  // Une seule note : aucun classement, il dirait l'avis d'une personne.
+  await expect(recap.getByTestId('bilan-groupe')).toContainText('Trop peu de notes pour un classement');
   await expect(recap).toContainText('Coup de cœur : Glen d’Or 18 ans');
-  // Seules les bouteilles notées sont classées côté invité.
-  await expect(recap.getByTestId('bilan-groupe').getByRole('listitem')).toHaveCount(1);
+  await expect(recap.getByTestId('bilan-groupe').getByRole('listitem')).toHaveCount(0);
   await noOverflow(back);
   await shot(back, 'bilan');
   await shot(desk, 'bilan-hote');

@@ -598,9 +598,10 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .stats-table th, .stats-table td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid rgba(127,127,127,.25); }
 .stats-figures, .stats-history, .stats-todo { padding-left: 18px; }
 /* Lot 8c : statistiques visuelles en onglets */
-.stats-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--line); margin: 12px 0 16px; }
+.stats-tabs { display: flex; flex-wrap: wrap; gap: 0 4px; border-bottom: 1px solid var(--line); margin: 12px 0 16px; }
 .stats-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); padding: 10px 14px; font: inherit; cursor: pointer; white-space: nowrap; min-height: 44px; }
 .stats-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--gold); font-weight: 600; }
+.stats-type { max-width: 20rem; margin-bottom: 12px; }
 .stats-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
 .stats-tile { display: grid; gap: 2px; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; color: var(--ink); font: inherit; }
 button.stats-tile { cursor: pointer; }
@@ -609,7 +610,11 @@ button.stats-tile:hover { border-color: var(--gold); }
 .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 18px 28px; }
 .stats-chart { margin: 0 0 8px; min-width: 0; }
 .stats-chart figcaption, .stats-chart h3 { font-family: var(--sans); font-weight: 600; margin: 0 0 8px; font-size: 16px; }
-@media (max-width: 480px) { .stats-tabs button { padding: 10px 9px; } }
+/* Smartphone : les quatre libellés entiers, sans défilement ; grille de deux lignes quand la largeur ou la police l'exige. */
+@media (max-width: 640px) {
+  .stats-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(6.6rem, 24%), 1fr)); gap: 0; }
+  .stats-tabs button { padding: 10px 4px; }
+}
 .stats-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .stats-bars button { display: grid; grid-template-columns: minmax(80px, 38%) 1fr auto; align-items: center; gap: 10px; width: 100%; background: none; border: 0; padding: 6px 4px; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; border-radius: 6px; min-height: 36px; }
 .stats-bars button:hover { background: var(--surface-2); }
@@ -785,6 +790,8 @@ button.stats-tile:hover { border-color: var(--gold); }
 .fiche-favorite.on { color: var(--gold); border-color: var(--gold); }
 .fiche-favorite:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .fiche-actions { margin-top: 12px; }
+.row-edit { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; background: none; color: var(--champagne); font-size: 20px; }
+.row-edit:hover { background: var(--surface-2); }
 .row-rate { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 0; background: none; color: var(--gold); font-size: 20px; }
 .row-rate:hover { background: var(--surface-2); }
 .my-tastings { display: grid; gap: 12px; }
@@ -1470,3 +1477,19 @@ input[role='switch']:focus-visible { outline: 2px solid var(--champagne); outlin
 .confirm-identity h2 { font-size: 22px; }
 .confirm-identity > .btn { width: 100%; justify-content: center; margin-bottom: 14px; }
 .confirm-identity .row { display: flex; align-items: center; gap: 16px; }
+
+/* Décision 0095 : accueil de la gestion, Ma carte, Gérer mes bouteilles et fiche complète. */
+.add-bottle { display: grid; place-items: center; width: 100%; min-height: 52px; font-size: 1.05rem; text-decoration: none; }
+.collection-head { display: grid; gap: 12px; }
+.tiles-home { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tiles-home li:last-child { grid-column: 1 / -1; }
+.tiles-home li:last-child .tile { min-height: 0; }
+.host-note { color: var(--champagne); }
+.similar-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.similar-list button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 5px 12px 5px 5px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: inherit; font: inherit; text-align: left; }
+.similar-list button > span:last-child { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 720px) { .similar-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .tabs .tab { padding: 8px 12px; font-size: 0.92rem; } .tabs .badge { margin-left: 2px; } }
+/* Écran très étroit : « Modifier » passe dans le menu de la ligne, le nom garde sa place. */
+.row-menu-list .row-menu-edit { display: none; }
+@media (max-width: 380px) { .row-edit { display: none; } .row-menu-list .row-menu-edit { display: block; } }

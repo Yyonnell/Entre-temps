@@ -37,6 +37,9 @@ export const LEVEL_LABELS: Record<Level, string> = { 1: 'Très faible ou absent'
 /** Position visée sur l'échelle de la fiche (0 = absent … 5). */
 const TARGET: Record<Level, number> = { 1: 0.5, 2: 1.5, 3: 2.5, 4: 3.75, 5: 5 };
 
+/** Intensités visées, sur l'échelle de la fiche, par un profil exprimé en niveaux. */
+export const targetLevels = (levels: Partial<Record<string, Level>>): Record<string, number> => Object.fromEntries(Object.entries(levels).flatMap(([k, l]) => (l ? [[k, TARGET[l]]] : [])));
+
 /** Poids d'un critère dont la donnée est inconnue : ni correspondance, ni rejet. */
 const UNKNOWN_CREDIT = 0.4;
 /** Crédit d'un rapprochement par association aromatique : moins qu'une correspondance, plus qu'une inconnue. */

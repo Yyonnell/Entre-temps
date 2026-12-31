@@ -42,12 +42,12 @@ test('collection : évaluer depuis la liste, Échap ferme seulement le panneau',
   await expect(quick).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(quick).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Collection', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Gérer mes bouteilles', level: 1 })).toBeVisible();
 });
 
 test('fiche : les flèches dans le panneau d’évaluation ne changent pas de bouteille ni ne perdent la saisie', async ({ page }) => {
   await page.goto('/gestion/collection');
-  await page.getByTestId('collection-row').filter({ hasText: 'Glen d’Or 18 ans' }).getByRole('button', { name: /^(?!Évaluer ).*Glen d’Or 18 ans/ }).click();
+  await page.getByTestId('collection-row').filter({ hasText: 'Glen d’Or 18 ans' }).getByRole('button', { name: /^(?!Évaluer |Modifier ).*Glen d’Or 18 ans/ }).click();
   const fiche = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Glen d’Or 18 ans' }) });
   await expect(fiche.getByRole('heading', { name: 'Glen d’Or 18 ans', level: 2 })).toBeVisible();
   await page.getByRole('button', { name: '★ Évaluer' }).first().click();
@@ -68,7 +68,7 @@ test('fiche : les flèches dans le panneau d’évaluation ne changent pas de bo
   await quick.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(quick).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Glen d’Or 18 ans', level: 2 })).toBeVisible();
-  await expect(page.getByTestId('private-panel')).toContainText('83/100');
+  await expect(page.getByTestId('fiche-evaluations')).toContainText('83/100');
 });
 
 test('évaluation inachevée : gardée sans être enregistrée, reprise après rechargement, abandonnée sur « Annuler » (décision 0073)', async ({ page }) => {

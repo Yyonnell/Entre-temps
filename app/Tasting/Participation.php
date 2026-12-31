@@ -461,7 +461,7 @@ final class Participation
                 }
                 // Résultats du groupe, quand l'hôte les montre. Pendant la dégustation, jamais avant son propre avis : « pas goûté » n'en est pas un.
                 if ($e->showsResults() && ($e->isFinished() || $mine?->hasOpinion())) {
-                    $glass['results'] = TastingResults::forGuests($i, $people, $e->isFinished());
+                    $glass['results'] = TastingResults::forGuests($i, $people);
                 }
 
                 return $glass;

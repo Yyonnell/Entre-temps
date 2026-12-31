@@ -141,7 +141,7 @@ require __DIR__.'/gestion-auth.php';
 
 Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(function () {
     Route::get('/{page?}', AdminPageController::class)
-        ->where('page', 'accueil|mes-degustations|acces|collection|plus|parametres|degustations|sommelier|securite|imports|sauvegarde|ia|conseils|invites|avis|statistiques|qualite')
+        ->where('page', 'accueil|mes-degustations|acces|carte|collection|plus|parametres|degustations|sommelier|securite|imports|sauvegarde|ia|conseils|invites|avis|statistiques|qualite')
         ->middleware('no-store')
         ->name('gestion');
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
@@ -166,6 +166,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::get('meta', [ReferenceController::class, 'meta']);
             Route::get('bottles', [BottleController::class, 'index']);
             Route::post('bottles', [BottleController::class, 'store']);
+            Route::get('carte', [BottleController::class, 'card']);
             Route::post('duplicates', [BottleController::class, 'checkDuplicates']);
             Route::post('bulk', BulkController::class);
             Route::get('bottles/{bottle}', [BottleController::class, 'show']);

@@ -124,6 +124,43 @@ class StatisticsTest extends TestCase
         $this->assertArrayNotHasKey('references', $s);
     }
 
+    public function test_tastes_can_be_limited_to_one_type_without_touching_the_other_tabs(): void
+    {
+        $kumo = $this->bottle('Kumo Harmony');
+        $sierra = $this->bottle('Sierra de Niebla');
+        $this->assertNotSame($kumo->category_id, $sierra->category_id);
+        OwnerRating::query()->create(['bottle_id' => $kumo->id, 'rated_on' => '2026-05-01', 'score_100' => 92, 'value_for_money' => 9, 'liked_signals' => ['belle_longueur']]);
+        OwnerRating::query()->create(['bottle_id' => $sierra->id, 'rated_on' => '2026-02-01', 'score_100' => 60]);
+        OwnerBottleNote::query()->create(['bottle_id' => $sierra->id, 'favorite' => true, 'repurchase_intent' => 'yes']);
+        $admin = $this->makeAdmin();
+        $get = fn (string $q = '') => $this->actingAs($admin)->getJson(self::URL.$q);
+
+        $all = $get()->assertOk()->json();
+        $one = $get('?type='.$kumo->category->slug)->assertOk()->json();
+        $this->assertNull($all['tastes']['type']);
+        $this->assertContains($kumo->category->slug, array_column($all['tastes']['types'], 'key'));
+
+        $t = $one['tastes'];
+        $this->assertSame($kumo->category->slug, $t['type']);
+        $this->assertSame([$kumo->uuid], $t['kpis']['rated']['ids']);
+        $this->assertEquals(92.0, $t['mean']);
+        $this->assertSame(0, $t['kpis']['favorites']['count']);
+        $this->assertSame(0, $t['kpis']['repurchaseYes']['count']);
+        $this->assertSame([1, 0, 0, 0], array_column($t['buckets'], 'count'));
+        $this->assertSame(['Kumo Harmony'], array_column($t['topRated'], 'name'));
+        $this->assertSame(['Kumo Harmony'], array_column($t['bestValue'], 'name'));
+        // Un type sans avis reste vide, sans reprendre les chiffres de l'ensemble.
+        $none = collect($all['tastes']['types'])->pluck('key')->first(fn ($k) => ! in_array($k, [$kumo->category->slug, $sierra->category->slug], true));
+        $empty = $get("?type=$none")->assertOk()->json('tastes');
+        $this->assertNull($empty['mean']);
+        $this->assertSame([], $empty['radar']['axes']);
+
+        foreach (['collection', 'overview', 'purchases', 'guests', 'bottles'] as $other) {
+            $this->assertSame($all[$other], $one[$other], $other);
+        }
+        $get('?type=inconnu')->assertStatus(422);
+    }
+
     public function test_purchase_totals_are_unknown_without_prices_and_partial_when_some_are_missing(): void
     {
         $kumo = $this->bottle('Kumo Harmony');

@@ -57,6 +57,7 @@ class TastingEventTest extends TestCase
         $e = $this->create('classique');
         $this->assertSame('Soirée tourbe', $e['title']);
         $this->assertSame('brouillon', $e['status']);
+        $this->assertNotNull($e['created_at']);
         $this->add($e['id'], 'Glen d’Or 18 ans');
         $this->add($e['id'], 'Kumo Harmony');
         $e = $this->add($e['id'], 'Port Royal Réserve');

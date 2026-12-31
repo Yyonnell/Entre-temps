@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Fiche } from '../../guest/Fiche';
 import { api, explain, type AdminBottle, type Meta, type Rating } from './api';
-import { PrivatePanel } from './PrivatePanel';
+import { affinity, similar } from '../../guest/affinity';
+import { AffinitySection, SimilarSection } from '../../guest/FicheLinks';
+import type { PublicBottle } from '../../guest/types';
+import { GuestOpinions } from './GuestOpinions';
+import { HostRatings, PrivatePanel } from './PrivatePanel';
+import { targetsFor, type HostTastes } from './tastes';
 import { RatingPanel } from './RatingPanel';
 
 interface Props {
@@ -16,12 +21,17 @@ interface Props {
   onClose: () => void;
   /** Fiche ouverte depuis la comparaison : bouton de retour. */
   compare?: { label: string; onClick: () => void };
+  /** Ouvre la comparaison à partir de cette bouteille. */
+  onCompare: (card: PublicBottle) => void;
+  /** Toutes les références de la collection, pour les bouteilles similaires. */
+  pool: PublicBottle[];
+  tastes: HostTastes | null;
 }
 
 const snapshot = (b: AdminBottle) => ({ id: b.id, name: b.card.name, repurchaseIntent: b.private.repurchaseIntent });
 
 /** La fiche de l'invité, enrichie en bas des données privées de Lionel. */
-export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchived, onChanged, onClose, compare }: Props) {
+export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchived, onChanged, onClose, compare, onCompare, pool, tastes }: Props) {
   const [loaded, setLoaded] = useState<AdminBottle | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Évaluation rapide (lot 7b) : panneau dédié ; « focus: rating » l'ouvre dès l'arrivée.
@@ -73,6 +83,7 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
     );
   }
   if (!bottle) return null;
+  const targets = tastes && targetsFor(tastes, bottle.card.categoryKey);
 
   return (
     <>
@@ -83,7 +94,7 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
       families={meta.families}
       onNavigate={onNavigate}
       onClose={onClose}
-      compare={compare}
+      compare={compare ?? { label: '⇄ Comparer', onClick: () => onCompare(bottle.card) }}
       suspended={!!rating}
       titleAction={
         <button
@@ -124,13 +135,27 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
           )}
         </div>
       }
+      opinions={
+        <>
+          <HostRatings
+            bottle={bottle}
+            onRate={(r) => setRating({ edit: r, bottle: snapshot(bottle) })}
+            axes={meta.axes}
+            signalLabels={Object.fromEntries([...meta.signals.positive, ...meta.signals.negative].map((s) => [s.key, s.label]))}
+            onUpdate={(b) => {
+              setLoaded(b);
+              onChanged();
+            }}
+          />
+          <GuestOpinions id={bottle.id} families={meta.families} />
+          {targets && <AffinitySection affinity={affinity(bottle.card, targets.axes, meta.axes)} voice="vous" basis={`${targets.basis} Calcul de l’application, sans IA.`} />}
+          <SimilarSection list={similar(bottle.card, pool, meta.families)} onOpen={onNavigate} />
+        </>
+      }
       extra={
         <PrivatePanel
           bottle={bottle}
-          onRate={(r) => setRating({ edit: r ?? null, bottle: snapshot(bottle) })}
           onEdit={() => onEdit(bottle.id)}
-          axes={meta.axes}
-          signalLabels={Object.fromEntries([...meta.signals.positive, ...meta.signals.negative].map((s) => [s.key, s.label]))}
           onUpdate={(b) => {
             setLoaded(b);
             onChanged();

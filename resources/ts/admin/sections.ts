@@ -1,12 +1,12 @@
 /**
- * Navigation de la gestion en quatre rubriques (mandat du 26.12, lot 6b) : Collection, Dégustations,
- * Mon sommelier, Paramètres. Les adresses des écrans existants ne changent pas ; « /gestion/plus »
+ * Navigation de la gestion en quatre rubriques (mandat du 26.12, lot 6b) : Ma carte, Dégustations,
+ * Mon sommelier, Paramètres. « Gérer mes bouteilles » (ancienne Collection) s'ouvre depuis l'accueil et Paramètres. Les adresses des écrans existants ne changent pas ; « /gestion/plus »
  * et « /gestion/conseils » restent valables (anciens liens et favoris).
  */
-export type Section = 'collection' | 'degustations' | 'sommelier' | 'parametres';
+export type Section = 'carte' | 'degustations' | 'sommelier' | 'parametres';
 
 export const SECTIONS: { key: Section; label: string; home: string; paths: string[] }[] = [
-  { key: 'collection', label: 'Collection', home: '/gestion/collection', paths: ['/gestion/collection', '/gestion/qualite', '/gestion/statistiques'] },
+  { key: 'carte', label: 'Ma carte', home: '/gestion/carte', paths: ['/gestion/carte', '/gestion/qualite', '/gestion/statistiques'] },
   // Lot 8a : la gestion des comptes invités (« /gestion/invites ») est regroupée dans Paramètres.
   { key: 'degustations', label: 'Dégustations', home: '/gestion/degustations', paths: ['/gestion/degustations', '/gestion/mes-degustations', '/gestion/avis'] },
   { key: 'sommelier', label: 'Mon sommelier', home: '/gestion/sommelier', paths: ['/gestion/sommelier', '/gestion/conseils'] },
@@ -14,7 +14,7 @@ export const SECTIONS: { key: Section; label: string; home: string; paths: strin
     key: 'parametres',
     label: 'Paramètres',
     home: '/gestion/parametres',
-    paths: ['/gestion/parametres', '/gestion/plus', '/gestion/acces', '/gestion/invites', '/gestion/securite', '/gestion/ia', '/gestion/sauvegarde', '/gestion/imports'],
+    paths: ['/gestion/parametres', '/gestion/plus', '/gestion/collection', '/gestion/acces', '/gestion/invites', '/gestion/securite', '/gestion/ia', '/gestion/sauvegarde', '/gestion/imports'],
   },
 ];
 
@@ -25,10 +25,11 @@ export function sectionOf(path: string): (typeof SECTIONS)[number] {
 }
 
 /**
- * Écrans ouverts depuis l'accueil de la gestion : leur lien de retour y ramène (mandat du 28.12), jamais à la
- * Collection ni à une autre rubrique. Les écrans secondaires (comptes invités, sécurité…) reviennent à leur rubrique.
+ * Écrans ouverts depuis l'accueil de la gestion : leur lien de retour y ramène (mandat du 28.12), jamais à
+ * Ma carte ni à une autre rubrique. Les écrans secondaires (comptes invités, sécurité…) reviennent à leur rubrique.
  */
 const FROM_HOME = [
+  '/gestion/collection',
   '/gestion/statistiques',
   '/gestion/degustations',
   '/gestion/mes-degustations',
@@ -45,7 +46,7 @@ export function backLink(path: string): { to: string; label: string } {
   return { to: section.home, label: section.label };
 }
 
-/** Écran sans lien de retour : l'accueil de la gestion et la Collection. */
+/** Écran sans lien de retour : l'accueil de la gestion et Ma carte. */
 export function isHome(path: string): boolean {
-  return ['/gestion', '/gestion/', '/gestion/accueil', '/gestion/collection'].includes(path);
+  return ['/gestion', '/gestion/', '/gestion/accueil', '/gestion/carte'].includes(path);
 }

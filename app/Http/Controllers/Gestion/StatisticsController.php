@@ -10,6 +10,7 @@ use App\Http\Resources\AdminBottleResource;
 use App\Models\AnonymousReview;
 use App\Models\Axis;
 use App\Models\Bottle;
+use App\Models\Category;
 use App\Models\GuestFavorite;
 use App\Models\GuestTasting;
 use App\Models\Host;
@@ -22,6 +23,7 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 /**
  * Statistiques visuelles (lot 8c, CDC v0.19 §7) : quatre onglets privés, en lecture seule (Ma collection,
@@ -51,16 +53,22 @@ class StatisticsController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $scope = $request->validate(['vue' => ['nullable', 'in:moi,couple']])['vue'] ?? 'moi';
+        $data = $request->validate([
+            'vue' => ['nullable', 'in:moi,couple'],
+            // « Mes goûts » par type de spiritueux : une catégorie racine du référentiel, jamais une sous-catégorie.
+            'type' => ['nullable', 'string', Rule::exists('categories', 'slug')->whereNull('parent_id')],
+        ]);
+        $scope = $data['vue'] ?? 'moi';
+        $type = isset($data['type']) ? Category::query()->whereNull('parent_id')->where('slug', $data['type'])->first() : null;
 
         /** @var Collection<int, Bottle> $bottles */
         $bottles = Bottle::query()->where(fn ($w) => $w->whereNull('draft_source')->orWhere('draft_source', '<>', Bottle::DRAFT_SIMULATION))
             ->with(['category:id,name,sort_order', 'aromaFamilies:id,key,label,sort_order', 'media'])
             ->orderBy('name')->get(['id', 'uuid', 'name', 'status', 'published_at', 'category_id', 'country', 'age_years', 'age_statement']);
 
-        $tastes = $this->tastes($bottles, $scope);
-        // Vue d'ensemble : toujours les chiffres de l'hôte connecté, même si la vue couple est ouverte dans « Mes goûts ».
-        $mine = $tastes['scope'] === 'moi' ? $tastes : $this->tastes($bottles, 'moi');
+        $tastes = $this->tastes($type ? $bottles->where('category_id', $type->id)->values() : $bottles, $scope, $type);
+        // Vue d'ensemble : toujours les chiffres de l'hôte connecté, tous types réunis, même si « Mes goûts » montre autre chose.
+        $mine = $tastes['scope'] === 'moi' && ! $type ? $tastes : $this->tastes($bottles, 'moi');
 
         return response()->json([
             'bottles' => $bottles->mapWithKeys(fn (Bottle $b) => [$b->uuid => [
@@ -69,7 +77,8 @@ class StatisticsController extends Controller
             ]]),
             'collection' => $this->collection($bottles),
             'overview' => ['mean' => $mine['mean'], 'scored' => $mine['scored'], 'rated' => $mine['kpis']['rated'], 'favorites' => $mine['kpis']['favorites']],
-            'tastes' => $tastes,
+            'tastes' => $tastes + ['types' => Category::query()->whereNull('parent_id')->whereIn('id', $bottles->pluck('category_id')->unique())->orderBy('sort_order')->orderBy('name')
+                ->get(['slug', 'name'])->map(fn (Category $c) => ['key' => $c->slug, 'label' => $c->name])->all()],
             'purchases' => $this->purchases(),
             'guests' => $this->guests($bottles),
         ]);
@@ -137,9 +146,9 @@ class StatisticsController extends Controller
      * pour les deux hôtes (vue couple). Moyenne = moyenne des dernières notes sur 100 (une par référence et
      * par hôte) ; les références sans note n'y entrent pas.
      *
-     * @param  Collection<int, Bottle>  $bottles
+     * @param  Collection<int, Bottle>  $bottles  toutes les références, ou celles d'un seul type
      */
-    private function tastes(Collection $bottles, string $scope): array
+    private function tastes(Collection $bottles, string $scope, ?Category $type = null): array
     {
         $me = CurrentHost::get();
         $linked = Host::query()->where(fn ($q) => $q->where('is_owner', true)->orWhereNotNull('user_id'))->orderByDesc('is_owner')->orderBy('id')->get();
@@ -188,6 +197,7 @@ class StatisticsController extends Controller
             ->sortByDesc('mean')->values()->all();
 
         return [
+            'type' => $type?->slug,
             'scope' => $hosts->count() > 1 ? 'couple' : 'moi',
             'coupleAvailable' => $coupleAvailable,
             'hosts' => $hosts->map(fn (Host $h) => $h->label())->values()->all(),
@@ -205,7 +215,7 @@ class StatisticsController extends Controller
 
                 return ['label' => $label, 'count' => $in->count(), 'ids' => $uuids($in)];
             })->values()->all(),
-            'radar' => $hosts->count() > 1 ? null : self::radar(),
+            'radar' => $hosts->count() > 1 ? null : self::radar($type),
             'liked' => $signals('liked_signals', TastingSignals::POSITIVE),
             'disliked' => $signals('disliked_signals', TastingSignals::NEGATIVE),
             'byCategory' => $byCategory,
@@ -220,9 +230,9 @@ class StatisticsController extends Controller
      *
      * @return array{min: int, axes: list<array{key: string, label: string, value: float, count: int}>, missing: int}
      */
-    private static function radar(): array
+    private static function radar(?Category $type): array
     {
-        $axes = collect(TasteProfile::build()['axes']);
+        $axes = collect(TasteProfile::build($type)['axes']);
         $known = $axes->filter(fn ($a) => count($a['liked']) >= self::RADAR_MIN);
 
         return [

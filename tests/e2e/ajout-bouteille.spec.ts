@@ -142,7 +142,7 @@ test('ajout enregistré sans attendre : le détourage local s’applique de lui-
   await editor.getByLabel(/Visible sur la carte/).uncheck(); // hors carte : les autres tests comptent les références
   await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée et détourée`, { timeout: 90_000 });
-  await page.getByTestId('collection-row').filter({ hasText: name }).getByRole('button', { name: new RegExp(`^(?!Évaluer ).*${name}`) }).click();
+  await page.getByTestId('collection-row').filter({ hasText: name }).getByRole('button', { name: new RegExp(`^(?!Évaluer |Modifier ).*${name}`) }).click();
   await page.getByTestId('fiche-actions').getByRole('button', { name: 'Modifier' }).click();
   await expect(page.locator('.editor-backdrop').getByAltText('Détourage automatique à valider')).toHaveCount(0);
   expect(outside).toEqual([]);

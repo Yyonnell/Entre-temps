@@ -21,3 +21,5 @@ Date : 28.12.2026. Mandat : issue 26, commentaire 8162655392, points 5 à 7. Com
 - L'hôte ne voit que des nombres de réponses, jamais qui manque.
 
 Hors lot : mode présentation TV. Migration additive.
+
+> 31.12.2026 (décision 0095) : le seuil de trois notes s'applique aussi au bilan de fin, pour la moyenne et les coups de cœur du groupe montrés aux invités.

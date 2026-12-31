@@ -15,6 +15,8 @@ const LINKS: [string, IconName, string, string][] = [
   ['/gestion/ia', 'ai', 'IA et budget', 'Moteur, plafonds, dépenses'],
 ];
 
+const BOTTLES: [string, IconName, string, string][] = [['/gestion/collection', 'bottle', 'Gérer mes bouteilles', 'Ajouter, modifier, archiver']];
+
 /** Réglages techniques, repliés par défaut (mandat du 26.12). */
 const ADVANCED: [string, IconName, string, string][] = [
   ['/gestion/sauvegarde', 'backup', 'Sauvegarde et restauration', 'Copie chiffrée de toute la collection ; restauration qui la remplace entièrement, avec retour arrière.'],
@@ -79,6 +81,11 @@ export function PlusPage({ logoutUrl, csrf }: { logoutUrl?: string; csrf?: strin
           {error}
         </p>
       )}
+
+      <section className="plus-block" aria-labelledby="bouteilles-titre">
+        <h2 id="bouteilles-titre">Mes bouteilles</h2>
+        <LinkList label="Mes bouteilles" links={BOTTLES} />
+      </section>
 
       <section className="plus-block" aria-labelledby="vis-titre">
         <h2 id="vis-titre">Visibilité sur la carte invités</h2>

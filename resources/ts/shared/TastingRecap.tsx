@@ -1,5 +1,8 @@
 import { differences, groupAromas, plural, ranking, tally, type RecapRow } from './tasting';
 
+/** Bouteilles en tête du classement : plusieurs à moyenne égale. */
+const favourites = (list: { rank: number; name: string }[]) => list.filter((r) => r.rank === 1).map((r) => r.name);
+
 /** Bilan du groupe : classement, coups de cœur et arômes perçus, sur les seules données renseignées. Une bouteille sans note garde ses arômes et ses réponses. */
 export function TastingRecap({ rows, axes, apart = false }: {
   rows: RecapRow[];
@@ -39,7 +42,12 @@ export function TastingRecap({ rows, axes, apart = false }: {
   if (apart)
     return (
       <div className="tasting-recap" data-testid="bilan-groupe">
-        {ranked.length > 0 ? <ol>{ranked.map(line)}</ol> : <p className="muted">Pas encore de notes chiffrées.</p>}
+        {ranked.length > 0 && (
+          <p>
+            {favourites(ranked).length > 1 ? 'Coups de cœur du groupe, ex æquo' : 'Coup de cœur du groupe'} : <strong>{favourites(ranked).join(', ')}</strong>
+          </p>
+        )}
+        {ranked.length > 0 ? <ol>{ranked.map(line)}</ol> : <p className="muted">Trop peu de notes pour un classement qui ne révèle l’avis de personne.</p>}
         {unrated.length > 0 && (
           <details>
             <summary>Avis sans note ({plural(unrated.length, 'bouteille')})</summary>

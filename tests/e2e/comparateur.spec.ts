@@ -112,7 +112,7 @@ test('depuis la collection de Lionel : comparer deux références sélectionnée
   await page.getByRole('region', { name: 'Actions groupées' }).getByRole('button', { name: 'Comparer' }).click();
   const dialog = page.getByRole('dialog', { name: /Comparaison · 2 références/ });
   await expect(dialog).toContainText('Glen d’Or 18 ans');
-  await dialog.getByRole('button', { name: 'Retour à la collection' }).click();
+  await dialog.getByRole('button', { name: 'Retour à mes bouteilles' }).click();
   await expect(dialog).toBeHidden();
   await context.close();
 });
