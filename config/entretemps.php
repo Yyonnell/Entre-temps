@@ -98,6 +98,8 @@ return [
         'web_search_unlocked' => true,
         'web_search_environments' => ['test'],
         'web_search_key' => env('AI_WEB_SEARCH_KEY', ''),
+        // Attente au plus d'une demande identique déjà partie, avant de dire qu'elle est en cours.
+        'in_flight_wait_seconds' => 40,
         'web_search_monthly_max' => 200,
         // Change USD → CHF des bornes de coût, figé et prudent (jamais en dessous de 1).
         'api_usd_chf' => 1.0,

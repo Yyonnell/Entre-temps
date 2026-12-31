@@ -23,6 +23,8 @@ final class BottleWriter
         'character', 'description', 'nose', 'palate', 'finish', 'story_title', 'story_text',
     ];
 
+    private const AXIS_NOTE = 'Estimé par IA d’après : « ';
+
     /** @param  array<string, mixed>  $data */
     public static function attributes(array $data): array
     {
@@ -87,6 +89,7 @@ final class BottleWriter
             if (array_key_exists('sources', $data)) {
                 self::sources($bottle, $data['sources']);
             }
+            self::axisProofs($bottle, $data['ai_choices']['axes'] ?? []);
 
             if (! empty($data['ai_origins'])) {
                 self::origins($bottle, $data['ai_origins'], $data['ai_page'] ?? null, $data['ai_sources'] ?? [], $data['ai_proofs'] ?? [], $data['ai_choices'] ?? []);
@@ -157,6 +160,28 @@ final class BottleWriter
     }
 
     /**
+     * Preuve propre à chaque intensité estimée par l'IA (décision 0088). Une intensité vérifiée, corrigée ou absente n'en reçoit pas.
+     *
+     * @param  list<array{key: string, url: string, passage: string}>  $proofs
+     */
+    private static function axisProofs(Bottle $bottle, array $proofs): void
+    {
+        $estimated = BottleAxisValue::query()->where('bottle_id', $bottle->id)->where('certainty', 'estimated')
+            ->join('axes', 'axes.id', '=', 'bottle_axis_values.axis_id')->pluck('axes.key')->all();
+        foreach (collect($proofs)->whereIn('key', $estimated) as $p) {
+            $row = FieldProvenance::query()->firstOrNew(['bottle_id' => $bottle->id, 'field' => 'axes.'.$p['key']]);
+            if ($row->certainty === 'verified_by_owner') {
+                continue;
+            }
+            $row->fill(['certainty' => 'estimated', 'confidence' => 'low', 'note' => mb_strimwidth(self::AXIS_NOTE.$p['passage'], 0, 296, '…').' »'])->save();
+            $row->sources()->sync([Source::query()->firstOrCreate(
+                ['bottle_id' => $bottle->id, 'url' => $p['url'], 'title' => mb_substr((string) preg_replace('/\Awww\./', '', (string) parse_url($p['url'], PHP_URL_HOST)), 0, 200)],
+                ['type' => 'other', 'retrieved_at' => now()->toDateString()],
+            )->id]);
+        }
+    }
+
+    /**
      * Sources : mise à jour sur place (par identifiant), ajout des nouvelles, retrait des seules
      * sources enlevées. Les identifiants, les liens avec les avis externes et la provenance des
      * champs (field_provenance_source) sont ainsi conservés.
@@ -219,12 +244,25 @@ final class BottleWriter
                 ['bottle_id' => $bottle->id, 'axis_id' => $axisId],
                 ['value' => (int) $value, 'certainty' => $certainty],
             );
+            // La preuve d'une ancienne estimation ne vaut plus pour une autre valeur.
+            self::dropAxisProofs($bottle, [$key]);
         }
         // Seuls les axes explicitement envoyés vides sont retirés ; un axe absent de la requête est conservé.
         $cleared = collect($axes)->filter(fn ($v, $k) => isset($known[$k]) && ($v['value'] ?? null) === null)
             ->keys()->map(fn ($k) => $known[$k])->diff($seen);
         if ($cleared->isNotEmpty()) {
             BottleAxisValue::query()->where('bottle_id', $bottle->id)->whereIn('axis_id', $cleared)->delete();
+            self::dropAxisProofs($bottle, $known->filter(fn ($id) => $cleared->contains($id))->keys()->all());
         }
+    }
+
+    /** @param  list<string>  $keys */
+    private static function dropAxisProofs(Bottle $bottle, array $keys): void
+    {
+        FieldProvenance::query()->where('bottle_id', $bottle->id)->whereIn('field', array_map(fn (string $k) => 'axes.'.$k, $keys))
+            ->where('note', 'like', self::AXIS_NOTE.'%')->get()->each(function (FieldProvenance $row) {
+                $row->sources()->detach();
+                $row->delete();
+            });
     }
 }

@@ -481,7 +481,7 @@ final class BottleResearch
      * @param  \Closure(string): array<mixed>  $list
      * @param  list<array{url: string, site: string, text: string}>  $pages
      * @param  array<string, string>  $axes
-     * @return ?array{axes: array<string, array{value: int, url: string, passage: string}>, category: ?array{slug: string, name: string}, points: list<array{side: string, text: string, url: string, site: string}>}
+     * @return ?array{axes: array<string, array{value: int, label: string, url: string, site: string, passage: string}>, category: ?array{slug: string, name: string}, points: list<array{side: string, text: string, url: string, site: string}>}
      */
     private static function judged(string $name, \Closure $list, array $pages, array $axes, array $types): ?array
     {
@@ -490,7 +490,7 @@ final class BottleResearch
             $proof = self::proof($name, $a, $pages, 3);
             $value = is_array($a) ? ($a['valeur'] ?? null) : null;
             if ($proof !== null && is_string($a['cle'] ?? null) && isset($axes[$a['cle']]) && is_int($value) && $value >= 0 && $value <= 5) {
-                $levels[$a['cle']] ??= ['value' => $value, 'url' => $proof['url'], 'passage' => $proof['quote']];
+                $levels[$a['cle']] ??= ['value' => $value, 'label' => $axes[$a['cle']], 'url' => $proof['url'], 'site' => $proof['site'], 'passage' => $proof['quote']];
             }
         }
         foreach (['qualites' => 'qualite', 'vigilance' => 'vigilance'] as $key => $side) {

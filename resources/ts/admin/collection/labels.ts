@@ -37,11 +37,16 @@ const same = (a: unknown, b: unknown) => a === b || (typeof a === 'object' && ty
 const ourDetails = (form: BottleForm, filled: Filled): Record<string, unknown> =>
   Object.fromEntries(Object.entries((filled.type_details?.value ?? {}) as Record<string, unknown>).filter(([k, v]) => same(form.type_details[k], v)));
 
-/** Champ encore tel que l'IA l'a posé. Pour les caractéristiques du type : au moins une l'est encore. */
+/** Intensités posées par l'IA et laissées telles quelles par l'hôte. */
+const ourAxes = (form: BottleForm, filled: Filled): string[] =>
+  Object.entries((filled.axes?.value ?? {}) as Record<string, unknown>).filter(([k, v]) => same(form.axes[k], v)).map(([k]) => k);
+
+/** Champ encore tel que l'IA l'a posé. Pour les caractéristiques du type et les intensités : au moins une l'est encore. */
 export const untouchedByHost = (form: BottleForm, filled: Filled, key: keyof BottleForm): boolean => {
   const f = filled[key];
   if (!f) return false;
   if (key === 'type_details') return Object.keys(ourDetails(form, filled)).length > 0;
+  if (key === 'axes') return ourAxes(form, filled).length > 0;
   return same(form[key], f.value);
 };
 
@@ -62,7 +67,10 @@ export function prefill(form: BottleForm, filled: Filled, reading: Reading, unto
     if (key === 'type_details') {
       const ours = filled.type_details?.value as Record<string, unknown>;
       next.type_details = Object.fromEntries(Object.entries(form.type_details).filter(([k, v]) => !(k in ours && same(ours[k], v))));
-    } else if (untouchedByHost(form, filled, key)) (next as Record<string, unknown>)[key] = key === 'name' ? '' : key === 'volume_ml' ? 700 : key === 'families' || key === 'tags' ? [] : key === 'axes' ? {} : null;
+    } else if (key === 'axes') {
+      const ours = ourAxes(form, filled);
+      next.axes = Object.fromEntries(Object.entries(form.axes).filter(([k]) => !ours.includes(k)));
+    } else if (untouchedByHost(form, filled, key)) (next as Record<string, unknown>)[key] = key === 'name' ? '' : key === 'volume_ml' ? 700 : key === 'families' || key === 'tags' ? [] : null;
   }
   for (const f of reading.fields) {
     if (!free(f.field)) {
@@ -116,7 +124,7 @@ export function proofs(form: BottleForm, filled: Filled): Record<string, string>
 
 /** Preuves d'un champ classé, pour les seules valeurs encore en place. */
 export const proofsOf = (form: BottleForm, filled: Filled, key: keyof BottleForm): Proof[] =>
-  untouchedByHost(form, filled, key) ? (filled[key]?.proofs ?? []).filter((p) => key !== 'type_details' || p.key in ourDetails(form, filled)) : [];
+  untouchedByHost(form, filled, key) ? (filled[key]?.proofs ?? []).filter((p) => (key === 'type_details' ? p.key in ourDetails(form, filled) : key !== 'axes' || ourAxes(form, filled).includes(p.key))) : [];
 
 /** Preuves des classements encore en place, valeur par valeur, à enregistrer. */
 export function choices(form: BottleForm, filled: Filled): Record<string, Pick<Proof, 'key' | 'url' | 'passage'>[]> {
@@ -141,7 +149,7 @@ export interface Research {
   story: { title: string | null; text: string; origin: 'page'; url: string; passage?: string } | null;
   classification?: { families?: Choice<string[]>; tags?: Choice<string[]>; subcategory?: Choice<string>; type_details?: Choice<Record<string, unknown>> } | null;
   /** Intensités de 0 à 5 tirées des notes de dégustation lues : une estimation. */
-  offer?: { axes: Record<string, { value: number; url: string; passage: string }> } | null;
+  offer?: { axes: Record<string, { value: number; label?: string; url: string; site?: string; passage: string }> } | null;
   sources: { url: string; site: string }[];
   /** Sites qui se contredisent : rien n'est posé, l'hôte voit les valeurs. */
   conflicts?: Conflict[];
@@ -209,7 +217,11 @@ export function complete(form: BottleForm, filled: Filled, found: Research, volu
     now[key] = { ...now[key]!, proofs: c[key].proofs };
   }
   const axes = Object.entries(found.offer?.axes ?? {});
-  if (axes.length > 0 && free('axes')) put('axes', Object.fromEntries(axes.map(([k, a]) => [k, { value: a.value, certainty: 'estimated' }])), { origin: 'deduit', url: axes[0]![1].url, passage: axes[0]![1].passage });
+  if (axes.length > 0 && free('axes')) {
+    put('axes', Object.fromEntries(axes.map(([k, a]) => [k, { value: a.value, certainty: 'estimated' }])), { origin: 'deduit', url: axes[0]![1].url });
+    // Chaque intensité garde sa propre preuve : celle de la première ne vaut pas pour les autres.
+    now.axes = { ...now.axes!, proofs: axes.map(([k, a]) => ({ key: k, label: a.label ?? k, value: `${a.value} sur 5`, url: a.url, site: a.site ?? new URL(a.url).hostname.replace(/^www\./, ''), passage: a.passage })) };
+  }
   const conflicts: Conflict[] = [];
   if (c.type_details || found.conflicts?.some((x) => x.detail)) {
     // Caractéristique par caractéristique, chacune avec ses preuves : celles déjà choisies restent.
@@ -274,10 +286,28 @@ export interface SearchOptions {
   /** Caractéristiques déjà en désaccord : une relance ne les tranche pas. */
   disputed?: string[];
 }
-export const searchPages = (a: Asked, o: SearchOptions = {}): Promise<Research> =>
-  requestJson<Research>('POST', '/gestion/api/ia-directe/recherche', { ...a, ...(o.link ? { lien: o.link } : {}), ...(o.only ? { seulement: o.only.includes('age_statement') ? [...o.only, 'age_years'] : o.only, deja: o.seen ?? [] } : {}) });
 
-export async function readLabels(face: File, back: File | null, link: string): Promise<Reading> {
+/**
+ * Demandes parties et encore sans réponse. « Arrêter » n'interrompt pas le serveur : reprendre la même demande attend la réponse
+ * déjà en route au lieu d'en payer une seconde. Le serveur fait le même contrôle entre deux pages.
+ */
+const flying: { about: unknown[]; reply: Promise<unknown> }[] = [];
+function once<T>(about: unknown[], send: () => Promise<T>): Promise<T> {
+  const known = flying.find((f) => f.about.length === about.length && f.about.every((x, i) => x === about[i]));
+  if (known) return known.reply as Promise<T>;
+  const mine = { about, reply: send().finally(() => flying.splice(flying.indexOf(mine), 1)) };
+  flying.push(mine);
+  return mine.reply;
+}
+
+export const searchPages = (a: Asked, o: SearchOptions = {}): Promise<Research> => {
+  const body = { ...a, ...(o.link ? { lien: o.link } : {}), ...(o.only ? { seulement: o.only.includes('age_statement') ? [...o.only, 'age_years'] : o.only, deja: o.seen ?? [] } : {}) };
+  return once(['recherche', JSON.stringify(body)], () => requestJson<Research>('POST', '/gestion/api/ia-directe/recherche', body));
+};
+
+export const readLabels = (face: File, back: File | null, link: string): Promise<Reading> => once(['photos', face, back, link.trim()], () => sendLabels(face, back, link));
+
+async function sendLabels(face: File, back: File | null, link: string): Promise<Reading> {
   const body = new FormData();
   body.append('face', face);
   if (back) body.append('dos', back);

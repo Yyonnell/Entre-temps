@@ -161,7 +161,8 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   const [filled, setFilled] = useState<Filled>({});
   const [tagText, setTagText] = useState('');
   const [page, setPage] = useState<string | null>(null);
-  const [chosen, setChosen] = useState({ category: false, volume: false });
+  // Fiche existante : sa catégorie et sa contenance sont déjà les siennes, jamais une valeur de départ à remplacer.
+  const [chosen, setChosen] = useState({ category: id !== null, volume: id !== null });
   // Catégorie d'avant la lecture, rendue si la photo change.
   const [priorCategory, setPriorCategory] = useState<string | null>(null);
   // Bouteille cherchée sur Internet (décision 0079), tant que la fiche la décrit encore.

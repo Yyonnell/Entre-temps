@@ -325,6 +325,29 @@ class BottleResearchTest extends TestCase
         $this->postJson('/gestion/api/collection/bottles', ['name' => 'Autre', 'ai_choices' => ['type_details' => [['key' => 'x', 'url' => 'http://un-fictif.ch', 'passage' => 'y']]]] + $body)->assertUnprocessable();
     }
 
+    /** Revue de la PR 107 : la preuve d'une intensité ne vaut que pour elle, et disparaît avec l'estimation. */
+    public function test_each_estimated_axis_keeps_its_own_proof_and_a_verified_one_is_left_alone(): void
+    {
+        $proof = fn (string $key, string $site, string $quote) => ['key' => $key, 'url' => "https://{$site}/a", 'passage' => $quote];
+        $axis = fn (int $value, string $certainty = 'estimated') => ['value' => $value, 'certainty' => $certainty];
+        $body = ['category' => 'whisky', 'name' => 'Glenfictif Axes', 'published' => false, 'sources' => []];
+        $id = $this->actingAs($this->admin)->postJson('/gestion/api/collection/bottles', $body + ['axes' => ['fruite' => $axis(4), 'fume' => $axis(1), 'boise' => $axis(3, 'verified_by_owner')],
+            'ai_choices' => ['axes' => [$proof('fruite', 'un-fictif.ch', 'fruit confit'), $proof('fume', 'deux-fictif.ch', 'à peine fumé'), $proof('boise', 'un-fictif.ch', 'chêne')]]])->assertCreated()->json('bottle.id');
+        $rows = fn () => FieldProvenance::query()->where('bottle_id', Bottle::query()->where('uuid', $id)->value('id'))->where('field', 'like', 'axes.%')->with('sources')->get()->keyBy('field');
+        $this->assertEqualsCanonicalizing(['axes.fruite', 'axes.fume'], $rows()->keys()->all(), 'une intensité vérifiée ne reçoit pas de preuve d’IA');
+        $this->assertSame([['https://un-fictif.ch/a'], ['https://deux-fictif.ch/a']], [$rows()['axes.fruite']->sources->pluck('url')->all(), $rows()['axes.fume']->sources->pluck('url')->all()]);
+        $this->assertStringContainsString('à peine fumé', $rows()['axes.fume']->note);
+        $form = $this->getJson("/gestion/api/collection/bottles/{$id}")->assertOk()->json('bottle.form');
+        $this->assertSame([4, 'estimated', 3, 'verified_by_owner'], [$form['axes']['fruite']['value'], $form['axes']['fruite']['certainty'], $form['axes']['boise']['value'], $form['axes']['boise']['certainty']]);
+
+        // Enregistrée de nouveau sans changement, la preuve reste ; corrigée par l'hôte, elle disparaît.
+        $sources = ['sources' => $form['sources']] + $body;
+        $this->putJson("/gestion/api/collection/bottles/{$id}", ['axes' => $form['axes']] + $sources)->assertOk();
+        $this->assertCount(2, $rows());
+        $this->putJson("/gestion/api/collection/bottles/{$id}", ['axes' => ['fruite' => $axis(2, 'verified_by_owner')] + $form['axes']] + $sources)->assertOk();
+        $this->assertSame(['axes.fume'], $rows()->keys()->all());
+    }
+
     public function test_a_retry_asks_only_what_is_missing_on_other_sites_and_the_pasted_page_comes_first(): void
     {
         $this->web(['https://www.un-fictif.ch/rhum', 'https://deux-fictif.ch/rhum']);

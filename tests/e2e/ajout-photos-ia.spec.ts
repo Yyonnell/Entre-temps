@@ -116,7 +116,7 @@ test('identité ambiguë : l’hôte choisit ; IA absente ou en panne : la saisi
   await other.close();
 });
 
-test('analyse arrêtée : réponse ignorée, reprise possible ; photo changée, les suggestions partent et la saisie reste', async ({ page }) => {
+test('analyse arrêtée puis reprise : une seule demande ; photo changée, les suggestions partent et la saisie reste', async ({ page }) => {
   const release: (() => void)[] = [];
   await page.route('**/ia-directe/etiquettes', async (r) => {
     await new Promise<void>((done) => release.push(done));
@@ -133,11 +133,12 @@ test('analyse arrêtée : réponse ignorée, reprise possible ; photo changée, 
   await page.screenshot({ path: `storage/e2e-results/ajout-etape2-${test.info().project.name}.png` });
   await assist.getByRole('button', { name: 'Arrêter' }).click();
   await expect(assist).toContainText('Recherche arrêtée');
-  release[0]!();
 
+  // Reprise avant la réponse : la demande déjà partie est attendue, aucune seconde n'est payée.
   await run.click();
-  await expect.poll(() => release.length).toBe(2);
-  release[1]!();
+  await expect(assist.getByTestId('recherche-etapes')).toContainText('Reconnaissance d’après les photos en cours');
+  expect(release).toHaveLength(1);
+  release[0]!();
   await expect(editor.getByTestId('fiche-prete')).toContainText('Rhum Fictif Lu');
   await unfold(editor, 'Identité');
   await editor.getByLabel('Nom *').fill('Nom corrigé');

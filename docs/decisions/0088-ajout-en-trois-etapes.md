@@ -17,3 +17,9 @@ IA fermée, ou fiche existante : le formulaire s'ouvre directement, avec les mê
 - La même demande (mêmes photos, ou même bouteille et mêmes pages) reprend la réponse pendant quatre heures, sans nouvel appel.
 - Les intensités (0 à 5) sont tirées des notes de dégustation lues, avec leur passage. Elles entrent dans la fiche comme estimations, seulement si l'hôte n'en a saisi aucune.
 - Rien n'est enregistré avant le geste de l'hôte. L'histoire garde sa validation explicite avant d'être montrée aux invités.
+
+## Après la revue de la PR 107
+
+- Sur une fiche existante, la contenance enregistrée compte comme choisie : elle part avec la recherche et n'est jamais remplacée.
+- « Arrêter » n'interrompt pas le serveur. Reprendre la même demande attend la réponse déjà en route ; entre deux pages, le serveur tient un verrou par demande identique, 40 secondes au plus, puis le dit. Aucun second envoi ni seconde réservation.
+- Chaque intensité estimée garde son propre passage et son propre site, dans la provenance (`axes.<clé>`). Vérifiée ou corrigée par l'hôte, elle n'en a pas ou la perd.

@@ -116,6 +116,23 @@ describe('préremplissage par les photos', () => {
     const own = { ...emptyForm('rhum'), axes: { fume: { value: 1, certainty: 'verified_by_owner' as const } } };
     expect(complete(own, {}, found, true).form.axes).toEqual(own.axes);
   });
+  it('chaque intensité garde son propre passage ; corrigée par l’hôte, elle le perd et reste', () => {
+    const axis = (value: number, site: string, passage: string) => ({ value, label: 'Axe', url: `https://${site}/a`, site, passage });
+    const found: Research = { fields: [], story: null, offer: { axes: { fruite: axis(4, 'un-fictif.ch', 'fruit confit'), fume: axis(1, 'deux-fictif.ch', 'à peine fumé') } }, sources: [], message: null };
+    const r = complete(emptyForm('rhum'), {}, found, true);
+    expect(choices(r.form, r.filled).axes).toEqual([{ key: 'fruite', url: 'https://un-fictif.ch/a', passage: 'fruit confit' }, { key: 'fume', url: 'https://deux-fictif.ch/a', passage: 'à peine fumé' }]);
+    expect(proofs(r.form, r.filled)).toEqual({});
+    const mine = { ...r.form, axes: { ...r.form.axes, fruite: { value: 2, certainty: 'verified_by_owner' as const } } };
+    expect(choices(mine, r.filled).axes.map((p) => p.key)).toEqual(['fume']);
+    expect(withdrawWeb(mine, r.filled).form.axes).toEqual({ fruite: { value: 2, certainty: 'verified_by_owner' } });
+  });
+  it('compléter une fiche de 50 cl : sa contenance part avec la recherche et n’est jamais remplacée', () => {
+    const stored = { ...emptyForm('rhum'), name: 'Rhum Fictif', volume_ml: 500 };
+    const found: Research = { fields: [{ field: 'volume_ml', value: 700, origin: 'page', confidence: 0.9, url: 'https://un-fictif.ch/a', passage: '70 cl' }], story: null, sources: [], message: null };
+    expect(asked(stored, {}, true).known).toMatchObject({ volume_ml: 500 });
+    expect(complete(stored, {}, found, true).form.volume_ml).toBe(500);
+    expect(complete({ ...stored, volume_ml: null }, {}, found, true).form.volume_ml).toBe(700);
+  });
   it('Internet complète le vide et les déductions, sans toucher à l’étiquette ni à la saisie', () => {
     const photos = prefill({ ...emptyForm(), region: 'Ma région' }, {}, reading({ story: null }), fresh);
     expect(known(photos.form, photos.filled, false)).toEqual({ abv: 43.5, volume_ml: 500 });

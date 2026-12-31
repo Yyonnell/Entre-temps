@@ -11,8 +11,10 @@ use App\Ai\Gemini\GeminiLabelRequest;
 use App\Ai\GeminiApiProvider;
 use App\Models\AiJob;
 use App\Support\WriteLock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Foundation\Events\Terminating;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
@@ -38,6 +40,9 @@ final class LiveEngine
 
     /** Durée pendant laquelle une réponse validée est reprise pour des données strictement identiques. */
     public const REMEMBER_HOURS = 4;
+
+    /** Une demande interrompue brutalement ne bloque pas la suivante plus longtemps ; dépasse la durée de deux envois. */
+    private const IN_FLIGHT_SECONDS = 90;
 
     /** Moteur utilisable maintenant par la personne connectée, ou premier motif qui l'en empêche (décision 0070). */
     public function state(string $usage = AiUsage::SOMMELIER): LiveState
@@ -80,6 +85,39 @@ final class LiveEngine
         if ($key !== null && is_array($known = $this->recall($key))) {
             return new LiveReply($known, null, 0.0, $key, true);
         }
+        // Même demande déjà partie (arrêtée à l'écran, page rechargée, second onglet) : sa réponse est attendue, jamais payée deux fois.
+        $inFlight = $key === null ? null : Cache::lock('ia-en-cours:'.$key, self::IN_FLIGHT_SECONDS);
+        if ($inFlight !== null) {
+            try {
+                $inFlight->block((int) config('entretemps.ai.in_flight_wait_seconds'));
+            } catch (LockTimeoutException) {
+                return new LiveReply(null, 'la même demande est déjà en cours. Reprenez dans un instant : elle ne sera pas payée deux fois.');
+            }
+            if (is_array($known = $this->recall($key))) {
+                $inFlight->release();
+
+                return new LiveReply($known, null, 0.0, $key, true);
+            }
+            // Rendu une fois la réponse validée et retenue par l'appelant (`remember`), au plus tard à la fin de la requête.
+            $this->app->make('events')->listen(Terminating::class, function () use ($inFlight): void {
+                $inFlight->release();
+            });
+        }
+        $reply = $this->call($kind, $body, $key);
+        if ($reply->data === null) {
+            $inFlight?->release();
+        }
+
+        return $reply;
+    }
+
+    /**
+     * Envoi réel, une fois sûr qu'aucune demande identique n'est en cours.
+     *
+     * @param  array<string, mixed>  $body
+     */
+    private function call(string $kind, array $body, ?string $key): LiveReply
+    {
         // La borne de coût ne vaut que pour un envoi de cette taille au plus.
         try {
             GeminiApiProvider::guard($body);
@@ -157,6 +195,7 @@ final class LiveEngine
     {
         if ($reply->key !== null && $reply->data !== null && ! $reply->repeated) {
             Cache::put($reply->key, Crypt::encrypt($reply->data), now()->addHours(self::REMEMBER_HOURS));
+            Cache::lock('ia-en-cours:'.$reply->key)->forceRelease();
         }
     }
 
