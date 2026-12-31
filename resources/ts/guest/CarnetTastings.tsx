@@ -1,28 +1,37 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { perceptionText } from '../shared/AromaScales';
-import { filterTastings, groupByDate, isPending, opinionLabel, type NotebookData, type Tasting } from './notebook';
-import { formatDate, STATE_LABEL, useNotebookRun, type NotebookOps } from './notebookOps';
-import { TastingForm } from './TastingForm';
+import { plural } from '../shared/tasting';
+import { historyOf, sameBottle, timeline, type Entry, type HistoryOf, type Kind } from './history';
+import { filterTastings, isPending, type NotebookData, type Tasting } from './notebook';
+import { formatDate, useNotebookRun, type NotebookOps } from './notebookOps';
+import { draftKey, TastingCard, Thumb } from './TastingCard';
 import type { PublicBottle, RefItem } from './types';
 import { unfinished } from './unfinished';
 
-const draftKey = (id: string) => `carnet:${id}`;
+const KINDS: Record<Kind, string> = { all: 'Toutes', own: 'Individuelles', organised: 'Organisées' };
 
-/** Dégustations de l'invité (lot 3c) : chronologie par date, recherche, coups de cœur, compléter, modifier, supprimer. */
+/** Dégustations de l'invité (lot 3c, décision 0089) : individuelles, et une carte dépliable par soirée organisée. */
 export function Tastings({
   ops,
   data,
   bottles,
   families,
   axes,
+  pendingFirst = false,
   onOpen,
   onStale,
   onNotice,
+  onEvent,
+  onHistory,
   footer,
 }: {
   ops: NotebookOps;
+  /** Ouvert depuis un bilan pour compléter ses avis. */
+  pendingFirst?: boolean;
   onStale: () => void;
   onNotice: (text: string) => void;
+  /** Bilan d'une soirée encore ouverte à l'invité. */
+  onEvent?: (id: string) => void;
+  onHistory: (of: HistoryOf) => void;
   /** Complément par dégustation (transmission anonyme, sans compte). */
   footer?: (t: Tasting) => ReactNode;
   data: NotebookData;
@@ -32,84 +41,83 @@ export function Tastings({
   onOpen: (id: string) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<'all' | 'hearts' | 'pending'>('all');
+  const [kind, setKind] = useState<Kind>('all');
+  const [pendingOnly, setPendingOnly] = useState(pendingFirst);
+  const [hearts, setHearts] = useState(false);
   // Une évaluation laissée en cours est rouverte au retour.
   const [editing, setEditing] = useState<string | null>(() => data.tastings.find((t) => unfinished.has(draftKey(t.id)))?.id ?? null);
+  /** Soirées dépliées ; une recherche ou un état les montre toutes ouvertes, sans changer ce choix. */
+  const [opened, setOpened] = useState(() => new Set(data.tastings.filter((t) => t.id === editing).map((t) => t.eventId)));
+  const unfold = (id: string | null | undefined, on: boolean) => {
+    if (!id || opened.has(id) === on) return;
+    const next = new Set(opened);
+    if (on) next.add(id);
+    else next.delete(id);
+    setOpened(next);
+  };
   const { busy, error, run } = useNotebookRun(ops, onStale, onNotice);
   const byId = useMemo(() => new Map(bottles.map((b) => [b.id, b])), [bottles]);
   const favoriteNames = useMemo(() => new Set(data.favorites.map((f) => f.bottle.name)), [data.favorites]);
   const waiting = data.tastings.filter(isPending).length;
-  const shown = filter === 'pending' && waiting > 0 ? data.tastings.filter((t) => isPending(t) || editing === t.id) : data.tastings;
-  const groups = groupByDate(filterTastings(shown, query, filter === 'hearts', favoriteNames));
+  const onlyPending = pendingOnly && waiting > 0;
+  const found = new Set(filterTastings(data.tastings, query, hearts, favoriteNames));
+  const entries = timeline(data.tastings, kind, (t) => (found.has(t) || (query.trim() !== '' && !hearts && matches(t.event, query))) && (!onlyPending || isPending(t) || editing === t.id));
   const familyLabel = useMemo(() => new Map(families.map((f) => [f.key, f.label])), [families]);
+  const days = entries.reduce((m, e) => m.set(e.date, [...(m.get(e.date) ?? []), e]), new Map<string, Entry[]>());
+  const narrowed = query.trim() !== '' || onlyPending || hearts;
 
-  const item = (t: Tasting) => {
-    const live = t.bottle.id ? byId.get(t.bottle.id) : undefined;
+  const card = (t: Tasting, within: 'event' | null = null) => (
+    <TastingCard
+      key={t.id}
+      tasting={t}
+      within={within}
+      live={t.bottle.id ? byId.get(t.bottle.id) : undefined}
+      families={familyLabel}
+      axes={axes}
+      ops={ops}
+      run={run}
+      busy={busy}
+      editing={editing === t.id}
+      onEdit={(id) => {
+        setEditing(id);
+        unfold(t.eventId, true);
+      }}
+      onOpen={onOpen}
+      onHistory={() => onHistory(historyOf(t.bottle))}
+      historyCount={data.tastings.filter((o) => !o.planned && sameBottle(historyOf(t.bottle), o.bottle)).length}
+      footer={footer?.(t)}
+    />
+  );
+
+  const evening = (e: Extract<Entry, { type: 'event' }>) => {
+    const planned = e.all.filter((t) => t.planned).length;
+    const reviewed = e.all.filter((t) => !isPending(t)).length;
     return (
-      <li key={t.id} className="carnet-item" data-testid="carnet-tasting">
-        <div className="carnet-item-head">
-          {live?.photo.thumb ? <img src={live.photo.thumb} alt="" loading="lazy" className="carnet-thumb" /> : <span className="carnet-thumb empty" aria-hidden="true" />}
-          <div>
-            {live ? (
-              <button type="button" className="link carnet-name" onClick={() => onOpen(live.id)}>
-                {t.bottle.name}
-              </button>
-            ) : (
-              <span className="carnet-name">{t.bottle.name}</span>
-            )}
-            {t.bottle.state !== 'available' && <span className="badge">{STATE_LABEL[t.bottle.state]}</span>}
-            <p className={isPending(t) ? 'carnet-rating carnet-waiting' : 'carnet-rating'}>{opinionLabel(t)}</p>
-            {t.event && <p className="muted small">{t.event}</p>}
-          </div>
-        </div>
-        {t.flavors.length > 0 && <p className="muted">{t.flavors.map((k) => familyLabel.get(k) ?? k).join(' · ')}</p>}
-        {perceptionText(t.perceptions, axes) && <p className="muted">Perçu : {perceptionText(t.perceptions, axes)}</p>}
-        {t.comment && <p className="carnet-comment">{t.comment}</p>}
-        {t.reviewedOn && t.reviewedOn > t.tastedOn && <p className="muted small">Avis donné le {formatDate(t.reviewedOn)}</p>}
-        {t.sharedAnonymously && <p className="muted">Avis envoyé anonymement : tes hôtes ne savent pas qu’il vient de toi.</p>}
-        {t.isPrivate && !t.sharedAnonymously && <p className="muted">Privé : tes hôtes ne le voient pas.</p>}
-        {footer?.(t)}
-        {editing === t.id ? (
-          <TastingForm
-            draftKey={draftKey(t.id)}
-            initial={{ tasted_on: t.tastedOn, rating: t.rating, comment: t.comment ?? '', flavors: t.flavors, perceptions: t.perceptions, private: t.isPrivate }}
-            families={families}
-            axes={axes}
-            sharing={t.isPrivate !== undefined && !t.sharedAnonymously}
-            submitLabel="Enregistrer"
-            busy={busy}
-            onCancel={() => setEditing(null)}
-            onSubmit={(input) =>
-              void run(async () => {
-                await ops.update(t.id, input);
-                unfinished.forget(draftKey(t.id));
-                setEditing(null);
-                return 'Dégustation mise à jour.';
-              })
-            }
-          />
-        ) : (
-          <div className="carnet-item-actions">
-            <button className="btn" type="button" disabled={busy} onClick={() => setEditing(t.id)}>
-              {t.rating ? 'Modifier' : t.planned ? 'Je l’ai goûté' : isPending(t) ? 'Évaluer' : 'Compléter mon avis'}
+      <li key={e.id}>
+        <details className="carnet-event" data-testid="carnet-soiree" open={narrowed || opened.has(e.id)} onToggle={(ev) => !narrowed && unfold(e.id, ev.currentTarget.open)}>
+          <summary>
+            <span className="carnet-event-thumbs" aria-hidden="true">
+              {e.all.slice(0, 3).map((t) => (
+                <Thumb key={t.id} bottle={t.bottle.id ? byId.get(t.bottle.id) : undefined} />
+              ))}
+            </span>
+            <span>
+              <strong>{e.title}</strong>
+              <span className="muted small">Dégustation organisée</span>
+              <span className="muted small">
+                {plural(e.all.length, 'bouteille')} · {reviewed} avis sur {e.all.length}
+                {planned > 0 && ` · ${plural(planned, 'prévue')}`}
+              </span>
+              {e.items.length < e.all.length && <span className="small">{plural(e.items.length, 'bouteille')} pour ce filtre</span>}
+            </span>
+          </summary>
+          {e.open && onEvent && (
+            <button type="button" className="btn" onClick={() => onEvent(e.id)}>
+              Voir la dégustation
             </button>
-            <button
-              className="btn"
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                if (!window.confirm(`Supprimer cette dégustation de ${t.bottle.name} ?`)) return;
-                void run(async () => {
-                  await ops.remove(t.id);
-                  unfinished.forget(draftKey(t.id));
-                  return 'Dégustation supprimée.';
-                });
-              }}
-            >
-              Supprimer
-            </button>
-          </div>
-        )}
+          )}
+          <ul className="carnet-list">{e.items.map((t) => card(t, 'event'))}</ul>
+        </details>
       </li>
     );
   };
@@ -127,27 +135,31 @@ export function Tastings({
               <label htmlFor="carnet-search">Rechercher dans mon carnet</label>
               <input id="carnet-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
-            <div className="carnet-filter-buttons" role="group" aria-label="Filtre">
-              <button type="button" className="btn" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
-                Toutes
-              </button>
+            <div className="carnet-filter-buttons" role="group" aria-label="Type de dégustation">
+              {(Object.keys(KINDS) as Kind[]).map((k) => (
+                <button key={k} type="button" className="btn" aria-pressed={kind === k} onClick={() => setKind(k)}>
+                  {KINDS[k]}
+                </button>
+              ))}
+            </div>
+            <div className="carnet-filter-buttons" role="group" aria-label="État">
               {waiting > 0 && (
-                <button type="button" className="btn" aria-pressed={filter === 'pending'} onClick={() => setFilter('pending')}>
+                <button type="button" className="btn" aria-pressed={onlyPending} onClick={() => setPendingOnly(!onlyPending)}>
                   À évaluer ({waiting})
                 </button>
               )}
-              <button type="button" className="btn" aria-pressed={filter === 'hearts'} onClick={() => setFilter('hearts')}>
+              <button type="button" className="btn" aria-pressed={hearts} onClick={() => setHearts(!hearts)}>
                 Coups de cœur
               </button>
             </div>
           </div>
-          {groups.length === 0 ? (
+          {entries.length === 0 ? (
             <p className="muted">Aucune dégustation ne correspond.</p>
           ) : (
-            groups.map((g) => (
-              <section key={g.date} className="carnet-day" aria-label={formatDate(g.date)}>
-                <h3>{formatDate(g.date)}</h3>
-                <ul className="carnet-list">{g.items.map(item)}</ul>
+            [...days].map(([date, list]) => (
+              <section key={date} className="carnet-day" aria-label={formatDate(date)}>
+                <h3>{formatDate(date)}</h3>
+                <ul className="carnet-list">{list.map((e) => (e.type === 'event' ? evening(e) : card(e.tasting)))}</ul>
               </section>
             ))
           )}
@@ -161,3 +173,7 @@ export function Tastings({
     </div>
   );
 }
+
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Le titre d'une soirée se cherche aussi. */
+const matches = (title: string | null | undefined, query: string) => Boolean(title) && fold(title!).includes(fold(query.trim()));

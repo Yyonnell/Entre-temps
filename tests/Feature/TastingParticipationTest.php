@@ -203,13 +203,26 @@ class TastingParticipationTest extends TestCase
         $tastings = Guest::query()->where('email', 'ana@exemple.ch')->firstOrFail()->tastings()->get();
         $this->assertCount(1, $tastings);
         $this->assertSame([4, 'Fumé', 'Glen d’Or 18 ans'], [$tastings[0]->rating, $tastings[0]->comment, $tastings[0]->bottle_name]);
+        // Repère stable de la soirée, ouvert à son participant seulement (décision 0089).
+        $this->as($ana)->getJson('/api/card/moi/carnet')->assertOk()->assertJsonPath('tastings.0.eventId', $id)->assertJsonPath('tastings.0.eventOpen', true);
+        $bob = $this->identify('bob@exemple.ch');
+        $copy = $tastings[0]->replicate(['uuid', 'guest_id']);
+        $copy->forceFill(['uuid' => (string) Str::uuid7(), 'guest_id' => Guest::query()->where('email', 'bob@exemple.ch')->value('id')])->save();
+        $this->as($bob)->getJson('/api/card/moi/carnet')->assertOk()->assertJsonPath('tastings.0.eventOpen', false);
+        $this->as($bob)->getJson("{$this->base}/{$id}")->assertNotFound();
 
         // Tout dévoilé : « Me conseiller » reprend, sans les références de la dégustation.
         $this->admin()->postJson("/gestion/api/degustations/{$id}/revelation-suivante")->assertOk();
         $this->as($ana)->getJson('/api/card/bottles')->assertOk()->assertJsonPath('advisor_paused', false)->assertJsonCount(2, 'suggestion_exclusions');
-        // Option désactivée : plus d'exclusion des suggestions.
-        $this->admin()->putJson("/gestion/api/degustations/{$id}", ['title' => 'Soirée', 'mode' => 'aveugle', 'status' => 'en_cours', 'exclude_from_suggestions' => false])->assertOk();
+        // Ancien réglage sans effet : l'exclusion vaut pour toute dégustation en cours (décision 0089).
+        TastingEvent::query()->where('uuid', $id)->update(['exclude_from_suggestions' => false]);
+        $this->as($ana)->getJson('/api/card/bottles')->assertOk()->assertJsonCount(2, 'suggestion_exclusions');
+        // Fin : ses références sont de nouveau proposées.
+        $this->admin()->putJson("/gestion/api/degustations/{$id}", ['title' => 'Soirée', 'mode' => 'aveugle', 'status' => 'terminee'])->assertOk();
         $this->as($ana)->getJson('/api/card/bottles')->assertOk()->assertJsonPath('suggestion_exclusions', []);
+        // Servi ou seulement prévu : dit au bilan, d'après l'état réel.
+        $glasses = $this->as($ana)->getJson("{$this->base}/{$id}")->assertOk()->json('event.glasses');
+        $this->assertArrayHasKey('served', $glasses[0]);
     }
 
     public function test_notebook_off_hides_everything_and_backup_keeps_tokens_out(): void

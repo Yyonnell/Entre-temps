@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { difference, EMPTY_PREFS, MAX_RESULTS, recommend, recommendPicks, typeInText, typesInText } from '../../resources/ts/guest/advisor';
+import { EMPTY_PREFS, MAX_RESULTS, recommend, recommendPicks, typeInText, typesInText } from '../../resources/ts/guest/advisor';
 import { buildAssociations, buildSynonyms, indexBottle, search } from '../../resources/ts/guest/search';
 import type { PublicBottle } from '../../resources/ts/guest/types';
 
@@ -121,11 +121,10 @@ describe('Me conseiller : classement local', () => {
     expect(names(r)[0]).toBe('Fruité doux');
   });
 
-  it('compromis et différence avec l’alternative', () => {
+  it('compromis dit sur la fiche', () => {
     const r = recommend(CARD, { ...EMPTY_PREFS, axes: { fruite: 5, douceur: 3 } }, AXES);
     const first = r.results.find((a) => a.bottle.name === 'Fruité doux');
     expect(first?.compromises.join(' ')).toContain('Douceur perçue un peu plus marqué');
-    expect(difference(CARD[0], CARD[1], AXES)).toBe('Par rapport à Tourbé fort : plus de fruité, moins de fumé.');
   });
 
   it('exclusion d’un mot inconnu de la carte : signalée, jamais présentée comme absence garantie', () => {
@@ -345,13 +344,19 @@ describe('Me conseiller : recommandations du sommelier IA replacées dans la car
     expect(r[1].compromises.join(' ')).toContain('Fruité');
   });
 
+  it('une référence répétée ne donne qu’une carte ; deux éditions distinctes en gardent deux', () => {
+    const card = [bottle({ id: 'a', name: 'Même nom', abv: 40 }), bottle({ id: 'b', name: 'Même nom', abv: 46 })];
+    const twice = ['a', 'b', 'a'].map((id) => ({ id, reasons: [id] }));
+    expect(recommendPicks(twice, card, EMPTY_PREFS, AXES).map((a) => a.bottle.id)).toEqual(['a', 'b']);
+  });
+
   it('retire ce que le type ou une exclusion écarte', () => {
     expect(ids(place({ ...EMPTY_PREFS, text: 'sans tourbe', category: 'whisky' }))).toEqual(['Fruité doux']);
   });
 
-  it('avec un profil : ordre combiné ici ; « découvrir » retire ce qui est déjà au carnet', () => {
+  it('avec un profil : l’ordre de l’IA reste ; « découvrir » retire ce qui est déjà au carnet', () => {
     const profile = { axes: { fruite: 5, douceur: 4 } as const, tasted: new Set(['Rhum léger']) };
-    expect(ids(place(EMPTY_PREFS, profile))[0]).toBe('Fruité doux');
+    expect(ids(place(EMPTY_PREFS, profile))).toEqual(['Rhum léger', 'Tourbé fort', 'Fruité doux']);
     expect(ids(place(EMPTY_PREFS, { ...profile, explore: true }))).not.toContain('Rhum léger');
   });
 });

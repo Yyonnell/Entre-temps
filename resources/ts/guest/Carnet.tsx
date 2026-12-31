@@ -6,7 +6,8 @@ import { CarnetSettings, LocalSettings } from './CarnetSettings';
 import { Tastings } from './CarnetTastings';
 import type { CarnetNavigation, CarnetView } from './carnetView';
 import { draftsAsNotebook, useDrafts } from './drafts';
-import { eventsApi } from './events';
+import { eventsApi, openEvent } from './events';
+import type { HistoryOf } from './history';
 import { JoinTasting } from './JoinTasting';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
 import { localOps, remoteOps } from './notebookOps';
@@ -16,8 +17,6 @@ import { ProfileSection } from './ProfileSection';
 import { AccountAccess, type AccessMode } from './SaveDrafts';
 import { ShareReview } from './ShareReview';
 import type { PublicBottle, RefItem } from './types';
-
-const LINK_MINUTES = 15;
 
 const TITLES: Record<Exclude<CarnetView, 'accueil'>, [string, string]> = {
   degustations: ['Mes', 'dégustations'],
@@ -91,7 +90,9 @@ export function Carnet({
   onSavingEvent,
   onAttach,
   attachFailed,
+  onHistory,
 }: {
+  onHistory: (of: HistoryOf) => void;
   nav: CarnetNavigation;
   /** Formulaire demandé depuis la carte (inscription ou connexion) ; `at` change à chaque demande. */
   access: { mode: AccessMode; at: number };
@@ -139,6 +140,9 @@ export function Carnet({
   const ref = identity?.identified ? identity.ref : null;
   const { view, open } = nav;
   const home = () => open('accueil');
+  /** « Compléter mes évaluations », depuis un bilan : ses dégustations encore sans avis. */
+  const [completing, setCompleting] = useState(false);
+  if (completing && view !== 'degustations' && view !== 'organisees') setCompleting(false);
 
   // Participations : compteur de l'accueil, relu à chaque retour ; absent s'il n'a pas pu être lu.
   const [events, setEvents] = useState<{ owner: string | null; count: number } | null>(null);
@@ -177,9 +181,17 @@ export function Carnet({
       saving={savingEvent}
       onSaving={onSavingEvent}
       join={join}
+      onComplete={() => {
+        setCompleting(true);
+        open('degustations');
+      }}
     />
   );
   const shared = { bottles, onStale, onNotice };
+  const openEvening = (id: string) => {
+    openEvent.set(id);
+    open('organisees');
+  };
   const gear = (
     <button type="button" className="round carnet-gear" aria-label="Réglages" onClick={() => open('reglages')}>
       <Icon name="gear" className="tabbar-icon" />
@@ -214,6 +226,7 @@ export function Carnet({
                   ops={localOps}
                   data={local}
                   families={families} axes={axes}
+                  onHistory={onHistory}
                   onOpen={onOpen}
                   {...shared}
                   footer={(t) => {
@@ -242,7 +255,7 @@ export function Carnet({
         </ul>
         <h2 id="carnet-sauvegarder">{hasDrafts ? 'Sauvegarder mes dégustations' : 'Créer ou retrouver mon carnet'}</h2>
         <p>Retrouve tes dégustations sur tous tes appareils. C’est facultatif.</p>
-        <AccountAccess key={access.at} initial={access.mode} idPrefix="carnet" linkMinutes={LINK_MINUTES} onIdentity={onIdentity} />
+        <AccountAccess key={access.at} initial={access.mode} idPrefix="carnet" onIdentity={onIdentity} />
         <p className="muted carnet-note">Ton adresse sert uniquement à retrouver ton carnet. Elle n’est ni transmise ni utilisée pour de la publicité.</p>
       </section>
     );
@@ -262,7 +275,7 @@ export function Carnet({
           ) : view === 'favoris' ? (
             <Favorites ops={remoteOps(identity.ref, onData)} data={data} onOpen={onOpen} {...shared} />
           ) : (
-            <Tastings ops={remoteOps(identity.ref, onData)} data={data} families={families} axes={axes} onOpen={onOpen} {...shared} />
+            <Tastings ops={remoteOps(identity.ref, onData)} data={data} families={families} axes={axes} pendingFirst={completing} onEvent={openEvening} onHistory={onHistory} onOpen={onOpen} {...shared} />
           ))}
       </Page>
     );

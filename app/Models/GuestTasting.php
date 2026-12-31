@@ -11,7 +11,7 @@ class GuestTasting extends Model
 {
     protected $guarded = ['id'];
 
-    protected $hidden = ['id', 'guest_id', 'bottle_id', 'anonymous_review_id', 'event_glass', 'completion_key'];
+    protected $hidden = ['id', 'guest_id', 'bottle_id', 'anonymous_review_id', 'event_glass', 'event_uuid', 'completion_key'];
 
     /** Échelle à 5 niveaux (CDC §5). */
     public const RATINGS = [1 => 'Pas mon goût', 2 => 'Peu apprécié', 3 => 'Agréable', 4 => 'Très apprécié', 5 => 'Coup de cœur'];

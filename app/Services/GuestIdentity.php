@@ -65,16 +65,26 @@ class GuestIdentity
         RateLimiter::hit($key, 15 * 60);
 
         $token = self::encode(random_bytes(32));
-        $minutes = (int) config('entretemps.guest.link_minutes');
-        GuestLoginLink::query()->create([
+        $link = GuestLoginLink::query()->create([
             'email' => $email,
             'token_hash' => CardAccess::hash($token),
-            'expires_at' => now()->addMinutes($minutes),
+            'expires_at' => now()->addHours(self::LINK_HOURS),
         ]);
-        Mail::to($email)->send(new GuestLoginLinkMail($this->urlFor($token), $minutes));
+        try {
+            Mail::to($email)->send(new GuestLoginLinkMail($this->urlFor($token), self::LINK_HOURS));
+        } catch (Throwable $e) {
+            $link->delete();
+
+            throw $e;
+        }
+        // Un seul lien demandé vaut à la fois : le dernier envoyé remplace les précédents. Celui d'un hôte n'est pas touché.
+        GuestLoginLink::query()->where('email', $email)->whereNull('guest_id')->whereNull('used_at')->where('id', '<', $link->getKey())->delete();
 
         return true;
     }
+
+    /** Lien demandé par l'invité (mot de passe oublié) : à usage unique, 24 heures (décision 0089). */
+    public const LINK_HOURS = 24;
 
     /** Lien envoyé par un hôte : l'invité n'est pas forcément devant son téléphone. */
     public const HOST_LINK_HOURS = 24;

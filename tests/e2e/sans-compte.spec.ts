@@ -158,7 +158,7 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
   // 8. Déconnexion, nouvelle dégustation sans compte, connexion par mot de passe : elle rejoint le carnet.
   await carnetPage(page, 'Réglages');
   await page.screenshot({ path: `storage/e2e-results/carnet-reglages-${testInfo.project.name}.png`, fullPage: true });
-  await page.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
+  await page.getByRole('button', { name: 'Se déconnecter de cet appareil' }).click();
   await expect(page.getByTestId('carnet-tasting')).toHaveCount(0);
   zone = await taste(page, 'Kumo', 'Agréable', '2026-12-22');
   await zone.getByRole('button', { name: 'Sauvegarder mes dégustations' }).click();

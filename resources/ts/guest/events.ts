@@ -48,6 +48,8 @@ export interface Glass {
   /** Verre que l'invité n'a pas goûté. */
   skipped: boolean;
   in_notebook: boolean;
+  /** Dégustation finie : verre réellement servi, et non seulement prévu. */
+  served?: boolean;
   /** Présents seulement une fois le verre dévoilé. */
   name?: string;
   bottle?: string | null;

@@ -6,8 +6,8 @@ import { isGuestChanged, notebookApi, notebookError, type Identity } from './not
  * Connexion à Mon carnet (lot 3f, décision 0025) : e-mail et mot de passe. Mot de passe oublié
  * ou jamais choisi : un lien par e-mail, qui permet ensuite de choisir le mot de passe. Pas de passkey pour les invités.
  */
-export function PasswordLogin({ idPrefix, linkMinutes, onIdentity }: { idPrefix: string; linkMinutes: number; onIdentity: (i: Identity) => void }) {
-  const [mode, setMode] = useState<'password' | 'link'>('password');
+export function PasswordLogin({ idPrefix, initial = 'password', onIdentity }: { idPrefix: string; initial?: 'password' | 'link'; onIdentity: (i: Identity) => void }) {
+  const [mode, setMode] = useState(initial);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -85,7 +85,7 @@ export function PasswordLogin({ idPrefix, linkMinutes, onIdentity }: { idPrefix:
         </form>
       ) : sent ? (
         <p className="carnet-sent" role="status">
-          Si l’adresse est valide, un lien personnel vient d’y être envoyé. Il fonctionne une seule fois, pendant {linkMinutes} minutes : ouvre-le
+          Si l’adresse est valide, un lien personnel vient d’y être envoyé. Il est valable 24 heures et fonctionne une seule fois : ouvre-le
           dans ce navigateur, puis choisis ton mot de passe.
         </p>
       ) : (

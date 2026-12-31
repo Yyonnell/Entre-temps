@@ -126,7 +126,7 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   const second = await context.newPage();
   await second.goto(cardUrl);
   await carnetPage(second, 'Réglages');
-  await second.locator('.carnet').getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
+  await second.locator('.carnet').getByRole('button', { name: 'Se déconnecter de cet appareil' }).click();
   const other = `autre-${testInfo.project.name}@exemple.invalid`;
   await second.locator('.carnet').getByRole('button', { name: 'J’ai déjà un carnet' }).click();
   await second.locator('.carnet').getByRole('button', { name: 'Mot de passe oublié ?' }).click();
@@ -148,7 +148,7 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   // 6. Effacement depuis un onglet périmé : le second onglet rouvre le premier carnet ; le premier
   //    onglet, qui affiche encore « autre », demande l'effacement : refusé, rien n'est effacé.
   await carnetPage(second, 'Réglages');
-  await second.locator('.carnet').getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
+  await second.locator('.carnet').getByRole('button', { name: 'Se déconnecter de cet appareil' }).click();
   await second.locator('.carnet').getByRole('button', { name: 'J’ai déjà un carnet' }).click();
   await second.locator('.carnet').getByRole('button', { name: 'Mot de passe oublié ?' }).click();
   await second.locator('.carnet').getByLabel('Ton adresse e-mail').fill(email);
@@ -168,7 +168,7 @@ test('mon carnet : dégusté sans avis, identification sans perte, avis complét
   await expect(page.getByTestId('carnet-tasting')).toHaveCount(2);
 
   await carnetPage(second, 'Réglages');
-  await second.locator('.carnet').getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
+  await second.locator('.carnet').getByRole('button', { name: 'Se déconnecter de cet appareil' }).click();
   await second.goto('about:blank');
   await second.locator('body').evaluate(() => undefined);
   await second.close();

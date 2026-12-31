@@ -588,7 +588,7 @@ class LiveAiTest extends TestCase
     {
         config(['entretemps.guest.notebook' => true]);
         $this->reply = function () {
-            $event = TastingEvent::query()->create(['uuid' => (string) str()->uuid7(), 'title' => 'À l’aveugle', 'mode' => 'aveugle', 'status' => 'en_cours', 'exclude_from_suggestions' => true]);
+            $event = TastingEvent::query()->create(['uuid' => (string) str()->uuid7(), 'title' => 'À l’aveugle', 'mode' => 'aveugle', 'status' => 'en_cours']);
             $event->items()->create(['bottle_id' => Bottle::query()->value('id'), 'bottle_name' => 'Référence secrète', 'position' => 1]);
 
             return ['recommendations' => []];

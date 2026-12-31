@@ -134,7 +134,7 @@ class TastingEventController extends Controller
         return DB::transaction(function () use ($event) {
             $copy = TastingEvent::query()->create([
                 'uuid' => (string) Str::uuid(), 'title' => Str::limit($event->title, 110, '').' (copie)', 'status' => 'brouillon',
-            ] + $event->only(['theme', 'level', 'mode', 'notes', 'exclude_from_suggestions']));
+            ] + $event->only(['theme', 'level', 'mode', 'notes']));
             $kept = $event->items()->with('bottle')->get()->filter(fn (TastingEventBottle $i) => $i->bottle?->status === Bottle::STATUS_AVAILABLE && $i->bottle->draft_source === null)->values();
             foreach ($kept as $i => $item) {
                 $copy->items()->create(['bottle_id' => $item->bottle_id, 'bottle_name' => $item->bottle->name, 'position' => $i + 1]);
@@ -460,7 +460,6 @@ class TastingEventController extends Controller
             'mode' => ['required', Rule::in(TastingEvent::MODES)],
             'notes' => ['nullable', 'string', 'max:5000'],
             'status' => [$update ? 'required' : 'prohibited', Rule::in(TastingEvent::STATUSES)],
-            'exclude_from_suggestions' => ['sometimes', 'boolean'],
         ]);
         $data['title'] = trim($data['title']);
 
@@ -493,7 +492,6 @@ class TastingEventController extends Controller
         return [
             'id' => $e->uuid, 'title' => $e->title, 'held_on' => $e->held_on?->toDateString(), 'theme' => $e->theme,
             'level' => $e->level, 'mode' => $e->mode, 'status' => $e->status, 'notes' => $e->notes,
-            'exclude_from_suggestions' => (bool) $e->exclude_from_suggestions,
         ];
     }
 

@@ -69,7 +69,7 @@ class CardCatalogController extends Controller
             // les associations aromatiques ne servent qu'aux suggestions de « Me conseiller ».
             'synonyms' => $equivalents(TagSynonym::SYNONYM),
             'associations' => $equivalents(TagSynonym::ASSOCIATION),
-            // Lot 6e-2 : références d'une dégustation en cours écartées des suggestions de Me conseiller.
+            // Lot 6e-2 : références d'une dégustation en cours toujours écartées (décision 0089) des suggestions de Me conseiller.
             // Une référence encore masquée (aveugle, révélation progressive) n'y figure pas : la liste ne
             // doit rien révéler de la sélection.
             'suggestion_exclusions' => self::suggestionExclusions(),
@@ -223,7 +223,7 @@ class CardCatalogController extends Controller
             return false;
         }
 
-        return TastingEvent::query()->where('status', 'en_cours')->where('exclude_from_suggestions', true)
+        return TastingEvent::query()->where('status', 'en_cours')
             ->where('mode', '<>', TastingEvent::MODE_CLASSIC)
             ->whereHas('items', fn ($q) => $q->whereNull('revealed_at'))->exists();
     }
@@ -235,7 +235,7 @@ class CardCatalogController extends Controller
         if (! config('entretemps.guest.notebook')) {
             return [];
         }
-        $events = TastingEvent::query()->where('status', 'en_cours')->where('exclude_from_suggestions', true)
+        $events = TastingEvent::query()->where('status', 'en_cours')
             ->with('items.bottle:id,uuid,status,published_at,draft_source')->get();
 
         return $events->flatMap(fn (TastingEvent $e) => $e->items->filter(fn ($i) => $e->isRevealed($i) && $i->bottle?->isOnCard())

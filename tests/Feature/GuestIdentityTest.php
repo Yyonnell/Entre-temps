@@ -163,10 +163,22 @@ class GuestIdentityTest extends TestCase
     public function test_expired_or_malformed_links_are_refused(): void
     {
         $token = $this->requestToken('invite@exemple.ch');
-        $this->travel(config('entretemps.guest.link_minutes') + 1)->minutes();
+        $this->travel(GuestIdentity::LINK_HOURS * 60 + 1)->minutes();
         $this->postJson('/api/card/moi/connexion', ['token' => $token])->assertUnauthorized();
         $this->postJson('/api/card/moi/connexion', ['token' => 'court'])->assertUnauthorized();
         $this->assertSame(0, Guest::query()->count());
+    }
+
+    public function test_a_new_request_replaces_the_previous_link_and_it_lives_a_day(): void
+    {
+        $first = $this->requestToken('invite@exemple.ch');
+        $this->travel(23)->hours();
+        $second = $this->requestToken('invite@exemple.ch');
+        $this->postJson('/api/card/moi/connexion', ['token' => $first])->assertUnauthorized();
+        $this->travel(23)->hours();
+        $this->consume($second);
+        $this->assertSame(1, Guest::query()->count());
+        $this->postJson('/api/card/moi/connexion', ['token' => $second])->assertUnauthorized();
     }
 
     public function test_response_is_identical_for_new_known_and_limited_addresses(): void
@@ -467,7 +479,7 @@ class GuestIdentityTest extends TestCase
         $this->requestToken('invite@exemple.ch');
         $this->assertSame(1, GuestLoginLink::query()->count());
 
-        $this->travel(2)->days();
+        $this->travel(3)->days();
         $this->artisan('carnet:purge')->assertSuccessful();
         $this->assertSame(0, GuestLoginLink::query()->count());
         $this->assertArrayNotHasKey('carnet:lien', Artisan::all());

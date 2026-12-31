@@ -13,7 +13,6 @@ export interface EventSummary {
   mode: Mode;
   status: Status;
   notes: string | null;
-  exclude_from_suggestions: boolean;
   bottles?: number;
 }
 
@@ -84,7 +83,7 @@ export const explain = (e: unknown) => {
   return Object.values(errors ?? {})[0]?.[0] ?? 'Action impossible. Réessayez.';
 };
 
-export type Infos = Pick<EventSummary, 'title' | 'held_on' | 'theme' | 'level' | 'mode' | 'notes' | 'exclude_from_suggestions'>;
+export type Infos = Pick<EventSummary, 'title' | 'held_on' | 'theme' | 'level' | 'mode' | 'notes'>;
 
 /** Réglages d'une dégustation, seuls champs que sa mise à jour reçoit. */
 export const infosOf = (e: EventSummary | null): Infos => ({
@@ -94,7 +93,6 @@ export const infosOf = (e: EventSummary | null): Infos => ({
   level: e?.level ?? null,
   mode: e?.mode ?? 'classique',
   notes: e?.notes ?? null,
-  exclude_from_suggestions: e?.exclude_from_suggestions ?? true,
 });
 
 export const updateEvent = (e: EventSummary, patch: Partial<Infos & { status: Status }>) =>

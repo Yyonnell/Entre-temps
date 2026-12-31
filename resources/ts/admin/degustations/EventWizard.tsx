@@ -134,10 +134,6 @@ function InfosStep({ infos, levels, frozen, onChange }: { infos: Infos; levels: 
             <span>Révéler dans l’ordre du parcours</span>
           </label>
         )}
-        <label className="check">
-          <input type="checkbox" checked={infos.exclude_from_suggestions} onChange={(e) => onChange({ exclude_from_suggestions: e.target.checked })} />
-          <span>Pendant la dégustation, ne pas proposer ces bouteilles dans « Me conseiller »</span>
-        </label>
         <label className="field">
           <span>Niveau des participants</span>
           <select value={infos.level ?? ''} onChange={(e) => onChange({ level: e.target.value || null })}>

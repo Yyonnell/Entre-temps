@@ -80,6 +80,8 @@ export type BottleState = 'available' | 'finished' | 'removed';
 export interface NotebookBottle {
   /** Identifiant seulement si la référence est à la carte. */
   id: string | null;
+  /** Repère opaque et stable, gardé quand la référence quitte la carte ; absent sur l'appareil. */
+  key?: string | null;
   name: string;
   state: BottleState;
 }
@@ -94,6 +96,10 @@ export interface Tasting {
   perceptions: Perceptions;
   /** Dégustation organisée d'origine. */
   event?: string | null;
+  /** Repère stable de cette dégustation organisée ; absent pour une soirée ancienne déjà effacée. */
+  eventId?: string | null;
+  /** Elle est encore ouverte à l'invité. */
+  eventOpen?: boolean;
   /** Verre noté au début d'une dégustation organisée : prévu, pas encore dégusté. */
   planned?: boolean;
   /** Jour où l'avis a été donné, distinct du jour dégusté. */
@@ -144,17 +150,6 @@ export const RATING_LABELS: Record<number, string> = {
 };
 
 export { todayInZurich } from '../shared/today';
-
-/** Dégustations regroupées par date, de la plus récente à la plus ancienne (ordre du serveur conservé). */
-export function groupByDate(tastings: Tasting[]): { date: string; items: Tasting[] }[] {
-  const groups: { date: string; items: Tasting[] }[] = [];
-  for (const t of [...tastings].sort((a, b) => (a.tastedOn < b.tastedOn ? 1 : a.tastedOn > b.tastedOn ? -1 : 0))) {
-    const last = groups.at(-1);
-    if (last && last.date === t.tastedOn) last.items.push(t);
-    else groups.push({ date: t.tastedOn, items: [t] });
-  }
-  return groups;
-}
 
 /** Recherche par nom (sans accents ni casse) et filtre « coups de cœur » (note 5 ou favori). */
 export function filterTastings(tastings: Tasting[], query: string, onlyFavorites: boolean, favoriteNames: Set<string>): Tasting[] {

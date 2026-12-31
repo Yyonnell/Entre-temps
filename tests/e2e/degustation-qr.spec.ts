@@ -62,7 +62,7 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   finish(title);
   await event.getByRole('button', { name: 'Actualiser' }).click();
   await expect(glass).toContainText('Glen d’Or');
-  await expect(glass.getByTestId('resultats')).toContainText('1 appréciation(s)');
+  await expect(glass.getByTestId('resultats')).toContainText('1 note');
   await page.getByRole('button', { name: 'Enregistrer cette dégustation dans Mon carnet' }).click();
   await page.screenshot({ path: `storage/e2e-results/degustation-enregistrer-${testInfo.project.name}.png`, fullPage: true });
   const email = `scan-${testInfo.project.name}-${Date.now()}@exemple.invalid`;
@@ -89,7 +89,7 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   const size = page.viewportSize();
   for (const width of [320, size?.width ?? 390]) {
     await page.setViewportSize({ width, height: size?.height ?? 800 });
-    const boxes = await page.locator('.carnet-filter-buttons .btn').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((b) => ({ y: b.y, h: b.height, right: b.right })));
+    const boxes = await page.getByRole('group', { name: 'Type de dégustation' }).getByRole('button').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((b) => ({ y: b.y, h: b.height, right: b.right })));
     expect(boxes).toHaveLength(3);
     expect(new Set(boxes.map((b) => Math.round(b.y))).size).toBe(1);
     expect(Math.min(...boxes.map((b) => b.h))).toBeGreaterThanOrEqual(44);
@@ -98,7 +98,8 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await page.getByRole('button', { name: 'À évaluer (1)' }).click();
   await expect(entries).toHaveCount(1);
   await expect(entries).toContainText('Kumo Harmony');
-  await expect(entries).toContainText(title);
+  // Une carte par soirée : le titre est porté par elle, ouverte par le filtre.
+  await expect(page.getByTestId('carnet-soiree')).toContainText(title);
   await entries.getByRole('button', { name: 'Évaluer' }).click();
   await entries.getByText('Intensité perçue').click();
   await entries.getByRole('radiogroup', { name: 'Fumé' }).getByRole('radio', { name: 'Absent' }).check();
@@ -115,6 +116,13 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await expect(kumo).toContainText('Perçu : Boisé marqué · Fumé absent');
   await expect(kumo).toContainText('Dégusté · Sans évaluation');
   await expect(kumo).toContainText('Privé');
+  await expect(kumo).toBeVisible();
+  await page.getByRole('button', { name: 'Individuelles' }).click();
+  await expect(page.getByText('Aucune dégustation ne correspond.')).toBeVisible();
+  await page.getByRole('button', { name: 'Toutes' }).click();
+  await page.screenshot({ path: `storage/e2e-results/carnet-soiree-${testInfo.project.name}.png`, fullPage: true });
+  // Suivie sans compte, cette participation n'est jamais reliée au carnet : pas de lien vers la soirée.
+  await expect(page.getByRole('button', { name: 'Voir la dégustation' })).toHaveCount(0);
 
   // Autre dégustation suivie sans compte, puis carnet ouvert : elle reste celle de l'appareil jusqu'à ce qu'on l'enregistre.
   const second = `Partagée ${testInfo.project.name} ${Date.now() % 100000}`;

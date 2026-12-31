@@ -448,9 +448,9 @@ class GuestWithoutAccountTest extends TestCase
         $data = $this->device($me)->getJson('/api/card/moi/carnet')->assertOk()->json();
         $this->assertCount(3, $data['tastings']);
         $this->assertCount(2, $data['favorites']);
-        $this->assertContains(['id' => null, 'name' => 'Favori disparu', 'state' => 'removed'], array_column($data['favorites'], 'bottle'));
+        $this->assertContains(['id' => null, 'key' => null, 'name' => 'Favori disparu', 'state' => 'removed'], array_column($data['favorites'], 'bottle'));
         $this->assertEqualsCanonicalizing(['2026-12-01', '2026-12-24', '2026-12-24'], array_column($data['tastings'], 'tastedOn'));
-        $this->assertContains(['id' => null, 'name' => 'Ancienne bouteille', 'state' => 'removed'], array_column($data['tastings'], 'bottle'));
+        $this->assertContains(['id' => null, 'key' => null, 'name' => 'Ancienne bouteille', 'state' => 'removed'], array_column($data['tastings'], 'bottle'));
 
         // Un autre invité ne voit rien de ce carnet.
         $other = $this->account('b@exemple.test');

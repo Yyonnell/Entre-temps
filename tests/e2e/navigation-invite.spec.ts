@@ -129,6 +129,7 @@ test('installer la carte : proposition refermable, bouton du navigateur, aucun j
   // Toujours possible plus tard, dans les réglages.
   await bar(page).getByRole('button', { name: 'Mon carnet' }).click();
   await page.locator('.carnet').getByRole('button', { name: 'Réglages' }).click();
+  await page.getByText('Ajouter à l’écran d’accueil').click();
   await expect(page.getByRole('button', { name: 'Installer l’application' })).toBeVisible();
 
   expect(await page.evaluate(async () => (await navigator.serviceWorker?.getRegistrations())?.length ?? 0)).toBe(0);

@@ -105,8 +105,6 @@ export interface Advice {
   matches: string[];
   compromises: string[];
   unknown: string[];
-  /** Différence principale avec l'alternative suivante, s'il y en a une. */
-  versus: string | null;
   /** Recommandée par le sommelier IA : ses raisons, en tête de la carte. */
   ai?: string[];
 }
@@ -348,23 +346,21 @@ export function recommend(
     return s.near >= CLOSE_MIN ? 'close' : 'discovery';
   };
   const advice = (list: Scored[]) =>
-    list.map((s, i) => ({
+    list.map((s) => ({
       kind: kind(s),
       bottle: s.entry.bottle,
       score: Math.round(score(s) * 100) / 100,
       matches: s.matches,
       compromises: s.compromises,
       unknown: s.unknown,
-      versus: !neutral && list[i + 1] ? difference(s.entry.bottle, list[i + 1].entry.bottle, axes) : null,
     }));
 
   return { results: advice(ranked), considered: pool.length, excluded, ignoredWords: unused, unusableExclusions, neutral, nearby: advice(neighbours) };
 }
 
 /**
- * Recommandations du sommelier IA replacées dans la carte de l'invité (décision 0075) : mêmes exclusions, type et
- * « découvrir » que le calcul local. Sans profil, l'ordre de l'IA est gardé ; avec un profil, connu de l'appareil seul,
- * il est combiné au classement local. Rien n'est ajouté à ce que l'IA a proposé.
+ * Recommandations du sommelier IA replacées dans la carte de l'invité (décisions 0075 et 0089) : dans l'ordre de l'IA, une fois
+ * chacune. Seules sortent celles que le type, une exclusion ou « découvrir » écarte ici ; rien n'est ajouté ni reclassé.
  */
 export function recommendPicks(
   picks: { id: string; reasons: string[] }[],
@@ -376,31 +372,10 @@ export function recommendPicks(
   profile: AdvisorProfile | null = null,
   associations: SynonymTable = new Map(),
 ): Advice[] {
-  const place = new Map(picks.map((p, i) => [p.id, i]));
-  const local = recommend(bottles, prefs, axes, synonyms, familyLabels, profile, associations, new Set(place.keys())).results;
-  const rank = (a: Advice, i: number) => place.get(a.bottle.id)! + (profile ? i : 0);
-  const chosen = local
-    .map((advice, i) => ({ advice, rank: rank(advice, i) }))
-    // À rang égal, le profil tranche (`local` est déjà trié par le classement local).
-    .sort((a, b) => a.rank - b.rank)
-    .slice(0, MAX_RESULTS)
-    .map(({ advice }) => advice);
-  return chosen.map((a, i) => ({
-    ...a,
-    ai: picks[place.get(a.bottle.id)!].reasons,
-    versus: chosen[i + 1] ? difference(a.bottle, chosen[i + 1].bottle, axes) : null,
-  }));
-}
-
-/** « Par rapport à X : plus boisé, moins fruité » (axes connus des deux, écart net seulement). */
-export function difference(a: PublicBottle, b: PublicBottle, axes: RefItem[]): string | null {
-  const parts: string[] = [];
-  for (const { key, label } of axes) {
-    const va = a.axes[key]?.value;
-    const vb = b.axes[key]?.value;
-    if (va === undefined || vb === undefined || va === null || vb === null || Math.abs(va - vb) < 2) continue;
-    const l = label.toLowerCase();
-    parts.push(`${va > vb ? 'plus' : 'moins'} ${/^[aeéèêiîoôuh]/.test(l) ? 'd’' : 'de '}${l}`);
-  }
-  return parts.length ? `Par rapport à ${b.name} : ${parts.slice(0, 3).join(', ')}.` : null;
+  const reasons = new Map(picks.map((p) => [p.id, p.reasons]));
+  const local = new Map(recommend(bottles, prefs, axes, synonyms, familyLabels, profile, associations, new Set(reasons.keys())).results.map((a) => [a.bottle.id, a]));
+  return [...reasons].flatMap(([id, ai]) => {
+    const advice = local.get(id);
+    return advice ? [{ ...advice, ai }] : [];
+  });
 }

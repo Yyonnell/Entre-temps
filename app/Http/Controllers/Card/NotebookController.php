@@ -337,10 +337,12 @@ class NotebookController extends Controller
     private function snapshot(Guest $guest): array
     {
         $tastings = $guest->tastings()->with('bottle')->orderByDesc('tasted_on')->orderByDesc('id')->get();
+        // Soirées dont le bilan lui est encore ouvert.
+        $open = $guest->tastingParticipations()->joined()->whereNull('revoked_at')->whereHas('event', fn ($q) => $q->whereNull('access_closed_at'))->with('event:id,uuid')->get()->pluck('event.uuid')->all();
         $favorites = $guest->favorites()->with('bottle')->orderBy('created_at')->orderBy('id')->get();
 
         return [
-            'tastings' => $tastings->map(fn (GuestTasting $t) => $this->present($t))->all(),
+            'tastings' => $tastings->map(fn (GuestTasting $t) => $this->present($t) + ['eventOpen' => $t->event_uuid !== null && in_array($t->event_uuid, $open, true)])->all(),
             'favorites' => $favorites->map(fn (GuestFavorite $f) => ['id' => $f->uuid, 'bottle' => $this->bottle($f->bottle, $f->bottle_name), 'isPrivate' => $f->is_private])->all(),
             'ratings' => GuestTasting::RATINGS,
         ];
@@ -359,6 +361,7 @@ class NotebookController extends Controller
             'perceptions' => (object) ($t->perceptions ?? []),
             // Dégustation organisée d'origine, et date de l'avis (distincte du jour dégusté).
             'event' => $t->event_title,
+            'eventId' => $t->event_uuid,
             // Noté au début d'une dégustation, pas encore goûté.
             'planned' => $t->planned,
             'reviewedOn' => $t->reviewed_at?->copy()->setTimezone('Europe/Zurich')->format('Y-m-d'),
@@ -372,18 +375,21 @@ class NotebookController extends Controller
     /**
      * État public d'une référence pour le carnet : identifiant seulement si elle est à la carte.
      *
-     * @return array{id: string|null, name: string, state: string}
+     * `key` : repère opaque et stable de la référence, pour réunir ses évaluations même hors carte ; il n'ouvre rien.
+     *
+     * @return array{id: string|null, key: string|null, name: string, state: string}
      */
     private function bottle(?Bottle $b, string $name): array
     {
         if ($b === null) {
-            return ['id' => null, 'name' => $name, 'state' => 'removed'];
+            return ['id' => null, 'key' => null, 'name' => $name, 'state' => 'removed'];
         }
+        $key = substr(hash_hmac('sha256', 'carnet-bouteille:'.$b->id, (string) config('app.key')), 0, 16);
         if ($b->isOnCard()) {
-            return ['id' => $b->uuid, 'name' => $b->name, 'state' => 'available'];
+            return ['id' => $b->uuid, 'key' => $key, 'name' => $b->name, 'state' => 'available'];
         }
 
-        return ['id' => null, 'name' => $name, 'state' => $b->status === Bottle::STATUS_FINISHED ? 'finished' : 'removed'];
+        return ['id' => null, 'key' => $key, 'name' => $name, 'state' => $b->status === Bottle::STATUS_FINISHED ? 'finished' : 'removed'];
     }
 
     private function onCard(string $uuid): Bottle

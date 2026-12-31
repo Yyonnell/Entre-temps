@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { perceptionText } from '../../resources/ts/shared/AromaScales';
-import { filterTastings, groupByDate, isPending, opinionLabel, todayInZurich, type Tasting } from '../../resources/ts/guest/notebook';
+import { filterTastings, isPending, opinionLabel, todayInZurich, type Tasting } from '../../resources/ts/guest/notebook';
 
 const t = (id: string, name: string, tastedOn: string, rating: number | null = null): Tasting => ({
   id,
@@ -16,12 +16,6 @@ describe('Mon carnet', () => {
   it('un verre prévu n’est jamais dit dégusté ni à évaluer', () => {
     expect(opinionLabel({ ...t('a', 'Glen', '2026-12-24'), planned: true })).toBe('Prévu · pas encore goûté');
     expect(opinionLabel(t('a', 'Glen', '2026-12-24'))).toBe('À évaluer');
-  });
-
-  it('regroupe par date, de la plus récente à la plus ancienne', () => {
-    const groups = groupByDate([t('a', 'Glen', '2025-12-20'), t('b', 'Kumo', '2026-12-24'), t('c', 'Rhum', '2025-12-20')]);
-    expect(groups.map((g) => g.date)).toEqual(['2026-12-24', '2025-12-20']);
-    expect(groups[1].items.map((i) => i.id)).toEqual(['a', 'c']);
   });
 
   it('recherche sans accents ni casse et filtre les coups de cœur', () => {

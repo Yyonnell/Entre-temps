@@ -1,5 +1,5 @@
 import { expect, test, type Route } from '@playwright/test';
-import { artisan } from './support';
+import { artisan, openAromas } from './support';
 
 /** Lot 3 : « Me conseiller » sans compte, classement local (CDC §3.3). */
 test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans perte, aucun appel réseau', async ({ page }) => {
@@ -21,6 +21,9 @@ test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans
   // Mandat du 26.12 : nouvelle accroche, plus de phrase d'attente, arômes regroupés en un seul ensemble.
   await expect(advisor).toContainText('Confie-moi tes envies et laisse la magie opérer.');
   await expect(advisor).not.toContainText('Indiquez une envie');
+  // Décision 0089 : la demande d'abord, les arômes repliés jusqu'au geste.
+  await expect(advisor.getByRole('radiogroup', { name: /^Fruité/ })).toBeHidden();
+  await openAromas(page);
   const aromas = advisor.getByRole('group', { name: 'Préférences aromatiques' });
   // Mandat du 27.12 : tous les axes visibles d'office, sans « Plus d’arômes » ni pied de page.
   for (const axis of [/^Fruité/, /^Fumé/]) await expect(aromas.getByRole('radiogroup', { name: axis })).toBeVisible();
@@ -125,6 +128,7 @@ test('un seul champ « Ton envie » : suggestions locales, puis sommelier IA sur
   await expect(advisor).toContainText('Donne-moi une envie, un type ou une intensité.');
   const aromas = (await advisor.locator('.advisor-aromas').boundingBox())!;
   expect((await button.boundingBox())!.y).toBeGreaterThan(aromas.y + aromas.height - 1);
+  await openAromas(page);
   // Sans texte : une intensité suffit. Rien ne part avant le geste.
   await advisor.getByRole('radiogroup', { name: /^Fruité/ }).getByRole('radio', { name: 'Marqué', exact: true }).check();
   await expect(button).toBeEnabled();
@@ -141,7 +145,9 @@ test('un seul champ « Ton envie » : suggestions locales, puis sommelier IA sur
   await expect(items.nth(0).getByTestId('raison-ia')).toContainText('Raison fictive pour Port Royal');
   await expect(items.nth(1)).toContainText('Canne des Îles');
   expect(sent).toEqual([{ text: '', category: null, axes: { fruite: 4 } }]);
-  await expect(button).toBeDisabled();
+  // La demande se replie pour laisser la place aux cartes, et se rouvre telle quelle.
+  await expect(advisor.getByTestId('demande-resumee')).toContainText('1 arôme précisé');
+  await expect(wish).toBeHidden();
   await page.screenshot({ path: `storage/e2e-results/sommelier-invite-${test.info().project.name}.png`, fullPage: true });
   // La fiche navigue dans la même liste.
   await items.nth(0).locator('.advisor-open').click();
@@ -149,6 +155,8 @@ test('un seul champ « Ton envie » : suggestions locales, puis sommelier IA sur
   await fiche.getByRole('button', { name: 'Fiche suivante' }).click();
   await expect(fiche).toContainText('Canne des Îles');
   await fiche.getByRole('button', { name: 'Fermer la fiche' }).click();
+  await advisor.getByRole('button', { name: 'Modifier ma demande' }).click();
+  await expect(button).toBeDisabled();
   // Critère changé : retour au calcul local ; une réponse tardive ne s'affiche pas.
   await wish.fill('un rhum');
   await expect(advisor.getByTestId('conseils-ia')).toHaveCount(0);

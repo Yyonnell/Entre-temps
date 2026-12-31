@@ -20,10 +20,11 @@ export function SaveBanner({ drafts, onSave }: { drafts: Drafts; onSave: () => v
   );
 }
 
-export type AccessMode = 'register' | 'login';
+/** `link` : connexion, directement sur la demande d'un lien par e-mail. */
+export type AccessMode = 'register' | 'login' | 'link';
 
 /** Inscription minimale ou connexion, au choix. Aucune obligation : tout le reste de la carte marche sans compte. */
-export function AccountAccess({ initial, idPrefix, linkMinutes, onIdentity }: { initial: AccessMode; idPrefix: string; linkMinutes: number; onIdentity: (i: Identity) => void }) {
+export function AccountAccess({ initial, idPrefix, onIdentity }: { initial: AccessMode; idPrefix: string; onIdentity: (i: Identity) => void }) {
   const [mode, setMode] = useState<AccessMode>(initial);
   return (
     <div className="account-access">
@@ -31,11 +32,11 @@ export function AccountAccess({ initial, idPrefix, linkMinutes, onIdentity }: { 
         <button type="button" className="btn" aria-pressed={mode === 'register'} onClick={() => setMode('register')}>
           Créer mon carnet
         </button>
-        <button type="button" className="btn" aria-pressed={mode === 'login'} onClick={() => setMode('login')}>
+        <button type="button" className="btn" aria-pressed={mode !== 'register'} onClick={() => setMode('login')}>
           J’ai déjà un carnet
         </button>
       </div>
-      {mode === 'register' ? <RegisterForm onIdentity={onIdentity} /> : <PasswordLogin idPrefix={idPrefix} linkMinutes={linkMinutes} onIdentity={onIdentity} />}
+      {mode === 'register' ? <RegisterForm onIdentity={onIdentity} /> : <PasswordLogin idPrefix={idPrefix} initial={mode === 'link' ? 'link' : 'password'} onIdentity={onIdentity} />}
     </div>
   );
 }

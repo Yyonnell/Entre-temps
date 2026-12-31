@@ -25,7 +25,7 @@ class MailPreviewController extends Controller
 
         return [
             'bienvenue' => ['label' => 'Bienvenue', 'mail' => new GuestWelcomeMail($url)],
-            'mot-de-passe' => ['label' => 'Mot de passe oublié', 'mail' => new GuestLoginLinkMail($url.'#carnet='.self::FAKE_TOKEN, 15)],
+            'mot-de-passe' => ['label' => 'Mot de passe oublié', 'mail' => new GuestLoginLinkMail($url.'#carnet='.self::FAKE_TOKEN, 24)],
             'lien-hote' => ['label' => 'Lien envoyé par un hôte', 'mail' => new GuestHostLinkMail($url.'#carnet='.self::FAKE_TOKEN, 24)],
         ];
     }

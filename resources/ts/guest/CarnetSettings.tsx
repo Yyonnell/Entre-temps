@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Icon, type IconName } from '../shared/Icon';
 import { isGuestChanged, notebookApi, notebookData, notebookError, type Identity } from './notebook';
 import { PasswordChoice } from './PasswordLogin';
 import { InstallSetting } from './Proposals';
@@ -13,13 +14,49 @@ function PrivacyNote() {
   );
 }
 
+const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+
+/** Groupe de réglages : un titre, une carte, une ligne par réglage. */
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="settings-group" aria-label={title}>
+      <h2>{title}</h2>
+      <div className="settings-card">{children}</div>
+    </section>
+  );
+}
+
+/** Ligne qui s'ouvre sur place. */
+function Fold({ icon, label, children }: { icon: IconName; label: string; children: ReactNode }) {
+  return (
+    <details className="settings-row">
+      <summary>
+        <Icon name={icon} className="settings-icon" />
+        <span>{label}</span>
+      </summary>
+      <div className="settings-body">{children}</div>
+    </details>
+  );
+}
+
+/** Ligne qui agit aussitôt. */
+function Action({ icon, label, disabled, onClick }: { icon: IconName; label: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="settings-row settings-action" disabled={disabled} onClick={onClick}>
+      <Icon name={icon} className="settings-icon" />
+      <span>{label}</span>
+    </button>
+  );
+}
+
 /** Réglages sans compte : installation seulement. */
 export function LocalSettings() {
   return (
-    <section className="carnet-setting" aria-labelledby="reglage-installation">
-      <h2 id="reglage-installation">Application sur l’écran d’accueil</h2>
-      <InstallSetting />
-    </section>
+    <Group title="Application">
+      <Fold icon="home" label="Ajouter à l’écran d’accueil">
+        <InstallSetting />
+      </Fold>
+    </Group>
   );
 }
 
@@ -56,15 +93,56 @@ export function CarnetSettings({
 
   return (
     <>
-      <section className="carnet-setting" aria-labelledby="reglage-compte">
-        <h2 id="reglage-compte">Mon compte</h2>
-        <p>
-          {identity.firstName && <strong>{identity.firstName} </strong>}
-          <span className="muted">{identity.email}</span>
+      <Group title="Mon compte">
+        <p className="settings-who">
+          <Icon name="guests" className="settings-icon" />
+          <span>
+            {identity.firstName && <strong>{identity.firstName}</strong>}
+            <span className="muted small">{identity.email}</span>
+          </span>
         </p>
-        <button
-          className="btn"
-          type="button"
+      </Group>
+
+      <Group title="Sécurité">
+        <Fold icon="lock" label={identity.hasPassword ? 'Modifier mon mot de passe' : 'Choisir mon mot de passe'}>
+          {identity.hasPassword || identity.canSetPassword ? (
+            <PasswordChoice identity={identity} onIdentity={onIdentity} onStale={onStale} onSaved={onNotice} />
+          ) : (
+            <p className="muted">Pas encore de mot de passe : demande un lien par e-mail depuis l’écran de connexion pour en choisir un.</p>
+          )}
+        </Fold>
+        <Action
+          icon="check"
+          label="Fermer mes autres connexions"
+          disabled={busy}
+          onClick={() => {
+            if (!window.confirm('Fermer ton carnet sur tous tes autres appareils ? Il reste ouvert ici.')) return;
+            void run(async () => {
+              const r = await notebookApi.closeOthers(identity.ref);
+              onNotice(r.closedSessions ? `${plural(r.closedSessions, 'autre connexion fermée', 'autres connexions fermées')}.` : 'Aucune autre connexion ouverte.');
+            });
+          }}
+        />
+      </Group>
+
+      <Group title="Confidentialité">
+        <Fold icon="guests" label="Qui voit mes informations ?">
+          <PrivacyNote />
+        </Fold>
+        <a className="settings-row settings-action" href={notebookData.exportUrl(identity.ref)} download>
+          <Icon name="import" className="settings-icon" />
+          <span>
+            Télécharger mon carnet <span className="muted small">(JSON)</span>
+          </span>
+        </a>
+      </Group>
+
+      <LocalSettings />
+
+      <Group title="Session">
+        <Action
+          icon="notebook"
+          label="Se déconnecter de cet appareil"
           disabled={busy}
           onClick={() =>
             void run(async () => {
@@ -72,61 +150,24 @@ export function CarnetSettings({
               onIdentity({ identified: false });
             })
           }
-        >
-          Quitter mon carnet sur cet appareil
-        </button>
-        <button
-          className="btn"
-          type="button"
-          disabled={busy}
-          onClick={() =>
-            void run(async () => {
-              const r = await notebookApi.closeOthers(identity.ref);
-              onNotice(r.closedSessions ? `${r.closedSessions} autre(s) connexion(s) fermée(s).` : 'Aucune autre connexion ouverte.');
-            })
-          }
-        >
-          Fermer mes autres connexions
-        </button>
-      </section>
+        />
+      </Group>
 
-      <section className="carnet-setting" aria-labelledby="reglage-mot-de-passe">
-        <h2 id="reglage-mot-de-passe">Mon mot de passe</h2>
-        {identity.hasPassword || identity.canSetPassword ? (
-          <PasswordChoice identity={identity} onIdentity={onIdentity} onStale={onStale} onSaved={onNotice} />
-        ) : (
-          <p className="muted">Pas encore de mot de passe : demande un lien par e-mail depuis l’écran de connexion pour en choisir un.</p>
-        )}
-      </section>
-
-      <section className="carnet-setting" aria-labelledby="reglage-confidentialite">
-        <h2 id="reglage-confidentialite">Confidentialité</h2>
-        <PrivacyNote />
-        <a className="btn" href={notebookData.exportUrl(identity.ref)} download>
-          Télécharger mon carnet (JSON)
-        </a>
-      </section>
-
-      <LocalSettings />
-
-      <section className="carnet-setting" aria-labelledby="reglage-effacer">
-        <h2 id="reglage-effacer">Effacer mon carnet</h2>
-        <button
-          className="btn btn-danger"
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            if (!window.confirm('Effacer ton carnet ? Ton adresse, ton mot de passe et tes dégustations seront supprimés définitivement.')) return;
-            void run(async () => {
-              await notebookApi.erase(identity.ref);
-              onNotice('Ton carnet et ton adresse ont été effacés.');
-              onIdentity({ identified: false });
-            });
-          }}
-        >
-          Effacer mon carnet et mon adresse
-        </button>
-      </section>
+      <button
+        className="btn settings-erase"
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          if (!window.confirm('Effacer ton carnet ? Ton adresse, ton mot de passe et tes dégustations seront supprimés définitivement.')) return;
+          void run(async () => {
+            await notebookApi.erase(identity.ref);
+            onNotice('Ton carnet et ton adresse ont été effacés.');
+            onIdentity({ identified: false });
+          });
+        }}
+      >
+        Effacer mon carnet et mon adresse
+      </button>
       {error && (
         <p className="carnet-error" role="alert">
           {error}

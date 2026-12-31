@@ -14,6 +14,10 @@ import { notebookApi, notebookData, type Identity, type NotebookData } from './n
 import { attachDrafts, useDrafts } from './drafts';
 import { NotebookZone } from './NotebookZone';
 import { AccountBanner, InstallBanner, ResumeAccess } from './Proposals';
+import { BottleHistory } from './BottleHistory';
+import { draftsAsNotebook } from './drafts';
+import type { HistoryOf } from './history';
+import { localOps, remoteOps } from './notebookOps';
 import { SaveBanner, type AccessMode } from './SaveDrafts';
 import { Advisor, type AdvisorGate } from './Advisor';
 import { EMPTY_PREFS, type AdvisorPrefs } from './advisor';
@@ -540,8 +544,25 @@ function App() {
     saveSelection(selection);
   }, [selection]);
 
+  // « Mes évaluations » d'une bouteille, par-dessus la fiche ou le carnet : une étape de plus dans l'historique, dont le retour
+  // laisse tout ce qui est derrière (fiche, filtres, position) tel quel.
+  const [evaluating, setEvaluating] = useState<HistoryOf | null>(null);
+  const openHistory = useCallback((of: HistoryOf) => {
+    history.pushState({ ...(history.state as object | null), evaluations: true }, '');
+    setEvaluating(of);
+  }, []);
+  const closeHistory = useCallback(() => {
+    if ((history.state as { evaluations?: boolean } | null)?.evaluations) history.back();
+    setEvaluating(null);
+  }, []);
+  useEffect(() => {
+    const onPop = () => setEvaluating(null);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   // Pas de défilement de la page derrière la fiche ou la comparaison : la position est conservée au retour.
-  const overlay = openId !== null || comparing !== null;
+  const overlay = openId !== null || comparing !== null || evaluating !== null;
   useEffect(() => {
     if (!overlay) return;
     const previous = document.body.style.overflow;
@@ -647,7 +668,7 @@ function App() {
             : undefined
         }
       />
-      <main className={selecting ? 'card-wrap with-tray' : 'card-wrap'} aria-hidden={open || comparing ? true : undefined}>
+      <main className={selecting ? 'card-wrap with-tray' : 'card-wrap'} aria-hidden={open || comparing || evaluating ? true : undefined}>
         {state.kind === 'loading' && (
           <p className="muted" role="status">
             Chargement de la carte…
@@ -727,7 +748,21 @@ function App() {
             )}
             {linkOutcome === 'invalid' && (
               <p className="notice" role="alert">
-                Ce lien Mon carnet n’est plus valable (déjà utilisé ou expiré). Demandes-en un nouveau dans Mon carnet.
+                Ce lien Mon carnet n’est plus valable (déjà utilisé ou expiré).{' '}
+                {identity?.identified ? (
+                  'Demandes-en un nouveau dans Mon carnet.'
+                ) : (
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      setLinkOutcome(null);
+                      openAccess('link');
+                    }}
+                  >
+                    Recevoir un nouveau lien
+                  </button>
+                )}
               </p>
             )}
             {/* Les deux vues restent montées : recherche, filtres et préférences sont conservés au retour. */}
@@ -760,6 +795,7 @@ function App() {
                   prefs={advice}
                   onChange={setAdvice}
                   onOpen={openFiche}
+                  compare={{ selected: liveSelection, onToggle: toggleCompare, onCompare: () => (setNotice(null), setComparing({ back: null })) }}
                   notebook={
                     NOTEBOOK_ENABLED
                       ? {
@@ -804,6 +840,7 @@ function App() {
                   savingEvent={savingEvent}
                   onSavingEvent={setSavingEvent}
                   attachFailed={attachFailed}
+                  onHistory={openHistory}
                   onAttach={() => identity?.identified && attach(identity.ref)}
                 />
               </div>
@@ -860,7 +897,7 @@ function App() {
           bottles={selected}
           pool={bottles}
           axes={state.catalog.axes}
-          backLabel={comparing.back ? 'Retour à la fiche' : 'Retour à la carte'}
+          backLabel={comparing.back ? 'Retour à la fiche' : tab === 'conseil' ? 'Retour aux conseils' : 'Retour à la carte'}
           onAdd={(id) => setSelection([...liveSelection.filter((x) => x !== id), id].slice(0, MAX_COMPARE))}
           onReplace={(index, id) => setSelection(liveSelection.map((x, i) => (i === index ? id : x)).filter((x, i, a) => a.indexOf(x) === i))}
           onRemove={(id) => {
@@ -891,6 +928,7 @@ function App() {
           families={state.catalog.families}
           onNavigate={navigate}
           onClose={closeFiche}
+          suspended={evaluating !== null}
           extra={
             NOTEBOOK_ENABLED ? (
               <NotebookZone
@@ -902,6 +940,7 @@ function App() {
                   openAccess('register');
                 }}
                 bottle={open}
+                onHistory={() => openHistory({ id: open.id, key: null, name: open.name })}
                 families={state.catalog.families}
                 axes={state.catalog.axes}
                 identity={identity}
@@ -916,6 +955,23 @@ function App() {
               ? { label: '← Retour à la comparaison', onClick: closeFiche }
               : { label: '⇄ Comparer', onClick: () => compareFromFiche(open.id) }
           }
+        />
+      )}
+      {state.kind === 'ready' && evaluating && (!identity?.identified || carnetData) && (
+        <BottleHistory
+          key={`${evaluating.id}:${evaluating.key}:${evaluating.name}:${carnetEpoch}`}
+          of={evaluating}
+          live={evaluating.id ? byId.get(evaluating.id) : undefined}
+          data={identity?.identified ? carnetData! : draftsAsNotebook(drafts, bottles)}
+          ops={identity?.identified ? remoteOps(identity.ref, setCarnet) : localOps}
+          families={state.catalog.families}
+          axes={state.catalog.axes}
+          onClose={closeHistory}
+          onStale={() => {
+            closeHistory();
+            refreshIdentity();
+          }}
+          onNotice={setNotice}
         />
       )}
     </>
