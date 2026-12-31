@@ -253,7 +253,8 @@ class AiGeminiProviderTest extends TestCase
                     'usageMetadata' => ['promptTokenCount' => 1200, 'candidatesTokenCount' => 80, 'thoughtsTokenCount' => 300, 'totalTokenCount' => 1580], 'modelVersion' => 'gemini-3.1-flash-lite'])
                 ->push(['error' => ['status' => 'PERMISSION_DENIED']], 403)
                 ->push('erreur', 503)
-                ->push(['promptFeedback' => ['blockReason' => 'SAFETY'], 'usageMetadata' => ['promptTokenCount' => 10]]),
+                ->push(['promptFeedback' => ['blockReason' => 'SAFETY'], 'usageMetadata' => ['promptTokenCount' => 10]])
+                ->push(['error' => ['status' => 'INVALID_ARGUMENT', 'message' => "The schema has too many states:\n\"Rhum \\\"privé\\\" fictif\" key cle-fictive-de-test"]], 400),
         ]);
         $client = new HttpGeminiClient('cle-fictive-de-test');
 
@@ -277,6 +278,14 @@ class AiGeminiProviderTest extends TestCase
             $this->assertStringContainsString('inconnue', $e->getMessage());
         }
         $this->assertSame('refusal', $client->generate(GeminiLabelRequest::MODEL, [])->stopReason);
+        try {
+            $client->generate(GeminiLabelRequest::MODEL, []);
+            $this->fail('400 accepté');
+        } catch (DispatchRefused $e) {
+            // Détail gardé pour le journal, sans clé ni texte cité de la demande.
+            $this->assertSame([400, 'The schema has too many states: … key …'], [$e->status, $e->detail]);
+            $this->assertStringNotContainsString('states', $e->getMessage());
+        }
         $this->assertSame('max_tokens', HttpGeminiClient::reply('m', ['candidates' => [['finishReason' => 'MAX_TOKENS']]])->stopReason);
         $this->assertSame('refusal', HttpGeminiClient::reply('m', ['candidates' => [['finishReason' => 'RECITATION']]])->stopReason);
     }

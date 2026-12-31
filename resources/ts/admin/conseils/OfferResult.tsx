@@ -1,7 +1,9 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
+import { Icon } from '../../shared/Icon';
 import { chf } from '../../shared/money';
 import { type Analysis, AnalysisDetails, cap } from './AnalysisView';
-import { type Market, type MarketOffer, type Opinion, type Point, day, delivery, priceInterest, signed } from './offerResult';
+import { TasteScales } from './TasteScales';
+import { type Market, type MarketOffer, type Opinion, type Point, day, delivery, priceInterest, recommendation, signed } from './offerResult';
 
 interface Props {
   analysis: Analysis;
@@ -67,7 +69,7 @@ function PriceBlock({ price, volume, otherPrice, market, busy, onStandardFormat 
   const m = market === 'loading' ? null : market;
   const c = m?.comparison ?? null;
   return (
-    <section className="offer-price" data-testid="offre-prix" aria-label="Prix" aria-busy={market === 'loading'}>
+    <section className="offer-card offer-price" data-testid="offre-prix" aria-label="Prix" aria-busy={market === 'loading'}>
       <h4>Prix</h4>
       <dl className="offer-price-grid">
         <div>
@@ -150,74 +152,118 @@ function PriceBlock({ price, volume, otherPrice, market, busy, onStandardFormat 
 }
 
 /**
- * Résultat unique d'une offre (décision 0085) : l'avis et sa raison, la bouteille, le prix, puis vos goûts et votre collection.
- * L'intérêt pour les goûts et celui du prix sont deux conclusions distinctes ; sources et calculs se déplient.
+ * Résultat unique d'une offre (décisions 0085 et 0086) : la bouteille, la recommandation, le prix, vos goûts, votre collection ;
+ * le détail et les sources se déplient. L'intérêt pour les goûts et celui du prix sont deux conclusions distinctes.
  */
 export function OfferResult({ analysis: a, opinion, notice, facts, children, ...price }: Props) {
   const d = a.dimensions;
+  const [all, setAll] = useState(false);
   const against = ['Peu d’intérêt pour ta collection', 'À découvrir avant de décider'].includes(a.verdict);
   const [reason] = against ? [...a.counter, ...a.reasons] : [...a.reasons, ...a.counter];
+  const value = (label: string) => facts.find((f) => f.label === label)?.value;
+  const identity = [[value('Type'), value('Origine')], [value('Âge'), value('Degré')]].map((l) => l.filter(Boolean).join(' · ')).filter(Boolean);
+  const details = facts.filter((f) => !['Type', 'Origine', 'Âge', 'Degré'].includes(f.label));
+  const scales = a.scales ?? [];
+  const compared = scales.some((s) => s.host !== null && s.bottle !== null);
+  const near = all ? a.similar : a.similar.slice(0, 4);
+  const taste = d.affinite.level === 'inconnue' ? 'à préciser' : d.affinite.level;
+  const partial = notice !== null || a.missing.length > 0;
   return (
     <div className="advice-result" role="status">
-      <h3>{a.name}</h3>
-      <div data-testid="analyse-synthese">
-        <p className="offer-verdict">
-          <strong>{a.verdict}</strong>
-          {reason ? <span>{reason}</span> : a.missing.length > 0 && <span className="muted">Pour trancher, il manque : {a.missing.join(', ')}.</span>}
-        </p>
-        <p className="small">Prix : {price.market === 'loading' ? 'comparaison en cours…' : priceInterest(price.price, price.market)}</p>
-      </div>
+      <p className="small muted offer-state">{partial ? 'Analyse partielle' : 'Analyse complète'}</p>
+      <header className="offer-card offer-id" data-testid="offre-avis">
+        <span className="offer-photo">{a.own_thumb ? <img src={a.own_thumb} alt="" draggable={false} /> : <Icon name="bottle" />}</span>
+        <div>
+          <h3>{a.name}</h3>
+          {identity.map((l) => (
+            <p key={l}>{l}</p>
+          ))}
+          {opinion?.auto && <p className="small">Bouteille reconnue par l’IA d’après votre saisie : si ce n’est pas elle, corrigez le nom.</p>}
+          {opinion && <p className="muted small">{opinion.source}.</p>}
+        </div>
+      </header>
+      <section className="offer-card offer-verdict" data-testid="analyse-synthese" aria-label="Recommandation">
+        <strong>{recommendation(a.verdict, price.price, price.market)}</strong>
+        {reason ? <p>{reason}</p> : a.missing.length > 0 && <p className="muted">Pour trancher, il manque : {a.missing.join(', ')}.</p>}
+        <ul className="offer-interests">
+          <li>
+            <span className="muted">Goût</span> {taste}
+          </li>
+          <li>
+            <span className="muted">Prix</span> {price.market === 'loading' ? 'comparaison en cours…' : priceInterest(price.price, price.market)}
+          </li>
+        </ul>
+      </section>
       {notice && (
         <p className="notice small" data-testid="offre-notice">
           {notice}
         </p>
       )}
-      {(opinion || facts.length > 0) && (
-        <section data-testid="offre-avis" aria-label="La bouteille">
-          <h4>La bouteille</h4>
-          {opinion?.auto && <p className="small">Bouteille reconnue par l’IA d’après votre saisie : si ce n’est pas elle, corrigez le nom.</p>}
-          {opinion?.about && <p>{opinion.about}</p>}
-          {facts.length > 0 && (
-            <dl className="offer-facts">
-              {facts.map((f) => (
-                <div key={f.label}>
-                  <dt>{f.label}</dt>
-                  <dd>{f.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          {opinion && <p className="muted small">{opinion.source}.</p>}
-        </section>
-      )}
       <PriceBlock {...price} />
-      <section data-testid="offre-gouts" aria-label="Pour vous">
-        <h4>Vos goûts</h4>
-        <p>
+      <section className="offer-card" data-testid="offre-gouts" aria-label="Adéquation à vos goûts">
+        <h4>Adéquation à vos goûts</h4>
+        <TasteScales scales={scales} compare />
+        <p className="small">
           <strong>{d.affinite.level === 'inconnue' ? (d.affinite.bottle_profile === false ? 'Adéquation à préciser' : 'Adéquation inconnue') : `Adéquation ${d.affinite.level}`}</strong>{' '}
-          <span className="muted small">
+          <span className="muted">
             {d.affinite.level === 'inconnue'
               ? d.affinite.bottle_profile === false
                 ? 'Le goût de cette bouteille n’est pas connu.'
-                : 'Vos évaluations ne permettent pas encore de comparer.'
-              : `(fiabilité de vos goûts : ${d.affinite.confidence}${a.estimated ? ' ; profil de la bouteille estimé' : ''})`}
+                : compared
+                  ? 'Vos évaluations ne permettent pas encore de conclure.'
+                  : 'Vos évaluations ne permettent pas encore de comparer.'
+              : `(fiabilité de vos goûts : ${d.affinite.confidence}${a.estimated ? ' ; profil de la bouteille estimé' : ''})`}{' '}
+            {d.affinite.basis}
             {d.affinite.category_note && ` Repère : ${d.affinite.category_note}`}
           </span>
         </p>
-        <h4>Votre collection</h4>
-        <p>
+      </section>
+      <section className="offer-card" data-testid="offre-collection" aria-label="Dans votre collection">
+        <h4>Dans votre collection</h4>
+        {near.length > 0 && (
+          <ul className="near-cards">
+            {near.map((s) => (
+              <li key={s.id}>
+                <a href={`/gestion/collection?fiche=${s.id}`}>
+                  <span className="offer-photo">{s.thumb ? <img src={s.thumb} alt="" loading="lazy" draggable={false} /> : <Icon name="bottle" />}</span>
+                  <span>
+                    {s.name}
+                    <span className="muted small">{[s.score !== null && `${s.score}/100`, !s.active && 'terminée'].filter(Boolean).join(' · ')}</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!all && a.similar.length > near.length && (
+          <button type="button" className="btn-link" onClick={() => setAll(true)}>
+            Voir les {a.similar.length} bouteilles proches
+          </button>
+        )}
+        <p className="small">
           {cap(d.complementarite)}
-          {d.diversification && <span className="muted small"> · {d.diversification}</span>}
+          {d.diversification && <span className="muted"> · {d.diversification}</span>}
         </p>
       </section>
-      {opinion && (
-        <>
-          <Points title="Qualités" list={opinion.qualities} />
-          <Points title="Points de vigilance" list={opinion.cautions} />
-        </>
-      )}
-      <details className="advice-more">
-        <summary>Sources et détail de l’analyse</summary>
+      <details className="offer-card advice-more" data-testid="offre-caracteristiques">
+        <summary>Caractéristiques et dégustation</summary>
+        {opinion?.about && <p>{opinion.about}</p>}
+        {details.length > 0 && (
+          <dl className="offer-facts">
+            {details.map((f) => (
+              <div key={f.label}>
+                <dt>{f.label}</dt>
+                <dd>{f.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {opinion && <Points title="Qualités" list={opinion.qualities} />}
+        {!opinion?.about && details.length === 0 && !opinion?.qualities.length && <p className="muted">Rien de plus n’est connu sur cette bouteille.</p>}
+      </details>
+      <details className="offer-card advice-more" data-testid="offre-sources">
+        <summary>Sources et points de vigilance</summary>
+        {opinion && <Points title="Points de vigilance" list={opinion.cautions} />}
         {opinion && opinion.sources.length > 0 && (
           <p className="small">
             Sites lus :{' '}

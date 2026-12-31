@@ -4,6 +4,7 @@ namespace App\Ai\Live;
 
 use App\Ai\AiLedger;
 use App\Ai\AiUsage;
+use App\Ai\Api\ApiReply;
 use App\Ai\DispatchRefused;
 use App\Ai\Gemini\GeminiClient;
 use App\Ai\Gemini\GeminiLabelRequest;
@@ -90,12 +91,12 @@ final class LiveEngine
         }
 
         try {
-            $reply = $this->app->make(GeminiClient::class)->generate(GeminiLabelRequest::MODEL, $body, self::TIMEOUT_SECONDS);
+            $reply = $this->send($kind, $body);
         } catch (DispatchRefused $e) {
             AiLedger::release($job, AiLedger::note($job, $e->getMessage()));
-            Log::warning('IA : appel refusé.', ['usage' => $kind, 'raison' => $e->getMessage()]);
+            Log::warning('IA : appel refusé.', ['usage' => $kind, 'raison' => $e->getMessage(), 'detail' => $e->detail]);
 
-            return new LiveReply(null, 'Demande refusée. '.$e->getMessage(), 0.0);
+            return new LiveReply(null, self::plain($e), 0.0);
         } catch (\Throwable $e) {
             // Prise en compte inconnue : la réservation reste engagée, aucun nouvel essai.
             Log::warning('IA : issue incertaine.', ['usage' => $kind, 'raison' => $e::class]);
@@ -109,6 +110,42 @@ final class LiveEngine
         AiLedger::measured($job, $cost, is_array($data) ? 'Réponse reçue.' : 'Réponse inexploitable.');
 
         return is_array($data) ? new LiveReply($data, null, $bound, $key) : new LiveReply(null, 'Réponse du moteur inexploitable.', $bound);
+    }
+
+    /**
+     * Une structure de réponse trop contrainte est refusée avant tout traitement (HTTP 400, rien de facturé) : la même demande
+     * repart alors UNE fois, la structure décrite en clair (décision 0086). L'appelant valide la réponse de la même façon.
+     *
+     * @param  array<string, mixed>  $body
+     */
+    private function send(string $kind, array $body): ApiReply
+    {
+        $client = $this->app->make(GeminiClient::class);
+        try {
+            return $client->generate(GeminiLabelRequest::MODEL, $body, self::TIMEOUT_SECONDS);
+        } catch (DispatchRefused $e) {
+            if ($e->status !== 400) {
+                throw $e;
+            }
+            Log::warning('IA : structure de réponse refusée, demande reprise sans elle.', ['usage' => $kind, 'raison' => $e->getMessage(), 'detail' => $e->detail]);
+            $schema = json_encode($body['generationConfig']['responseJsonSchema'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            unset($body['generationConfig']['responseJsonSchema']);
+            $body['systemInstruction']['parts'][0]['text'] .= "\nRéponds par un seul objet JSON, sans aucun autre texte, conforme à ce schéma JSON :\n".$schema;
+            GeminiApiProvider::guard($body);
+
+            return $client->generate(GeminiLabelRequest::MODEL, $body, self::TIMEOUT_SECONDS);
+        }
+    }
+
+    /** Refus dit à l'hôte : compréhensible, sans détail technique inutile, et sans cacher qu'il y a eu refus. */
+    private static function plain(DispatchRefused $e): string
+    {
+        return match (true) {
+            $e->status === 400 => 'le moteur a refusé la forme de cette demande (erreur 400). Rien n’a été facturé ; le détail est dans le journal du serveur.',
+            in_array($e->status, [401, 403], true) => 'le moteur refuse la clé ou l’accès (erreur '.$e->status.'). Rien n’a été facturé : vérifiez la clé dans Google AI Studio.',
+            $e->status === 429 => 'le moteur est saturé ou son quota est atteint (erreur 429). Rien n’a été facturé : réessayez plus tard.',
+            default => 'demande refusée. '.$e->getMessage(),
+        };
     }
 
     /** L'appelant a validé la réponse : elle resservira pour les mêmes données, chiffrée et pour quelques heures. */

@@ -25,6 +25,8 @@ export interface WebOffer {
   conflicts: { field: string; values: { value: string | number; site: string; url: string }[] }[];
   sources: { url: string; site: string }[];
   sites: { site: string; state: string }[];
+  /** Type et degré que les pages disent toutes, lus sans IA : acquis même si l'IA refuse. */
+  read?: { category: { slug: string; name: string } | null; abv: number | null; url: string; site: string } | null;
   message: string | null;
 }
 export interface MarketOffer {
@@ -76,12 +78,11 @@ export function fromPages(name: string, r: WebOffer): { opinion: Opinion; values
   const text = (k: string) => (value(k) === undefined ? null : String(value(k)));
   const age = value('age_years');
   const origin = [text('country'), text('region'), text('distillery')].filter(Boolean).join(', ');
-  const tasting = ['nose', 'palate', 'finish'].flatMap((k) => (text(k) ? [`${fieldLabel(k)} : ${text(k)}`] : [])).join(' ');
   const facts = [
     ['Origine', origin],
     ['Âge', age !== undefined ? `${age} ans` : text('age_statement')],
     ['Fût', text('cask')],
-    ['Dégustation', tasting],
+    ...['nose', 'palate', 'finish'].map((k) => [fieldLabel(k), text(k)]),
   ].flatMap(([label, v]) => (label && v ? [{ label, value: v }] : []));
   const points = (side: 'qualite' | 'vigilance') => (r.offer?.points ?? []).filter((p) => p.side === side);
   const abv = Number(value('abv'));
@@ -105,7 +106,7 @@ export function fromPages(name: string, r: WebOffer): { opinion: Opinion; values
       ],
     },
     values: {
-      category: r.offer?.category?.slug,
+      category: r.offer?.category?.slug ?? r.read?.category?.slug,
       abv: value('abv') !== undefined && Number.isFinite(abv) ? abv : undefined,
       axes: Object.fromEntries(Object.entries(r.offer?.axes ?? {}).map(([k, a]) => [k, a.value])),
       families: r.classification?.families?.value ?? [],
@@ -123,6 +124,14 @@ export function priceInterest(price: number | null, m: Market | null): string {
   if (!m.range) return 'pas de conclusion : un seul prix relevé n’est pas une fourchette.';
   if (!m.position) return 'pas de conclusion tant que le format de ce prix n’est pas connu.';
   return m.position.startsWith('sous') ? 'favorable, sous les prix relevés.' : m.position.startsWith('au-dessus') ? 'peu favorable, au-dessus des prix relevés.' : 'dans la moyenne des prix relevés.';
+}
+/** Titre de la recommandation : le goût d'abord ; « intéressant » seulement si le prix ne dit pas le contraire. */
+export function recommendation(verdict: string, price: number | null, m: Market | 'loading' | null): string {
+  if (verdict === 'Informations insuffisantes') return 'Analyse insuffisante pour conclure';
+  if (verdict.startsWith('Peu d’intérêt')) return 'Peu recommandé pour votre collection';
+  if (verdict !== 'Très pertinent') return verdict;
+  const favorable = m !== 'loading' && priceInterest(price, m).startsWith('favorable');
+  return favorable ? 'Achat intéressant' : 'Proche de vos goûts, prix à juger à part';
 }
 export const signed = (n: number, text: string) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${text}`;
 export const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('fr-CH');

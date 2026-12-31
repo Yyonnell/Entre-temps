@@ -232,16 +232,17 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
   const labelOf = (f: Form) => (offerUrl(f.offer) ? f.name : f.offer).trim();
   const keyOf = (label: string, f: Form) => `${label}|${known(f) ?? ''}`;
   /** Pages lues sur cette bouteille ; `null` si elles n'apprennent rien. */
-  const research = async (label: string, f: Form, mine: () => boolean): Promise<{ data: WebOffer | null; message: string | null; paid: boolean }> => {
+  const research = async (label: string, f: Form, mine: () => boolean): Promise<{ data: WebOffer | null; plain: Form; message: string | null; paid: boolean }> => {
     const seen = { key: keyOf(label, f), message: null as string | null };
     researched.current = seen;
     try {
       const r = await requestJson<WebOffer>('POST', '/gestion/api/ia-directe/offre', { name: label, category: f.category || null, abv: known(f), lien: secure(offerUrl(f.offer)) });
       seen.message = r.message;
-      return { data: foundSomething(r) ? r : null, message: r.message, paid: billed(r) };
+      // Sans réponse exploitable de l'IA, le type et le degré que les pages disent toutes restent acquis.
+      return { data: foundSomething(r) ? r : null, plain: fill(f, { category: r.read?.category?.slug, abv: r.read?.abv }, 'pages'), message: r.message, paid: billed(r) };
     } catch (e) {
       seen.message = httpMessage(e, 'La recherche sur Internet n’a pas abouti.');
-      return { data: null, message: seen.message, paid: true };
+      return { data: null, plain: f, message: seen.message, paid: true };
     } finally {
       if (mine()) live.refresh();
     }
@@ -263,7 +264,7 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
    * l'écran dit ce qui a manqué.
    */
   const conclude = async (f: Form, mine: () => boolean, ask = true, about: string | null = offer?.about ?? null) => {
-    const full = await describe(f, mine);
+    let full = await describe(f, mine);
     if (!mine()) return;
     const label = labelOf(full);
     // Avis donné de mémoire, puis degré précisé par l'hôte : les pages peuvent maintenant être départagées.
@@ -280,6 +281,9 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
         if (!mine()) return;
         if (web.data) return learn(label, web.data, false, full, mine);
         [why, paid] = [web.message, web.paid];
+        full = web.plain;
+        researched.current = { key: keyOf(label, full), message: web.message };
+        setForm(full);
       }
       let r: { source: string; candidates: Candidate[]; message: string | null };
       try {

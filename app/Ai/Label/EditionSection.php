@@ -13,7 +13,8 @@ final class EditionSection
 {
     /** Mots que les sites écrivent autrement ou omettent : ils ne disent rien de l'édition. */
     private const FILLERS = ['ans', 'year', 'years', 'old', 'the', 'and', 'les', 'des', 'aux', 'sur', 'par', 'pour', 'une', 'rhum', 'rum', 'ron', 'whisky', 'whiskey', 'gin',
-        'cognac', 'armagnac', 'calvados', 'vodka', 'tequila', 'mezcal', 'agricole', 'distillery', 'distillerie', 'bottle', 'bouteille', 'spirit', 'spirits'];
+        'cognac', 'armagnac', 'calvados', 'vodka', 'tequila', 'mezcal', 'agricole', 'distillery', 'distillerie', 'bottle', 'bouteille', 'spirit', 'spirits',
+        'aged', 'age', 'jahre', 'jahr', 'anni', 'anos', 'yo', 'flasche', 'bottiglia', 'und', 'von', 'der', 'die', 'das', 'aus', 'del', 'di'];
 
     /** Mêmes notions écrites autrement d'un site ou d'une langue à l'autre. */
     private const SAME = ['tokay' => 'tokaj', 'fut' => 'cask', 'futs' => 'cask', 'casks' => 'cask', 'barrel' => 'cask', 'barrels' => 'cask', 'finished' => 'finish', 'affine' => 'finish',
@@ -25,7 +26,8 @@ final class EditionSection
 
     /** Mots de boutique ou de rubrique ajoutés à un titre : ils ne nomment aucune édition. */
     private const NEUTRAL = ['vol', 'alc', 'alcool', 'alcohol', 'acheter', 'achat', 'achetez', 'commander', 'buy', 'kaufen', 'online', 'ligne', 'shop', 'boutique', 'prix', 'price', 'preis', 'chf',
-        'etui', 'tube', 'gb', 'avec', 'with', 'mit', 'dans', 'chez', 'suisse', 'schweiz', 'switzerland', 'livraison', 'avis', 'review', 'reviews', 'test', 'note', 'notes', 'degustation', 'tasting', 'fiche', 'technique', 'spiritueux', 'scotch'];
+        'etui', 'tube', 'gb', 'avec', 'with', 'mit', 'dans', 'chez', 'suisse', 'schweiz', 'switzerland', 'livraison', 'avis', 'review', 'reviews', 'test', 'note', 'notes', 'degustation', 'tasting', 'fiche', 'technique', 'spiritueux', 'scotch',
+        'liter', 'litre', 'gift', 'box', 'giftbox', 'geschenkbox', 'geschenkpackung', 'verpackung', 'canister', 'boite', 'coffret', 'spirituosen', 'bestellen', 'comprare', 'prezzo', 'inkl', 'incl'];
 
     /** Provenances souvent ajoutées au nom : admises seulement quand la page porte exactement le degré connu. */
     private const ORIGINS = ['martinique', 'guadeloupe', 'jamaique', 'jamaica', 'barbade', 'barbados', 'ecosse', 'scotland', 'islay', 'speyside', 'highland', 'highlands', 'japon', 'japan', 'france', 'irlande', 'ireland',
@@ -102,7 +104,8 @@ final class EditionSection
     public static function same(string $name, string $title, ?float $abv, ?float $theirs): bool
     {
         $words = self::words($name);
-        if ($words === [] || self::strangers($words, $title) !== [] || ($abv !== null && ($theirs === null || abs($abv - $theirs) > 0.05))) {
+        // Une provenance ajoutée au nom (« Islay ») ne nomme aucune édition quand les deux degrés sont connus et égaux.
+        if ($words === [] || array_diff(self::strangers($words, $title), $abv === null ? [] : self::ORIGINS) !== [] || ($abv !== null && ($theirs === null || abs($abv - $theirs) > 0.05))) {
             return false;
         }
         $missing = self::missing($words, $title);
@@ -255,7 +258,7 @@ final class EditionSection
     /** @return list<string> mots distinctifs, sans contenance, degré ni prix */
     private static function words(string $text): array
     {
-        $text = (string) preg_replace('/(?:chf|eur|€|fr\.?)\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:cl|ml|l|%|°|vol|chf|eur|€|fr\.?)(?![\p{L}])/iu', ' ', $text);
+        $text = (string) preg_replace('/(?:chf|eur|€|fr\.?)\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:cl|ml|lit(?:er|re)s?|l|%|°|vol|chf|eur|€|fr\.?)(?![\p{L}])/iu', ' ', $text);
         // « Single malt » dit un type, pas une édition.
         $all = array_filter(explode(' ', (string) preg_replace('/\bsingle malt\b/', ' ', self::canonical($text))), fn (string $w) => strlen($w) >= 3 || ctype_digit($w) || in_array($w, self::EDITIONS, true));
 

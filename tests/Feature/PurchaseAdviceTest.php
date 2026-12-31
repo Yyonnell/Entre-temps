@@ -133,6 +133,14 @@ class PurchaseAdviceTest extends TestCase
         $b = $this->analyse(['name' => 'Sans catégorie', 'axes' => self::GLEN]);
         $this->assertStringNotContainsString('Alerte de redondance', implode(' ', $b['counter']));
         $this->assertSame('indéterminée : catégorie non précisée', $b['dimensions']['complementarite']);
+        // Type inconnu : aucune bouteille d'un type quelconque n'est présentée comme proche, et l'avis reste réservé.
+        $this->assertSame([[], 'À découvrir avant de décider'], [$b['similar'], $b['verdict']]);
+        $this->assertStringContainsString('Type de spiritueux non précisé', implode(' ', $b['counter']));
+        $this->assertStringNotContainsString('Glen', implode(' ', [...$b['counter'], ...$b['reasons']]));
+        // Autre type : jamais dans les bouteilles proches ; les échelles gardent l'inconnu absent.
+        $this->assertNotContains('Whisky', array_column($a['similar'], 'category'));
+        $this->assertNull(collect($this->analyse(['name' => 'Un axe', 'category' => 'rhum', 'axes' => ['fruite' => 0]])['scales'])->firstWhere('key', 'boise')['bottle']);
+        $this->assertSame(0, collect($this->analyse(['name' => 'Un axe', 'category' => 'rhum', 'axes' => ['fruite' => 0]])['scales'])->firstWhere('key', 'fruite')['bottle']);
     }
 
     public function test_partial_profile_or_family_alone_never_establishes_closeness(): void

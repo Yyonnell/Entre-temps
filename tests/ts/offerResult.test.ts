@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY, fill } from '../../resources/ts/admin/conseils/offerForm';
-import { type Market, type WebOffer, billed, foundSomething, fromPages, otherPrice, priceInterest } from '../../resources/ts/admin/conseils/offerResult';
+import { type Market, type WebOffer, billed, foundSomething, fromPages, otherPrice, priceInterest, recommendation } from '../../resources/ts/admin/conseils/offerResult';
 
 const none: WebOffer = { fields: [], classification: null, offer: null, conflicts: [], sources: [], sites: [{ site: 'autre.ch', state: 'autre' }], message: 'Aucun site.' };
 const f = (field: string, value: string | number) => ({ field, value, url: 'https://un.ch/x', passage: String(value) });
@@ -20,10 +20,19 @@ describe('résultat d’une offre', () => {
       conflicts: [{ field: 'cask', values: [{ value: 'bourbon', site: 'un.ch', url: '' }, { value: 'sherry', site: 'deux.ch', url: '' }] }],
       sources: [{ url: 'https://un.ch/x', site: 'un.ch' }],
     });
-    expect(r.opinion.facts).toEqual([{ label: 'Origine', value: 'Martinique, Nord' }, { label: 'Âge', value: '12 ans' }, { label: 'Dégustation', value: 'Nez : Vanille.' }]);
+    expect(r.opinion.facts).toEqual([{ label: 'Origine', value: 'Martinique, Nord' }, { label: 'Âge', value: '12 ans' }, { label: 'Nez', value: 'Vanille.' }]);
     expect(r.values).toEqual({ category: 'rhum', abv: 46.2, axes: { boise: 4 }, families: [] });
     expect(r.opinion.source).toContain('un seul site');
     expect(r.opinion.cautions[0]!.text).toContain('bourbon sur un.ch, sherry sur deux.ch');
+  });
+  it('garde le type lu sans IA et ne dit « intéressant » que si le prix l’est aussi', () => {
+    const read = { category: { slug: 'whisky', name: 'Whisky' }, abv: 43, url: 'https://un.ch/x', site: 'un.ch' };
+    expect(foundSomething({ ...none, read })).toBe(false);
+    expect(fromPages('Glen', { ...none, read }).values.category).toBe('whisky');
+    expect(recommendation('Très pertinent', 60, market(2, 'sous la fourchette relevée'))).toBe('Achat intéressant');
+    expect(recommendation('Très pertinent', 60, 'loading')).toContain('prix à juger');
+    expect(recommendation('Très pertinent', 90, market(2, 'au-dessus de la fourchette relevée'))).toContain('prix à juger');
+    expect(recommendation('Informations insuffisantes', 60, null)).toContain('insuffisante');
   });
   it('ne remplace jamais une saisie par ce que disent d’autres sites', () => {
     const form = fill({ ...EMPTY, abv: '40', category: 'gin', origin: { abv: 'saisi', category: 'estime' } }, { abv: 46, category: 'rhum' }, 'pages');

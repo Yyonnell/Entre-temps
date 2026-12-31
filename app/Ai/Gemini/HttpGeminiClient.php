@@ -40,13 +40,27 @@ final class HttpGeminiClient implements GeminiClient
         // 4xx (sauf 408) : requête refusée avant traitement, non facturée. Le reste est incertain.
         if ($status >= 400 && $status < 500 && $status !== 408) {
             $reason = (string) ($response->json('error.status') ?? '');
-            throw new DispatchRefused('API Gemini : refus HTTP '.$status.($reason !== '' ? ' ('.mb_substr($reason, 0, 60).')' : '').'.');
+            throw new DispatchRefused('API Gemini : refus HTTP '.$status.($reason !== '' ? ' ('.mb_substr($reason, 0, 60).')' : '').'.', $status, $this->explained($response->json('error.message')));
         }
         if (! $response->successful()) {
             throw new RuntimeException('API Gemini : réponse HTTP '.$status.', prise en compte inconnue.');
         }
 
         return self::reply($model, (array) $response->json());
+    }
+
+    /**
+     * Explication du fournisseur, pour le journal du serveur seulement : ni clé, ni texte cité (il peut reprendre la demande).
+     */
+    private function explained(mixed $message): ?string
+    {
+        if (! is_string($message) || trim($message) === '') {
+            return null;
+        }
+        $message = str_replace($this->apiKey, '…', $message);
+        $message = (string) preg_replace(['/AIza[\w-]+/', '/"(?:[^"\\\\]|\\\\.)*"?/su', '/“[^”]*”?/u', '/«[^»]*»?/u'], '…', $message);
+
+        return mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F\s]+/u', ' ', $message)), 0, 300);
     }
 
     /**

@@ -9,4 +9,14 @@ use RuntimeException;
  * être libérée. Toute autre erreur (délai dépassé, connexion coupée) est incertaine : l'appel a
  * peut-être été pris en compte, la réservation reste engagée.
  */
-final class DispatchRefused extends RuntimeException {}
+final class DispatchRefused extends RuntimeException
+{
+    /**
+     * @param  ?int  $status  réponse HTTP du fournisseur, s'il a répondu
+     * @param  ?string  $detail  son explication, expurgée : pour le journal du serveur, jamais pour l'écran
+     */
+    public function __construct(string $message, public readonly ?int $status = null, public readonly ?string $detail = null)
+    {
+        parent::__construct($message);
+    }
+}
