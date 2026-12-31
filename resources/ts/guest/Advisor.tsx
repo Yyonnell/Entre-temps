@@ -31,6 +31,8 @@ interface Props {
     onIdentity: (i: Identity) => void;
     onCarnet: () => void;
   };
+  /** Comparateur : même sélection que sur la carte (2 à 4 références). */
+  compare?: { selected: string[]; onToggle: (id: string) => void; onCompare: () => void };
 }
 
 type ProfileUse =
@@ -45,8 +47,15 @@ type ProfileUse =
   | { status: 'error'; message: string };
 
 /** Place du profil dans cette recherche (décision 0082) : un choix parmi trois, qui ne change aucun réglage de Mon carnet. */
-const MODES = { profile: 'Rester dans mon profil', explore: 'Découvrir d’autres horizons', none: 'Sans préférence de profil' } as const;
+const MODES = {
+  profile: ['Rester dans mon profil', 'Ce que tu aimes déjà'],
+  explore: ['Découvrir d’autres horizons', 'Ce qui change de tes habitudes'],
+  none: ['Sans préférence de profil', null],
+} as const;
 type ProfileMode = keyof typeof MODES;
+
+/** Recommandations montrées d'office ; les autres, déjà reçues, s'affichent à la demande. */
+const MAIN_RESULTS = 3;
 
 const KIND_LABELS: Record<AdviceKind, string> = { tasted: 'Déjà dans ton carnet', close: 'Proche de tes goûts', discovery: 'Découverte' };
 
@@ -96,46 +105,69 @@ const LEVELS: Level[] = [1, 2, 3, 4, 5];
 type Adjusted = Readonly<Record<string, Level | null>>;
 const NONE: Adjusted = {};
 
-function AdviceList({ list, ids, onOpen }: { list: Advice[]; ids: string[]; onOpen: (id: string, ids: string[]) => void }) {
+/** Une ou deux phrases : les raisons de l'IA, sinon les correspondances du calcul local et son premier compromis. */
+function Why({ advice: a }: { advice: Advice }) {
+  if (a.ai) return a.ai.length > 0 ? <p className="advisor-why" data-testid="raison-ia">{a.ai.slice(0, 2).join(' ')}</p> : null;
   return (
-    <ol className="advisor-list">
-      {list.map((r) => (
-        <li key={r.bottle.id} className="advisor-item">
-          <button type="button" className="advisor-open" onClick={() => onOpen(r.bottle.id, ids)}>
-            <span className={`bottle-photo${r.bottle.photo.thumb ? ' loading-photo' : ''}${r.bottle.photo.transparent ? ' cutout' : ''}`}>
-              {r.bottle.photo.thumb ? <img src={r.bottle.photo.thumb} alt="" loading="lazy" decoding="async" onLoad={photoLoaded} onError={photoLoaded} /> : <span aria-hidden="true">◈</span>}
-            </span>
-            <span className="advisor-name">
-              <strong>{r.bottle.name}</strong>
-              <span className="muted">{[r.bottle.category, r.bottle.country].filter(Boolean).join(' · ')}</span>
-            </span>
-          </button>
-          {r.kind && (
-            <p className={`advisor-kind advisor-kind-${r.kind}`} data-testid="advisor-kind">
-              {KIND_LABELS[r.kind]}
-            </p>
-          )}
-          {r.bottle.character && <p className="advisor-character">{r.bottle.character}</p>}
-          {r.ai ? (
-            r.ai.length > 0 && (
-              <p className="advisor-why" data-testid="raison-ia">
-                Le sommelier IA : {r.ai.join(' ')}
-              </p>
-            )
-          ) : (
-            r.matches.length > 0 && <p className="advisor-why">Pourquoi : {r.matches.join(', ')}.</p>
-          )}
-          {r.compromises.length > 0 && <p className="advisor-tradeoff">Compromis : {r.compromises.join(' ; ')}.</p>}
-          {r.unknown.length > 0 && <p className="advisor-unknown muted">À savoir : {r.unknown.join(' ; ')}.</p>}
-          {r.versus && <p className="advisor-versus muted">{r.versus}</p>}
-        </li>
-      ))}
-    </ol>
+    <>
+      {a.matches.length > 0 && <p className="advisor-why">Pourquoi : {a.matches.slice(0, 3).join(', ')}.</p>}
+      {a.compromises.length > 0 && <p className="advisor-tradeoff">{a.compromises[0]}.</p>}
+    </>
+  );
+}
+
+function AdviceList({ list, ids, onOpen, compare, limit = MAIN_RESULTS }: { list: Advice[]; ids: string[]; onOpen: Props['onOpen']; compare?: Props['compare']; limit?: number }) {
+  const [all, setAll] = useState(false);
+  const rest = list.length - limit;
+  // Une exclusion que la fiche ne permet pas de vérifier reste toujours dite.
+  const doubts = (a: Advice) => a.unknown.filter((u) => /absence|âge/.test(u));
+  return (
+    <>
+      <ol className="advisor-list">
+        {(all ? list : list.slice(0, limit)).map((r) => {
+          const chosen = compare?.selected.includes(r.bottle.id) ?? false;
+          return (
+            <li key={r.bottle.id} className="advisor-item">
+              <button type="button" className="advisor-open" onClick={() => onOpen(r.bottle.id, ids)}>
+                <span className={`bottle-photo${r.bottle.photo.thumb ? ' loading-photo' : ''}${r.bottle.photo.transparent ? ' cutout' : ''}`}>
+                  {r.bottle.photo.thumb ? <img src={r.bottle.photo.thumb} alt="" loading="lazy" decoding="async" onLoad={photoLoaded} onError={photoLoaded} /> : <span aria-hidden="true">◈</span>}
+                </span>
+                <span className="advisor-name">
+                  <strong>{r.bottle.name}</strong>
+                  <span className="muted">{[r.bottle.category, r.bottle.country].filter(Boolean).join(' · ')}</span>
+                </span>
+              </button>
+              <Why advice={r} />
+              {doubts(r).length > 0 && <p className="advisor-unknown muted">À savoir : {doubts(r).join(' ; ')}.</p>}
+              {(r.kind || compare) && (
+                <div className="advisor-foot">
+                  {r.kind && (
+                    <span className={`advisor-kind advisor-kind-${r.kind}`} data-testid="advisor-kind">
+                      {KIND_LABELS[r.kind]}
+                    </span>
+                  )}
+                  {compare && (
+                    <button type="button" className="link-button advisor-compare" aria-pressed={chosen} aria-label={`Comparer ${r.bottle.name}`} onClick={() => compare.onToggle(r.bottle.id)}>
+                      {chosen ? '✓ À comparer' : '⇄ Comparer'}
+                    </button>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {!all && rest > 0 && (
+        <button type="button" className="btn advisor-more" onClick={() => setAll(true)}>
+          Voir {rest > 1 ? `${rest} autres suggestions` : 'une autre suggestion'}
+        </button>
+      )}
+    </>
   );
 }
 
 /** « Me conseiller » : classement local instantané, actualisé à chaque changement (CDC §3.3). */
-export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok', onRetryGate }: Props) {
+export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, gate = 'ok', onRetryGate }: Props) {
   const [use, setUse] = useState<ProfileUse>({ status: 'off' });
   // Profil appliqué seulement s'il appartient à l'invité connecté maintenant et que rien n'a changé depuis
   // sa lecture (sortie puis retour, autre onglet, désactivation ou correction) : sinon conseils sans profil.
@@ -331,7 +363,6 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
   };
   // Tous les axes visibles d'office (mandat du 27.12), les principaux en tête.
   const ordered = [...catalog.axes.filter((a) => MAIN_AXES.includes(a.key)), ...catalog.axes.filter((a) => !MAIN_AXES.includes(a.key))];
-  const ids = result.results.map((r) => r.bottle.id);
   const touched = prefs.text !== '' || prefs.category !== null || Object.keys(wanted.axes).length > 0 || (active !== null && Object.keys(adjusted).length > 0);
 
   // Partage du profil coupé : il sert toujours ici, mais ses goûts ne partent pas (décision 0081). Le serveur revérifie.
@@ -345,6 +376,24 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
     : !askable
       ? 'Donne-moi une envie, un type ou une intensité.'
       : null;
+
+  // Réponse reçue : les cartes passent devant, la demande se replie et se rouvre telle quelle.
+  const [folded, setFolded] = useState(false);
+  const compact = folded && picks !== null && picks.length > 0;
+  const top = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!compact) return;
+    top.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  }, [compact]);
+  const refined = Object.keys(wanted.axes).length;
+  const summary = [
+    prefs.text.trim() && `« ${prefs.text.trim()} »`,
+    catalog.categories.find((c) => c.key === prefs.category)?.label,
+    active && MODES[mode][0],
+    refined > 0 && `${refined} arôme${refined > 1 ? 's' : ''} précisé${refined > 1 ? 's' : ''}`,
+  ].filter(Boolean);
+  const listOf = (list: Advice[]) => <AdviceList key={list.map((a) => a.bottle.id).join()} list={list} ids={list.map((a) => a.bottle.id)} onOpen={onOpen} compare={compare} />;
 
   // Dégustation à l'aveugle en cours (lot 6e-2) : aucune suggestion, pour ne rien dévoiler ni gâcher la surprise.
   if (catalog.advisor_paused) {
@@ -371,8 +420,16 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
         <p className="muted">Confie-moi tes envies et laisse la magie opérer.</p>
       </div>
 
-      <div className="advisor-layout">
-        <form className="advisor-prefs" role="search" aria-label="Mes préférences" onSubmit={(e) => e.preventDefault()}>
+      {compact && (
+        <div className="advisor-asked" data-testid="demande-resumee">
+          <p>{summary.join(' · ') || 'Selon ton profil'}</p>
+          <button type="button" className="btn" onClick={() => setFolded(false)}>
+            Modifier ma demande
+          </button>
+        </div>
+      )}
+      <div className={compact ? undefined : 'advisor-layout'}>
+        <form hidden={compact} className="advisor-prefs" role="search" aria-label="Mes préférences" onSubmit={(e) => e.preventDefault()}>
           <label className="field">
             <span>Ton envie</span>
             <input
@@ -396,16 +453,18 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
           </label>
           {notebook && (
             <div className="advisor-profile" data-testid="advisor-profile">
-              <label className="field">
-                <span>Mon profil gustatif</span>
-                <select className={mode === 'none' ? undefined : 'chosen'} value={mode} disabled={use.status === 'loading'} onChange={(e) => chooseMode(e.target.value as ProfileMode)}>
-                  {Object.entries(MODES).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <fieldset className="advisor-modes" disabled={use.status === 'loading'}>
+                <legend>Mon profil gustatif</legend>
+                {(Object.keys(MODES) as ProfileMode[]).map((key) => (
+                  <label key={key} className={`advisor-mode${key === 'none' ? ' advisor-mode-none' : ''}${mode === key ? ' on' : ''}`}>
+                    <input type="radio" name="profil-usage" value={key} checked={mode === key} onChange={() => chooseMode(key)} />
+                    <span>
+                      <span className="advisor-mode-name">{MODES[key][0]}</span>
+                      {MODES[key][1] && <span className="muted small">{MODES[key][1]}</span>}
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
               {(use.status === 'empty' || (use.status === 'on' && active !== null && use.axes === 0)) && (
                 <p className="muted small">Ton profil gustatif est encore vide : note quelques bouteilles pour l’étoffer.</p>
               )}
@@ -446,15 +505,18 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
               )}
             </div>
           )}
-          {/* Un seul ensemble aromatique, tous les axes visibles d'office (mandat du 27.12). */}
-          <fieldset className="advisor-aromas">
-            <legend>Préférences aromatiques</legend>
-            <div className="axis-grid">
+          {/* Un seul ensemble aromatique, replié (mandat du 31.12) : ses réglages comptent aussi une fois refermé. */}
+          <details className="advisor-aromas">
+            <summary>
+              Affiner les arômes{refined > 0 && <span className="muted small"> · {refined} précisé{refined > 1 ? 's' : ''}</span>}
+            </summary>
+            <p className="muted small">Une intensité souhaitée, pas une note de qualité.</p>
+            <div role="group" aria-label="Préférences aromatiques" className="axis-grid">
               {ordered.map((a) => (
                 <AxisPicker key={a.key} id={`axe-${a.key}`} label={a.label} value={wanted.axes[a.key] ?? (explore ? undefined : shownAxes?.[a.key])} source={sourceOf(a.key)} onChange={(v) => setAxis(a.key, v)} />
               ))}
             </div>
-          </fieldset>
+          </details>
           {(catalog.ai_advisor || catalog.ai_advisor_paused || touched) && (
             <div className="advisor-actions">
           {(catalog.ai_advisor || catalog.ai_advisor_paused) && (
@@ -464,7 +526,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
               data-testid="demander-sommelier"
               aria-describedby={askHint ? 'sommelier-aide' : undefined}
               disabled={!catalog.ai_advisor || gate !== 'ok' || sommelier.busy || answer !== null || !askable}
-              onClick={() => void sommelier.ask({ text: prefs.text, category: prefs.category, axes: wanted.axes, ...(withTastes ? { profile: true, skip: Object.keys(adjusted), explore } : {}) }, withTastes ? (notebook?.identityRef ?? null) : null)}
+              onClick={() => (setFolded(true), void sommelier.ask({ text: prefs.text, category: prefs.category, axes: wanted.axes, ...(withTastes ? { profile: true, skip: Object.keys(adjusted), explore } : {}) }, withTastes ? (notebook?.identityRef ?? null) : null))}
             >
               {sommelier.busy ? 'Un instant…' : 'Demander au sommelier IA'}
             </button>
@@ -490,12 +552,21 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
             </div>
           )}
           <p className="muted advisor-hint">
-            Les curseurs indiquent une intensité souhaitée, pas une note de qualité. Le texte comprend les saveurs, origines et noms de la carte, et les
-            exclusions comme « sans tourbe ».
+            Ton envie peut nommer une saveur, une origine, une bouteille, ou écarter : « sans tourbe ».
           </p>
         </form>
 
-        <section className="advisor-results" aria-live="polite" aria-label="Suggestions" aria-busy={gate === 'checking'}>
+        <section ref={top} tabIndex={-1} className="advisor-results" aria-live="polite" aria-label="Suggestions" aria-busy={gate === 'checking' || sommelier.busy}>
+          {compare && compare.selected.length > 1 && gate === 'ok' && (
+            <button type="button" className="btn advisor-compare-go" onClick={compare.onCompare}>
+              Comparer les {compare.selected.length} bouteilles choisies
+            </button>
+          )}
+          {sommelier.busy && (
+            <p className="muted" role="status">
+              Le sommelier cherche parmi les bouteilles de la carte…
+            </p>
+          )}
           {gate === 'checking' ? (
             <p className="muted" data-testid="conseil-verification">
               Un instant…
@@ -528,9 +599,8 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
             <div data-testid="conseils-ia">
               <p className="muted" role="status">
                 {answer?.source}
-                {applied ? ' Ordre ajusté ici selon ton profil.' : ''}
               </p>
-              <AdviceList list={picks} ids={picks.map((r) => r.bottle.id)} onOpen={onOpen} />
+              {listOf(picks)}
             </div>
           ) : (
             <>
@@ -563,16 +633,14 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, gate = 'ok
               </p>
             </div>
           ) : (
-            <AdviceList list={result.results} ids={ids} onOpen={onOpen} />
+            listOf(result.results)
           )}
           {result.nearby.length > 0 && (
-            <section className="advisor-nearby" aria-labelledby="conseil-proches" data-testid="conseil-proches">
-              <h2 id="conseil-proches" className="advisor-nearby-title">
-                Proches aussi de ton envie
-              </h2>
+            <details className="advisor-nearby" open={result.results.length === 0} data-testid="conseil-proches">
+              <summary className="advisor-nearby-title">Proches aussi de ton envie ({result.nearby.length})</summary>
               <p className="muted">À un niveau près sur tes préférences d’arômes.</p>
-              <AdviceList list={result.nearby} ids={result.nearby.map((r) => r.bottle.id)} onOpen={onOpen} />
-            </section>
+              {listOf(result.nearby)}
+            </details>
           )}
             </>
           )}

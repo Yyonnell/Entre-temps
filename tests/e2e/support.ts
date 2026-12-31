@@ -134,3 +134,9 @@ export async function carnetPage(page: Page, name: 'Mes dégustations' | 'Mes fa
   else await carnet.locator('.tile').filter({ has: page.getByText(name, { exact: true }) }).click();
   return carnet;
 }
+
+/** Arômes de « Me conseiller », repliés d'office (décision 0089) : dépliés s'ils ne le sont pas déjà. */
+export async function openAromas(page: Page): Promise<void> {
+  const box = page.locator('.advisor-aromas');
+  if (!(await box.evaluate((d) => (d as HTMLDetailsElement).open))) await box.getByText('Affiner les arômes').click();
+}

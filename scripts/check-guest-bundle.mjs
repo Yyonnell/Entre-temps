@@ -4,7 +4,10 @@ import { readFileSync } from 'node:fs';
 
 const manifest = JSON.parse(readFileSync('public/build/manifest.json', 'utf8'));
 const entry = 'resources/ts/guest/main.tsx';
-const forbidden = ['gestion/api/statistiques', 'Fiches à compléter', '/gestion', 'card-links', 'AccessPage', 'Révoquer', 'Renouveler', 'Se déconnecter', 'qr.svg', 'repurchase', 'price', 'supplier', 'collection/bottles', 'Marquer terminée', 'acquisitions', 'confirm_duplicate', 'approve_media', 'Vérifier et appliquer', 'marketPriceChf', 'Annuler cet import', 'passkeys', 'SecurityPage', 'clé d’accès', 'GuestsPage', 'Effacer cet invité', 'gestion/api/invites', 'gestion/api/avis', 'Avis invités'];
+const forbidden = ['gestion/api/statistiques', 'Fiches à compléter', '/gestion', 'card-links', 'AccessPage', 'Révoquer', 'Renouveler', 'qr.svg', 'repurchase', 'price', 'supplier', 'collection/bottles', 'Marquer terminée', 'acquisitions', 'confirm_duplicate', 'approve_media', 'Vérifier et appliquer', 'marketPriceChf', 'Annuler cet import', 'passkeys', 'SecurityPage', 'clé d’accès', 'GuestsPage', 'Effacer cet invité', 'gestion/api/invites', 'gestion/api/avis', 'Avis invités'];
+
+// « Se déconnecter » seul est de la gestion ; Mon carnet dit « Se déconnecter de cet appareil ».
+const patterns = [/Se déconnecter(?! de cet appareil)/];
 
 const seen = new Set();
 const files = [];
@@ -21,6 +24,7 @@ const leaks = [];
 for (const file of files) {
   const content = readFileSync(`public/build/${file}`, 'utf8');
   for (const needle of forbidden) if (content.includes(needle)) leaks.push(`${file} contient « ${needle} »`);
+  for (const p of patterns) if (p.test(content)) leaks.push(`${file} contient ${p}`);
 }
 
 if (leaks.length) {

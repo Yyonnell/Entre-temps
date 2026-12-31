@@ -319,11 +319,11 @@ final class Participation
         }
         if ($tasting === null) {
             return $guest->tastings()->create([
-                'uuid' => (string) Str::uuid7(), 'client_key' => self::glassKey($event, $item), 'event_glass' => self::glassKey($event, $item), 'event_title' => $event->title,
+                'uuid' => (string) Str::uuid7(), 'client_key' => self::glassKey($event, $item), 'event_glass' => self::glassKey($event, $item), 'event_title' => $event->title, 'event_uuid' => $event->uuid,
                 'bottle_id' => $item->bottle_id, 'bottle_name' => $item->bottle_name, 'tasted_on' => $day->format('Y-m-d'), 'is_private' => true, 'planned' => ! $tasted,
             ] + $opinion);
         }
-        $tasting->fill(['event_glass' => self::glassKey($event, $item), 'event_title' => $event->title] + ($tasted ? ['planned' => false] : []));
+        $tasting->fill(['event_glass' => self::glassKey($event, $item), 'event_title' => $event->title, 'event_uuid' => $event->uuid] + ($tasted ? ['planned' => false] : []));
         if ($opinion !== [] && ! $tasting->hasOpinion() && ! $tasting->shared_anonymously) {
             // L'avis d'une soirée n'est jamais montré avec son auteur sans son geste.
             $tasting->fill($opinion + ['is_private' => true]);
@@ -448,6 +448,8 @@ final class Participation
                     'perceptions' => (object) ($mine?->perceptions ?? []),
                     // Écarté par l'invité : verre non goûté.
                     'skipped' => (bool) $mine?->kept_out && ! $mine->hasOpinion(),
+                    // Fin de soirée : un verre seulement prévu n'est jamais présenté comme dégusté.
+                    'served' => $e->isFinished() && $e->wasServed($i),
                     'in_notebook' => in_array(self::glassKey($e, $i), $kept, true),
                 ];
                 if ($revealed) {

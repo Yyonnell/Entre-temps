@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AromaScales, perceptionText } from '../shared/AromaScales';
 import { TastingRecap } from '../shared/TastingRecap';
+import { plural } from '../shared/tasting';
 import { TastingSheet } from '../shared/TastingSheet';
 import { glassLabel, isDone, isRated, type EventDetail, type Glass, type GlassOpinion } from './events';
 import { RATING_LABELS } from './notebook';
@@ -14,8 +15,9 @@ const draftKey = (event: EventDetail, glass: Glass) => `verre:${event.account ? 
  * évaluer. Quand l'hôte avance, l'écran le suit, sauf si un avis est commencé : l'invité finit et rejoint quand il veut.
  * L'écran suit le repère du verre, jamais son numéro : l'hôte peut changer l'ordre pendant une saisie.
  */
-export function Glasses({ event, open, busy, onRate, onAdd, onOpen }: {
+export function Glasses({ event, open, busy, onRate, onAdd, onOpen, onComplete }: {
   event: EventDetail;
+  onComplete?: () => void;
   /** Avis ouverts : dégustation en cours et modifiable ici. */
   open: boolean;
   busy: boolean;
@@ -55,8 +57,10 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen }: {
     if (now !== null) return setChosen(g.key === now ? '' : null);
     setChosen(glasses.find((x) => x.position > g.position && !isDone(x))?.key ?? '');
   };
-  const noted = glasses.filter((g) => g.rating !== null);
-  const loved = noted.filter((g) => g.rating === 5);
+  const loved = glasses.filter((g) => g.rating === 5);
+  /** Verres dont un avis a un sens : servis, ou déjà appréciés, et pas écartés. */
+  const concerned = glasses.filter((g) => isRated(g) || (g.served && !g.skipped));
+  const waiting = event.account ? concerned.filter((g) => !isRated(g) && g.in_notebook).length : 0;
   const results = glasses.flatMap((g) =>
     g.results ? [{ position: g.position, name: glassLabel(g), results: g.results, mine: { rating: g.rating, perceptions: g.perceptions } }] : [],
   );
@@ -81,18 +85,33 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen }: {
       )}
       {finished && (
         <section className="event-recap" data-testid="bilan" aria-labelledby="bilan-titre">
-          <h3 id="bilan-titre">Ton bilan</h3>
-          <p>
-            {rated === 0 ? 'Aucun avis donné.' : `${rated} sur ${glasses.length} verre(s) évalué(s).`}
-            {skipped > 0 && ` ${skipped} pas goûté.`}
-            {loved.length > 0 && ` Coup(s) de cœur : ${loved.map((g) => g.name).join(', ')}.`}
-          </p>
+          <div className="recap-mine">
+            <h3 id="bilan-titre">Ton bilan</h3>
+            <p>
+              <strong>
+                {rated === 0 ? 'Aucun avis donné' : `${rated} avis sur ${plural(concerned.length, 'verre')}`}
+              </strong>
+              {skipped > 0 && <span className="muted"> · {skipped} pas goûté</span>}
+            </p>
+            {concerned.length > 0 && <progress max={concerned.length} value={rated} aria-label="Verres avec un avis" />}
+            {loved.length > 0 && (
+              <p>
+                {loved.length > 1 ? 'Coups de cœur' : 'Coup de cœur'} : {loved.map((g) => g.name).join(', ')}
+              </p>
+            )}
+            {waiting > 0 && onComplete && (
+              <button type="button" className="btn btn-primary" onClick={onComplete}>
+                Compléter mes évaluations
+              </button>
+            )}
+          </div>
           {results.length > 0 && (
-            <>
-              <h3>Le groupe</h3>
-              <TastingRecap rows={results} axes={event.axes} />
-            </>
+            <div className="recap-group">
+              <h3>Résultats du groupe</h3>
+              <TastingRecap rows={results} axes={event.axes} apart />
+            </div>
           )}
+          {glasses.length > 0 && <h3>Les bouteilles</h3>}
         </section>
       )}
       <ol className="event-glasses" ref={list}>
@@ -152,11 +171,30 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
   const changed = JSON.stringify(plain(opinion)) !== JSON.stringify(plain(saved));
   useEffect(() => unfinished.track(draftKey, changed ? opinion : saved, saved), [draftKey, changed, opinion, saved]);
   const done = isDone(glass);
-  const state = glass.skipped ? 'Pas goûté' : done ? 'Évalué' : changed && open ? 'Avis commencé' : finished && !glass.in_notebook ? 'Sans avis' : 'À évaluer';
+  const state = finished
+    ? glass.rating !== null
+      ? RATING_LABELS[glass.rating]
+      : done && !glass.skipped
+        ? 'Avis enregistré, sans note'
+        : glass.skipped
+          ? 'Pas goûté'
+          : !glass.served
+            ? 'Prévu, non servi'
+            : glass.in_notebook
+              ? 'À évaluer'
+              : 'Sans avis'
+    : glass.skipped
+      ? 'Pas goûté'
+      : done
+        ? 'Évalué'
+        : changed && open
+          ? 'Avis commencé'
+          : 'À évaluer';
   const { sheet } = glass;
   return (
     <li className={`event-glass${now ? ' now' : ''}`} data-testid="verre">
       <button type="button" className="glass-head" aria-expanded={expanded} onClick={onToggle}>
+        {finished && glass.revealed && <span className="glass-thumb">{sheet?.photo.thumb && <img src={sheet.photo.thumb} alt="" loading="lazy" />}</span>}
         <strong>{glassLabel(glass)}</strong>
         <span className="muted small">
           {now && 'En cours · '}
@@ -230,7 +268,7 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
           </div>
         </div>
       )}
-      {!open && glass.rating !== null && <p className="muted small">Ton appréciation : {RATING_LABELS[glass.rating]}</p>}
+      {!open && !finished && glass.rating !== null && <p className="muted small">Ton appréciation : {RATING_LABELS[glass.rating]}</p>}
       {!open && glass.comment && <p className="muted small">« {glass.comment} »</p>}
       {!open && perceptionText(glass.perceptions, axes) && <p className="muted small">Perçu : {perceptionText(glass.perceptions, axes)}</p>}
       {finished && changed && (
@@ -238,11 +276,11 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
           Pas enregistré avant la fin : {[rating !== null && RATING_LABELS[rating], comment && `« ${comment} »`, perceptionText(perceptions, axes)].filter(Boolean).join(' · ')}
         </p>
       )}
-      {glass.results && (
+      {glass.results && glass.results.count + glass.results.unrated > 0 && (
         <p className="muted small" data-testid="resultats">
-          Groupe : {glass.results.count} appréciation(s)
-          {glass.results.average !== null ? `, moyenne ${glass.results.average.toFixed(1)} / 5` : ''}
-          {glass.results.favourites ? `, ${glass.results.favourites} coup(s) de cœur` : ''}
+          Groupe : {plural(glass.results.count, 'note')}
+          {glass.results.average !== null ? `, moyenne ${glass.results.average.toLocaleString('fr-CH', { minimumFractionDigits: 1 })} / 5` : ''}
+          {glass.results.favourites ? `, ${glass.results.favourites} ${glass.results.favourites > 1 ? 'coups' : 'coup'} de cœur` : ''}
           {glass.results.unrated ? `, ${glass.results.unrated} avis sans note` : ''}
         </p>
       )}

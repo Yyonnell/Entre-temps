@@ -69,7 +69,7 @@ describe('bilan sans note', () => {
     const { rerender } = render(view(event(glasses)));
     expect(screen.getByText(/1 sur 2 évalué/).textContent).toContain('1 pas goûté');
     rerender(view(event([glasses[0]], { status: 'terminee' })));
-    expect(screen.getByTestId('bilan').textContent).toContain('Aucun avis donné. 1 pas goûté.');
+    expect(screen.getByTestId('bilan').textContent).toContain('Aucun avis donné · 1 pas goûté');
   });
 
   it('garde les arômes et distingue les réponses, sans moyenne', () => {

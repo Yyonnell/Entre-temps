@@ -32,7 +32,7 @@ class TastingEvent extends Model
 
     protected function casts(): array
     {
-        return ['held_on' => 'date', 'exclude_from_suggestions' => 'boolean', 'access_closed_at' => 'datetime', 'results_shown' => 'boolean', 'service_tracked' => 'boolean'];
+        return ['held_on' => 'date', 'access_closed_at' => 'datetime', 'results_shown' => 'boolean', 'service_tracked' => 'boolean'];
     }
 
     public function getRouteKeyName(): string

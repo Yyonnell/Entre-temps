@@ -12,7 +12,7 @@ class GuestLoginLinkMail extends Mailable
 {
     use Queueable;
 
-    public function __construct(public readonly string $url, public readonly int $minutes) {}
+    public function __construct(public readonly string $url, public readonly int $hours) {}
 
     public function envelope(): Envelope
     {

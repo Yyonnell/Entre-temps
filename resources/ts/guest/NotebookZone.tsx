@@ -23,7 +23,10 @@ export function NotebookZone({
   onData,
   onStale,
   onSave,
+  onHistory,
 }: {
+  /** « Mes évaluations » de cette bouteille, par-dessus la fiche. */
+  onHistory: () => void;
   onStale: () => void;
   /** Ouvre Mon carnet pour s'inscrire ou se connecter. */
   onSave: () => void;
@@ -55,6 +58,7 @@ export function NotebookZone({
     ],
     [drafts, data, bottle.id],
   );
+  const tasted = mine.filter((t) => !('planned' in t && t.planned)).length;
   const waiting = mine.filter(isPending);
   const target = mine.find((t) => t.id === completing);
   const favorite = drafts.favorites.some((f) => f.id === bottle.id) || (data?.favorites ?? []).some((f) => f.bottle.id === bottle.id);
@@ -144,13 +148,18 @@ export function NotebookZone({
       <h2 id="carnet-fiche">Mon carnet</h2>
       {mine.length > 0 && (
         <ul className="notebook-mine">
-          {mine.map((t) => (
+          {mine.slice(0, 3).map((t) => (
             <li key={t.id}>
               {formatDate(t.tastedOn)} · {opinionLabel(t)}
               {t.event ? ` · ${t.event}` : ''}
             </li>
           ))}
         </ul>
+      )}
+      {tasted > 0 && (
+        <button type="button" className="btn" onClick={onHistory}>
+          Mes évaluations ({tasted})
+        </button>
       )}
       {!editing && !target && (
         <div className="notebook-actions">

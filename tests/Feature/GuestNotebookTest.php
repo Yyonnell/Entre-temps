@@ -142,11 +142,14 @@ class GuestNotebookTest extends TestCase
         $this->as($cookie)->putJson('/api/card/moi/carnet/favoris/'.$glen->uuid)->assertOk();
         $this->assertSame(1, \DB::table('guest_favorites')->count());
 
+        // Repère opaque : le même avant et après, pour réunir ses évaluations.
+        $key = $this->as($cookie)->getJson('/api/card/moi/carnet')->assertOk()->json('tastings.0.bottle.key');
+        $this->assertMatchesRegularExpression('/\A[0-9a-f]{16}\z/', $key);
         $glen->forceFill(['status' => Bottle::STATUS_FINISHED])->save();
 
         $carnet = $this->as($cookie)->getJson('/api/card/moi/carnet')->assertOk();
-        $carnet->assertJsonPath('tastings.0.bottle', ['id' => null, 'name' => 'Glen d’Or 18 ans', 'state' => 'finished']);
-        $carnet->assertJsonPath('favorites.0.bottle', ['id' => null, 'name' => 'Glen d’Or 18 ans', 'state' => 'finished']);
+        $carnet->assertJsonPath('tastings.0.bottle', ['id' => null, 'key' => $key, 'name' => 'Glen d’Or 18 ans', 'state' => 'finished']);
+        $carnet->assertJsonPath('favorites.0.bottle', ['id' => null, 'key' => $key, 'name' => 'Glen d’Or 18 ans', 'state' => 'finished']);
         $this->assertStringNotContainsString($glen->uuid, $carnet->getContent());
 
         // Le favori d'une référence terminée se retire par son identifiant propre, par son seul propriétaire.
@@ -166,7 +169,7 @@ class GuestNotebookTest extends TestCase
         GuestTasting::query()->update(['bottle_id' => null]);
 
         $this->as($cookie)->getJson('/api/card/moi/carnet')
-            ->assertJsonPath('tastings.0.bottle', ['id' => null, 'name' => 'Glen d’Or 18 ans', 'state' => 'removed']);
+            ->assertJsonPath('tastings.0.bottle', ['id' => null, 'key' => null, 'name' => 'Glen d’Or 18 ans', 'state' => 'removed']);
     }
 
     public function test_two_guests_never_see_or_change_each_other(): void

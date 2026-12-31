@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { artisan, carnetPage } from './support';
+import { artisan, carnetPage, openAromas } from './support';
 
 /**
  * Lot 3d, décision 0061 : profil gustatif actif par défaut, désactivable. Dans Mon carnet, il est déduit des
@@ -35,9 +35,12 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   // Sans identification, « Me conseiller » ne fait aucune requête tant que l'invité ne demande rien.
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   const advisor = page.locator('.advisor');
-  const mode = advisor.getByLabel('Mon profil gustatif');
-  const chooseMode = (label: string) => mode.selectOption({ label });
-  await expect(mode.locator('option')).toHaveText(['Rester dans mon profil', 'Découvrir d’autres horizons', 'Sans préférence de profil']);
+  const mode = advisor.locator('.advisor-mode input:checked');
+  const chooseMode = async (label: string) => {
+    await advisor.getByRole('radio', { name: label }).click();
+    await openAromas(page);
+  };
+  await expect(advisor.locator('.advisor-mode-name')).toHaveText(['Rester dans mon profil', 'Découvrir d’autres horizons', 'Sans préférence de profil']);
   await expect(mode).toHaveValue('none');
   await chooseMode('Rester dans mon profil');
   await expect(advisor.getByTestId('advisor-profile')).toContainText('Ouvre d’abord');
@@ -94,6 +97,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   // Me conseiller : profil disponible, donc pris en compte d'office (décision 0066), au choix dedans ou ailleurs.
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   await expect(mode).toHaveValue('profile');
+  await openAromas(page);
   await expect(advisor.locator('.axis-pick.from-profile').first()).toBeVisible();
   await chooseMode('Découvrir d’autres horizons');
   await expect(advisor.locator('.axis-pick.from-profile')).toHaveCount(0);
@@ -209,7 +213,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   await expect(advisor.getByTestId('advisor-kind').first()).toBeVisible();
   await carnetPage(page, 'Réglages');
-  await carnet.getByRole('button', { name: 'Quitter mon carnet sur cet appareil' }).click();
+  await carnet.getByRole('button', { name: 'Se déconnecter de cet appareil' }).click();
   await expect(carnet.getByRole('button', { name: 'J’ai déjà un carnet' })).toBeVisible();
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   await expect(mode).toHaveValue('none');

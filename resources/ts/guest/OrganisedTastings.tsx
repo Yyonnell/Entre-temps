@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { HttpError } from '../shared/http';
+import { plural } from '../shared/tasting';
 import { eventError, eventsApi, openEvent, type EventDetail, type EventsAccess, type EventSummary } from './events';
 import { Glasses } from './Glasses';
 import { isGuestChanged, type Identity } from './notebook';
+import { formatDate } from './notebookOps';
 import { AccountAccess } from './SaveDrafts';
 
 /** Écart entre deux lectures pendant la dégustation. */
@@ -40,7 +42,9 @@ function NameForm({ event }: { event: EventDetail }) {
  * chaque verre, retrouver les résultats du groupe. À la fin, les verres servis rejoignent d'eux-mêmes le carnet
  * d'un invité identifié (décision 0067) ; sans compte, seulement sur demande.
  */
-export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onStale, onNotebookChange, onIdentity, saving, onSaving, join }: {
+export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onStale, onNotebookChange, onIdentity, saving, onSaving, join, onComplete }: {
+  /** Ses verres servis encore sans avis, dans Mon carnet ; absent quand la carte n'est pas ouverte. */
+  onComplete?: () => void;
   /** Invité identifié ; null : participations de ce seul appareil. */
   ownerRef: string | null;
   joinToken: string | null;
@@ -218,9 +222,11 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
               ← Toutes les dégustations
             </button>
           </p>
+          {current.status === 'terminee' && <p className="recap-kicker">Bilan de dégustation</p>}
           <h2>{current.title}</h2>
           <p className="muted small">
-            {STATUS[current.status]} · {current.participants} participant(s)
+            {current.held_on && `${formatDate(current.held_on)} · `}
+            {STATUS[current.status]} · {plural(current.participants, 'participant')}
             {current.status === 'brouillon' ? ' · en attente du début' : ''}
           </p>
           {account && !current.account && (
@@ -243,7 +249,6 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
                   <AccountAccess
                     initial="register"
                     idPrefix="degustation"
-                    linkMinutes={15}
                     onIdentity={(i) => {
                       onSaving(current.id);
                       onIdentity(i);
@@ -265,6 +270,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
             open={current.status === 'en_cours' && editable}
             busy={busy}
             onOpen={onOpen}
+            onComplete={onComplete}
             onRate={(glass, opinion) => void run(async () => setCurrent((await accessTo(current).rate(current.id, glass, opinion)).event))}
             onAdd={
               account && current.account && !current.auto_notebook
