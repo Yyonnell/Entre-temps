@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN_STATE } from './support';
+import { ADMIN_STATE, openAdvancedSettings } from './support';
 
 /** Lot 6d : synonymes et associations aromatiques, dans Paramètres › Avancé. */
 test.use({ storageState: ADMIN_STATE });
@@ -7,7 +7,7 @@ test.use({ storageState: ADMIN_STATE });
 test('une association se crée et se requalifie en synonyme, depuis Paramètres › Avancé', async ({ page }, testInfo) => {
   const term = `assoc${testInfo.project.name}${Date.now() % 100000}`;
   await page.goto('/gestion/parametres');
-  await page.getByTestId('parametres-avances').locator('summary').first().click();
+  await openAdvancedSettings(page);
   await page.getByRole('heading', { name: 'Mots-clés, synonymes et associations' }).click();
   const item = page.getByTestId('tag-item').filter({ hasText: 'Vanille' }).first();
   await item.getByRole('textbox', { name: /^Nouvel équivalent pour/ }).fill(term);

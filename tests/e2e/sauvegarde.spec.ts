@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN_STATE, artisan } from './support';
+import { ADMIN_STATE, artisan, openAdvancedSettings } from './support';
 
 /** Sous-lot 1b-D : export complet chiffré depuis Plus › Sauvegarde. */
 test.use({ storageState: ADMIN_STATE });
@@ -7,7 +7,7 @@ test.use({ storageState: ADMIN_STATE });
 test('créer un export chiffré, le télécharger puis le supprimer', async ({ page, isMobile }) => {
   // Lot 6b : Paramètres › Avancé.
   await page.goto('/gestion/parametres');
-  await page.getByTestId('parametres-avances').locator('summary').click();
+  await openAdvancedSettings(page);
   await page.getByRole('link', { name: /^Sauvegarde/ }).click();
   await expect(page.getByRole('heading', { name: 'Sauvegarde', level: 1 })).toBeVisible();
 

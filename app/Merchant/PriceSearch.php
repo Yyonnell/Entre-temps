@@ -184,7 +184,7 @@ class PriceSearch
             if ($state === 'lu') {
                 $offers[] = [
                     'amount_chf' => $item['price_chf'], 'volume_cl' => $item['volume_cl'], 'abv' => $theirs, 'merchant' => $offer['seller'], 'source_url' => $offer['url'],
-                    'observed_on' => now()->toDateString(), 'status' => $offer['status'], 'delivery_chf' => $item['delivery_chf'], 'origin' => 'engine', 'doubt' => null,
+                    'observed_on' => now()->toDateString(), 'status' => $offer['status'], 'delivery_chf' => $item['delivery_chf'], 'origin' => 'engine', 'doubt' => null, 'image' => $offer['image'] ?? null,
                     // Une bouteille épuisée garde son prix pour mémoire, sans compter dans la comparaison.
                     'comparable' => ! in_array($offer['status'], ['épuisée', 'arrêtée'], true),
                 ];

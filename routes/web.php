@@ -318,6 +318,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
                 Route::post('lien', [OfferController::class, 'link'])->middleware('throttle:10,1,offre-lien');
                 Route::post('prix', [OfferController::class, 'prices'])->middleware('throttle:20,1,offre-prix');
                 Route::post('budget', [OfferController::class, 'budget'])->middleware('throttle:4,1,offre-budget');
+                Route::get('image/{token}', [OfferController::class, 'image'])->where('token', '[A-Za-z0-9]{40}')->middleware('throttle:60,1,offre-image');
             });
             // Mon sommelier en trois entrées (mandat du 27.12) : suggestion locale et retours sur le profil.
             Route::post('suggestion', [AdviceController::class, 'suggest'])->middleware('throttle:30,1,conseils-suggestion');

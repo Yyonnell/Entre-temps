@@ -21,6 +21,8 @@ export function useRatingDraft(bottleId: string, ratingId: number | undefined, v
   const saved = useRef<string | null>(null);
   /** Un brouillon peut exister sur le serveur : vrai tant que la lecture n'a pas dit le contraire. */
   const maybe = useRef(true);
+  /** Une écriture est partie, même en échec : une lecture demandée avant elle ne prouve plus l'absence de brouillon. */
+  const sent = useRef(false);
   const closed = useRef(false);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const apply = useRef(restore);
@@ -36,6 +38,7 @@ export function useRatingDraft(bottleId: string, ratingId: number | undefined, v
     if (now === (known.current ?? start.current)) return;
     known.current = now;
     maybe.current = true;
+    sent.current = true;
     // Une écriture à la fois, dans l'ordre : une réponse lente ne remet jamais une saisie plus ancienne.
     queue.current = queue.current.then(async () => {
       try {
@@ -59,7 +62,7 @@ export function useRatingDraft(bottleId: string, ratingId: number | undefined, v
       .then(({ draft }) => {
         // Saisie, écriture ou abandon déjà commencés pendant la lecture : ce sont eux qui comptent.
         if (!alive || closed.current || known.current !== null) return;
-        if (!draft) maybe.current = false;
+        if (!draft) maybe.current = sent.current;
         else if (latest.current === start.current) {
           known.current = saved.current = JSON.stringify(draft.values);
           apply.current(draft.values);

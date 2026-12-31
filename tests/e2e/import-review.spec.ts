@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { ADMIN_STATE, expectWholeBottles } from './support';
+import { ADMIN_STATE, expectWholeBottles, openAdvancedSettings } from './support';
 
 /** Archive .zip du dossier d'exemple fictif (jamais de données réelles). */
 function examplePackage(): string {
@@ -21,7 +21,7 @@ async function openImports(browser: Browser, baseURL: string): Promise<Page> {
   const page = await context.newPage();
   page.on('dialog', (dialog) => void dialog.accept());
   await page.goto('/gestion/parametres');
-  await page.getByTestId('parametres-avances').locator('summary').click();
+  await openAdvancedSettings(page);
   await page.getByRole('link', { name: /^Imports/ }).click();
   await expect(page.getByRole('heading', { name: 'Imports', level: 1 })).toBeVisible();
   return page;

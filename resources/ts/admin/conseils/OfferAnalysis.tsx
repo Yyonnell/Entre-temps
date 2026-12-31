@@ -7,8 +7,8 @@ import type { Analysis } from './AnalysisView';
 import type { Prefill } from './IdeaCard';
 import { OfferResult } from './OfferResult';
 import { offerUrl } from './offer';
-import { EMPTY, type Field, type Form, type Origin, fill, guess, hasOwn, number, otherBottle, readItem, sameBottle, takeBack, withoutEstimate } from './offerForm';
-import { type Market, type Opinion, type WebOffer, billed, foundSomething, fromPages, otherPrice } from './offerResult';
+import { EMPTY, type Field, type Form, type Origin, type Pack, bottlePrice, fill, guess, hasOwn, number, otherBottle, readItem, sameBottle, takeBack, withoutEstimate } from './offerForm';
+import { type Market, type Opinion, type WebOffer, billed, evident, exploitable, foundSomething, fromPages, otherPrice } from './offerResult';
 
 interface Ref {
   key: string;
@@ -42,12 +42,18 @@ interface Identity {
   typos: { from: string; to: string; name: string }[];
   references: Reference[];
 }
+const LIMIT = 'Deux demandes à l’IA ont déjà servi pour cette offre : cet avis n’en fait pas d’autre. Pour une nouvelle recherche, analysez le nom seul.';
+
 interface Item {
   name: string;
   price_chf: number | null;
   volume_cl: number | null;
   abv: number | null;
   bundle: boolean;
+  /** Le même produit en plusieurs quantités : options, jamais un choix imposé. */
+  packs?: Pack[];
+  /** Nom sans la quantité. */
+  bottle?: string;
   /** Plusieurs offres au même prix, aux conditions différentes. */
   mixed?: boolean;
 }
@@ -63,6 +69,7 @@ interface Offer {
   about?: string | null;
   /** Faux : nom repris du seul titre de la page, à confirmer avant l'analyse. */
   sure?: boolean;
+  image?: string | null;
 }
 interface Candidate {
   name: string;
@@ -132,7 +139,12 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
   const [toConfirm, setToConfirm] = useState<string | null>(null);
   /** Nom pour lequel l'hôte n'a retenu aucune proposition : pas de nouvelle demande. */
   const declined = useRef<string | null>(null);
+  /** Travail réellement en cours, dit tel quel. */
+  const [step, setStep] = useState<string | null>(null);
   const seq = useRef(0);
+  /** Demandes à l'IA déjà faites pour cette offre : deux au plus, choix et corrections compris. Un autre nom ou lien repart de zéro. */
+  const spent = useRef(0);
+  const CALLS = 2;
   const live = useLiveAi();
 
   const url = offerUrl(form.offer);
@@ -165,6 +177,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
     setCandidates(null);
     setCaptured(null);
     if (patch.offer !== undefined) {
+      spent.current = 0;
       setOffer(null);
       setLinkProblem(null);
     }
@@ -194,6 +207,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
       if (turn === seq.current) setError(httpMessage(e, failure));
     } finally {
       setBusy(false);
+      setStep(null);
     }
   };
 
@@ -210,6 +224,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
       price_volume_cl: price === null ? null : number(f.volume),
       estimated: guess.includes(f.origin.profile),
     };
+    setStep('Comparaison avec vos goûts et votre collection…');
     const r = await requestJson<{ analysis: Analysis }>('POST', `${base}/analyse`, criteria);
     if (!mine()) return;
     setAnalysis({ criteria, result: r.analysis });
@@ -241,17 +256,21 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
   const labelOf = (f: Form) => (offerUrl(f.offer) ? f.name : f.offer).trim();
   const keyOf = (label: string, f: Form) => `${label}|${known(f) ?? ''}`;
   /** Pages lues sur cette bouteille ; `null` si elles n'apprennent rien. */
-  const research = async (label: string, f: Form, mine: () => boolean): Promise<{ data: WebOffer | null; plain: Form; message: string | null; paid: boolean }> => {
+  const research = async (label: string, f: Form, mine: () => boolean): Promise<{ data: WebOffer | null; plain: Form; message: string | null }> => {
     const seen = { key: keyOf(label, f), message: null as string | null };
     researched.current = seen;
+    setStep('Recherche de la bouteille sur plusieurs sites…');
     try {
-      const r = await requestJson<WebOffer>('POST', '/gestion/api/ia-directe/offre', { name: label, category: f.category || null, abv: known(f), lien: secure(offerUrl(f.offer)) });
+      const r = await requestJson<WebOffer>('POST', '/gestion/api/ia-directe/offre', { name: label, category: f.category || null, abv: known(f), volume_cl: number(f.volume), lien: secure(offerUrl(f.offer)) });
       seen.message = r.message;
+      if (billed(r)) spent.current++;
       // Sans réponse exploitable de l'IA, le type et le degré que les pages disent toutes restent acquis.
-      return { data: foundSomething(r) ? r : null, plain: fill(f, { category: r.read?.category?.slug, abv: r.read?.abv?.value }, 'pages'), message: r.message, paid: billed(r) };
+      return { data: foundSomething(r) ? r : null, plain: fill(f, { category: r.read?.category?.slug, abv: r.read?.abv?.value }, 'pages'), message: r.message };
     } catch (e) {
+      // Sans réponse, rien ne dit que la demande n'a pas été comptée.
+      spent.current++;
       seen.message = httpMessage(e, 'La recherche sur Internet n’a pas abouti.');
-      return { data: null, plain: f, message: seen.message, paid: true };
+      return { data: null, plain: f, message: seen.message };
     } finally {
       if (mine()) live.refresh();
     }
@@ -272,29 +291,44 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
    * Recherche, reconnaissance puis avis, d'un seul geste. Sans IA, en cas d'échec ou de refus, l'analyse locale continue et
    * l'écran dit ce qui a manqué.
    */
-  const conclude = async (f: Form, mine: () => boolean, ask = true, about: string | null = offer?.about ?? null) => {
+  const conclude = async (f: Form, mine: () => boolean, ask = true, about: string | null = offer?.about ?? null, named = false) => {
     let full = await describe(f, mine);
     if (!mine()) return;
     const label = labelOf(full);
+    /** Recherche encore possible : sites ouverts, jamais faite pour ce nom et ce degré, et deux demandes non atteintes. */
+    const searchable = Boolean(live.state?.web) && researched.current?.key !== keyOf(label, full) && spent.current < CALLS;
     // Avis donné de mémoire, puis degré précisé par l'hôte : les pages peuvent maintenant être départagées.
-    if (ask && live.active && live.state?.web && opinion?.name === label && !opinion.read && full.origin.abv === 'saisi' && researched.current?.key !== keyOf(label, full)) {
+    if (ask && live.active && searchable && opinion?.name === label && !opinion.read && full.origin.abv === 'saisi') {
       const web = await research(label, full, mine);
       if (!mine()) return;
       if (web.data) return learn(label, web.data, false, full, mine);
       setNotice(web.message);
+    } else if (ask && live.active && full.origin.profile === 'saisi' && searchable && label.length >= 3 && opinion?.name !== label) {
+      // Goût déjà décrit par l'hôte : il reste ; les pages apportent le reste (origine, âge, fût, format).
+      const web = await research(label, full, mine);
+      if (!mine()) return;
+      if (web.data) return learn(label, web.data, false, full, mine);
+      setNotice(web.message);
+      full = web.plain;
+      setForm(full);
     } else if (ask && live.active && !full.origin.profile && label.length >= 3 && declined.current !== label && opinion?.name !== label) {
       let why: string | null = live.state?.web ? (researched.current?.key === keyOf(label, full) ? researched.current.message : null) : (live.state?.web_message ?? null);
-      let paid = false;
-      if (live.state?.web && researched.current?.key !== keyOf(label, full)) {
+      if (searchable) {
         const web = await research(label, full, mine);
         if (!mine()) return;
         if (web.data) return learn(label, web.data, false, full, mine);
-        [why, paid] = [web.message, web.paid];
+        why = web.message;
         full = web.plain;
         researched.current = { key: keyOf(label, full), message: web.message };
         setForm(full);
       }
+      if (spent.current >= CALLS) {
+        setNotice(LIMIT);
+        return analyse(full, mine);
+      }
       let r: { source: string; candidates: Candidate[]; message: string | null };
+      spent.current++;
+      setStep('Reconnaissance de la bouteille…');
       try {
         r = await requestJson('POST', '/gestion/api/ia-directe/identification', { name: label, about });
       } catch (e) {
@@ -303,20 +337,20 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
       live.refresh();
       if (!mine()) return;
       setNotice(why);
-      const only = r.candidates.length === 1 && r.candidates[0]!.confidence === 'forte' ? r.candidates[0]! : null;
-      if (only) return adopt(only, r.source, true, full, mine, paid);
+      const only = evident(label, r.candidates);
+      if (only) return adopt(only, r.source, true, full, mine);
       setCandidates({ source: r.source, list: r.candidates, message: r.message });
-      // Plusieurs bouteilles possibles : l'hôte choisit avant l'avis.
-      if (r.candidates.length > 0) return;
+      // Plusieurs bouteilles possibles : l'hôte choisit avant l'avis. L'offre nomme déjà la sienne : l'avis n'attend pas.
+      if (r.candidates.length > 0 && !named) return;
     }
     await analyse(full, mine);
   };
   /** Bouteille reconnue : son prix reste, une estimation précédente non. Son nom exact est cherché s'il ne l'a pas encore été. */
-  const adopt = async (c: Candidate, source: string, auto: boolean, f: Form, mine: () => boolean, paid = false) => {
+  const adopt = async (c: Candidate, source: string, auto: boolean, f: Form, mine: () => boolean) => {
     const named = { ...withoutEstimate(f), ...(offerUrl(f.offer) ? { name: c.name } : { offer: c.name }) };
     const next = fill(named, { category: c.category?.slug, abv: c.abv, axes: c.axes, families: c.families }, 'estime');
     setCandidates(null);
-    if (live.state?.web && !paid && researched.current?.key !== keyOf(c.name, named)) {
+    if (live.state?.web && spent.current < CALLS && researched.current?.key !== keyOf(c.name, named)) {
       const web = await research(c.name, fill(named, { category: c.category?.slug }, 'estime'), mine);
       if (!mine()) return;
       if (web.data) return learn(c.name, web.data, auto, await describe(next, mine), mine);
@@ -342,18 +376,22 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
     setOpinion(null);
     setNotice(null);
     setCandidates(null);
-    setReadPrice(item.bundle ? null : item.price_chf);
+    setReadPrice(bottlePrice(item));
     // Le même article choisi deux fois garde sa saisie ; un autre repart de zéro.
-    const kept = subject === item.name ? from : otherBottle(from, subject !== null);
-    const next = readItem({ ...kept, offer: from.offer, name: item.name }, item, origin);
+    const bottle = item.bottle ?? item.name;
+    // Une autre bouteille de la même page, choisie par l'hôte, est une autre offre.
+    if (origin === 'offre' && subject !== null && subject !== bottle && (offer?.items.length ?? 0) > 1) spent.current = 0;
+    const kept = subject === bottle ? from : otherBottle(from, subject !== null);
+    const next = readItem({ ...kept, offer: from.offer, name: bottle }, item, origin);
     setForm(next);
-    return conclude(next, mine, true, about);
+    return conclude(next, mine, true, about, origin === 'offre');
   };
 
   const submit = () =>
     run(async (mine) => {
       if (url && name === '') {
         let r: { offer: Offer | null; message?: string; guess?: string | null };
+        setStep('Lecture de l’offre…');
         try {
           r = await requestJson('POST', `${base}/offre/lien`, { url });
         } catch (e) {
@@ -363,7 +401,10 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
         setOffer(r.offer);
         setLinkProblem(r.offer ? null : (r.message ?? 'Lecture impossible.'));
         setPrevious(null);
-        const unsure = r.offer ? (r.offer.sure === false ? r.offer.items[0]!.name : null) : (r.guess ?? null);
+        // Un titre de page précis suffit, et se corrige après coup ; celui d'un rayon ne nomme aucune bouteille.
+        const first = r.offer?.items[0];
+        const title = first ? (first.bottle ?? first.name) : '';
+        const unsure = r.offer ? (r.offer.sure === false && !exploitable(title) ? title : null) : (r.guess ?? null);
         if (unsure) {
           setToConfirm(unsure);
           setForm({ ...form, name: unsure });
@@ -375,7 +416,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
       setPrevious(null);
       setToConfirm(null);
       // Titre de page confirmé tel quel : prix et format lus avec lui.
-      const read = offer?.sure === false ? offer.items.find((i) => i.name === name) : undefined;
+      const read = offer?.sure === false ? offer.items.find((i) => (i.bottle ?? i.name) === name) : undefined;
       if (read && subject === null) return choose(read, 'offre', form, mine, offer?.about ?? null);
       await conclude(form, mine);
     }, 'Analyse impossible.');
@@ -405,6 +446,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
         setError(data.message ?? 'Capture illisible.');
         return;
       }
+      spent.current = 0;
       setCaptured({ source: data.source, seller: data.seller });
       if (subject !== null && subject !== data.item.name) setPrevious({ name: subject, form });
       setIdentity(null);
@@ -465,6 +507,12 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
       />
     </label>
   );
+  /** Photo de l'offre exacte : celle de la page analysée, de la suggestion reprise, ou d'un prix comparable. */
+  const picture = (shown: string) =>
+    (offer?.items.length === 1 && [offer.items[0]!.name, offer.items[0]!.bottle].includes(shown) ? offer.image : null) ??
+    (prefill?.name === shown ? prefill.offer?.image : null) ??
+    (market && market !== 'loading' ? market.observations.find((o) => o.comparable && o.image)?.image : null) ??
+    null;
   const others = identity?.references.filter((r) => !r.same) ?? [];
 
   return (
@@ -497,13 +545,27 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
               {offer.status && ` · offre ${offer.status}`}
             </p>
             {offer.items.some((i) => i.mixed) && <p className="small">Cette page publie plusieurs offres aux conditions différentes : vérifiez-y l’état, la disponibilité et la livraison.</p>}
+            {offer.items.length === 1 && (offer.items[0]!.packs?.length ?? 0) > 1 && (
+              <p className="muted small" data-testid="offre-lots">
+                Aussi proposé :{' '}
+                {offer.items[0]!.packs!.filter((p) => p.quantity > 1).map((p, n) => (
+                  <span key={p.quantity}>
+                    {n > 0 && ', '}
+                    {p.quantity} bouteilles
+                    {p.price_chf !== null && <> à <span className="amount">{chf(p.price_chf)}</span></>}
+                    {p.unit_chf !== null && <> (<span className="amount">{chf(p.unit_chf)}</span> la bouteille)</>}
+                  </span>
+                ))}
+                . L’avis porte sur une bouteille.
+              </p>
+            )}
             {offer.items.length > 1 && (
               <>
                 <p className="muted small">Cette offre contient plusieurs bouteilles : choisissez celle à analyser.</p>
                 <ul className="plain-list">
                   {offer.items.map((i, n) => (
                     <li key={`${i.name}-${n}`}>
-                      <button type="button" className="btn" aria-pressed={form.name === i.name} disabled={busy} onClick={() => void run((mine) => choose(i, 'offre', form, mine), 'Analyse impossible.')}>
+                      <button type="button" className="btn" aria-pressed={form.name === (i.bottle ?? i.name)} disabled={busy} onClick={() => void run((mine) => choose(i, 'offre', form, mine), 'Analyse impossible.')}>
                         {i.name}
                         {i.price_chf !== null && <> · <span className="amount">{chf(i.price_chf)}</span></>}
                       </button>
@@ -545,6 +607,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
             </button>
           </p>
         )}
+        {capture}
         <label className="field">
           <span>Prix proposé (CHF, facultatif)</span>
           <input inputMode="decimal" value={form.price} onChange={(e) => typed('price', { price: e.target.value }, e.target.value === '')} />
@@ -552,14 +615,26 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
         </label>
         {form.lot && (
           <p className="warning small" role="note" data-testid="offre-lot">
-            Cette offre semble être un lot{form.lot.price !== null && <> à <span className="amount">{chf(form.lot.price)}</span></>}. Ce montant n’est pas utilisé : indiquez le prix d’une seule bouteille pour l’analyser.
+            Cette offre semble être un lot{form.lot.price !== null && <> à <span className="amount">{chf(form.lot.price)}</span></>}{form.lot.quantity !== undefined && form.lot.quantity > 1 && ` pour ${form.lot.quantity} bouteilles`}.{' '}
+            {form.lot.used && form.origin.price === 'offre' ? <>L’avis porte sur une bouteille, à <span className="amount">{chf(form.lot.unit!)}</span>.</> : 'Ce montant n’est pas utilisé : indiquez le prix d’une seule bouteille pour l’analyser.'}
+            {form.lot.unit != null && !(form.lot.used && form.origin.price === 'offre') && (
+              <>
+                {' '}
+                <button type="button" className="btn-link" disabled={busy} onClick={() => void run(async (mine) => {
+                  const next: Form = { ...form, price: String(form.lot!.unit), origin: { ...form.origin, price: 'offre' } };
+                  setForm(next);
+                  await analyse(next, mine);
+                }, 'Analyse impossible.')}>
+                  Comparer à <span className="amount">{chf(form.lot.unit)}</span> par bouteille
+                </button>
+              </>
+            )}
           </p>
         )}
         <div className="offer-actions">
           <button className="btn btn-primary" type="submit" disabled={busy || (name === '' && !(url && !linkProblem && !offer))}>
             Analyser
           </button>
-          {capture}
         </div>
 
         {identity && (
@@ -632,7 +707,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
         )}
 
         <details className="advice-more" data-testid="offre-avancee">
-          <summary>Voir ou préciser la bouteille (facultatif, rend l’analyse plus juste)</summary>
+          <summary>Préciser la bouteille</summary>
           <label className="field">
             <span>Catégorie</span>
             <select value={form.category} onChange={(e) => typed('category', { category: e.target.value }, e.target.value === '')}>
@@ -700,7 +775,11 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
           </fieldset>
         </details>
       </form>
-      {busy && <p className="muted small">Un instant…</p>}
+      {busy && (
+        <p className="muted small" role="status" data-testid="offre-etape">
+          {step ?? 'Un instant…'}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {analysis && (
         <OfferResult
@@ -710,6 +789,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
           facts={facts(analysis.criteria)}
           price={analysis.criteria.price_chf}
           volume={analysis.criteria.price_volume_cl}
+          picture={picture(analysis.result.name)}
           otherPrice={otherPrice(analysis.criteria.price_chf, form.origin.price, readPrice)}
           market={market}
           busy={busy}

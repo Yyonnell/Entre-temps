@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { HttpError } from '../../shared/http';
 import { LiveAiNote, useLiveAi } from '../ia/live';
 import { PhotoBatch } from '../ia/PhotoBatch';
@@ -173,7 +173,8 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   // Une analyse dure plusieurs secondes : elle complète la saisie telle qu'elle est à sa réponse, pas à son départ.
   // La recherche sur Internet (décision 0079), qui la suit, part de cet état aussi.
   const latest = useRef({ form, filled, chosen, tagText, typeRead });
-  useEffect(() => {
+  // Avec l'affichage, pas après : une réponse arrivée entre les deux serait remplacée par l'état d'avant.
+  useLayoutEffect(() => {
     latest.current = { form, filled, chosen, tagText, typeRead };
   }, [form, filled, chosen, tagText, typeRead]);
   // Provenance des champs d'identification : déduits (suivent leur source) ou explicites (jamais remplacés).

@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Advice\OfferIdentity;
+use App\Merchant\MerchantImage;
 use App\Merchant\OfferLink;
 use App\Merchant\OfferText;
 use App\Merchant\OfferUnreadable;
@@ -22,8 +24,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /** Offre par nom seul ou par lien marchand (décision 0071). Aucun appel réseau, bouteilles et offres fictives. */
@@ -137,7 +141,7 @@ class OfferTest extends TestCase
         $o = $this->link('https://www.qoqa.ch/fr/offers/4242?utm_source=x#detail')->assertOk()->json('offer');
         $this->assertSame(['QoQa', 'en vente', 'https://www.qoqa.ch/fr/offers/4242'], [$o['seller'], $o['status'], $o['url']]);
         $this->assertCount(1, $o['items']);
-        $this->assertEquals(['name' => 'Rhum Fictif Tokaj Cask Finish', 'price_chf' => 59, 'abv' => 46.5, 'volume_cl' => 70, 'bundle' => false], $o['items'][0]);
+        $this->assertEquals(['name' => 'Rhum Fictif Tokaj Cask Finish', 'price_chf' => 59, 'abv' => 46.5, 'volume_cl' => 70, 'bundle' => false, 'packs' => [], 'bottle' => 'Rhum Fictif Tokaj Cask Finish'], $o['items'][0]);
         // Adresse figée, jamais celle saisie ; ni cookie ni identifiant ; seconde lecture servie par le cache.
         $this->link('https://qwine.qoqa.ch/fr/offers/4242-rhum-fictif')->assertOk();
         Http::assertSentCount(1);
@@ -145,6 +149,114 @@ class OfferTest extends TestCase
             && ! str_contains(json_encode($r->headers()), $this->admin->email));
         // Rien n'est écrit.
         $this->assertDatabaseCount('purchase_ideas', 0);
+    }
+
+    /** Mandat du 31.12 (8250518489) : 1, 2 ou 3 bouteilles d'un même produit ne sont pas trois bouteilles à départager. */
+    public function test_quantities_of_one_bottle_are_options_and_two_editions_stay_a_choice(): void
+    {
+        $v = fn (string $name, $price) => ['name' => $name, 'price' => $price];
+        $of = fn (array $products) => Http::response($this->offer(['name' => 'Maison Boréale', 'subtitle' => '46 % vol., 70 cl', 'products' => $products]));
+        Http::fake([
+            '*offers/1?*' => $of([['name' => 'Équinoxe 14 ans', 'variants' => [$v('3 bouteilles', 210), $v('1 bouteille', 80), $v('2 bouteilles', 150)]]]),
+            '*offers/2?*' => $of([['name' => 'Équinoxe', 'variants' => [$v('14 ans', 80), $v('18 ans', 120), $v('18 ans · 2 bouteilles', 220)]]]),
+            '*offers/3?*' => $of([['name' => 'Équinoxe 14 ans', 'variants' => [$v('2 bouteilles', 150), $v('3 bouteilles', 210)]]]),
+            '*offers/4?*' => $of([['name' => 'Équinoxe 14 ans', 'variants' => [$v('1 bouteille', 80), $v('Coffret avec 2 verres', 95)]]]),
+            '*offers/5?*' => $of([['name' => 'Équinoxe 14 ans', 'variants' => [$v('3 bouteilles', 210)]]]),
+            '*offers/6?*' => $of([['name' => 'Coffret 2 bouteilles', 'variants' => [$v('Standard', 150)]], ['name' => 'Équinoxe et Solstice', 'variants' => [$v('2 bouteilles', 150)]], ['name' => 'Assortiment boréal, 2 bouteilles', 'variants' => [$v('Unité', 160)]]]),
+            '*offers/8?*' => Http::response($this->offer(['name' => 'Maison Boréale', 'subtitle' => '46 % vol.', 'products' => [['name' => 'Équinoxe 14 ans', 'variants' => [$v('2 bouteilles 140 cl', 150)]]]])),
+            '*offers/9?*' => Http::response($this->offer(['name' => 'Maison Boréale', 'subtitle' => '46 % vol.', 'products' => [['name' => 'Équinoxe 14 ans', 'variants' => [$v('2 bouteilles 70 cl au total', 150)]]]])),
+            '*offers/10?*' => Http::response($this->offer(['name' => 'Maison Boréale', 'subtitle' => '46 % vol., 140 cl', 'products' => [['name' => 'Équinoxe 14 ans', 'variants' => [$v('2 bouteilles', 150)]]]])),
+            '*offers/7?*' => $of([['name' => 'Équinoxe 14 ans', 'variants' => [$v('2 bouteilles', 150), $v('Lot de 2 bouteilles', 140)]]]),
+        ]);
+        $read = fn (int $n) => $this->link('https://www.qoqa.ch/fr/offers/'.$n)->assertOk()->json('offer.items');
+        $one = $read(1);
+        $this->assertCount(1, $one);
+        $this->assertEquals(['Équinoxe 14 ans', 80, 46, 70, false], [$one[0]['name'], $one[0]['price_chf'], $one[0]['abv'], $one[0]['volume_cl'], $one[0]['bundle']]);
+        $this->assertEquals([[1, 80, 80], [2, 150, 75], [3, 210, 70]], array_map(fn ($p) => array_values($p), $one[0]['packs']));
+        $two = $read(2);
+        $this->assertSame(['Équinoxe · 14 ans', 'Équinoxe · 18 ans'], array_column($two, 'name'));
+        $this->assertEquals([80, 120], array_column($two, 'price_chf'));
+        // Seulement en lot : le total reste à part, la bouteille est nommée sans sa quantité.
+        $lot = $read(3);
+        $this->assertCount(1, $lot);
+        $this->assertEquals([true, 150, 'Équinoxe 14 ans', 75], [$lot[0]['bundle'], $lot[0]['price_chf'], $lot[0]['bottle'], $lot[0]['packs'][0]['unit_chf']]);
+        // Une seule variante, vendue par trois : quantité et total gardés, bouteille nommée sans eux, format individuel certain.
+        $three = $read(5);
+        $this->assertCount(1, $three);
+        $this->assertEquals([true, 210, 'Équinoxe 14 ans', 70, [['quantity' => 3, 'price_chf' => 210, 'unit_chf' => 70]]],
+            [$three[0]['bundle'], $three[0]['price_chf'], $three[0]['bottle'], $three[0]['volume_cl'], $three[0]['packs']]);
+        $this->assertStringContainsString('3 bouteilles', $three[0]['name']);
+        // Coffret de deux bouteilles, assortiment ou deux noms : quantité dite, jamais divisée.
+        foreach ($read(6) as $mixed) {
+            $this->assertEquals([true, 2, null, null], [$mixed['bundle'], $mixed['packs'][0]['quantity'], $mixed['packs'][0]['unit_chf'], $mixed['volume_cl']], $mixed['name']);
+        }
+        // Deux prix pour le même lot : aucun n'est retenu.
+        $this->assertEquals([null, null], [$read(7)[0]['price_chf'], $read(7)[0]['packs'][0]['unit_chf']]);
+        // Total possible : le format d'une bouteille reste inconnu.
+        $this->assertNull(OfferText::eachVolume('Rhum 2 bouteilles 140 cl', 2));
+        $this->assertSame([70, 70, 5], [OfferText::eachVolume('Rhum 3 x 70 cl', 3), OfferText::eachVolume('Lot de 2 Rhum 70 cl', 2), OfferText::eachVolume('Lot de 10, 5 cl', 10)]);
+        // De bout en bout (revue de la PR 112) : ce total ne devient pas non plus le format de la bouteille quand son nom est relu.
+        $this->travel(61)->seconds();
+        foreach ([8, 9, 10] as $n) {
+            $total = $read($n);
+            $this->assertCount(1, $total);
+            $this->assertEquals([true, 2, null], [$total[0]['bundle'], $total[0]['packs'][0]['quantity'], $total[0]['volume_cl']], $total[0]['name']);
+            $this->assertSame('Équinoxe 14 ans', $total[0]['bottle']);
+            foreach (['bottle', 'name'] as $k) {
+                $this->assertNull(OfferIdentity::describe($total[0][$k])['volume_cl'], $total[0][$k]);
+            }
+        }
+        // Le doute ne vaut que pour un lot, et une preuve écrite suffit : magnum seul, ou deux bouteilles de 70 cl.
+        $this->assertSame([150, 70, 70, null, null], array_map(fn (string $t) => OfferText::volumeCl($t), ['Rhum 150 cl', 'Rhum, 2 bouteilles 70 cl', '2 x 70 cl', '2 bouteilles 70 cl au total', 'Lot de 2, total : 1,4 l']));
+        // Un coffret n'est pas un multiple de la bouteille.
+        $gift = $read(4);
+        $this->assertSame([false, true], array_column($gift, 'bundle'));
+        foreach (['3 x 70 cl' => 3, 'Lot de 6 Rhum' => 6, 'x6' => 6, 'Rhum 12 ans' => null, 'Batch 3' => null, '2 bouteilles ou 3 bouteilles' => null] as $text => $n) {
+            $this->assertSame($n, OfferText::quantity((string) $text), (string) $text);
+        }
+    }
+
+    /** Photo du marchand (décision 0093) : fermée par défaut ; ouverte, une copie réduite, jamais l'adresse d'origine. */
+    public function test_a_merchant_picture_is_closed_by_default_private_and_never_exposes_its_address(): void
+    {
+        Storage::fake('local');
+        $img = imagecreatetruecolor(1200, 1600);
+        ob_start();
+        imagejpeg($img);
+        $jpeg = (string) ob_get_clean();
+        $page = fn (string $products) => Http::response('<html><head><meta property="og:image" content="https://boutique.exemple-fictif.ch/logo.jpg"></head><body><script type="application/ld+json">'.$products.'</script></body></html>', 200, ['Content-Type' => 'text/html']);
+        $p = fn (string $name, string $image) => ['@type' => 'Product', 'name' => $name, 'image' => $image, 'offers' => ['price' => 80, 'priceCurrency' => 'CHF']];
+        Http::fake([
+            '*/robots.txt' => Http::response("User-agent: *\nDisallow: /interdit/", 200, ['Content-Type' => 'text/plain']),
+            '*/une' => $page((string) json_encode($p('Whisky Fictif Équinoxe', '/photos/a.jpg'))),
+            '*/deux' => $page((string) json_encode([$p('Whisky Fictif A', '/photos/a.jpg'), $p('Whisky Fictif B', '/photos/b.jpg')])),
+            '*/interdite' => $page((string) json_encode($p('Whisky Fictif C', '/interdit/c.jpg'))),
+            '*/texte' => $page((string) json_encode($p('Whisky Fictif D', '/photos/d.html'))),
+            '*/photos/a.jpg' => Http::response($jpeg, 200, ['Content-Type' => 'image/jpeg']),
+            '*/photos/d.html' => Http::response('<script>', 200, ['Content-Type' => 'image/jpeg']),
+        ]);
+        $host = 'https://boutique.exemple-fictif.ch';
+        $this->link("$host/une")->assertOk()->assertJsonPath('offer.image', null)->assertDontSee('photos');
+        config(['entretemps.advice.merchant_images' => true]);
+        $url = (string) $this->link("$host/une")->assertDontSee('photos')->json('offer.image');
+        $this->assertMatchesRegularExpression('#\A/gestion/api/conseils/offre/image/[A-Za-z0-9]{40}\z#', $url);
+        $r = $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/webp');
+        $this->assertStringContainsString('private', (string) $r->headers->get('Cache-Control'));
+        $this->assertSame([360, 480], array_slice(getimagesizefromstring((string) $r->getContent()) ?: [], 0, 2), 'entière et réduite');
+        $this->get($url)->assertOk();
+        $this->assertCount(1, Http::recorded(fn ($q) => str_ends_with($q->url(), 'a.jpg')), 'relue depuis la copie');
+        $this->link("$host/deux")->assertJsonPath('offer.image', null);
+        foreach (['interdite', 'texte'] as $bad) {
+            $this->get((string) $this->link("$host/$bad")->json('offer.image'))->assertNotFound();
+        }
+        $this->get('/gestion/api/conseils/offre/image/'.str_repeat('a', 40))->assertNotFound();
+        $this->travel(25)->hours();
+        $this->get($url)->assertNotFound();
+        $this->assertSame(1, MerchantImage::prune());
+        $this->travelBack();
+        Auth::guard('web')->logout();
+        $this->flushSession();
+        $this->getJson($url)->assertUnauthorized();
     }
 
     public function test_several_bottles_another_currency_or_hostile_text_are_never_guessed(): void
@@ -326,7 +438,7 @@ class OfferTest extends TestCase
         ]);
         $o = $this->link('https://boutique.exemple-fictif.ch/rhum')->assertOk()->json('offer');
         $this->assertSame(['Boutique Fictive', 'https://boutique.exemple-fictif.ch/fr/rhum', 'en vente', true], [$o['seller'], $o['url'], $o['status'], $o['sure']]);
-        $this->assertEquals([['name' => 'Rhum Fictif Tokaj Cask Finish 70 cl', 'price_chf' => 59.9, 'abv' => 46.5, 'volume_cl' => 70, 'bundle' => false, 'used' => false, 'delivery_chf' => null, 'mixed' => false]], $o['items']);
+        $this->assertEquals([['name' => 'Rhum Fictif Tokaj Cask Finish 70 cl', 'price_chf' => 59.9, 'abv' => 46.5, 'volume_cl' => 70, 'bundle' => false, 'used' => false, 'delivery_chf' => null, 'mixed' => false, 'packs' => [], 'bottle' => 'Rhum Fictif Tokaj Cask Finish 70 cl']], $o['items']);
         $this->assertStringNotContainsString('http', $o['about']);
         $this->assertStringNotContainsString('<', $o['about']);
         Http::assertSent(fn (Request $r) => ! $r->hasHeader('Cookie') && ! $r->hasHeader('Authorization') && $r->header('User-Agent') === ['Lecture-offre/1.0']);

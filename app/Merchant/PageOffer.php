@@ -93,14 +93,31 @@ final class PageOffer
         if ($items === []) {
             throw new OfferUnreadable('La page a été lue, mais sans nom de bouteille reconnaissable.');
         }
-        $items = array_values($items);
+        $items = OfferText::grouped(array_values($items));
+        // Photo du produit publiée par la page, si elle n'en vend qu'un : jamais celle d'une autre bouteille.
+        $image = count($items) !== 1 ? null : (self::image($products[0]['image'] ?? null, $link) ?? ($sure ? self::image($meta('og:image'), $link) : null));
 
         return [
             'seller' => $seller, 'url' => $link->url, 'title' => $heading, 'status' => $status, 'read_at' => now()->toIso8601String(),
             'items' => array_slice($items, 0, QoqaOffer::MAX_ITEMS), 'more' => max(0, count($items) - QoqaOffer::MAX_ITEMS),
             // Présentation du vendeur, pour aider l'identification d'une seule bouteille.
-            'about' => count($items) === 1 ? $about : null, 'sure' => $sure,
+            'about' => count($items) === 1 ? $about : null, 'sure' => $sure, 'image' => $image,
         ];
+    }
+
+    /** Adresse d'image publiée (texte, liste ou « ImageObject »), en https seulement. */
+    private static function image(mixed $v, PageLink $page): ?string
+    {
+        $v = is_array($v) ? ($v['url'] ?? $v['contentUrl'] ?? (array_is_list($v) ? ($v[0] ?? null) : null)) : $v;
+        $v = is_array($v) ? ($v['url'] ?? $v['contentUrl'] ?? null) : $v;
+        if (! is_string($v) || trim($v) === '' || strlen($v) > 500) {
+            return null;
+        }
+        try {
+            return PageLink::parse(PageLink::resolve($page, trim($v)))->url;
+        } catch (OfferUnreadable) {
+            return null;
+        }
     }
 
     /**
@@ -249,7 +266,7 @@ final class PageOffer
         return [
             'name' => $name, 'price_chf' => $price,
             'abv' => OfferText::abv($name) ?? OfferText::abv($about), 'volume_cl' => OfferText::volumeCl($name) ?? OfferText::volumeCl($about),
-            'bundle' => OfferText::isBundle($name),
+            'bundle' => OfferText::isBundle($name), 'mixed_lot' => OfferText::mixed($about),
         ] + $terms;
     }
 

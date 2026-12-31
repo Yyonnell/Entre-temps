@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 import { Icon } from '../../shared/Icon';
 import { chf } from '../../shared/money';
 import { type Analysis, AnalysisDetails, cap } from './AnalysisView';
+import { BottlePicture } from './IdeaCard';
 import { TasteScales } from './TasteScales';
 import { type Market, type MarketOffer, type Opinion, type Point, day, delivery, priceInterest, recommendation, signed } from './offerResult';
 
@@ -14,6 +15,8 @@ interface Props {
   price: number | null;
   volume: number | null;
   otherPrice: number | null;
+  /** Photo de l'offre exacte, quand l'hôte n'a pas la sienne. */
+  picture: string | null;
   market: Market | 'loading' | null;
   busy: boolean;
   onStandardFormat: () => void;
@@ -155,7 +158,7 @@ function PriceBlock({ price, volume, otherPrice, market, busy, onStandardFormat 
  * Résultat unique d'une offre (décisions 0085 et 0086) : la bouteille, la recommandation, le prix, vos goûts, votre collection ;
  * le détail et les sources se déplient. L'intérêt pour les goûts et celui du prix sont deux conclusions distinctes.
  */
-export function OfferResult({ analysis: a, opinion, notice, facts, children, ...price }: Props) {
+export function OfferResult({ analysis: a, opinion, notice, facts, picture, children, ...price }: Props) {
   const d = a.dimensions;
   const [all, setAll] = useState(false);
   const against = ['Peu d’intérêt pour ta collection', 'Peu d’intérêt pour votre collection', 'À découvrir avant de décider'].includes(a.verdict);
@@ -178,7 +181,7 @@ export function OfferResult({ analysis: a, opinion, notice, facts, children, ...
     <div className="advice-result" role="status">
       <p className="small muted offer-state">{partial ? 'Analyse partielle' : 'Analyse complète'}</p>
       <header className="offer-card offer-id" data-testid="offre-avis">
-        <span className="offer-photo">{a.own_thumb ? <img src={a.own_thumb} alt="" draggable={false} /> : <Icon name="bottle" />}</span>
+        <BottlePicture own={a.own_thumb} offer={picture} />
         <div>
           <h3>{a.name}</h3>
           {identity.map((l) => (
@@ -260,6 +263,7 @@ export function OfferResult({ analysis: a, opinion, notice, facts, children, ...
         )}
         {opinion && <Points title="Qualités" list={opinion.qualities} />}
         {!opinion?.about && details.length === 0 && !opinion?.qualities.length && <p className="muted">Rien de plus n’est connu sur cette bouteille.</p>}
+        {opinion?.read && (opinion.absent?.length ?? 0) > 0 && <p className="muted small">Non trouvé sur les sites lus : {opinion.absent!.join(', ')}. Ce n’est pas un défaut de la bouteille.</p>}
       </details>
       <details className="offer-card advice-more" data-testid="offre-sources">
         <summary>Sources et points de vigilance</summary>
@@ -275,6 +279,7 @@ export function OfferResult({ analysis: a, opinion, notice, facts, children, ...
             ))}
           </p>
         )}
+        {(opinion?.aside?.length ?? 0) > 0 && <p className="muted small">Sites écartés : {opinion!.aside!.join(', ')}.</p>}
         {opinion && opinion.passages.length > 0 && (
           <ul className="small">
             {opinion.passages.map((p, i) => (

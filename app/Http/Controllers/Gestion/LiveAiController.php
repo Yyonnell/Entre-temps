@@ -73,12 +73,15 @@ class LiveAiController extends Controller
             'name' => ['required', 'string', 'min:3', 'max:200', 'not_regex:/https?:|www\./i'],
             'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
             'abv' => ['nullable', 'numeric', 'between:10,85'],
+            'volume_cl' => ['nullable', 'integer', 'between:3,500'],
             'lien' => ['nullable', 'url:https', 'max:500'],
         ]);
         $type = empty($data['category']) ? null : Category::query()->where('slug', $data['category'])->first();
-        $only = ['country', 'region', 'distillery', 'abv', 'age_years', 'age_statement', 'cask', 'description', 'nose', 'palate', 'finish', 'families', ...BottleResearch::OFFER];
+        // Repères déjà connus : ils départagent les éditions. Le format n'est demandé que s'il manque.
+        $known = array_filter(['abv' => isset($data['abv']) ? (float) $data['abv'] : null, 'volume_ml' => isset($data['volume_cl']) ? $data['volume_cl'] * 10 : null], fn ($v) => $v !== null);
+        $only = [...(isset($known['volume_ml']) ? [] : ['volume_ml']), 'country', 'region', 'distillery', 'abv', 'age_years', 'age_statement', 'cask', 'description', 'nose', 'palate', 'finish', 'families', ...BottleResearch::OFFER];
 
-        return response()->json($research->complete(trim($data['name']), $type, isset($data['abv']) ? ['abv' => (float) $data['abv']] : [], $data['lien'] ?? null, $only, kind: AiUsage::OFFER_WEB));
+        return response()->json($research->complete(trim($data['name']), $type, $known, $data['lien'] ?? null, $only, kind: AiUsage::OFFER_WEB));
     }
 
     /** Capture d'une page marchande : lue puis oubliée, jamais enregistrée. */

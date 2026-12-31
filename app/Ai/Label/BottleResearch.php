@@ -84,7 +84,7 @@ final class BottleResearch
      */
     public function complete(string $name, ?Category $type, array $known, ?string $page = null, array $only = [], array $seen = [], string $kind = AiUsage::WEB_READ): array
     {
-        $empty = ['fields' => [], 'story' => null, 'classification' => null, 'offer' => null, 'sources' => [], 'conflicts' => [], 'sites' => [], 'read' => null, 'message' => null, 'outcome' => self::STOPPED, 'refused' => []];
+        $empty = ['fields' => [], 'story' => null, 'classification' => null, 'offer' => null, 'sources' => [], 'conflicts' => [], 'sites' => [], 'read' => null, 'message' => null, 'outcome' => self::STOPPED, 'refused' => [], 'billed' => false];
         $state = $this->engine->state(AiUsage::forKind($kind));
         if (! $state->available()) {
             return ['message' => $state->message] + $empty;
@@ -121,7 +121,7 @@ final class BottleResearch
             'familles' => $lists['families'], 'sous_types' => $lists['subcategories'], 'mots_cles' => $lists['tags'], 'caracteristiques' => $lists['details'], 'axes' => $lists['axes'], 'types' => $lists['types'],
         ]), self::schema($lists), repeatable: true, maxOutput: 5000);
         if ($reply->data === null) {
-            return ['message' => $reply->why] + $empty;
+            return ['message' => $reply->why, 'billed' => $reply->bound > 0] + $empty;
         }
         $d = $reply->data;
         // Longueurs bornées ici, plus dans la structure demandée.
@@ -141,7 +141,7 @@ final class BottleResearch
         $nothing = $fields === [] && $story === null && $classification === null && $offer === null && $conflicts === [];
 
         return ['fields' => $fields, 'story' => $story, 'classification' => $classification, 'offer' => $offer, 'conflicts' => $conflicts, 'sites' => $sites, 'read' => $empty['read'],
-            'outcome' => $nothing ? self::NOTHING : self::FOUND, 'refused' => $refused,
+            'outcome' => $nothing ? self::NOTHING : self::FOUND, 'refused' => $refused, 'billed' => $reply->bound > 0,
             'sources' => array_values(array_map(fn ($p) => ['url' => $p['url'], 'site' => $p['site']], array_filter($pages, fn ($p) => in_array($p['url'], $used, true)))),
             'message' => $nothing ? 'Les sites lus n’ajoutent rien de sûr sur cette bouteille.' : null];
     }

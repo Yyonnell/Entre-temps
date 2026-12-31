@@ -85,6 +85,31 @@ class PublicFetch
         throw new OfferUnreadable('Ce lien mène à trop de redirections.');
     }
 
+    /** Photo publiée par une page déjà lue : mêmes contrôles à chaque redirection, type d'image exigé, taille bornée. */
+    public function image(string $url): string
+    {
+        $robots = [];
+        for ($i = 0; $i <= self::MAX_REDIRECTS; $i++) {
+            $link = PageLink::parse($url);
+            $robots[$link->host] ??= $this->robots($link->host);
+            if (! Robots::allows($robots[$link->host], $link->path)) {
+                throw new OfferUnreadable('Ce site demande que cette image ne soit pas lue automatiquement.');
+            }
+            $response = $this->get($link->url, $link->host, 'image/webp,image/jpeg,image/png', self::MAX_PAGE_BYTES);
+            if ($response->redirect()) {
+                $url = PageLink::resolve($link, (string) $response->header('Location'));
+
+                continue;
+            }
+            if (! $response->ok() || preg_match('#\Aimage/(?:jpeg|png|webp)\b#i', (string) $response->header('Content-Type')) !== 1 || $response->header('Content-Encoding') !== '') {
+                throw new OfferUnreadable('Cette image n’est pas lisible.');
+            }
+
+            return $response->body();
+        }
+        throw new OfferUnreadable('Cette image mène à trop de redirections.');
+    }
+
     private function html(Response $response): string
     {
         $status = $response->status();

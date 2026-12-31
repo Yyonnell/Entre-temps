@@ -960,8 +960,9 @@ button.stats-tile:hover { border-color: var(--gold); }
 .advice-result .offer-state { margin: 0 0 6px; }
 .offer-id { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 14px; align-items: center; }
 .offer-id h3 { margin: 0; font-size: 21px; line-height: 1.2; overflow-wrap: anywhere; }
-.offer-photo { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 5; border-radius: 8px; background: var(--slate); overflow: hidden; }
-.offer-photo img { width: 100%; height: 100%; object-fit: contain; }
+.offer-photo { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 5; border-radius: 8px; background: var(--slate); overflow: hidden; }
+/* Hors du flux : une photo haute garde la hauteur du cadre au lieu d'en sortir, coupée. */
+.offer-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .offer-photo svg { width: 46%; height: auto; opacity: .55; }
 .offer-verdict { display: grid; gap: 6px; border-color: var(--gold); border-left-width: 4px; }
 .offer-verdict > strong { font-family: var(--serif); font-size: 21px; font-weight: 600; line-height: 1.25; color: var(--champagne); }
@@ -1228,7 +1229,7 @@ html:has(.wizard) { scroll-padding-bottom: calc(80px + env(safe-area-inset-botto
 
 /* Analyser une offre (décision 0071). */
 .offer-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
-.offer-capture { cursor: pointer; position: relative; }
+.offer-capture { cursor: pointer; position: relative; margin-bottom: 12px; }
 .offer-capture:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
 .offer-identity, .offer-read { display: grid; gap: 8px; justify-items: start; margin: 0 0 12px; }
 .offer-identity p, .offer-read p { margin: 0; }
