@@ -9,6 +9,9 @@ import { eventsApi, extractEventToken, openEvent } from './events';
 import { JoinTasting } from './JoinTasting';
 import { OrganisedTastings } from './OrganisedTastings';
 import { arbitrate } from './gate';
+import { affinity, similar } from './affinity';
+import { targetLevels, type Level } from './advisor';
+import { AffinitySection, SimilarSection } from './FicheLinks';
 import { Carnet } from './Carnet';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
 import { attachDrafts, getDrafts, useDrafts } from './drafts';
@@ -43,6 +46,8 @@ type State =
 const REFRESH_MS = 10 * 60 * 1000;
 /** « Me conseiller » affiché : la pause d'une dégustation à l'aveugle est revérifiée plus souvent (revue de la PR 59). */
 const ADVISOR_CHECK_MS = 60 * 1000;
+/** « Me conseiller » affiché : délai laissé à une vérification périodique avant de retirer les suggestions. */
+const ADVISOR_GRACE_MS = 3 * 1000;
 
 /** Mon carnet (lot 3b) : visible seulement si l'administration l'a activé (GUEST_NOTEBOOK). */
 const NOTEBOOK_ENABLED = document.getElementById('carte')?.dataset.carnet === '1';
@@ -439,8 +444,6 @@ function App() {
     setSelecting(key === 'comparer');
     if (key === 'conseil') {
       setAdvisorMounted(true);
-      // Aucune suggestion tant que la pause n'est pas revérifiée (voir l'effet ci-dessous).
-      if (NOTEBOOK_ENABLED) setAdvisorGate('checking');
       setTab('conseil');
     } else setTab('carte');
   };
@@ -449,8 +452,15 @@ function App() {
   // chaque minute tant qu'il est affiché (revues ChatGPT des PR 59 et 60). Aucune suggestion tant que la
   // vérification n'a pas abouti : un échec laisse les suggestions indisponibles, avec « Réessayer ». Seule la
   // réponse la plus récente compte ; un catalogue complet demandé avant elle ne peut pas lever une pause plus récente.
-  const advisorShown = ready && tab === 'conseil';
+  // Les « Bouteilles similaires » d'une fiche ouverte suivent la même règle.
+  const gateShown = ready && (tab === 'conseil' || openId !== null);
   const [advisorGate, setAdvisorGate] = useState<AdvisorGate>('ok');
+  const [gateWasShown, setGateWasShown] = useState(false);
+  if (gateShown !== gateWasShown) {
+    setGateWasShown(gateShown);
+    // Dès le premier affichage, avant toute suggestion.
+    if (gateShown && NOTEBOOK_ENABLED) setAdvisorGate('checking');
+  }
   const gateSeq = useRef(0);
   const gateApplied = useRef<{ seq: number; gate: Pick<Catalog, 'advisor_paused' | 'suggestion_exclusions' | 'ai_advisor' | 'ai_advisor_paused'> } | null>(null);
   /**
@@ -479,6 +489,11 @@ function App() {
   const checkGate = useCallback(
     () => {
       const seq = ++gateSeq.current;
+      // Sans réponse, rien ne reste proposé : tout de suite sur une fiche ; dans « Me conseiller », après un court délai, pour ne
+      // pas faire clignoter la liste en cours de lecture chaque minute.
+      const doubt = () => seq === gateSeq.current && setAdvisorGate('checking');
+      if (openRef.current !== null) doubt();
+      const late = window.setTimeout(doubt, ADVISOR_GRACE_MS);
       requestJson<Pick<Catalog, 'advisor_paused' | 'suggestion_exclusions' | 'ai_advisor' | 'ai_advisor_paused'>>('GET', '/api/card/conseil')
         .then((gate) => {
           if (seq !== gateSeq.current) return;
@@ -491,12 +506,13 @@ function App() {
           setAdvisorGate('failed');
           // Session de carte expirée : la revalidation complète prend le relais (écran d'accès), avec le même arbitrage.
           if (e instanceof HttpError && e.status === 401) refreshCatalog();
-        });
+        })
+        .finally(() => window.clearTimeout(late));
     },
     [refreshCatalog],
   );
   useEffect(() => {
-    if (!NOTEBOOK_ENABLED || !advisorShown) return;
+    if (!NOTEBOOK_ENABLED || !gateShown) return;
     const seqRef = gateSeq;
     checkGate();
     const onVisible = () => {
@@ -513,7 +529,7 @@ function App() {
       document.removeEventListener('visibilitychange', onVisible);
       window.clearInterval(timer);
     };
-  }, [advisorShown, checkGate]);
+  }, [gateShown, checkGate]);
 
   // Revalidation au retour au premier plan et à intervalle régulier (collection, révocation, réglages).
   useEffect(() => {
@@ -620,6 +636,27 @@ function App() {
     setOpenId(null);
     window.setTimeout(() => opener.current?.focus({ preventScroll: true }), 0);
   }, []);
+
+  // Profil de l'invité pour l'accord montré dans une fiche : lu à la première fiche, puis après un nouvel avis ou une correction.
+  const [levels, setLevels] = useState<{ owner: string; all: Partial<Record<string, Level>>; types: Record<string, Partial<Record<string, Level>>> } | null>(null);
+  const ficheOpen = openId !== null;
+  useEffect(() => {
+    if (!NOTEBOOK_ENABLED || !owner || !ficheOpen) return;
+    let alive = true;
+    notebookData
+      .profile(owner)
+      .then((p) => {
+        if (!alive) return;
+        // Moins de trois avis marqués et aucun réglage : une seule bouteille ne fait pas un goût, rien n'est affirmé.
+        const enough = p.enabled && (p.basis.liked + p.basis.disliked >= 3 || p.axes.some((a) => typeof a.correction === 'number'));
+        setLevels(p.enabled ? { owner, all: Object.fromEntries((enough ? p.axes : []).flatMap((a) => (a.effective ? [[a.key, a.effective as Level]] : []))), types: (p.by_type ?? {}) as Record<string, Partial<Record<string, Level>>> } : null);
+      })
+      .catch(() => alive && setLevels(null));
+    return () => {
+      alive = false;
+    };
+  }, [owner, ficheOpen, profileEpoch, carnetData]);
+  const mine = levels && levels.owner === owner ? levels : null;
 
   const liveNavIds = navIds.filter((id) => byId.has(id));
   const open = openId ? byId.get(openId) : undefined;
@@ -945,7 +982,8 @@ function App() {
           onClose={closeFiche}
           suspended={evaluating !== null}
           extra={
-            NOTEBOOK_ENABLED ? (
+            <>
+            {NOTEBOOK_ENABLED && (
               <NotebookZone
                 key={`${open.id}:${carnetEpoch}`}
                 onStale={refreshIdentity}
@@ -963,7 +1001,17 @@ function App() {
                 onIdentity={setIdentity}
                 onData={setCarnet}
               />
-            ) : undefined
+            )}
+            {mine && (
+              <AffinitySection
+                affinity={affinity(open, targetLevels(mine.types[open.categoryKey ?? ''] ?? mine.all), state.catalog.axes)}
+                voice="tu"
+                basis={`D’après ${mine.types[open.categoryKey ?? ''] ? `tes avis en ${open.category}` : 'tous tes avis'} et tes réglages de profil. Calcul de l’application, sans IA.`}
+              />
+            )}
+            {/* Pendant une dégustation à l'aveugle, aucune bouteille n'est suggérée ; celles d'une dégustation en cours sont écartées. État non vérifié : rien. */}
+            {!state.catalog.advisor_paused && (!NOTEBOOK_ENABLED || advisorGate === 'ok') && <SimilarSection list={similar(open, bottles, state.catalog.families, state.catalog.suggestion_exclusions)} onOpen={navigate} />}
+            </>
           }
           compare={
             ficheFromCompare && comparing

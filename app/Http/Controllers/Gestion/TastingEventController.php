@@ -492,6 +492,7 @@ class TastingEventController extends Controller
         return [
             'id' => $e->uuid, 'title' => $e->title, 'held_on' => $e->held_on?->toDateString(), 'theme' => $e->theme,
             'level' => $e->level, 'mode' => $e->mode, 'status' => $e->status, 'notes' => $e->notes,
+            'created_at' => $e->created_at?->toIso8601String(),
         ];
     }
 

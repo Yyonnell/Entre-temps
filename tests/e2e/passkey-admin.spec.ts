@@ -70,7 +70,7 @@ test.describe('clé d’accès administrateur', () => {
 
     await page.getByRole('button', { name: 'Se connecter avec une clé d’accès' }).click();
     await page.waitForURL('**/gestion');
-    await expect(page.getByRole('navigation', { name: 'Accès principaux' }).getByRole('link', { name: /^Collection/ })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Accès principaux' }).getByRole('link', { name: /^Ma carte/ })).toBeVisible();
 
     // 3. Sans confirmation récente, l'action demandée attend, puis reprend seule après la clé (décision 0091).
     const link = `Accès repris ${testInfo.project.name} ${Date.now()}`;

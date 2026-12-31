@@ -8,7 +8,7 @@ async function adminPage(browser: Browser, baseURL: string): Promise<Page> {
   const page = await context.newPage();
   page.on('dialog', (dialog) => void dialog.accept());
   await page.goto('/gestion/collection');
-  await expect(page.getByRole('heading', { name: 'Collection' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Gérer mes bouteilles' })).toBeVisible();
   return page;
 }
 
@@ -69,7 +69,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await expect(rows).toHaveCount(before + 1);
 
     // Fiche invité enrichie : évaluation privée.
-    await rows.filter({ hasText: NAME }).getByRole('button', { name: new RegExp(`^(?!Évaluer ).*${NAME}`) }).click();
+    await rows.filter({ hasText: NAME }).getByRole('button', { name: new RegExp(`^(?!Évaluer |Modifier ).*${NAME}`) }).click();
     const panel = page.getByTestId('private-panel');
     await expect(panel).toBeVisible();
     // Évaluation rapide (lot 7b) : bouton « Évaluer » près du titre, panneau dédié.
@@ -81,8 +81,9 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await quick.getByLabel('Impressions (facultatif)').fill('Avis fictif E2E');
     await quick.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await expect(quick).toHaveCount(0);
-    await expect(panel).toContainText('88/100');
-    await expect(panel.getByTestId('rating-signals')).toContainText('+ Fruité');
+    const opinions = page.getByTestId('fiche-evaluations');
+    await expect(opinions).toContainText('88/100');
+    await expect(opinions.getByTestId('rating-signals')).toContainText('+ Fruité');
     await shot(page, 'admin-fiche-privee');
     await page.keyboard.press('Escape');
 
@@ -97,7 +98,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await shot(page, 'admin-plus');
 
     // Terminer, annuler dans les 10 secondes, puis terminer pour de bon.
-    await page.getByRole('link', { name: 'Collection', exact: true }).click();
+    await page.getByRole('link', { name: /^Gérer mes bouteilles/ }).click();
     const row = rows.filter({ hasText: NAME });
     await row.getByLabel(`Actions pour ${NAME}`).click();
     await row.getByRole('button', { name: 'Marquer terminée' }).click();
@@ -111,7 +112,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
 
     // Suppression définitive : depuis « Terminée », conséquences affichées, nom exact exigé.
     await page.getByRole('tab', { name: /Terminée/ }).click();
-    await rows.filter({ hasText: NAME }).getByRole('button', { name: new RegExp(`^(?!Évaluer ).*${NAME}`) }).click();
+    await rows.filter({ hasText: NAME }).getByRole('button', { name: new RegExp(`^(?!Évaluer |Modifier ).*${NAME}`) }).click();
     await panel.getByRole('button', { name: 'Supprimer définitivement…' }).click();
     await expect(panel).toContainText('1 évaluation(s)');
     const confirm = panel.getByRole('button', { name: 'Supprimer définitivement', exact: true });
@@ -151,7 +152,8 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
     await editor.getByLabel('Nom *').fill(name);
     await editor.getByLabel(/Visible sur la carte/).check();
     await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-    await expect(editor).toContainText('sans publication');
+    // Le détourage occupe l'appareil pendant l'enregistrement : même délai que pour l'enregistrement réussi.
+    await expect(editor).toContainText('sans publication', { timeout: 30_000 });
     expect((await guestCatalog(browser, baseURL!)).map((b) => b.name)).not.toContain(name);
 
     // Nouvelle tentative : la même fiche est complétée, puis publiée.
@@ -184,7 +186,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
       return editor;
     };
     const editor = await add();
-    await expect(editor).toContainText('reste dans la collection, non publiée');
+    await expect(editor).toContainText('reste dans la collection, non publiée', { timeout: 30_000 });
     await leaveEditor(editor, 'Fermer');
 
     // Après actualisation : la fiche est là, hors carte ; la ressaisir signale un doublon.
@@ -247,7 +249,7 @@ test.describe('Collection de Lionel sur téléphone (1b-B)', () => {
     const name = `E2E Gin mobile ${testInfo.project.name}`;
     page.on('dialog', (dialog) => void dialog.accept());
     await page.goto('/gestion/collection');
-    await expect(page.getByRole('heading', { name: 'Collection' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Gérer mes bouteilles' })).toBeVisible();
     const rows = page.getByTestId('collection-row');
     await expect(rows.first()).toBeVisible();
     const noOverflow = async () =>
@@ -278,7 +280,7 @@ test.describe('Collection de Lionel sur téléphone (1b-B)', () => {
     await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
 
     // Évaluation depuis la fiche.
-    await row.getByRole('button', { name: new RegExp(`^(?!Évaluer ).*${name}`) }).click();
+    await row.getByRole('button', { name: new RegExp(`^(?!Évaluer |Modifier ).*${name}`) }).click();
     const panel = page.getByTestId('private-panel');
     await expect(panel).toBeVisible();
     await expect(page.getByText('43 %').first()).toBeVisible();
@@ -286,7 +288,7 @@ test.describe('Collection de Lionel sur téléphone (1b-B)', () => {
     const quick = page.getByTestId('evaluation-rapide');
     await quick.getByLabel('Plaisir global sur 100').fill('84');
     await quick.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-    await expect(panel).toContainText('84/100');
+    await expect(page.getByTestId('fiche-evaluations')).toContainText('84/100');
     await noOverflow();
     await shot(page, `mobile-${testInfo.project.name}-fiche`, false);
 

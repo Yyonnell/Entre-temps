@@ -18,23 +18,16 @@ const date = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00`).toLocale
 
 interface Props {
   bottle: AdminBottle;
-  /** Ouvre l'évaluation rapide (lot 7b) : nouvelle, ou modification d'une évaluation existante. */
-  onRate: (rating?: Rating) => void;
   /** Ouvre la saisie de la fiche (correction d'un point du contrôle qualité). */
   onEdit?: () => void;
-  /** Libellés des signaux de l'évaluation rapide (référentiel du serveur). */
-  signalLabels: Record<string, string>;
-  axes: { key: string; label: string }[];
   onUpdate: (b: AdminBottle) => void;
   onDeleted: () => void;
 }
 
-/** Données privées de Lionel, sous la fiche invité. Jamais visibles des invités. */
-export function PrivatePanel({ bottle: b, onRate, onEdit, signalLabels, axes, onUpdate, onDeleted }: Props) {
+/** Écriture depuis la fiche : l'erreur s'affiche dans le bloc concerné, la fiche reste ouverte. */
+function useRun(onUpdate: (b: AdminBottle) => void) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const signalLabel = (k: string) => signalLabels[k] ?? k;
-
   const run = async (fn: () => Promise<{ bottle: AdminBottle } | AdminBottle>) => {
     setError(null);
     setBusy(true);
@@ -49,7 +42,97 @@ export function PrivatePanel({ bottle: b, onRate, onEdit, signalLabels, axes, on
       setBusy(false);
     }
   };
+  return { run, busy, error };
+}
 
+/** Évaluations datées de l'hôte connecté, puis l'avis du second hôte, toujours à part. */
+export function HostRatings({ bottle: b, onRate, signalLabels, axes, onUpdate }: {
+  bottle: AdminBottle;
+  /** Ouvre l'évaluation rapide (lot 7b) sur une évaluation existante. */
+  onRate: (rating: Rating) => void;
+  /** Libellés des signaux de l'évaluation rapide (référentiel du serveur). */
+  signalLabels: Record<string, string>;
+  axes: { key: string; label: string }[];
+  onUpdate: (b: AdminBottle) => void;
+}) {
+  const { run, error } = useRun(onUpdate);
+  const signalLabel = (k: string) => signalLabels[k] ?? k;
+  return (
+    <section className="fiche-section" aria-labelledby="p-eval" data-testid="fiche-evaluations">
+      <h3 id="p-eval">Mes évaluations</h3>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {b.private.ratings.length === 0 && <p className="muted">Aucune évaluation.</p>}
+      <ul className="plain-list">
+        {b.private.ratings.map((r) => (
+          <li key={r.id}>
+            <strong>{r.score100 ?? '—'}/100</strong> · {date(r.ratedOn)}
+            {r.valueForMoney10 !== null && ` · qualité-prix ${r.valueForMoney10}/10`}
+            {r.detail20 && (
+              <span className="muted small">
+                {' '}
+                ({DETAIL.map(([k, l]) => `${l} ${r.detail20?.[k] ?? '—'}`).join(', ')})
+              </span>
+            )}
+            {(r.likedSignals.length > 0 || r.dislikedSignals.length > 0) && (
+              <p className="small" data-testid="rating-signals">
+                {r.likedSignals.length > 0 && <span>+ {r.likedSignals.map(signalLabel).join(', ')}</span>}
+                {r.likedSignals.length > 0 && r.dislikedSignals.length > 0 && ' · '}
+                {r.dislikedSignals.length > 0 && <span>− {r.dislikedSignals.map(signalLabel).join(', ')}</span>}
+              </p>
+            )}
+            {perceptionText(r.perceptions, axes) && <p className="small">Perçu : {perceptionText(r.perceptions, axes)}</p>}
+            {r.comment && <p>{r.comment}</p>}
+            <label className="check small">
+              <input type="checkbox" checked={r.hiddenFromCard ?? false} onChange={(e) => void run(() => api.ratingCard(b.id, r.id, e.target.checked))} />
+              <span>Exclure de la carte</span>
+            </label>
+            <button className="link-button" type="button" onClick={() => onRate(r)}>
+              Modifier
+            </button>{' '}
+            <button className="link-button" type="button" onClick={() => void run(() => api.deleteRating(b.id, r.id))}>
+              Supprimer
+            </button>
+          </li>
+        ))}
+      </ul>
+      {/* Lot 8b : l'avis de l'autre hôte, consultable mais jamais modifiable d'ici. */}
+      {(b.private.otherHosts ?? []).map((h) => (
+        <div role="group" className="other-host" aria-label={`Avis de ${h.name}`} data-testid="avis-autre-hote" key={h.name}>
+          <h4>Avis de {h.name}</h4>
+          <p className="muted small">
+            {[h.favorite ? 'Favori' : null, h.repurchaseIntent ? `Racheter : ${INTENT[h.repurchaseIntent]}` : null].filter(Boolean).join(' · ') ||
+              'Lecture seule.'}
+          </p>
+          <ul className="plain-list">
+            {h.ratings.map((r) => (
+              <li key={r.id}>
+                <strong>{r.score100 ?? '—'}/100</strong> · {date(r.ratedOn)}
+                {r.valueForMoney10 !== null && ` · qualité-prix ${r.valueForMoney10}/10`}
+                {(r.likedSignals.length > 0 || r.dislikedSignals.length > 0) && (
+                  <span className="small">
+                    {' · '}
+                    {r.likedSignals.length > 0 && <span>+ {r.likedSignals.map(signalLabel).join(', ')}</span>}
+                    {r.likedSignals.length > 0 && r.dislikedSignals.length > 0 && ' · '}
+                    {r.dislikedSignals.length > 0 && <span>− {r.dislikedSignals.map(signalLabel).join(', ')}</span>}
+                  </span>
+                )}
+                {r.comment && <p>{r.comment}</p>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** Données privées de Lionel, sous la fiche invité. Jamais visibles des invités. */
+export function PrivatePanel({ bottle: b, onEdit, onUpdate, onDeleted }: Props) {
+  const { run, busy, error } = useRun(onUpdate);
   return (
     <div className="private" data-testid="private-panel">
       <p className="private-note">Partie privée : visible seulement dans la gestion.</p>
@@ -79,71 +162,6 @@ export function PrivatePanel({ bottle: b, onRate, onEdit, signalLabels, axes, on
             .filter(Boolean)
             .join(' · ')}
         </p>
-      </section>
-
-      <section className="fiche-section" aria-labelledby="p-eval">
-        <h3 id="p-eval">Mes évaluations</h3>
-        {b.private.ratings.length === 0 && <p className="muted">Aucune évaluation.</p>}
-        <ul className="plain-list">
-          {b.private.ratings.map((r) => (
-            <li key={r.id}>
-              <strong>{r.score100 ?? '—'}/100</strong> · {date(r.ratedOn)}
-              {r.valueForMoney10 !== null && ` · qualité-prix ${r.valueForMoney10}/10`}
-              {r.detail20 && (
-                <span className="muted small">
-                  {' '}
-                  ({DETAIL.map(([k, l]) => `${l} ${r.detail20?.[k] ?? '—'}`).join(', ')})
-                </span>
-              )}
-              {(r.likedSignals.length > 0 || r.dislikedSignals.length > 0) && (
-                <p className="small" data-testid="rating-signals">
-                  {r.likedSignals.length > 0 && <span>+ {r.likedSignals.map(signalLabel).join(', ')}</span>}
-                  {r.likedSignals.length > 0 && r.dislikedSignals.length > 0 && ' · '}
-                  {r.dislikedSignals.length > 0 && <span>− {r.dislikedSignals.map(signalLabel).join(', ')}</span>}
-                </p>
-              )}
-              {perceptionText(r.perceptions, axes) && <p className="small">Perçu : {perceptionText(r.perceptions, axes)}</p>}
-              {r.comment && <p>{r.comment}</p>}
-              <label className="check small">
-                <input type="checkbox" checked={r.hiddenFromCard ?? false} onChange={(e) => void run(() => api.ratingCard(b.id, r.id, e.target.checked))} />
-                <span>Exclure de la carte</span>
-              </label>
-              <button className="link-button" type="button" onClick={() => onRate(r)}>
-                Modifier
-              </button>{' '}
-              <button className="link-button" type="button" onClick={() => void run(() => api.deleteRating(b.id, r.id))}>
-                Supprimer
-              </button>
-            </li>
-          ))}
-        </ul>
-        {/* Lot 8b : l'avis de l'autre hôte, consultable mais jamais modifiable d'ici. */}
-        {(b.private.otherHosts ?? []).map((h) => (
-          <div role="group" className="other-host" aria-label={`Avis de ${h.name}`} data-testid="avis-autre-hote" key={h.name}>
-            <h4>Avis de {h.name}</h4>
-            <p className="muted small">
-              {[h.favorite ? 'Favori' : null, h.repurchaseIntent ? `Racheter : ${INTENT[h.repurchaseIntent]}` : null].filter(Boolean).join(' · ') ||
-                'Lecture seule.'}
-            </p>
-            <ul className="plain-list">
-              {h.ratings.map((r) => (
-                <li key={r.id}>
-                  <strong>{r.score100 ?? '—'}/100</strong> · {date(r.ratedOn)}
-                  {r.valueForMoney10 !== null && ` · qualité-prix ${r.valueForMoney10}/10`}
-                  {(r.likedSignals.length > 0 || r.dislikedSignals.length > 0) && (
-                    <span className="small">
-                      {' · '}
-                      {r.likedSignals.length > 0 && <span>+ {r.likedSignals.map(signalLabel).join(', ')}</span>}
-                      {r.likedSignals.length > 0 && r.dislikedSignals.length > 0 && ' · '}
-                      {r.dislikedSignals.length > 0 && <span>− {r.dislikedSignals.map(signalLabel).join(', ')}</span>}
-                    </span>
-                  )}
-                  {r.comment && <p>{r.comment}</p>}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
       </section>
 
       <section className="fiche-section" aria-labelledby="p-achats">

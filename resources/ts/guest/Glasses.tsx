@@ -58,6 +58,10 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen, onComplete }
     setChosen(glasses.find((x) => x.position > g.position && !isDone(x))?.key ?? '');
   };
   const loved = glasses.filter((g) => g.rating === 5);
+  // Familles aromatiques des verres appréciés, à partir de deux verres : un seul ne dit rien d'un goût.
+  const aromas = new Map<string, number>();
+  for (const g of glasses) if (g.rating !== null && g.rating >= 4) for (const s of g.sheet?.signature ?? []) aromas.set(s.label, (aromas.get(s.label) ?? 0) + 1);
+  const liked = [...aromas].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([label]) => label);
   /** Verres dont un avis a un sens : servis, ou déjà appréciés, et pas écartés. */
   const concerned = glasses.filter((g) => isRated(g) || (g.served && !g.skipped));
   const waiting = event.account ? concerned.filter((g) => !isRated(g) && g.in_notebook).length : 0;
@@ -99,6 +103,7 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen, onComplete }
                 {loved.length > 1 ? 'Coups de cœur' : 'Coup de cœur'} : {loved.map((g) => g.name).join(', ')}
               </p>
             )}
+            {liked.length > 0 && <p>Arômes que tu as appréciés : {liked.join(', ')}</p>}
             {waiting > 0 && onComplete && (
               <button type="button" className="btn btn-primary" onClick={onComplete}>
                 Compléter mes évaluations

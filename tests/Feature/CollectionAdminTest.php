@@ -75,6 +75,7 @@ class CollectionAdminTest extends TestCase
             ['GET', '/gestion/api/collection/settings'],
             ['PUT', '/gestion/api/collection/settings'],
             ['GET', '/gestion/api/collection/preview'],
+            ['GET', '/gestion/api/collection/carte'],
             ['POST', '/gestion/api/collection/bulk'],
         ];
     }

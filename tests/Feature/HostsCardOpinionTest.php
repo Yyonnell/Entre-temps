@@ -149,6 +149,30 @@ class HostsCardOpinionTest extends TestCase
         $this->assertStringNotContainsString('CANARI-NOTE-B', json_encode($preview->json('bottle.card')));
     }
 
+    public function test_the_hosts_card_lists_every_reference_with_ones_own_state_and_no_free_notes(): void
+    {
+        $this->enableSecond();
+        $url = '/gestion/api/collection/carte';
+        $this->bottle->forceFill(['published_at' => null])->save();
+        $finished = Bottle::query()->whereKeyNot($this->bottle->id)->firstOrFail();
+        $finished->forceFill(['status' => Bottle::STATUS_FINISHED, 'archived_at' => now()])->save();
+
+        $mine = $this->actingAs($this->owner)->getJson($url)->assertOk();
+        $this->assertCount(Bottle::query()->count(), $mine->json('bottles'));
+        $this->assertSame(['status' => 'available', 'published' => false, 'score' => 81, 'favorite' => true], $mine->json('own.'.$this->bottle->uuid));
+        $this->assertSame('finished', $mine->json("own.{$finished->uuid}.status"));
+        foreach (['CANARI-NOTE-A', 'CANARI-NOTE-B', '@test.invalid', 'priceChf', 'repurchase'] as $private) {
+            $this->assertStringNotContainsString($private, $mine->getContent());
+        }
+        // Chaque hôte y voit sa propre note, jamais une moyenne.
+        $this->assertSame(67, $this->actingAs($this->second)->getJson($url)->assertOk()->json("own.{$this->bottle->uuid}.score"));
+
+        // Une session de carte n'y a pas accès.
+        auth()->logout();
+        [, $token] = $this->newLink();
+        $this->withCredentials()->withUnencryptedCookie(config('entretemps.card_cookie'), $this->openCardSession($token))->getJson($url)->assertUnauthorized();
+    }
+
     public function test_visibility_choices_and_exclusions_are_in_the_backup(): void
     {
         $this->secondHost->update(['card_comments' => true]);

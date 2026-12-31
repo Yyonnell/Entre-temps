@@ -21,6 +21,7 @@ use App\Models\TagSynonym;
 use App\Models\TastingEvent;
 use App\Services\GuestIdentity;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -52,23 +53,9 @@ class CardCatalogController extends Controller
 
         $bottles = Bottle::query()->onCard()->with($with)->orderBy('name')->get();
 
-        // Données de référence publiques : seulement les catégories présentes sur la carte.
-        $present = $bottles->pluck('category_id')->unique();
-
-        $equivalents = fn (string $kind) => TagSynonym::query()->with('tag:id,label')->where('kind', $kind)
-            ->whereHas('tag.bottles', fn ($q) => $q->whereIn('bottles.id', $bottles->pluck('id')))
-            ->get()->map(fn (TagSynonym $s) => ['term' => $s->term, 'tag' => $s->tag->label])->values();
-
         return response()->json([
             'bottles' => $bottles->map(fn (Bottle $b) => (new PublicBottleResource($b, $cardHosts))->toArray($request))->values(),
-            'categories' => Category::query()->whereIn('id', $present)->orderBy('sort_order')->get(['slug', 'name'])
-                ->map(fn (Category $c) => ['key' => $c->slug, 'label' => $c->name])->values(),
-            'axes' => Axis::query()->orderBy('sort_order')->get(['key', 'label']),
-            'families' => AromaFamily::query()->orderBy('sort_order')->get(['key', 'label']),
-            // Équivalents des mots-clés utilisés sur la carte (lot 6d) : les vrais synonymes élargissent la recherche,
-            // les associations aromatiques ne servent qu'aux suggestions de « Me conseiller ».
-            'synonyms' => $equivalents(TagSynonym::SYNONYM),
-            'associations' => $equivalents(TagSynonym::ASSOCIATION),
+            ...self::reference($bottles),
             // Lot 6e-2 : références d'une dégustation en cours toujours écartées (décision 0089) des suggestions de Me conseiller.
             // Une référence encore masquée (aveugle, révélation progressive) n'y figure pas : la liste ne
             // doit rien révéler de la sélection.
@@ -79,6 +66,29 @@ class CardCatalogController extends Controller
             // suggestions locales de « Me conseiller » suffisent.
             ...self::aiAdvisor(),
         ]);
+    }
+
+    /**
+     * Données de référence des bouteilles montrées : seulement leurs catégories, et les équivalents de leurs mots-clés (lot 6d).
+     * Les vrais synonymes élargissent la recherche ; les associations aromatiques ne servent qu'aux suggestions.
+     *
+     * @param  Collection<int, Bottle>  $bottles
+     * @return array<string, mixed>
+     */
+    public static function reference(Collection $bottles): array
+    {
+        $equivalents = fn (string $kind) => TagSynonym::query()->with('tag:id,label')->where('kind', $kind)
+            ->whereHas('tag.bottles', fn ($q) => $q->whereIn('bottles.id', $bottles->pluck('id')))
+            ->get()->map(fn (TagSynonym $s) => ['term' => $s->term, 'tag' => $s->tag->label])->values();
+
+        return [
+            'categories' => Category::query()->whereIn('id', $bottles->pluck('category_id')->unique())->orderBy('sort_order')->get(['slug', 'name'])
+                ->map(fn (Category $c) => ['key' => $c->slug, 'label' => $c->name])->values(),
+            'axes' => Axis::query()->orderBy('sort_order')->get(['key', 'label']),
+            'families' => AromaFamily::query()->orderBy('sort_order')->get(['key', 'label']),
+            'synonyms' => $equivalents(TagSynonym::SYNONYM),
+            'associations' => $equivalents(TagSynonym::ASSOCIATION),
+        ];
     }
 
     /**

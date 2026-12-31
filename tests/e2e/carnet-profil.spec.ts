@@ -66,6 +66,8 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await zone.getByText('Coup de cœur').click();
   await zone.getByRole('button', { name: 'Enregistrer dans mon carnet' }).click();
   await expect(zone.getByRole('status')).toContainText('Dégustation ajoutée');
+  // Accord avec ses goûts (décision 0095) : un seul avis ne permet pas de conclure, et la fiche le dit.
+  await expect(fiche.getByTestId('fiche-accord')).toContainText('Pas encore assez d’éléments');
   await fiche.getByRole('button', { name: 'Fermer la fiche' }).click();
 
   // Profil actif par défaut (décision 0061), encore privé car ouvert sans en avoir été informé : un geste le valide (0094).

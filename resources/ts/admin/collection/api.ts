@@ -1,6 +1,7 @@
 import type { Perceptions } from '../../shared/AromaScales';
 import { HttpError, requestJson } from '../../shared/http';
 import type { Catalog, PublicBottle, RefItem } from '../../guest/types';
+import type { HostTastes } from './tastes';
 
 export type Status = 'available' | 'finished';
 export type CertaintyLevel = 'unknown' | 'estimated' | 'sourced' | 'verified_by_owner';
@@ -198,12 +199,19 @@ export interface Duplicates {
   similar: Row[];
 }
 
+/** « Ma carte » : toutes les références dans la forme de la carte, et l'état de chacune pour l'hôte connecté. */
+export interface HostCard extends Catalog {
+  own: Record<string, { status: Status; published: boolean; score: number | null; favorite: boolean }>;
+}
+
 const base = '/gestion/api/collection';
 
 const draftUrl = (id: string, ratingId?: number) => `${base}/bottles/${id}/brouillon${ratingId ? `?evaluation=${ratingId}` : ''}`;
 
 export const api = {
   list: (status: Status) => requestJson<{ bottles: Row[]; counts: Record<Status, number> }>('GET', `${base}/bottles?status=${status}`),
+  card: () => requestJson<HostCard>('GET', `${base}/carte`),
+  tastes: () => requestJson<HostTastes>('GET', '/gestion/api/conseils/profil'),
   get: (id: string) => requestJson<{ bottle: AdminBottle }>('GET', `${base}/bottles/${id}`),
   save: (id: string | null, form: BottleForm, confirmDuplicate = false) =>
     requestJson<{ bottle: AdminBottle }>(id ? 'PUT' : 'POST', id ? `${base}/bottles/${id}` : `${base}/bottles`, {

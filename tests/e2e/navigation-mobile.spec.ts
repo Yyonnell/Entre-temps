@@ -19,7 +19,7 @@ test('barre fixe du smartphone : cinq onglets, états actifs, rien de masqué, e
   await expect(bar.getByRole('link', { name: 'Accueil' })).toHaveAttribute('aria-current', 'page');
 
   for (const [tab, heading] of [
-    ['Collection', 'Collection'],
+    ['Ma carte', 'Ma carte'],
     ['Dégustations', 'Dégustations organisées'],
     ['Sommelier', 'Mon sommelier'],
     ['Plus', 'Paramètres'],
@@ -43,14 +43,14 @@ test('barre fixe du smartphone : cinq onglets, états actifs, rien de masqué, e
   await expect(bar.getByRole('link', { name: 'Plus', exact: true })).toHaveAttribute('aria-current', 'page');
 
   // Clavier : la barre s'efface pendant la saisie, puis revient.
-  await bar.getByRole('link', { name: 'Collection', exact: true }).click();
+  await bar.getByRole('link', { name: 'Ma carte', exact: true }).click();
   const search = page.getByRole('searchbox').first();
   await search.focus();
   await expect(bar).toBeHidden();
   await search.blur();
   await expect(bar).toBeVisible();
   // Panneau (fiche) ouvert : barre effacée.
-  await page.getByTestId('collection-row').first().locator('.admin-row-open').click();
+  await page.locator('.bottle-open').first().click();
   await expect(page.getByRole('dialog').first()).toBeVisible();
   await expect(bar).toBeHidden();
   await page.keyboard.press('Escape');
@@ -61,7 +61,7 @@ test('barre fixe du smartphone : cinq onglets, états actifs, rien de masqué, e
   await page.screenshot({ path: `storage/e2e-results/barre-mobile-${testInfo.project.name}.png` });
 });
 
-test('accueil : recherche rapide, sans historique de fiches ni de dégustations ; Collection sans raccourcis', async ({ page }) => {
+test('accueil : recherche rapide, sans historique de fiches ni de dégustations ; Gérer mes bouteilles avec l’ajout en tête', async ({ page }) => {
   // Mandat ergonomie du 27.12 : la liste gardée dans le navigateur par le lot 8a est effacée au chargement.
   await page.goto('/gestion');
   await page.evaluate(() => localStorage.setItem('et.gestion.recent', '["00000000-0000-0000-0000-000000000000"]'));
@@ -80,8 +80,10 @@ test('accueil : recherche rapide, sans historique de fiches ni de dégustations 
 
   // Collection : Contrôle qualité, Statistiques et Ajouter sont passés dans les tuiles de l'accueil.
   await page.goto('/gestion/collection');
-  await expect(page.getByRole('heading', { name: 'Collection', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Gérer mes bouteilles', level: 1 })).toBeVisible();
   const head = page.locator('.collection-head');
   await expect(head.getByRole('link')).toHaveCount(0);
-  await expect(head.getByRole('button', { name: '+ Ajouter' })).toHaveCount(0);
+  // Décision 0095 : le même ajout que depuis l'accueil.
+  await head.getByRole('button', { name: '+ Ajouter une bouteille' }).click();
+  await expect(page.getByRole('dialog', { name: 'Ajouter une bouteille' })).toBeVisible();
 });

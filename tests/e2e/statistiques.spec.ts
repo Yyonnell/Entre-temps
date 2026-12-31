@@ -127,3 +127,43 @@ test('statistiques chargées (réponse fictive) : anneau, radar, évolution, mon
   await fits();
   await shot('invites');
 });
+
+test('statistiques : quatre libellés entiers à toutes les largeurs, goûts limités à un type', async ({ page }) => {
+  await page.goto('/gestion/statistiques?onglet=gouts');
+  const tabs = page.getByRole('tab');
+  const whole = async () => {
+    const boxes = await tabs.evaluateAll((els) => els.map((e) => ({ h: e.getBoundingClientRect().height, left: e.getBoundingClientRect().left, right: e.getBoundingClientRect().right, cut: e.scrollWidth > e.clientWidth + 1 })));
+    const width = page.viewportSize()!.width;
+    for (const b of boxes) {
+      expect(b.cut).toBe(false);
+      expect(b.h).toBeGreaterThanOrEqual(44);
+      expect(b.left).toBeGreaterThanOrEqual(0);
+      expect(b.right).toBeLessThanOrEqual(width);
+    }
+    expect(await page.locator('.stats-tabs').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  };
+  const size = page.viewportSize()!;
+  for (const width of [320, 360, 390, 412]) {
+    await page.setViewportSize({ width, height: size.height });
+    await whole();
+  }
+  // Police agrandie : les onglets passent sur deux lignes au lieu d'être coupés.
+  await page.setViewportSize({ width: 320, height: size.height });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '150%';
+  });
+  await whole();
+  await page.setViewportSize(size);
+  await page.reload();
+
+  await expect(page.getByRole('figure', { name: 'Catégories préférées (note moyenne)' })).toBeVisible();
+  const pick = page.getByRole('combobox', { name: 'Type de spiritueux' });
+  await pick.selectOption({ label: 'Whisky' });
+  await expect(page.getByRole('figure', { name: 'Catégories préférées (note moyenne)' })).toHaveCount(0);
+  await expect(page.getByTestId('stats-radar')).toBeVisible();
+  // Le type choisi est retrouvé au retour d'une fiche.
+  await page.getByRole('heading', { name: 'Les mieux notées' }).locator('..').getByRole('link').first().click();
+  await expect(page.getByRole('dialog').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Fermer la fiche' }).click();
+  await expect(pick).toHaveValue('whisky');
+});

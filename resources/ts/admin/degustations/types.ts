@@ -13,6 +13,8 @@ export interface EventSummary {
   mode: Mode;
   status: Status;
   notes: string | null;
+  /** Création de la fiche : départage la liste, jamais montrée comme date prévue. */
+  created_at?: string | null;
   bottles?: number;
   /** Personnes venues, sans les invitations encore jamais ouvertes. */
   participants?: number;

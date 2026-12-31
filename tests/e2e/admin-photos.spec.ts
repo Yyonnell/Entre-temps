@@ -10,7 +10,7 @@ test.use({ storageState: ADMIN_STATE });
 
 test('espace administratif : bouteilles entières, centrées, sans cadre (24.12)', async ({ page }, info) => {
   await page.goto('/gestion/collection');
-  await expect(page.getByRole('heading', { name: 'Collection' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Gérer mes bouteilles' })).toBeVisible();
 
   const rows = page.getByTestId('collection-row');
   const thumbs = rows.locator('.admin-thumb img');

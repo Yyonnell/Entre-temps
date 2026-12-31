@@ -60,16 +60,16 @@ test('gestion : quatre rubriques, anciennes adresses conservées (lot 6b)', asyn
   await page.goto('/gestion/collection');
   // Lot 8a : menu en tête sur ordinateur, barre fixe sur smartphone.
   if (testInfo.project.name === 'desktop')
-    await expect(page.getByRole('navigation', { name: 'Gestion' }).getByRole('link')).toHaveText(['Collection', 'Dégustations', 'Mon sommelier', 'Paramètres']);
+    await expect(page.getByRole('navigation', { name: 'Gestion' }).getByRole('link')).toHaveText(['Ma carte', 'Dégustations', 'Mon sommelier', 'Paramètres']);
   else
-    await expect(page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link')).toHaveText(['Accueil', 'Collection', 'Dégustations', 'Sommelier', 'Plus']);
+    await expect(page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link')).toHaveText(['Accueil', 'Ma carte', 'Dégustations', 'Sommelier', 'Plus']);
   await (await sectionLink(page, 'Paramètres')).click();
   await expect(page.getByRole('heading', { name: 'Paramètres', level: 1 })).toBeVisible();
   // Réglages techniques repliés par défaut.
   await expect(page.getByRole('link', { name: /^Sauvegarde/ })).toBeHidden();
   // Mandat du 28.12 : « Accès et QR » quitte les Paramètres (menu principal) ; les rubriques reviennent à l'accueil.
   await expect(page.getByRole('link', { name: /^Accès et QR/ })).toHaveCount(0);
-  for (const path of ['statistiques', 'degustations', 'avis', 'acces', 'qualite', 'parametres']) {
+  for (const path of ['collection', 'statistiques', 'degustations', 'avis', 'acces', 'qualite', 'parametres']) {
     await page.goto(`/gestion/${path}`);
     await expect(page.locator('.admin-wrap a').filter({ hasText: /^← / })).toHaveText(['← Espace de gestion']);
   }
@@ -82,23 +82,23 @@ test('gestion : quatre rubriques, anciennes adresses conservées (lot 6b)', asyn
   await page.goto('/gestion/conseils');
   await expect(page.getByRole('heading', { name: 'Mon sommelier', level: 1 })).toBeVisible();
   await page.goto('/gestion/qualite');
-  await expect(await sectionLink(page, 'Collection')).toHaveAttribute('aria-current', 'page');
+  await expect(await sectionLink(page, 'Ma carte')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('link', { name: '← Espace de gestion' })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test('gestion : accueil en quatre tuiles et liens compacts, le logo y ramène, aucun accès perdu (mandats du 27.12)', async ({ page }) => {
+test('gestion : accueil en cinq tuiles, l’ajout en tête et liens compacts, le logo y ramène, aucun accès perdu (mandats du 27.12)', async ({ page }) => {
   await page.goto('/gestion/plus');
   await page.getByRole('link', { name: 'L’Entre-Temps — Accueil' }).click();
   await expect(page).toHaveURL(/\/gestion$/);
   const home = page.locator('.home');
   // Mandat ergonomie du 27.12 (option B) : quatre grandes tuiles, puis des liens compacts dans l'ordre validé.
   const main = home.getByRole('navigation', { name: 'Accès principaux' }).getByRole('link');
-  await expect(main).toHaveCount(4);
-  for (const [i, name] of ['Collection', 'Ajouter une bouteille', 'Mes dégustations', 'Mon sommelier'].entries()) await expect(main.nth(i)).toContainText(name);
+  await expect(main).toHaveCount(5);
+  for (const [i, name] of ['Ma carte', 'Gérer mes bouteilles', 'Mes dégustations', 'Dégustations organisées', 'Mon sommelier'].entries()) await expect(main.nth(i)).toContainText(name);
   const links = home.getByRole('navigation', { name: 'Autres rubriques' }).getByRole('link');
-  await expect(links).toHaveText(['Statistiques', 'Dégustations organisées', 'Avis des invités', 'Accès à la carte invités', 'Contrôle qualité', 'Paramètres']);
+  await expect(links).toHaveText(['Statistiques', 'Avis des invités', 'Accès à la carte invités', 'Contrôle qualité', 'Paramètres']);
   // Les fonctions techniques restent accessibles depuis Paramètres.
   await links.filter({ hasText: 'Paramètres' }).click();
   for (const href of ['/gestion/imports', '/gestion/sauvegarde', '/gestion/ia', '/gestion/invites', '/gestion/securite'])
@@ -109,7 +109,7 @@ test('gestion : accueil en quatre tuiles et liens compacts, le logo y ramène, a
   expect(overflow).toBeLessThanOrEqual(1);
   await page.screenshot({ path: `storage/e2e-results/accueil-${test.info().project.name}.png`, fullPage: true });
   // « Ajouter » ouvre directement la saisie d'une nouvelle bouteille.
-  await home.getByRole('link', { name: /^Ajouter/ }).click();
+  await home.getByRole('link', { name: '+ Ajouter une bouteille' }).click();
   await expect(page).toHaveURL(/\/gestion\/collection$/);
   await expect(page.getByRole('dialog', { name: 'Ajouter une bouteille' })).toBeVisible();
 });

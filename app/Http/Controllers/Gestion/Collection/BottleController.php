@@ -3,9 +3,12 @@
 namespace App\Http\Controllers\Gestion\Collection;
 
 use App\Cutout\LocalCutout;
+use App\Hosts\CardHosts;
+use App\Http\Controllers\Card\CardCatalogController;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\BottleRequest;
 use App\Http\Resources\AdminBottleResource;
+use App\Http\Resources\PublicBottleResource;
 use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\BottleArchiveEvent;
@@ -36,6 +39,24 @@ class BottleController extends Controller
                 'available' => Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->count(),
                 'finished' => Bottle::query()->where('status', Bottle::STATUS_FINISHED)->count(),
             ],
+        ]);
+    }
+
+    /**
+     * « Ma carte » (décision 0095) : toutes les références, disponibles, non publiées ou terminées, dans la forme de la carte des
+     * invités, avec l'état et l'avis de l'hôte connecté à part. Réservée à la gestion : jamais servie à une session de carte.
+     */
+    public function card(Request $request): JsonResponse
+    {
+        $bottles = Bottle::query()->with(AdminBottleResource::WITH)->orderBy('name')->get();
+        $hosts = CardHosts::preview();
+
+        return response()->json([
+            'bottles' => $bottles->map(fn (Bottle $b) => (new PublicBottleResource($b, $hosts))->toArray($request))->values(),
+            'own' => (object) $bottles->mapWithKeys(fn (Bottle $b) => [$b->uuid => array_intersect_key(
+                AdminBottleResource::row($b), ['status' => 1, 'published' => 1, 'score' => 1, 'favorite' => 1],
+            )])->all(),
+            ...CardCatalogController::reference($bottles),
         ]);
     }
 

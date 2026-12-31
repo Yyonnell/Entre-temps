@@ -45,6 +45,16 @@ function Section({ title, children, id }: { title: string; children: ReactNode; 
   );
 }
 
+function Foldable({ title, children, id, fold }: { title: string; children: ReactNode; id: string; fold: boolean }) {
+  if (!fold) return <Section title={title} id={id}>{children}</Section>;
+  return (
+    <details className="fiche-section fiche-more" data-section={id}>
+      <summary>{title}</summary>
+      {children}
+    </details>
+  );
+}
+
 interface Props {
   bottle: PublicBottle;
   ids: string[];
@@ -54,6 +64,8 @@ interface Props {
   onClose: () => void;
   /** Sections ajoutées en bas de la fiche : données privées de Lionel (gestion) ou zone Mon carnet de l'invité (carte). */
   extra?: ReactNode;
+  /** Gestion : évaluations, avis des invités, accord avec les goûts et bouteilles voisines, avant les détails techniques. */
+  opinions?: ReactNode;
   /** À côté du nom (gestion : favori). Jamais fourni côté invité. */
   titleAction?: ReactNode;
   /** Sous l'identification et le descriptif (gestion : Évaluer, Modifier, statut ; mandat du 27.12). Jamais côté invité. */
@@ -64,7 +76,7 @@ interface Props {
   compare?: { label: string; onClick: () => void };
 }
 
-export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, extra, compare, titleAction, identityActions, suspended = false }: Props) {
+export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, extra, opinions, compare, titleAction, identityActions, suspended = false }: Props) {
   const [zoom, setZoom] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -296,9 +308,12 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
             </Section>
           )}
 
-          {/* 6. Détails techniques visibles d'emblée, en grille compacte (mandat du 27.12) ; les sources restent repliées. */}
+          {opinions}
+
+          {/* 6. Détails techniques visibles d'emblée côté invité (mandat du 27.12), repliés dans la fiche plus longue des hôtes ; les
+              sources restent repliées. */}
           {technical.length > 0 && (
-            <Section title="Détails techniques" id="details">
+            <Foldable title="Détails techniques" id="details" fold={opinions !== undefined}>
               <dl className="technical technical-compact">
                 {technical.map((t) => (
                   <div key={t.label}>
@@ -307,7 +322,7 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
                   </div>
                 ))}
               </dl>
-            </Section>
+            </Foldable>
           )}
           {b.sources.length > 0 && (
             <details className="fiche-section fiche-more" data-section="sources">
@@ -333,7 +348,7 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
 
           {/* 7. Avis externes sourcés, distincts des faits */}
           {b.externalRatings.length > 0 && (
-            <Section title="Avis externes" id="avis">
+            <Foldable title="Avis externes" id="avis" fold={opinions !== undefined}>
               <ul className="ratings">
                 {b.externalRatings.map((r, i) => (
                   <li key={i}>
@@ -347,11 +362,11 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
                 ))}
               </ul>
               <p className="footnote">Opinions de tiers, citées avec leur source.</p>
-            </Section>
+            </Foldable>
           )}
 
           {/* 8. L'avis des hôtes (lot 8b-2) : chacun sous son nom affiché, selon ses propres réglages, sans moyenne */}
-          {b.hosts && b.hosts.length > 0 && (
+          {opinions === undefined && b.hosts && b.hosts.length > 0 && (
             <Section title="L’avis des hôtes" id="hote">
               {b.hosts.map((h) => (
                 <div className="host-opinion" key={h.key} data-testid="avis-hote">

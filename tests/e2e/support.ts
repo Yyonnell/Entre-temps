@@ -80,11 +80,11 @@ export async function expectWholeBottles(images: Locator, minCount = 1): Promise
 }
 
 /**
- * Lot 8a : menu de la gestion selon l'écran. Ordinateur : « Gestion » en tête (Collection, Dégustations,
+ * Lot 8a : menu de la gestion selon l'écran. Ordinateur : « Gestion » en tête (Ma carte, Dégustations,
  * Mon sommelier, Paramètres) ; smartphone : barre fixe « Navigation principale » (Sommelier, Plus).
  */
 const MOBILE_LABEL: Record<string, string> = { 'Mon sommelier': 'Sommelier', Paramètres: 'Plus' };
-export async function sectionLink(page: Page, label: 'Collection' | 'Dégustations' | 'Mon sommelier' | 'Paramètres'): Promise<Locator> {
+export async function sectionLink(page: Page, label: 'Ma carte' | 'Dégustations' | 'Mon sommelier' | 'Paramètres'): Promise<Locator> {
   const bar = page.getByRole('navigation', { name: 'Navigation principale' });
   if (await bar.isVisible()) return bar.getByRole('link', { name: MOBILE_LABEL[label] ?? label, exact: true });
   return page.getByRole('navigation', { name: 'Gestion' }).getByRole('link', { name: label, exact: true });
@@ -93,7 +93,7 @@ export async function sectionLink(page: Page, label: 'Collection' | 'Dégustatio
 /** Lot 8a : l'ajout se fait depuis la tuile « Ajouter » de l'accueil (plus de bouton dans la liste). */
 export async function openAddBottle(page: Page): Promise<void> {
   await page.goto('/gestion');
-  await page.locator('.home').getByRole('link', { name: /^Ajouter/ }).click();
+  await page.locator('.home').getByRole('link', { name: '+ Ajouter une bouteille' }).click();
   await expect(page.getByRole('dialog', { name: 'Ajouter une bouteille' })).toBeVisible();
 }
 

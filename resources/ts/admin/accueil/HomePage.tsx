@@ -15,18 +15,20 @@ interface Tile {
   icon: IconName;
 }
 
-/** Mandat ergonomie du 27.12 (option B) : quatre grandes tuiles pour l'usage courant… */
+const ADD = '/gestion/collection?ajouter=1';
+
+/** Accueil validé le 31.12 : l'ajout en tête, puis consulter et gérer côte à côte, les dégustations, et le sommelier sur toute la largeur… */
 const MAIN: Tile[] = [
-  { label: 'Collection', hint: 'Bouteilles, fiches, recherche', to: '/gestion/collection', icon: 'bottle' },
-  { label: 'Ajouter une bouteille', hint: 'Une seule ou en série', to: '/gestion/collection?ajouter=1', icon: 'plus' },
+  { label: 'Ma carte', hint: 'Consulter les fiches et avis', to: '/gestion/carte', icon: 'bottle' },
+  { label: 'Gérer mes bouteilles', hint: 'Ajouter, modifier, archiver', to: '/gestion/collection', icon: 'settings' },
   { label: 'Mes dégustations', hint: 'Évaluer, historique', to: '/gestion/mes-degustations', icon: 'glass' },
+  { label: 'Dégustations organisées', hint: 'Préparer, animer, bilan', to: '/gestion/degustations', icon: 'event' },
   { label: 'Mon sommelier', hint: 'Mes goûts, conseils d’achat', to: '/gestion/sommelier', icon: 'idea' },
 ];
 
 /** … puis des liens compacts, dans l'ordre validé. Les fonctions techniques restent dans Paramètres. */
 const LINKS: Tile[] = [
   { label: 'Statistiques', hint: '', to: '/gestion/statistiques', icon: 'chart' },
-  { label: 'Dégustations organisées', hint: '', to: '/gestion/degustations', icon: 'event' },
   { label: 'Avis des invités', hint: '', to: '/gestion/avis', icon: 'reviews' },
   { label: 'Accès à la carte invités', hint: '', to: '/gestion/acces', icon: 'qr' },
   { label: 'Contrôle qualité', hint: '', to: '/gestion/qualite', icon: 'check' },
@@ -89,8 +91,11 @@ export function HomePage() {
         Accueil de la gestion
       </h1>
       <QuickSearch go={go} />
+      <a className="btn btn-primary add-bottle" href={ADD} onClick={go(ADD)}>
+        + Ajouter une bouteille
+      </a>
       <nav className="home-group" aria-label="Accès principaux">
-        <ul className="tiles tiles-main">
+        <ul className="tiles tiles-main tiles-home">
           {MAIN.map((t) => (
             <li key={t.to}>
               <a className="tile" href={t.to} onClick={go(t.to)}>

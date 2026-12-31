@@ -10,7 +10,7 @@ use App\Models\TastingEventBottle;
  */
 final class TastingResults
 {
-    /** Avis au moins pour une moyenne d'arôme, ou pour toute moyenne montrée pendant la soirée (seuil des statistiques). */
+    /** Avis au moins pour une moyenne d'arôme, ou pour toute moyenne montrée aux invités (seuil des statistiques). */
     public const MIN = 3;
 
     /** @return array<string, mixed> vue des hôtes */
@@ -40,12 +40,12 @@ final class TastingResults
         ];
     }
 
-    /** @return array<string, mixed> vue des invités : aucun commentaire ; moyennes retenues tant que la soirée dure et que les avis sont rares */
-    public static function forGuests(TastingEventBottle $item, int $participants, bool $finished): array
+    /** @return array<string, mixed> vue des invités : aucun commentaire ; sous trois notes, moyenne et coups de cœur révéleraient l'avis d'une personne : retenus, soirée finie ou non */
+    public static function forGuests(TastingEventBottle $item, int $participants): array
     {
         $r = self::of($item, $participants);
         unset($r['comments']);
-        if (! $finished && $r['count'] < self::MIN) {
+        if ($r['count'] < self::MIN) {
             $r['average'] = null;
             $r['favourites'] = 0;
         }

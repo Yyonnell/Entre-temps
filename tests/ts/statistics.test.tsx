@@ -9,7 +9,7 @@ import { StatisticsPage } from '../../resources/ts/admin/statistiques/Statistics
 const kpi = (count = 0, ids: string[] = []) => ({ count, ids });
 const bar = (label: string, count: number, ids: string[], unknown = false) => ({ label, count, ids, ...(unknown ? { unknown } : {}) });
 
-function stats(over: { scope?: 'moi' | 'couple'; mean?: number | null; purchases?: object; byCountry?: object[]; byCategory?: object[] } = {}) {
+function stats(over: { type?: string; scope?: 'moi' | 'couple'; mean?: number | null; purchases?: object; byCountry?: object[]; byCategory?: object[] } = {}) {
   return {
     bottles: { b1: { name: 'Référence fictive', active: true, onCard: true } },
     overview: { mean: null, scored: 0, rated: kpi(), favorites: kpi() },
@@ -22,6 +22,8 @@ function stats(over: { scope?: 'moi' | 'couple'; mean?: number | null; purchases
       byYear: [],
     },
     tastes: {
+      type: over.type ?? null,
+      types: [{ key: 'whisky', label: 'Whisky' }, { key: 'rhum', label: 'Rhum' }],
       scope: over.scope ?? 'moi',
       coupleAvailable: true,
       hosts: ['Hôte A', 'Hôte B'],
@@ -124,5 +126,28 @@ describe('Statistiques (lot 8c)', () => {
     expect(screen.queryByText('99')).toBeNull();
     expect(screen.queryByText(/Vue couple :/)).toBeNull();
     expect(screen.queryByText('Chargement…')).toBeNull();
+  });
+
+  it('un type de spiritueux filtre les goûts sans jamais montrer les chiffres du précédent', async () => {
+    const [all, rhum, whisky] = [deferred<unknown>(), deferred<unknown>(), deferred<unknown>()];
+    requestJson.mockReturnValueOnce(all.promise).mockReturnValueOnce(rhum.promise).mockReturnValueOnce(whisky.promise);
+    window.history.replaceState(null, '', '/gestion/statistiques?onglet=gouts');
+    render(<StatisticsPage />);
+    await act(async () => all.resolve(stats({ mean: 81 })));
+    expect(screen.getByRole('figure', { name: 'Catégories préférées (note moyenne)' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Références évaluées/ }));
+
+    const pick = screen.getByRole('combobox', { name: 'Type de spiritueux' });
+    fireEvent.change(pick, { target: { value: 'rhum' } });
+    expect(screen.queryByTestId('stats-selection')).toBeNull();
+    expect(screen.queryByText('81')).toBeNull();
+    fireEvent.change(pick, { target: { value: 'whisky' } });
+    await act(async () => whisky.resolve(stats({ type: 'whisky', mean: 90 })));
+    await act(async () => rhum.resolve(stats({ type: 'rhum', mean: 55 })));
+
+    expect(requestJson.mock.calls.map((c) => c[1]).slice(1)).toEqual(['/gestion/api/statistiques?type=rhum', '/gestion/api/statistiques?type=whisky']);
+    expect(screen.getByText('90')).toBeTruthy();
+    expect(screen.queryByText('55')).toBeNull();
+    expect(screen.queryByRole('figure', { name: 'Catégories préférées (note moyenne)' })).toBeNull();
   });
 });

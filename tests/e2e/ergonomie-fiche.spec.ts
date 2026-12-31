@@ -35,10 +35,14 @@ test('fiche de gestion : Évaluer, Modifier et statut sous l’identification ; 
   const panel = fiche.getByTestId('private-panel');
   await expect(panel.getByTestId('fiche-quality')).toBeVisible();
   const titles = (await panel.locator('.fiche-section h3').allTextContents()).map((t) => t.trim());
-  expect(titles).toEqual(['En bref', 'Mes évaluations', 'Achats', 'Notes générales (facultatives)', 'Contrôle qualité', 'Suppression définitive']);
+  expect(titles).toEqual(['En bref', 'Achats', 'Notes générales (facultatives)', 'Contrôle qualité', 'Suppression définitive']);
   await expect(panel.locator('input[type="file"]')).toHaveCount(0);
   await expect(panel.getByTestId('classement')).toHaveCount(0);
   await expect(panel.getByText(/Prix du marché/)).toHaveCount(0);
+
+  // Avis et rapprochements d'abord : mes évaluations, puis les invités, l'accord avec mes goûts et les bouteilles similaires.
+  const opinions = await fiche.locator('#p-eval, #avis-invites, #accord-gouts, #voisines, #p-etat').evaluateAll((els) => els.map((e) => e.id));
+  expect(opinions.filter((id) => id !== 'voisines')).toEqual(['p-eval', 'avis-invites', 'accord-gouts', 'p-etat']);
 
   // Notes générales repliées ; contrôle qualité après les achats.
   await expect(fiche.getByTestId('notes-generales')).not.toHaveAttribute('open', '');
@@ -81,7 +85,7 @@ test('modification non enregistrée : confirmation avant de quitter, vue de la C
   // Retour depuis l'accueil sans recharger : la recherche est conservée, en mémoire seulement.
   await page.getByRole('link', { name: 'L’Entre-Temps — Accueil' }).click();
   await expect(page.getByRole('navigation', { name: 'Accès principaux' })).toBeVisible();
-  await page.getByRole('navigation', { name: 'Accès principaux' }).getByRole('link', { name: /Collection/ }).click();
+  await page.getByRole('navigation', { name: 'Accès principaux' }).getByRole('link', { name: /Gérer mes bouteilles/ }).click();
   await expect(page.getByPlaceholder('Nom, marque, pays…')).toHaveValue('glen d');
   expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain('glen');
   // Après un rechargement (ou une déconnexion), la recherche libre a disparu.

@@ -36,6 +36,9 @@ interface Stats {
     byYear: Bar[];
   };
   tastes: {
+    /** Type de spiritueux auquel ces chiffres se limitent ; null : tous. */
+    type?: string | null;
+    types?: { key: string; label: string }[];
     scope: 'moi' | 'couple';
     coupleAvailable: boolean;
     hosts: string[];
@@ -109,6 +112,7 @@ export function StatisticsPage() {
     return TABS.some(([k]) => k === t) ? (t as Tab) : 'collection';
   });
   const [couple, setCouple] = useState(false);
+  const [type, setType] = useState('');
   const [selection, setSelection] = useState<Selection | null>(null);
   // Seule la dernière requête lancée peut mettre à jour la page : une réponse plus ancienne (autre vue,
   // rechargement au retour au premier plan) qui arrive après est ignorée.
@@ -116,19 +120,24 @@ export function StatisticsPage() {
 
   const load = useCallback(() => {
     const mine = ++sequence.current;
-    requestJson<Stats>('GET', `/gestion/api/statistiques${couple ? '?vue=couple' : ''}`)
+    const query = new URLSearchParams({ ...(couple ? { vue: 'couple' } : {}), ...(type ? { type } : {}) }).toString();
+    requestJson<Stats>('GET', `/gestion/api/statistiques${query ? `?${query}` : ''}`)
       .then((s) => {
         if (mine !== sequence.current) return;
         setStats(s);
         setError(null);
       })
       .catch(() => mine === sequence.current && setError('Statistiques indisponibles.'));
-  }, [couple]);
+  }, [couple, type]);
 
   const chooseScope = (next: boolean) => {
     if (next === couple) return;
     setSelection(null);
     setCouple(next);
+  };
+  const chooseType = (next: string) => {
+    setSelection(null);
+    setType(next);
   };
 
   useEffect(() => {
@@ -163,7 +172,7 @@ export function StatisticsPage() {
 
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="stats-panel">
         {tab === 'collection' && <CollectionTab s={stats} open={open} />}
-        {tab === 'gouts' && <TastesTab s={stats} open={open} couple={couple} setCouple={chooseScope} />}
+        {tab === 'gouts' && <TastesTab s={stats} open={open} couple={couple} setCouple={chooseScope} type={type} setType={chooseType} error={error} />}
         {tab === 'achats' && <PurchasesTab s={stats} open={open} />}
         {tab === 'invites' && <GuestsTab s={stats} open={open} />}
       </div>
@@ -288,12 +297,26 @@ function EntriesByYear({ rows, open }: { rows: Bar[]; open: Open }) {
   );
 }
 
-function TastesTab({ s, open, couple, setCouple }: { s: Stats; open: Open; couple: boolean; setCouple: (v: boolean) => void }) {
+function TastesTab({ s, open, couple, setCouple, type, setType, error }: { s: Stats; open: Open; couple: boolean; setCouple: (v: boolean) => void; type: string; setType: (v: string) => void; error: string | null }) {
   const t = s.tastes;
-  // Tant que la vue demandée n'est pas celle des chiffres reçus, rien de l'ancien périmètre n'est affiché.
-  const pending = t.scope !== (couple && t.coupleAvailable ? 'couple' : 'moi');
+  // Tant que la vue et le type demandés ne sont pas ceux des chiffres reçus, rien de l'ancien périmètre n'est affiché.
+  const pending = t.scope !== (couple && t.coupleAvailable ? 'couple' : 'moi') || (t.type ?? '') !== type;
+  const label = t.types?.find((x) => x.key === type)?.label;
   return (
     <>
+      {(t.types?.length ?? 0) > 0 && (
+        <label className="field stats-type">
+          <span>Type de spiritueux</span>
+          <select value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="">Tous les spiritueux</option>
+            {t.types!.map((x) => (
+              <option key={x.key} value={x.key}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {t.coupleAvailable && (
         <div className="stats-scope" role="group" aria-label="Vue">
           <button type="button" aria-pressed={!couple} onClick={() => setCouple(false)}>
@@ -304,7 +327,12 @@ function TastesTab({ s, open, couple, setCouple }: { s: Stats; open: Open; coupl
           </button>
         </div>
       )}
-      {pending && <p aria-live="polite">Chargement…</p>}
+      {pending && (error ? <p role="alert">{error}</p> : <p aria-live="polite">Chargement…</p>)}
+      {!pending && label && t.kpis.rated.count === 0 && (
+        <p className="muted" data-testid="stats-type-vide">
+          Aucune évaluation en {label} pour l’instant : les chiffres ci-dessous ne concernent que ce type, jamais vos autres bouteilles.
+        </p>
+      )}
       {!pending && t.scope === 'couple' && <p className="muted small">Vue couple : dernières évaluations de {t.hosts.join(' et ')}, réunies ; chaque note reste celle de son auteur.</p>}
       {!pending && <TastesFigures s={s} open={open} />}
     </>
@@ -346,6 +374,7 @@ function TastesFigures({ s, open }: { s: Stats; open: Open }) {
       )}
       <div className="stats-grid">
         <Bars title="Répartition de la dernière note" rows={t.buckets} open={open} empty="Aucune note pour l’instant." />
+        {!t.type && (
         <Bars
           title="Catégories préférées (note moyenne)"
           rows={t.byCategory.map((c) => ({ label: c.label, count: c.mean, ids: c.ids, measured: true }))}
@@ -353,6 +382,7 @@ function TastesFigures({ s, open }: { s: Stats; open: Open }) {
           empty="Aucune note pour l’instant."
           format={(r) => `${decimal(r.count)}/100 · ${t.byCategory.find((c) => c.label === r.label)?.rated ?? 0} réf.`}
         />
+        )}
         <Bars title="Ce que j’apprécie (signaux)" rows={t.liked} open={open} empty="Aucun signal positif enregistré." />
         <Bars title="Ce qui me gêne (signaux)" rows={t.disliked} open={open} empty="Aucun signal négatif enregistré." />
         <RankedList s={s} title="Les mieux notées" rows={t.topRated} unit="/100" empty="Aucune note pour l’instant." />
