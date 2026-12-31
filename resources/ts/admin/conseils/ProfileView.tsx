@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import type { Insight } from '../../shared/TasteAnalysis';
 
 export interface Evidence {
   id: string;
@@ -16,6 +17,8 @@ interface AxisRow {
   liked_mean: number | null;
   disliked_mean: number | null;
   trend: string | null;
+  /** Niveau précisé par l'analyse gardée (décision 0096). */
+  refined?: number | null;
   confidence: string;
   liked: { name: string; value: number }[];
   disliked: { name: string; value: number }[];
@@ -37,6 +40,8 @@ export interface Profile {
   categories: { category: string | null; liked: number; rated: number; mean_score: number | null }[];
   missing: { rated: number; active_unrated: number; liked_without_profile: number };
   confidence: string;
+  /** Analyse approfondie gardée pour ce seul périmètre. */
+  insight?: Insight | null;
 }
 export type CategoryProfile = Profile & { subcategories: Profile[] };
 
@@ -45,7 +50,7 @@ const who = (e: Evidence) =>
   `${e.name}${e.score !== null ? ` (${e.score}/100${e.rated_on ? `, ${date(e.rated_on)}` : ''})` : ''}${e.favorite ? ' ★' : ''}${e.archived ? ' · terminée' : ''}`;
 export const keyOf = (p: Profile) => [p.scope.category ?? 'global', p.scope.subcategory ?? ''].join('/');
 export const titleOf = (p: Profile) =>
-  p.scope.category_name ? `${p.scope.category_name}${p.scope.subcategory_name ? ` › ${p.scope.subcategory_name}` : ''}` : 'Profil global';
+  p.scope.category_name ? `${p.scope.category_name}${p.scope.subcategory_name ? ` › ${p.scope.subcategory_name}` : ''}` : 'Tous les spiritueux';
 
 /**
  * Profils aromatiques de Mon sommelier (lot 6c, mandat du 26.12) : global, par catégorie, par sous-catégorie
@@ -76,7 +81,7 @@ export function ProfileView({
       <label className="field">
         <span>Type de spiritueux</span>
         <select value={selected} onChange={(e) => setSelected(e.target.value)}>
-          <option value={keyOf(global)}>Tous (profil global)</option>
+          <option value={keyOf(global)}>Tous les spiritueux</option>
           {byCategory.map((c) => [
             <option key={keyOf(c)} value={keyOf(c)}>
               {c.scope.category_name} ({c.basis} avis)
@@ -92,7 +97,7 @@ export function ProfileView({
       <h3>{titleOf(p)}</h3>
       <p>
         Fiabilité : <strong>{p.confidence}</strong>, d’après {p.owned.rated} bouteille{p.owned.rated > 1 ? 's' : ''} évaluée{p.owned.rated > 1 ? 's' : ''}, dont {p.basis} avec un avis net.
-        {p.scope.category && p.confidence === 'faible' && ' Les conseils dans cette catégorie s’appuient sur le profil global tant que les avis manquent.'}
+        {p.scope.category && p.confidence === 'faible' && ' Peu d’avis pour ce type : les conseils s’aident du profil global, sans le montrer ici comme un goût propre à ce type.'}
       </p>
       {summary?.(p)}
       <Detail>
@@ -114,6 +119,7 @@ export function ProfileView({
           {p.axes.map((a) => (
             <li key={a.key}>
               <strong>{a.label}</strong> : {a.trend ?? 'pas de tendance nette'}
+              {a.refined != null && ` · précisé par l’analyse : ${a.refined}/5`}
               {a.liked_mean !== null && ` · appréciées ${a.liked_mean}/5`}
               {a.disliked_mean !== null && ` · moins appréciées ${a.disliked_mean}/5`}
               <details>

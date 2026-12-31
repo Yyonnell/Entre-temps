@@ -27,13 +27,17 @@ final class AiUsage
 
     public const PROFILE = 'lecture_profil';
 
+    /** Analyse du profil d'un invité, à sa demande (décision 0096). */
+    public const GUEST_PROFILE = 'profil_invite';
+
     /** Noms des appels directs, pour les derniers appels de Paramètres › IA. */
     public const KINDS = [
         self::GUEST_ADVICE => 'Demander au sommelier (invité)',
         self::HOST_ADVICE => 'Demander au sommelier',
         self::OFFER => 'Avis sur une envie',
         self::ROUTE => 'Composition d’une dégustation',
-        self::PROFILE => 'Lecture du profil',
+        self::PROFILE => 'Analyse du profil',
+        self::GUEST_PROFILE => 'Analyse du profil (invité)',
         self::IDENTIFY => 'Identification d’une offre',
         self::CAPTURE => 'Lecture d’une capture',
         self::SUGGEST => 'Suggestion d’achat',
@@ -76,11 +80,17 @@ final class AiUsage
         return TrialScope::allows() ? self::HOST_ADVICE : self::GUEST_ADVICE;
     }
 
+    /** Analyse du profil demandée depuis Mon carnet : au même titre que le conseil. */
+    public static function cardProfile(): string
+    {
+        return TrialScope::allows() ? self::PROFILE : self::GUEST_PROFILE;
+    }
+
     /** Usage d'un type de demande. Un type inconnu compte comme de l'enrichissement : jamais hors plafond. */
     public static function forKind(string $kind): string
     {
         return match ($kind) {
-            self::GUEST_ADVICE => self::GUESTS,
+            self::GUEST_ADVICE, self::GUEST_PROFILE => self::GUESTS,
             self::HOST_ADVICE, self::OFFER, self::ROUTE, self::PROFILE, self::IDENTIFY, self::CAPTURE, self::SUGGEST, self::OFFER_WEB => self::SOMMELIER,
             default => self::ENRICHMENT,
         };

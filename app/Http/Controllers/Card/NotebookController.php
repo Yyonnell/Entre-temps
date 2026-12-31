@@ -2,7 +2,12 @@
 
 namespace App\Http\Controllers\Card;
 
+use App\Advice\GuestAiQuota;
 use App\Advice\GuestTasteProfile;
+use App\Advice\LiveAdvice;
+use App\Advice\TasteInsight;
+use App\Ai\AiUsage;
+use App\Ai\Live\LiveEngine;
 use App\Http\Controllers\Controller;
 use App\Models\AnonymousReview;
 use App\Models\AromaFamily;
@@ -12,12 +17,15 @@ use App\Models\Category;
 use App\Models\Guest;
 use App\Models\GuestFavorite;
 use App\Models\GuestTasting;
+use App\Models\TasteEnrichment;
 use App\Models\TastingEventRating;
 use App\Services\CardAccess;
 use App\Services\TastingInput;
+use App\Support\WriteLock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -336,8 +344,72 @@ class NotebookController extends Controller
             'corrections' => $data['enabled'] && $corrections ? $corrections : null,
             'shared' => $shared,
         ]);
+        if (! $data['enabled']) {
+            $guest->tasteEnrichments()->delete();
+        }
 
         return response()->json($this->presentProfile($guest->refresh()));
+    }
+
+    /**
+     * « Approfondir avec Charles » (décision 0096), à la demande de l'invité : une analyse par nouvelle évaluation marquée. Le
+     * droit est lu et consommé ici, jamais dans la page. Hors du verrou des écritures : l'appel ne bloque personne.
+     */
+    public function analyseProfile(Request $request, LiveAdvice $advice, LiveEngine $engine): JsonResponse
+    {
+        abort_unless(config('entretemps.guest_ai.enabled'), 404);
+        $guest = $this->guest($request);
+        if (! $guest->profile?->enabled || ! $guest->profile->shared) {
+            return response()->json(['message' => 'Active ou valide d’abord ton profil gustatif.'], 409);
+        }
+        // Double clic, second onglet, second appareil : une seule analyse à la fois par carnet.
+        $lock = Cache::lock('analyse-profil:'.$guest->id, 120);
+        if (! $lock->get()) {
+            return response()->json(['message' => 'Ton analyse est déjà en cours : elle arrive.'], 409);
+        }
+        try {
+            // Déjà faite, y compris par la demande précédente : elle est rendue telle quelle, sans nouvel appel.
+            if (! TasteInsight::pending($guest)) {
+                return response()->json($this->presentProfile($guest));
+            }
+            $kind = AiUsage::cardProfile();
+            if (! $engine->state(AiUsage::forKind($kind))->available()) {
+                return response()->json(['message' => config('entretemps.sommelier.name').' n’est pas disponible pour le moment. Ton profil, lui, continue de se mettre à jour.'], 503);
+            }
+            $snapshot = TasteInsight::snapshot($guest);
+            if ($snapshot['subjects'] === []) {
+                return response()->json(['message' => 'Tes bouteilles notées n’ont pas encore de profil décrit : rien à analyser.'], 409);
+            }
+            if ($kind === AiUsage::GUEST_PROFILE && ($refused = GuestAiQuota::take($request)) !== null) {
+                return $refused;
+            }
+            $insights = $advice->onGuestProfile($snapshot, $kind);
+            // Sans analyse valide et gardée, le droit reste : l'invité peut redemander.
+            if ($insights === [] || ! WriteLock::acquire()) {
+                return response()->json(['message' => config('entretemps.sommelier.name').' n’a pas pu terminer ton analyse. Rien n’est perdu : réessaie dans un instant.'], 503);
+            }
+            try {
+                $kept = DB::transaction(function () use ($guest, $insights, $snapshot) {
+                    // Profil désactivé ou carnet supprimé pendant l'appel : rien n'est gardé.
+                    $fresh = Guest::query()->whereKey($guest->id)->lockForUpdate()->first();
+                    if (! $fresh?->profile()->first()?->enabled) {
+                        return false;
+                    }
+                    $fresh->tasteEnrichments()->delete();
+                    TasteInsight::store($fresh, $insights, $snapshot['proofs']);
+                    // Seulement les évaluations parties : une autre, enregistrée entre-temps, reste à analyser.
+                    $fresh->tastings()->whereIn('id', $snapshot['tastings'])->toBase()->update(['analysed_at' => now()]);
+
+                    return true;
+                });
+            } finally {
+                WriteLock::release();
+            }
+
+            return $kept ? response()->json($this->presentProfile($guest->refresh())) : response()->json(['message' => 'Ton profil a été désactivé entre-temps : rien n’a été gardé.'], 409);
+        } finally {
+            $lock->release();
+        }
     }
 
     /** @return array<string, mixed> */
@@ -353,7 +425,11 @@ class NotebookController extends Controller
         // Niveaux propres aux types assez étayés : « Me conseiller » compare chaque bouteille au goût pour son type (0083).
         $types = $category === null ? ['by_type' => (object) array_map(fn (array $l) => (object) $l, GuestTasteProfile::levels($guest, $settings->corrections ?? [])['types'])] : [];
 
-        return ['enabled' => true, 'shared' => (bool) $settings?->shared] + $types + GuestTasteProfile::build($guest, $settings->corrections ?? [], category: $category);
+        // Bouton d'analyse : une nouvelle évaluation à comprendre, un profil validé et un moteur qui peut répondre.
+        $deepen = $settings?->shared && config('entretemps.guest_ai.enabled') && TasteInsight::pending($guest)
+            && app(LiveEngine::class)->state(AiUsage::forKind(AiUsage::cardProfile()))->available();
+
+        return ['enabled' => true, 'shared' => (bool) $settings?->shared, 'can_deepen' => (bool) $deepen] + $types + GuestTasteProfile::build($guest, $settings->corrections ?? [], category: $category);
     }
 
     /** Export personnel (CDC §5 : export et suppression par utilisateur). */
@@ -366,7 +442,8 @@ class NotebookController extends Controller
             'exported_at' => now()->toIso8601String(),
             'email' => $guest->email,
         ] + $this->snapshot($guest) + [
-            'profile' => ['enabled' => (bool) ($guest->profile?->enabled ?? true), 'shared' => (bool) $guest->profile?->shared, 'corrections' => $guest->profile?->corrections ?? []],
+            'profile' => ['enabled' => (bool) ($guest->profile?->enabled ?? true), 'shared' => (bool) $guest->profile?->shared, 'corrections' => $guest->profile?->corrections ?? [],
+                'analyses' => $guest->tasteEnrichments()->orderBy('id')->get()->map(fn (TasteEnrichment $e) => ['scope' => $e->scope, 'at' => $e->updated_at->toIso8601String()] + $e->data)->all()],
         ];
 
         return response()->json($payload, 200, [

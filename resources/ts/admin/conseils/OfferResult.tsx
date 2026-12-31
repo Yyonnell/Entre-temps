@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from 'react';
+import { CHARLES } from '../../shared/charles';
 import { Icon } from '../../shared/Icon';
 import { chf } from '../../shared/money';
 import { type Analysis, AnalysisDetails, cap } from './AnalysisView';
@@ -191,9 +192,11 @@ export function OfferResult({ analysis: a, opinion, notice, facts, picture, chil
           {opinion && <p className="muted small">{opinion.source}.</p>}
         </div>
       </header>
-      <section className="offer-card offer-verdict" data-testid="analyse-synthese" aria-label="Recommandation">
+      <section className="offer-card offer-verdict" data-testid="analyse-synthese" aria-label={`L’avis de ${CHARLES}`}>
+        <h4>L’avis de {CHARLES}</h4>
         <strong>{recommendation(a.verdict, price.price, price.market)}</strong>
         {reason ? <p>{reason}</p> : a.missing.length > 0 && <p className="muted">Pour trancher, il manque : {a.missing.join(', ')}.</p>}
+        <p className="muted small">{opinion ? 'Calculé d’après vos évaluations, avec les informations réunies par l’IA.' : 'Calculé d’après vos évaluations, sans IA.'}</p>
         <ul className="offer-interests">
           <li>
             <span className="muted">Goût</span> {taste}

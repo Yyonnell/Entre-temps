@@ -1,10 +1,11 @@
 import type { MouseEvent } from 'react';
 import { Icon, type IconName } from '../../shared/Icon';
+import { CHARLES, CHARLES_TITLE } from '../../shared/charles';
 import { navigate } from '../router';
 
 const ENTRIES: { label: string; hint: string; to: string; icon: IconName }[] = [
   { label: 'Mes goûts', hint: 'Ce que vous appréciez, et ce qui est juste ou à corriger', to: '/gestion/sommelier/gouts', icon: 'glass' },
-  { label: 'Conseils d’achat', hint: 'Analyser une offre ou demander une suggestion', to: '/gestion/sommelier/conseils', icon: 'idea' },
+  { label: 'Conseils d’achat', hint: `Analyser une offre avec ${CHARLES}, ou voir ses suggestions`, to: '/gestion/sommelier/conseils', icon: 'idea' },
   { label: 'Ma liste d’envies', hint: 'Les bouteilles envisagées, avec leur analyse', to: '/gestion/sommelier/envies', icon: 'heart' },
 ];
 
@@ -16,8 +17,9 @@ export function SommelierHome() {
   };
   return (
     <section className="plus advice" aria-labelledby="sommelier-titre">
-      <h1 id="sommelier-titre">Mon sommelier</h1>
-      <p className="muted">Vos goûts sont calculés ici, à partir de vos évaluations. Un prix ou une source vient toujours d’un site cité, jamais inventé.</p>
+      <h1 id="sommelier-titre">Mon sommelier – {CHARLES}</h1>
+      <p className="charles-title">{CHARLES_TITLE}</p>
+      <p className="muted">Vos goûts sont calculés ici, à partir de vos évaluations. {CHARLES}, sommelier virtuel, n’utilise l’IA que lorsque vous le demandez. Un prix ou une source vient toujours d’un site cité.</p>
       <nav aria-label="Entrées de Mon sommelier">
         <ul className="tiles tiles-main">
           {ENTRIES.map((t) => (

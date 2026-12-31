@@ -216,8 +216,8 @@ class OfferTest extends TestCase
         }
     }
 
-    /** Photo du marchand (décision 0093) : fermée par défaut ; ouverte, une copie réduite, jamais l'adresse d'origine. */
-    public function test_a_merchant_picture_is_closed_by_default_private_and_never_exposes_its_address(): void
+    /** Photo du marchand (décision 0093) : acceptée par Lionel le 31.12 ; une copie réduite, jamais l'adresse d'origine. */
+    public function test_a_merchant_picture_is_private_can_be_closed_and_never_exposes_its_address(): void
     {
         Storage::fake('local');
         $img = imagecreatetruecolor(1200, 1600);
@@ -236,6 +236,7 @@ class OfferTest extends TestCase
             '*/photos/d.html' => Http::response('<script>', 200, ['Content-Type' => 'image/jpeg']),
         ]);
         $host = 'https://boutique.exemple-fictif.ch';
+        config(['entretemps.advice.merchant_images' => false]);
         $this->link("$host/une")->assertOk()->assertJsonPath('offer.image', null)->assertDontSee('photos');
         config(['entretemps.advice.merchant_images' => true]);
         $url = (string) $this->link("$host/une")->assertDontSee('photos')->json('offer.image');

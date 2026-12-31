@@ -38,11 +38,24 @@ final class GuestTasteProfile
     public const CORRECTIONS = [1, 2, 3, 4, 5, 'ignore'];
 
     /**
-     * @param  array<string, int|string>  $corrections
-     * @param  ?Category  $category  seulement les références de ce type ; null : toutes
-     * @return array<string, mixed>
+     * Dernier avis marqué par référence, sous une forme opaque : seul moyen de savoir si une analyse repose encore sur eux.
+     *
+     * @return list<string>
      */
-    public static function build(Guest $guest, array $corrections = [], bool $forHosts = false, ?Category $category = null): array
+    public static function proofs(Guest $guest, ?Category $category = null): array
+    {
+        [$liked, $disliked] = self::judged($guest, false, $category);
+        $proof = fn (string $side) => fn (array $e) => $e['bottle']->id.':'.$side;
+
+        return [...array_map($proof('+'), $liked), ...array_map($proof('-'), $disliked)];
+    }
+
+    /**
+     * Références appréciées et moins appréciées, avec toutes les dégustations et favoris dont elles sont tirées.
+     *
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>, 2: Collection<int, GuestTasting>, 3: \Illuminate\Support\Collection<int, string>}
+     */
+    private static function judged(Guest $guest, bool $forHosts, ?Category $category): array
     {
         $inType = fn ($q) => $q->whereHas('bottle', fn ($b) => $b->where('category_id', $category?->id));
         // Un verre seulement prévu n'a pas été goûté : il ne compte nulle part.
@@ -74,6 +87,18 @@ final class GuestTasteProfile
             }
         }
 
+        return [$liked, $disliked, $tastings, $favorites];
+    }
+
+    /**
+     * @param  array<string, int|string>  $corrections
+     * @param  ?Category  $category  seulement les références de ce type ; null : toutes
+     * @return array<string, mixed>
+     */
+    public static function build(Guest $guest, array $corrections = [], bool $forHosts = false, ?Category $category = null): array
+    {
+        [$liked, $disliked, $tastings, $favorites] = self::judged($guest, $forHosts, $category);
+
         $axes = [];
         foreach (Axis::query()->orderBy('sort_order')->get(['id', 'key', 'label']) as $axis) {
             [$lv, $ln] = self::values($liked, $axis);
@@ -99,7 +124,7 @@ final class GuestTasteProfile
             ];
         }
 
-        return [
+        $profile = [
             // Références qui fondent le profil : nom et appréciation de l'invité seulement.
             'liked' => array_map(fn ($e) => ['name' => $e['name'], 'why' => $e['why']], $liked),
             'disliked' => array_map(fn ($e) => ['name' => $e['name'], 'why' => $e['why']], $disliked),
@@ -115,6 +140,19 @@ final class GuestTasteProfile
                 ->get()->map(fn (Category $c) => ['key' => $c->slug, 'label' => $c->name])->all(),
             'confidence' => self::confidence(count($liked)),
         ];
+        // Vue des hôtes : l'analyse repose aussi sur des souvenirs qu'ils ne voient pas, elle n'y paraît jamais.
+        if ($forHosts) {
+            return $profile;
+        }
+        $insight = TasteInsight::current($guest, $category->slug ?? 'global', TasteInsight::guestFacts($profile), self::proofs($guest, $category));
+        // Priorité : correction de l'invité, puis niveau précisé par l'analyse et encore justifié, puis déduction.
+        $precise = TasteInsight::levels($insight);
+        foreach ($profile['axes'] as &$a) {
+            $a['refined'] = $a['correction'] === null ? ($precise[$a['key']] ?? null) : null;
+            $a['effective'] = $a['refined'] ?? $a['effective'];
+        }
+
+        return $profile + ['insight' => $insight];
     }
 
     /**
@@ -193,7 +231,7 @@ final class GuestTasteProfile
     }
 
     /** Échelle des fiches (0 à 5) vers les niveaux de « Me conseiller » (1 à 5). */
-    private static function level(float $v): int
+    public static function level(float $v): int
     {
         return match (true) {
             $v <= 1.0 => 1,

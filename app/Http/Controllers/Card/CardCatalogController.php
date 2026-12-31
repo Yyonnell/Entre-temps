@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Card;
 
 use App\Advice\GuestAiAdvisor;
+use App\Advice\GuestAiQuota;
 use App\Advice\GuestTasteProfile;
 use App\Advice\GuestTastes;
 use App\Advice\LiveAdvice;
@@ -20,11 +21,9 @@ use App\Models\Category;
 use App\Models\TagSynonym;
 use App\Models\TastingEvent;
 use App\Services\GuestIdentity;
-use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 
 class CardCatalogController extends Controller
 {
@@ -134,34 +133,10 @@ class CardCatalogController extends Controller
         if (mb_strlen($text) < 3 && $axes === [] && $tastes === [] && ($data['category'] ?? null) === null) {
             return response()->json(['message' => 'Dis-m’en un peu plus sur ton envie.', 'errors' => ['text' => ['Trop court.']]], 422);
         }
-        $day = now()->toDateString();
-        $session = $request->attributes->get('card_session');
         // Un hôte qui a ouvert l'IA pour lui demande au titre de ses propres quotas, sans prendre ni attendre ceux des invités.
         $kind = AiUsage::cardAdvice();
-        $keys = $kind === AiUsage::HOST_ADVICE ? [] : [
-            'guest-ai:s:'.($session?->id ?? 'x').':'.$day => (int) config('entretemps.guest_ai.per_session_per_day'),
-            'guest-ai:all:'.$day => (int) config('entretemps.guest_ai.per_day'),
-        ];
-        // Vérification et réservation des deux quotas d'un seul tenant, sous verrou : la dernière place ne se
-        // donne qu'une fois, y compris entre deux sessions pour le quota de la carte.
-        try {
-            $granted = $keys === [] || Cache::lock('guest-ai-quota', 5)->block(3, function () use ($keys) {
-                foreach ($keys as $key => $max) {
-                    if ((int) Cache::get($key, 0) >= $max) {
-                        return false;
-                    }
-                }
-                foreach (array_keys($keys) as $key) {
-                    Cache::put($key, (int) Cache::get($key, 0) + 1, now()->endOfDay());
-                }
-
-                return true;
-            });
-        } catch (LockTimeoutException) {
-            return response()->json(['message' => 'Beaucoup de demandes en même temps : réessaie dans un instant.'], 503);
-        }
-        if (! $granted) {
-            return response()->json(['message' => 'J’ai beaucoup conseillé aujourd’hui : utilise les suggestions de « Me conseiller », ou reviens demain.'], 429);
+        if ($kind !== AiUsage::HOST_ADVICE && ($refused = GuestAiQuota::take($request)) !== null) {
+            return $refused;
         }
         // Type choisi dans « Me conseiller », ou types nommés dans l'envie : ils restreignent la carte proposée au moteur, à la
         // validation et au repli, jamais ne l'élargissent.

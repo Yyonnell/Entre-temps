@@ -9,7 +9,7 @@ test('profil expliqué puis analyse critique sans prix inventé', async ({ page 
   await page.goto('/gestion/collection');
   await (await sectionLink(page, 'Mon sommelier')).click();
   await expect(page).toHaveURL(/\/gestion\/sommelier$/);
-  await expect(page.getByRole('heading', { name: 'Mon sommelier', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Mon sommelier – Charles', level: 1 })).toBeVisible();
   // Mandat du 27.12 : trois entrées visuelles.
   const entries = page.getByRole('navigation', { name: 'Entrées de Mon sommelier' });
   await expect(entries.locator('.tile-label')).toHaveText(['Mes goûts', 'Conseils d’achat', 'Ma liste d’envies']);
@@ -567,7 +567,7 @@ test('Mon sommelier : profils par catégorie, possédé et apprécié distingué
   await page.goto('/gestion/sommelier/gouts');
   const profil = page.getByTestId('profil-aromatique');
   await profil.getByTestId('gouts-details').locator('> summary').click();
-  await expect(profil.getByRole('heading', { name: 'Profil global', level: 3 })).toBeVisible();
+  await expect(profil.getByRole('heading', { name: 'Tous les spiritueux', level: 3 })).toBeVisible();
   await profil.getByLabel('Type de spiritueux').selectOption('whisky/');
   await expect(profil.getByRole('heading', { name: 'Whisky', level: 3 })).toBeVisible();
   await expect(profil.getByTestId('possede-apprecie')).toContainText('Posséder une bouteille ne veut pas dire l’apprécier.');
@@ -580,7 +580,10 @@ test('Mon sommelier : profils par catégorie, possédé et apprécié distingué
 test('Mes goûts : synthèse lisible, « juste » et « à corriger » gardés, détail en second plan (mandat du 27.12)', async ({ page }) => {
   await page.goto('/gestion/sommelier/gouts');
   const synthese = page.getByTestId('gouts-synthese');
-  await expect(synthese.getByRole('heading', { name: 'Je préfère', exact: true, level: 4 })).toBeVisible();
+  await expect(synthese.getByRole('heading', { name: 'L’analyse de Charles', level: 3 })).toBeVisible();
+  await expect(synthese.getByRole('region', { name: 'À privilégier' })).toBeVisible();
+  await expect(synthese.getByRole('region', { name: 'Points de vigilance' })).toBeVisible();
+  await expect(synthese.getByTestId('gouts-phrase')).toContainText('sans IA');
   await expect(page.getByTestId('gouts-details')).not.toHaveAttribute('open', '');
   await expect(synthese.getByTestId('gouts-echelles').getByRole('listitem').first()).toBeVisible();
   await page.screenshot({ path: `storage/e2e-results/gouts-${test.info().project.name}.png`, fullPage: true });
@@ -627,36 +630,61 @@ test('Conseils d’achat : « Demander une suggestion » donne des pistes locale
   expect(outside).toEqual([]);
 });
 
-test('Mes goûts : lecture du sommelier simulée, prudente, données transmissibles consultables (lot 9C)', async ({ page }) => {
-  await page.goto('/gestion/sommelier/gouts');
-  const panel = page.getByTestId('gouts-synthese').getByTestId('lecture-sommelier');
-  await expect(panel).toContainText('Moteur simulé');
-  await expect(panel).toContainText('Ce que vous possédez n’est pas ce que vous appréciez');
-  await panel.getByText('Données qui seraient transmises au moteur').click();
-  await expect(panel.locator('pre')).toContainText('"profile": "individuel"');
-  await expect(panel.locator('pre')).not.toContainText('price');
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(1);
-});
-
-test('lecture du sommelier liée au profil affiché, même si la réponse arrive après un changement de filtre (lot 9C)', async ({ page }) => {
+test('L’analyse de Charles : lecture locale repliée, aucune donnée brute, rien ne passe d’un type à l’autre (décision 0096)', async ({ page }) => {
   const profil = page.getByTestId('profil-aromatique');
+  const type = profil.getByLabel('Type de spiritueux');
+  const panel = page.getByTestId('lecture-sommelier');
+  let calls = 0;
   let release: () => void = () => {};
   const held = new Promise<void>((r) => (release = r));
-  await page.route('**/gestion/api/conseils/lecture', async (route) => {
-    await held;
-    await route.continue();
+  await page.route('**/gestion/api/conseils/lecture', async (r) => (await held, await r.continue()));
+  await page.route('**/gestion/api/ia-directe', (r) => r.fulfill({ json: { active: true, status: 'disponible', message: 'Prêt.', remaining_chf: 4 } }));
+  await page.route('**/gestion/api/ia-directe/lecture', async (r) => {
+    calls++;
+    await r.fulfill({ json: { insight: { state: 'a_jour', at: '2026-12-31T12:00:00+00:00', summary: 'Synthèse fictive du profil global.', tastes: [{ key: 'axe:fruite', label: 'Fruité', side: 'apprecie', level: 4, nuance: 'Plutôt mûr que frais.', confidence: 'moyenne' }], contradictions: [], leads: ['Un rhum agricole vieux'] }, message: null } });
   });
   await page.goto('/gestion/sommelier/gouts');
-  const panel = page.getByTestId('lecture-sommelier');
-  // Filtre changé pendant la demande globale : la réponse globale ne s'affiche pas sous « Whisky ».
-  await profil.getByLabel('Type de spiritueux').selectOption('whisky/');
-  await expect(panel).toHaveAttribute('data-scope', 'whisky/');
+  // Type changé pendant la lecture globale : la réponse tardive ne s'affiche pas sous « Whisky ».
+  await type.selectOption('whisky/');
   release();
-  await page.waitForTimeout(500);
-  await expect(panel).toContainText('Moteur simulé');
-  await panel.getByText('Données qui seraient transmises au moteur').click();
-  await expect(panel.locator('pre')).toContainText('"scope": "whisky"');
+  await expect(panel).toHaveAttribute('data-scope', 'whisky/');
+  await expect(panel).toContainText('Trop peu d’avis nets ici pour une analyse approfondie.');
+  await expect(panel.getByRole('button', { name: 'Approfondir avec Charles' })).toHaveCount(0);
+  await expect(profil.locator('pre')).toHaveCount(0);
+  await expect(profil).not.toContainText('Données transmises');
+
+  // Approfondi pour tous les spiritueux, sur ce geste ; changer de type n'appelle rien et ne reprend pas cette analyse.
+  await type.selectOption('global/');
+  await panel.getByTestId('lecture-detail').locator('summary').click();
+  await expect(panel).toContainText('Ce que vous possédez n’est pas ce que vous appréciez');
+  expect(calls).toBe(0);
+  await panel.getByRole('button', { name: 'Approfondir avec Charles' }).click();
+  await expect(panel.getByTestId('analyse-ia')).toContainText('Synthèse fictive du profil global.');
+  await expect(panel.getByTestId('analyse-ia')).toContainText('IA Gemini');
+  const size = page.viewportSize()!;
+  for (const width of [320, 390, size.width]) {
+    await page.setViewportSize({ width, height: size.height });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    // « Juste » et « À corriger » gardent leur ligne, le nom entier au-dessus.
+    const item = profil.getByTestId('conclusion').first();
+    const [name, actions] = [await item.locator('.taste-statement').boundingBox(), await item.locator('.taste-actions').boundingBox()];
+    expect(actions!.y).toBeGreaterThanOrEqual(name!.y + name!.height);
+    await page.screenshot({ path: `storage/e2e-results/analyse-charles-${width}-${test.info().project.name}.png`, fullPage: true });
+  }
+  await type.selectOption('whisky/');
+  await expect(panel.getByTestId('analyse-ia')).toHaveCount(0);
+  await type.selectOption('global/');
+  await expect(panel.getByTestId('analyse-ia')).toBeVisible();
+  expect(calls).toBe(1);
+
+  // Ce qui correspond déjà chez soi, puis les suggestions, sur le type regardé et sans rien demander d'office.
+  await type.selectOption('whisky/');
+  await panel.getByTestId('gouts-collection').locator('summary').click();
+  await expect(panel.getByTestId('gouts-collection')).toContainText('sans IA');
+  await panel.getByRole('link', { name: 'Découvrir selon mes goûts' }).click();
+  await expect(page.getByRole('heading', { name: 'Les suggestions de Charles' })).toBeVisible();
+  await expect(page.getByTestId('suggestion').getByLabel('Type')).toHaveValue('whisky');
+  expect(calls).toBe(1);
 });
 
 test('prix suisses relevés, datés et sourcés, recherche simulée sans prix inventé (lot 9E)', async ({ page }) => {

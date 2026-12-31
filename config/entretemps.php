@@ -1,6 +1,9 @@
 <?php
 
 return [
+    // Nom d'affichage du sommelier (décision 0096), partagé avec les écrans : une seule source.
+    'sommelier' => json_decode((string) file_get_contents(__DIR__.'/sommelier.json'), true, flags: JSON_THROW_ON_ERROR),
+
     // Durée glissante d'une session de carte invité, en jours.
     'card_session_days' => (int) env('CARD_SESSION_DAYS', 90),
 
@@ -69,8 +72,8 @@ return [
     ],
 
     'advice' => [
-        // Photo du marchand dans « Conseils d'achat » (décision 0093) : FIGÉ à false jusqu'à l'accord de Lionel.
-        'merchant_images' => false,
+        // Photo du marchand dans « Conseils d'achat » (décision 0093) : copie privée de 24 heures, acceptée par Lionel le 31.12.2026.
+        'merchant_images' => true,
     ],
     'ai' => [
         // Verrou du moteur réel : FIGÉ à false (pas de variable d'environnement). Le lever exige

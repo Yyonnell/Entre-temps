@@ -110,7 +110,7 @@ final class TasteProfile
         $rated = $latest->count();
         $active = $bottles->where('status', Bottle::STATUS_AVAILABLE);
 
-        return [
+        $result = [
             'scope' => [
                 'category' => $category?->slug, 'category_name' => $category?->name,
                 'subcategory' => $subcategory?->slug, 'subcategory_name' => $subcategory?->name,
@@ -137,6 +137,16 @@ final class TasteProfile
             ],
             'confidence' => self::confidence(count($liked) + count($disliked)),
         ];
+        // Analyse gardée de cet hôte (décision 0096), encore justifiée par ses avis et ses corrections d'aujourd'hui.
+        $scope = $category ? $category->slug.($subcategory ? '/'.$subcategory->slug : '') : 'global';
+        $insight = TasteInsight::current($host, $scope, TasteInsight::hostFacts($result, TasteInsight::verdicts($host, $scope)), self::proofs($result));
+        $precise = TasteInsight::levels($insight);
+        foreach ($result['axes'] as &$a) {
+            // Niveau visé par les conseils : précisé par l'analyse, sinon moyenne des références appréciées.
+            $a['refined'] = isset($precise[$a['key']]) ? GuestAiAdvisor::LEVELS[$precise[$a['key']]] : null;
+        }
+
+        return $result + ['insight' => $insight];
     }
 
     /**
@@ -185,6 +195,14 @@ final class TasteProfile
         }
 
         return ['profile' => self::build(), 'scope' => 'global', 'note' => 'Profil global : catégorie non précisée.'];
+    }
+
+    /** Avis marqués, sous une forme opaque : voir TasteInsight. @param  array<string, mixed>  $profile @return list<string> */
+    public static function proofs(array $profile): array
+    {
+        $proof = fn (string $side) => fn (array $e) => $e['id'].':'.$side;
+
+        return [...array_map($proof('+'), $profile['liked']), ...array_map($proof('-'), $profile['disliked'])];
     }
 
     public static function confidence(int $n): string

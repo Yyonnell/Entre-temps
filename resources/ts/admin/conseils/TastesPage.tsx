@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { AROMA_ICONS } from '../../guest/aromas';
 import { httpMessage, requestJson } from '../../shared/http';
 import { type CategoryProfile, type Profile, ProfileView, keyOf } from './ProfileView';
-import { SommelierReadingPanel } from './SommelierReadingPanel';
+import { CHARLES } from '../../shared/charles';
+import { type Insight, Signature, TasteFrames } from '../../shared/TasteAnalysis';
+import { CharlesPanel } from './CharlesPanel';
 import { TasteScales } from './TasteScales';
 
 interface Feedback {
@@ -42,6 +44,20 @@ export function conclusionsOf(p: Profile): Conclusion[] {
   }
   for (const s of p.signals ?? []) if (s.trend) out.push({ key: `signal:${s.key}:${s.side}`, side: s.side, statement: s.label });
   return out;
+}
+
+/** Une phrase tirée des seules conclusions établies et non corrigées ; sans elles, aucune. */
+export function synthesis(list: Conclusion[]): string | null {
+  const and = (w: string[]) => (w.length < 2 ? w.join('') : `${w.slice(0, -1).join(', ')} et ${w.at(-1)}`);
+  const names = (side: Conclusion['side']) => {
+    const own = list.filter((c) => c.side === side);
+    const lower = (c: Conclusion) => c.statement.replace(/^Famille /, '').toLowerCase();
+    const families = own.filter((c) => c.family).slice(0, 3).map(lower);
+    return [...(families.length > 0 ? [`les arômes ${and(families)}`] : []), ...own.filter((c) => !c.family).slice(0, 2).map((c) => `« ${lower(c)} »`)];
+  };
+  const [liked, disliked] = [names('liked'), names('disliked')];
+  if (liked.length === 0) return disliked.length === 0 ? null : `Aucune préférence nette encore, mais une réserve pour ${disliked.join(' et ')}.`;
+  return `Vos préférences vont vers ${liked.join(', ainsi que ')}.${disliked.length > 0 ? ` Avec une réserve pour ${disliked.join(' et ')}.` : ''}`;
 }
 
 const scopeOf = (p: Profile) => keyOf(p).replace(/\/$/, '');
@@ -93,7 +109,7 @@ export function TastesPage() {
         <li key={c.key} className="taste-item" data-testid="conclusion">
           <span className="taste-statement">
             {c.family && AROMA_ICONS[c.family] && <img src={AROMA_ICONS[c.family]} alt="" width={28} height={28} />}
-            {c.statement}
+            <span>{c.statement}</span>
           </span>
           <span className="taste-actions" role="group" aria-label={`Votre avis : ${c.statement}`}>
             <button className="btn btn-pill" type="button" aria-pressed={f?.verdict === 'right'} disabled={busy} onClick={() => void send(scope, c, f?.verdict === 'right' ? null : 'right')}>
@@ -143,6 +159,14 @@ export function TastesPage() {
     const liked = list.filter((c) => c.side === 'liked');
     const disliked = list.filter((c) => c.side === 'disliked');
     const scales = p.axes.map((a) => ({ key: a.key, label: a.label, host: a.liked_mean }));
+    const kept = list.filter((c) => feedback.find((f) => f.scope === scope && f.conclusion === c.key)?.verdict !== 'wrong');
+    const sentence = synthesis(kept);
+    const keep = (insight: Insight | null) =>
+      setState((now) => {
+        if (!now) return now;
+        const put = <T extends Profile>(x: T): T => (keyOf(x) === keyOf(p) ? { ...x, insight } : x);
+        return { ...now, profile: put(now.profile), by_category: now.by_category.map((c) => ({ ...put(c), subcategories: c.subcategories.map(put) })) };
+      });
     return (
       <div className="taste-summary" data-testid="gouts-synthese">
         {scales.some((s) => s.host !== null) && (
@@ -151,24 +175,24 @@ export function TastesPage() {
             <TasteScales scales={scales} hostLabel="Vos goûts, moyenne sur 5" />
           </div>
         )}
-        {list.length === 0 ? (
-          <p className="muted">Pas encore de tendance nette : évaluez quelques bouteilles de plus pour que la synthèse apparaisse.</p>
-        ) : (
-          <>
-            <div>
-              <h4>Je préfère</h4>
-              {liked.length ? <ul className="plain-list">{liked.map(item)}</ul> : <p className="muted small">Aucune tendance nette.</p>}
-            </div>
-            <div>
-              <h4>J’apprécie moins</h4>
-              {disliked.length ? <ul className="plain-list">{disliked.map(item)}</ul> : <p className="muted small">Aucune tendance nette.</p>}
-            </div>
-            <p className="muted small">
-              « Juste » ou « À corriger » est enregistré pour vous seul. Vos évaluations ne changent pas ; ces retours guideront les conseils avec prudence.
-            </p>
-          </>
-        )}
-        <SommelierReadingPanel key={keyOf(p)} category={p.scope.category ?? null} subcategory={p.scope.subcategory ?? null} />
+        <section className="taste-analysis" aria-labelledby="analyse-titre">
+          <h3 id="analyse-titre">L’analyse de {CHARLES}</h3>
+          <Signature families={kept.flatMap((c) => (c.side === 'liked' && c.family ? [{ key: c.family, label: c.statement.replace(/^Famille /, '').replace(/^./, (l) => l.toUpperCase()) }] : []))} />
+          {list.length === 0 ? (
+            <p className="muted">Pas encore de tendance nette : évaluez quelques bouteilles de plus pour que l’analyse apparaisse.</p>
+          ) : (
+            <>
+              <TasteFrames seek={liked.map(item)} watch={disliked.map(item)} />
+              {sentence && (
+                <p className="taste-sentence" data-testid="gouts-phrase">
+                  {sentence} <span className="muted small">Calculé à partir de vos évaluations, sans IA.</span>
+                </p>
+              )}
+              <p className="muted small">« Juste » et « À corriger » guident les conseils, pour vous seul. Vos évaluations ne changent pas.</p>
+            </>
+          )}
+          <CharlesPanel key={keyOf(p)} profile={p} tastes={state} onInsight={keep} />
+        </section>
         {error && <p role="alert">{error}</p>}
       </div>
     );

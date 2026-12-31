@@ -77,7 +77,8 @@ final class SommelierReading
         $corrected = [];
         // Le retour suit la conclusion jugée, sens compris (`axe:fume:disliked`) : après une inversion de tendance,
         // l'ancien verdict ne s'applique pas à la nouvelle conclusion. Un retour sans sens (antérieur) reste sans effet.
-        $add = function (string $base, string $side, string $statement, string $confidence) use (&$conclusions, &$corrected, $feedback) {
+        $insight = array_column($profile['insight']['tastes'] ?? [], null, 'key');
+        $add = function (string $base, string $side, string $statement, string $confidence) use (&$conclusions, &$corrected, $feedback, $insight) {
             $key = $base.':'.$side;
             $verdict = $feedback[$key] ?? null;
             if ($verdict === 'wrong') {
@@ -85,7 +86,10 @@ final class SommelierReading
 
                 return;
             }
-            $conclusions[] = ['key' => $key, 'side' => $side, 'statement' => $statement, 'confidence' => $confidence, 'confirmed' => $verdict === 'right'];
+            // L'analyse gardée (décision 0096) précise une conclusion, ou la ramène à un avis partagé ; elle n'en ajoute aucune.
+            $known = $insight[$base] ?? null;
+            $conclusions[] = ['key' => $key, 'side' => $side, 'statement' => $statement, 'confidence' => ($known['side'] ?? null) === 'partage' && $verdict !== 'right' ? 'faible' : $confidence, 'confirmed' => $verdict === 'right']
+                + (isset($known['nuance']) ? ['nuance' => $known['nuance']] : []);
         };
         foreach ($profile['axes'] as $a) {
             if ($a['trend'] === 'plutôt marqué') {

@@ -26,9 +26,14 @@ const base = '/gestion/api/conseils';
  * La liste d'envies a sa propre entrée.
  */
 export function AdvicePage() {
-  const [path, setPath] = useState<'analyse' | 'suggestion'>('analyse');
+  // « Découvrir selon mes goûts » ouvre les suggestions sur le type regardé ; rien n'est demandé tout seul.
+  const [opened] = useState(() => {
+    const q = new URLSearchParams(window.location.search);
+    return { suggestion: q.get('suggestion') === '1', type: q.get('type') ?? '' };
+  });
+  const [path, setPath] = useState<'analyse' | 'suggestion'>(opened.suggestion ? 'suggestion' : 'analyse');
   // Les suggestions restent montées une fois demandées : revenir d'une analyse ne coûte pas un nouvel appel.
-  const [asked, setAsked] = useState(false);
+  const [asked, setAsked] = useState(opened.suggestion);
   const [prefill, setPrefill] = useState<Prefill | null>(null);
   const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +66,7 @@ export function AdvicePage() {
         <div hidden={path !== 'suggestion'}>
           <SuggestionPanel
             categories={state.categories}
+            type={state.categories.some((c) => c.slug === opened.type) ? opened.type : ''}
             onAnalyse={(p) => {
               setPrefill(p);
               setPath('analyse');

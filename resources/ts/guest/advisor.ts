@@ -68,6 +68,8 @@ export interface AdvisorProfile {
   /** Goûts propres aux types assez évalués (décision 0083) : une bouteille se compare à ceux de son type, sinon à `axes`. */
   byType?: Record<string, Partial<Record<string, Level>>>;
   tasted: ReadonlySet<string>;
+  /** Dernière appréciation par bouteille goûtée, telle qu'elle se lit dans le carnet. */
+  opinions?: ReadonlyMap<string, string>;
   /** « Découvrir d'autres horizons » (décision 0066) : ce qui s'écarte du profil, jamais ce qui est déjà au carnet. */
   explore?: boolean;
 }
@@ -98,11 +100,13 @@ const PROFILE_WEIGHT = 0.5;
 /** Proximité minimale (0 à 1) avec le profil pour parler de « proche de vos goûts ». */
 const CLOSE_MIN = 0.75;
 
-export type AdviceKind = 'tasted' | 'close' | 'discovery';
+export type AdviceKind = 'close' | 'discovery';
 
 export interface Advice {
-  /** Avec un profil : déjà dans le carnet, proche des goûts, ou découverte. */
+  /** Avec un profil : dans ses goûts, ou à découvrir. */
   kind?: AdviceKind;
+  /** Déjà goûtée, avec la dernière appréciation connue (vide : sans avis). */
+  tasted?: string;
   bottle: PublicBottle;
   score: number;
   matches: string[];
@@ -343,7 +347,6 @@ export function recommend(
 
   const kind = (s: Scored): AdviceKind | undefined => {
     if (!profile) return undefined;
-    if (profile.tasted.has(s.entry.bottle.id)) return 'tasted';
     // Sans donnée commune avec le profil, rien ne dit si elle est proche ou dépaysante : aucun libellé.
     if (s.near == null) return undefined;
     return s.near >= CLOSE_MIN ? 'close' : 'discovery';
@@ -351,6 +354,7 @@ export function recommend(
   const advice = (list: Scored[]) =>
     list.map((s) => ({
       kind: kind(s),
+      ...(profile?.tasted.has(s.entry.bottle.id) ? { tasted: profile.opinions?.get(s.entry.bottle.id) ?? '' } : {}),
       bottle: s.entry.bottle,
       score: Math.round(score(s) * 100) / 100,
       matches: s.matches,

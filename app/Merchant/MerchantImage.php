@@ -11,7 +11,7 @@ use RuntimeException;
 /**
  * Photo de l'offre exacte, publiée par le marchand (décision 0093), pour les hôtes dans « Conseils d'achat » seulement. L'adresse
  * reste sur le serveur : l'écran ne reçoit qu'un jeton. La copie est réduite, sans métadonnées, effacée après 24 heures, jamais
- * reprise dans la collection ni montrée aux invités. Fermé tant que Lionel n'a pas donné son accord.
+ * reprise dans la collection ni montrée aux invités. Usage accepté par Lionel le 31.12.2026 ; un réglage figé permet de le refermer.
  */
 class MerchantImage
 {

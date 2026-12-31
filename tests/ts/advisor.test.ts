@@ -216,11 +216,13 @@ describe("Me conseiller : profil gustatif facultatif (lot 3d)", () => {
         const profile = {
             axes: { fruite: 5 as const },
             tasted: new Set(["Fruité doux"]),
+            opinions: new Map([["Fruité doux", "Agréable"]]),
         };
         const r = recommend(CARD, EMPTY_PREFS, AXES, undefined, {}, profile);
-        expect(
-            r.results.find((a) => a.bottle.name === "Fruité doux")?.kind,
-        ).toBe("tasted");
+        const known = r.results.find((a) => a.bottle.name === "Fruité doux");
+        // La dernière appréciation s'ajoute au repère, elle ne le remplace pas.
+        expect([known?.tasted, known?.kind]).toEqual(["Agréable", "close"]);
+        expect(r.results.filter((a) => a.tasted !== undefined)).toHaveLength(1);
     });
 });
 
