@@ -1,6 +1,6 @@
 import { HttpError } from '../shared/http';
 import { getDrafts, newSecret, patchDraft, type Draft } from './drafts';
-import { anonymousApi, isPending, type Tasting, type TastingInput } from './notebook';
+import { anonymousApi, isPending, opinion, type Tasting } from './notebook';
 
 /** Ce que l'invité lit avant d'enregistrer (décision 0094). */
 const VISIBLE = 'Ton évaluation sera visible par les hôtes, jamais par les autres invités.';
@@ -12,8 +12,6 @@ export function visibility(t: Pick<Tasting, 'rating' | 'comment' | 'flavors' | '
   return device ? `${VISIBLE} Sans compte, elle part sans ton nom.` : VISIBLE;
 }
 
-const values = ({ tasted_on, rating, comment, flavors, perceptions }: TastingInput): TastingInput => ({ tasted_on, rating, comment, flavors, perceptions });
-
 /**
  * Envoi d'une évaluation aux hôtes, sans compte ni nom (décisions 0056 et 0094). La preuve est gardée avant l'envoi : une
  * réponse perdue se rejoue sans doublon, avec l'avis tel qu'il est maintenant.
@@ -24,18 +22,22 @@ export async function sendReview(key: string): Promise<void> {
   const secret = draft.secret ?? newSecret();
   if (!draft.secret && !patchDraft(key, { secret })) throw new Error('stockage');
   try {
-    await anonymousApi.send(key, secret, draft.bottle, values(draft));
-    if (draft.secret) await anonymousApi.update(key, secret, values(draft));
-    patchDraft(key, { sent: true });
+    await anonymousApi.send(key, secret, draft.bottle, opinion(draft));
   } catch (e) {
-    // Refus net (4xx) d'un premier envoi : rien n'a été transmis.
-    if (!draft.secret && refused(e)) patchDraft(key, { secret: undefined });
+    // Bouteille retirée de la carte, ou premier envoi invalide : le serveur n'a rien gardé, la preuve est sans objet. Dans tout
+    // autre cas (réseau, limite atteinte, accès expiré), elle reste : l'avis est peut-être arrivé.
+    if (refused(e) && (!draft.secret || e.status === 404)) patchDraft(key, { secret: undefined });
     throw e;
   }
+  if (draft.secret) await anonymousApi.update(key, secret, opinion(draft));
+  patchDraft(key, { sent: true });
 }
 
-/** Le serveur a répondu non : réessayer tel quel ne changerait rien. */
-const refused = (e: unknown): boolean => e instanceof HttpError && e.status >= 400 && e.status < 500;
+/** Refus définitif : réessayer tel quel ne changerait rien. Une limite (429) ou un accès expiré est temporaire. */
+const refused = (e: unknown): e is HttpError => e instanceof HttpError && (e.status === 404 || e.status === 422);
+
+/** Annoncée aux hôtes (ou déjà tentée) et pas encore confirmée. */
+export const unsent = (t: Draft): boolean => Boolean(t.told || t.secret) && !t.sent && !isPending(t);
 
 /** Retire l'avis chez les hôtes ; déjà absent (404) = retiré. */
 export async function withdrawReview(draft: Draft): Promise<void> {
@@ -58,13 +60,18 @@ export async function shareDraft(key: string): Promise<boolean> {
   }
 }
 
-/** Avant le rattachement à un carnet : les évaluations annoncées visibles mais pas encore parties. Refusées, elles restent privées. */
-export async function sendWaiting(): Promise<void> {
-  for (const draft of getDrafts().tastings.filter((t) => t.told && !t.sent && !isPending(t))) {
+/**
+ * Avant le rattachement à un carnet : les évaluations annoncées aux hôtes partent d'abord, sans nom. Rend celles que le serveur
+ * refuse définitivement ; elles entrent au carnet, privées. Les autres échecs laissent l'évaluation sur l'appareil, à réessayer.
+ */
+export async function sendWaiting(): Promise<Set<string>> {
+  const never = new Set<string>();
+  for (const draft of getDrafts().tastings.filter(unsent)) {
     try {
       await sendReview(draft.key);
     } catch (e) {
-      if (!refused(e)) throw e;
+      if (refused(e)) never.add(draft.key);
     }
   }
+  return never;
 }

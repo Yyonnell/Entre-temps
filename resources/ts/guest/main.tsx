@@ -11,8 +11,8 @@ import { OrganisedTastings } from './OrganisedTastings';
 import { arbitrate } from './gate';
 import { Carnet } from './Carnet';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
-import { attachDrafts, useDrafts } from './drafts';
-import { sendWaiting } from './reviews';
+import { attachDrafts, getDrafts, useDrafts } from './drafts';
+import { sendWaiting, unsent } from './reviews';
 import { NotebookZone } from './NotebookZone';
 import { AccountBanner, InstallBanner, ResumeAccess } from './Proposals';
 import { BottleHistory } from './BottleHistory';
@@ -382,11 +382,15 @@ function App() {
       if (attaching.current) return;
       attaching.current = true;
       setAttachFailed(false);
-      // Une évaluation annoncée aux hôtes part d'abord, sans nom ; sans réseau, tout attend un nouvel essai.
+      // Une évaluation annoncée aux hôtes part d'abord, sans nom ; tant que l'envoi n'est pas confirmé, elle reste ici.
       sendWaiting()
-        .then(() => attachDrafts(ref))
-        .then(async (n) => {
-          if (n > 0) setNotice('Tes dégustations gardées sur cet appareil sont dans ton carnet.');
+        .then(async (never) => ({ never, n: await attachDrafts(ref, (t) => unsent(t) && !never.has(t.key)) }))
+        .then(async ({ never, n }) => {
+          const held = getDrafts().tastings.some(unsent);
+          if (held) setAttachFailed(true);
+          if (never.size > 0) setNotice(`${never.size > 1 ? 'Des évaluations n’ont' : 'Une évaluation n’a'} pas pu être transmise${never.size > 1 ? 's' : ''} à tes hôtes : ${never.size > 1 ? 'elles sont gardées privées' : 'elle est gardée privée'} dans ton carnet.`);
+          else if (held) setNotice('L’envoi d’une évaluation à tes hôtes n’a pas abouti : elle reste sur cet appareil, à réessayer.');
+          else if (n > 0) setNotice('Tes dégustations gardées sur cet appareil sont dans ton carnet.');
           setCarnetState({ owner: ref, data: await notebookData.load(ref) });
         })
         .catch(() => {

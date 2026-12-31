@@ -125,13 +125,13 @@ const BATCH = 50;
 
 /**
  * Rattache les souvenirs de l'appareil au carnet identifié. Chaque lot n'est effacé ici qu'après l'accord du serveur ;
- * un nouvel essai ne crée aucun doublon.
+ * un nouvel essai ne crée aucun doublon. `held` : souvenirs qui restent ici, leur envoi aux hôtes n'étant pas confirmé.
  */
-export async function attachDrafts(ref: string): Promise<number> {
+export async function attachDrafts(ref: string, held: (t: Draft) => boolean = () => false): Promise<number> {
   let attached = 0;
   for (;;) {
     const d = getDrafts();
-    const tastings = d.tastings.slice(-BATCH);
+    const tastings = d.tastings.filter((t) => !held(t)).slice(-BATCH);
     const favorites = d.favorites.slice(0, 200);
     if (tastings.length === 0 && favorites.length === 0) return attached;
     await notebookData.attach(

@@ -12,6 +12,7 @@ import { JoinTasting } from './JoinTasting';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
 import { localOps, remoteOps } from './notebookOps';
 import { OrganisedTastings } from './OrganisedTastings';
+import { unsent } from './reviews';
 import { PasswordChoice } from './PasswordLogin';
 import { ProfileSection } from './ProfileSection';
 import { AccountAccess, type AccessMode } from './SaveDrafts';
@@ -307,7 +308,9 @@ export function Carnet({
       </p>
       {hasDrafts && attachFailed && (
         <p className="notice" role="status">
-          Des souvenirs de cet appareil attendent encore de rejoindre ton carnet.{' '}
+          {drafts.tastings.some(unsent)
+            ? 'Des évaluations de cet appareil n’ont pas encore pu être envoyées à tes hôtes, sans ton nom. Elles rejoindront ensuite ton carnet.'
+            : 'Des souvenirs de cet appareil attendent encore de rejoindre ton carnet.'}{' '}
           <button type="button" className="link" onClick={onAttach}>
             Réessayer
           </button>

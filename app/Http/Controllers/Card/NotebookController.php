@@ -35,6 +35,9 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class NotebookController extends Controller
 {
+    /** Envoyé par les pages qui disent, avant l'enregistrement, ce que les hôtes verront (décision 0094). */
+    private const array INFORMED = ['informed' => ['sometimes', 'boolean']];
+
     public function index(Request $request): JsonResponse
     {
         $guest = $this->guest($request);
@@ -45,7 +48,7 @@ class NotebookController extends Controller
     public function store(Request $request): JsonResponse
     {
         $guest = $this->guest($request);
-        $data = $request->validate(TastingInput::strictRules() + [
+        $data = $request->validate(TastingInput::strictRules() + self::INFORMED + [
             'bottle' => ['required', 'uuid'],
             'client_key' => ['required', 'uuid'],
             // Autre dégustation de la même bouteille le même jour, voulue comme telle.
@@ -102,7 +105,12 @@ class NotebookController extends Controller
             return null;
         }
         $tasting = $waiting->first();
-        $tasting->fill(TastingInput::values($data) + ['planned' => false, 'completion_key' => $data['client_key'], 'reviewed_at' => self::reviewed($data), 'is_private' => self::reviewed($data) === null])->save();
+        $tasting->fill(TastingInput::values($data) + ['planned' => false, 'completion_key' => $data['client_key'], 'reviewed_at' => self::reviewed($data)]);
+        // Une page d'avant la décision 0094 n'a pas annoncé que l'avis serait vu : l'entrée garde sa visibilité.
+        if (self::reviewed($data) === null || ($data['informed'] ?? false)) {
+            $tasting->is_private = self::reviewed($data) === null;
+        }
+        $tasting->save();
 
         return $tasting;
     }
@@ -156,7 +164,9 @@ class NotebookController extends Controller
                     'is_private' => true,
                     'shared_anonymously' => isset($t['secret']),
                     'anonymous_review_id' => isset($t['secret']) ? $this->freeReview($t['key'], $t['secret']) : null,
-                ] + TastingInput::values($t));
+                ] + TastingInput::values($t))
+                    // L'avis transmis et le souvenir disent la même chose, même si une correction n'était pas arrivée.
+                    ->anonymousReview?->fill(TastingInput::values($t))->save();
             }
 
             // Déjà favori : par la clé de l'appareil, ou parce que l'invité l'a lui-même enregistré dans son carnet.
@@ -180,6 +190,12 @@ class NotebookController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    /** Page chargée avant la décision 0094, qui promet le contraire de ce qui serait fait : son message d'erreur est le seul moyen de le dire. */
+    private static function outdated(string $field, string $message): ValidationException
+    {
+        return ValidationException::withMessages([$field => $message]);
+    }
+
     /** Avis anonyme de cette clé, prouvé par son secret et pas encore rattaché ; null sinon. */
     private function freeReview(string $key, string $secret): ?int
     {
@@ -194,18 +210,23 @@ class NotebookController extends Controller
     public function update(Request $request, string $tasting): JsonResponse
     {
         $model = $this->own($request, $tasting);
-        // `private` : ancien choix, que les pages actuelles n'envoient plus. `true` ne cache plus rien (décision 0094) ;
-        // `false` reste un geste explicite de l'invité sur une évaluation gardée privée jusque-là.
-        $data = $request->validate(TastingInput::strictRules() + ['private' => ['sometimes', 'boolean']]);
-        DB::transaction(function () use ($model, $data) {
+        // `informed` : page qui annonce, avant d'enregistrer, que les hôtes voient l'avis (décision 0094). `private` : choix des
+        // pages d'avant, suivi s'il montre l'avis ou le laisse privé ; s'il promet de cacher ce qui serait visible, rien n'est enregistré.
+        $data = $request->validate(TastingInput::strictRules() + self::INFORMED + ['private' => ['sometimes', 'boolean']]);
+        $informed = $data['informed'] ?? false;
+        $asked = $informed ? null : ($data['private'] ?? null);
+        DB::transaction(function () use ($model, $data, $informed, $asked) {
             $evaluated = $model->hasOpinion();
             // Enregistrée par l'invité : ce verre prévu est bien une dégustation.
             $model->fill(TastingInput::values($data) + ['planned' => false]);
             if (! $model->shared_anonymously) {
+                if ($asked === true && $model->hasOpinion() && (! $evaluated || ! $model->is_private)) {
+                    throw self::outdated('private', 'Les évaluations sont maintenant visibles par les hôtes. Recharge la page avant d’enregistrer celle-ci.');
+                }
                 $model->is_private = match (true) {
                     ! $model->hasOpinion() => true,
-                    // Première évaluation, donnée en sachant que les hôtes la voient.
-                    ! $evaluated, ($data['private'] ?? null) === false => false,
+                    // Première évaluation, donnée en sachant que les hôtes la voient ; ou choix explicite de la montrer.
+                    ! $evaluated && $informed, $asked === false => false,
                     // Déjà évaluée : ce qui était privé le reste, ce qui était visible aussi.
                     default => $model->is_private,
                 };
@@ -288,11 +309,12 @@ class NotebookController extends Controller
         $axes = Axis::query()->pluck('key')->all();
         $data = $request->validate([
             'enabled' => ['required', 'boolean'],
-            // Ancien choix de partage : `true` valide un profil gardé privé jusque-là, `false` ne cache plus rien (décision 0094).
+            // `true` valide un profil gardé privé jusque-là. `false`, choix des pages d'avant la décision 0094, laisse privé ce qui
+            // l'est ; s'il promet de cacher un profil qui serait visible, rien n'est enregistré.
             'shared' => ['sometimes', 'boolean'],
             'corrections' => ['nullable', 'array', 'max:'.count($axes)],
             'corrections.*' => [Rule::in(GuestTasteProfile::CORRECTIONS)],
-        ]);
+        ] + self::INFORMED);
         $corrections = $data['corrections'] ?? [];
         $unknown = array_diff(array_keys($corrections), $axes);
         if ($unknown !== []) {
@@ -302,7 +324,11 @@ class NotebookController extends Controller
 
         // Un profil activé est visible des hôtes. Un profil déjà actif mais gardé privé le reste jusqu'à un geste explicite.
         $was = $guest->profile;
-        $shared = $data['enabled'] && (($was !== null && ! $was->enabled) || ($data['shared'] ?? false) || $was?->shared);
+        $informed = $data['informed'] ?? false;
+        $shared = $data['enabled'] && (($informed && $was !== null && ! $was->enabled) || ($data['shared'] ?? false) || $was?->shared);
+        if (! $informed && $data['enabled'] && ($data['shared'] ?? null) === false && ($was?->shared || ($was !== null && ! $was->enabled))) {
+            throw self::outdated('shared', 'Un profil actif est maintenant visible par les hôtes. Recharge la page avant de changer ce réglage.');
+        }
 
         // Désactiver efface aussi les corrections : aucune donnée de profil n'est gardée sans usage.
         $guest->profile()->updateOrCreate([], [
