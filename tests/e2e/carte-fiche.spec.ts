@@ -171,7 +171,7 @@ test('accès révoqué pendant la session : écran « accès expiré », plus au
   expect(await page.evaluate(() => localStorage.getItem('et.carte.recentes'))).toBeNull();
 });
 
-test('visuel détouré : fond transparent, halo CSS, aucun fondu des bords ; photo opaque fondue (décision 0015)', async ({ page }) => {
+test('visuel détouré : fond transparent, halo CSS, photo opaque : bords entiers, sans fondu (décisions 0015 et 0092)', async ({ page }) => {
   // Photos injectées dans la seule réponse de ce test (E2eSeeder n'a pas de photo) : l'une détourée, l'autre opaque.
   await page.route('**/e2e-photo/**', (route) => route.fulfill({ path: 'database/seeders/demo/bottle-1.webp', contentType: 'image/webp' }));
   await page.route('**/api/card/bottles', async (route) => {
@@ -191,7 +191,16 @@ test('visuel détouré : fond transparent, halo CSS, aucun fondu des bords ; pho
   const glen = page.locator('article.bottle', { hasText: 'Glen d’Or' });
   await expect(glen.locator('.bottle-photo.cutout img')).toBeVisible();
   expect(await mask('article.bottle:has-text("Glen d’Or") .bottle-photo img')).toEqual({ mask: false, blend: 'normal' });
-  expect(await mask('article.bottle:has-text("Kumo Harmony") .bottle-photo img')).toEqual({ mask: true, blend: 'normal' });
+  expect(await mask('article.bottle:has-text("Kumo Harmony") .bottle-photo img')).toEqual({ mask: false, blend: 'normal' });
+  // Photo entière dans son cadre, aux proportions du fichier, détourée ou non.
+  for (const name of ['Glen d’Or', 'Kumo Harmony']) {
+    const fit = await page.locator('article.bottle', { hasText: name }).locator('.bottle-photo img').evaluate((img: HTMLImageElement) => {
+      const [i, f] = [img.getBoundingClientRect(), img.parentElement!.getBoundingClientRect()];
+      return { ratio: i.width / i.height / (img.naturalWidth / img.naturalHeight), inside: i.left >= f.left - 1 && i.right <= f.right + 1 && i.top >= f.top - 1 && i.bottom <= f.bottom + 1 };
+    });
+    expect(fit.ratio).toBeCloseTo(1, 1);
+    expect(fit.inside).toBe(true);
+  }
 
   await glen.getByRole('button').first().click();
   const photo = page.getByRole('dialog').locator('.fiche-photo');

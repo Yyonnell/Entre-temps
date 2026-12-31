@@ -42,7 +42,7 @@ final class BottleReading
      */
     public function read(string $face, ?string $back, ?string $url): array
     {
-        $empty = ['fields' => [], 'category' => null, 'subcategory' => null, 'candidates' => [], 'story' => null, 'page' => null, 'page_message' => null, 'message' => null];
+        $empty = ['fields' => [], 'category' => null, 'subcategory' => null, 'candidates' => [], 'unsure' => false, 'story' => null, 'page' => null, 'page_message' => null, 'message' => null];
         // Sans moteur, inutile d'aller lire une page.
         $state = $this->engine->state(AiUsage::ENRICHMENT);
         if (! $state->available()) {
@@ -87,6 +87,8 @@ final class BottleReading
         $story = $quote === null ? null : ['title' => null, 'text' => $quote, 'origin' => self::PAGE];
 
         return ['fields' => $fields, 'category' => $type?->slug, 'subcategory' => $sub?->slug, 'candidates' => $candidates, 'story' => $story,
+            // Identité incertaine et aucun nom à choisir : l'hôte le saisit avant toute recherche.
+            'unsure' => ! $sure && $candidates === [],
             'message' => $fields === [] && $candidates === [] ? 'Rien d’assez lisible à proposer : saisissez la fiche.' : null] + $empty;
     }
 

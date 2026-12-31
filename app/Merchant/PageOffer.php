@@ -103,6 +103,40 @@ final class PageOffer
         ];
     }
 
+    /**
+     * Description et caractéristiques publiées pour les moteurs, si la page ne décrit qu'un seul produit.
+     *
+     * @return list<string>
+     */
+    public static function told(string $html): array
+    {
+        preg_match_all('#<script\b[^>]*application/ld\+json[^>]*>(.*?)</script>#is', $html, $m);
+        $products = [];
+        foreach (array_slice($m[1], 0, 20) as $json) {
+            $data = json_decode(trim($json), true, 32);
+            if (is_array($data)) {
+                self::collect($data, $products);
+            }
+        }
+        if (count($products) !== 1) {
+            return [];
+        }
+        $out = [];
+        $said = self::text($products[0]['description'] ?? null, 3000);
+        if ($said !== null) {
+            $out[] = strip_tags($said).'. ';
+        }
+        $more = $products[0]['additionalProperty'] ?? [];
+        foreach (is_array($more) ? array_slice(array_is_list($more) ? $more : [$more], 0, 30) : [] as $p) {
+            [$name, $value] = [self::text($p['name'] ?? null, 80), is_scalar($p['value'] ?? null) ? self::text((string) $p['value'], 200) : null];
+            if ($name !== null && $value !== null) {
+                $out[] = "{$name} : {$value}. ";
+            }
+        }
+
+        return $out;
+    }
+
     /** @param  list<array<string, mixed>>  $out */
     private static function collect(array $node, array &$out, int $depth = 0): void
     {

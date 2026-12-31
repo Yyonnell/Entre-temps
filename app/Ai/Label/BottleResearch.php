@@ -51,6 +51,15 @@ final class BottleResearch
     /** Longueur des synthèses : la carte montre des phrases courtes. */
     private const LENGTHS = ['character' => 120, 'description' => 500, 'nose' => 350, 'palate' => 350, 'finish' => 350];
 
+    /** Issue de la recherche, qui dit si une relance peut servir : `STOPPED`, le moteur, le budget, un quota ou deux éditions l'empêchent. */
+    public const FOUND = 'trouve';
+
+    public const NOTHING = 'rien';
+
+    public const NO_PAGE = 'aucune-page';
+
+    public const STOPPED = 'arrete';
+
     /** Champs traduisibles : une valeur rendue en français n'est pas écrite telle quelle dans une page étrangère. */
     private const TRANSLATED = ['country', 'region', 'cask', 'distillery', 'producer', 'age_statement'];
 
@@ -75,7 +84,7 @@ final class BottleResearch
      */
     public function complete(string $name, ?Category $type, array $known, ?string $page = null, array $only = [], array $seen = [], string $kind = AiUsage::WEB_READ): array
     {
-        $empty = ['fields' => [], 'story' => null, 'classification' => null, 'offer' => null, 'sources' => [], 'conflicts' => [], 'sites' => [], 'read' => null, 'message' => null];
+        $empty = ['fields' => [], 'story' => null, 'classification' => null, 'offer' => null, 'sources' => [], 'conflicts' => [], 'sites' => [], 'read' => null, 'message' => null, 'outcome' => self::STOPPED, 'refused' => []];
         $state = $this->engine->state(AiUsage::forKind($kind));
         if (! $state->available()) {
             return ['message' => $state->message] + $empty;
@@ -95,7 +104,7 @@ final class BottleResearch
         $empty['sites'] = $sites;
         if ($pages === []) {
             // Rien de lisible : aucun appel facturé.
-            return ['message' => ($seen === [] ? 'Aucun site lisible ne parle de cette bouteille.' : 'Aucun autre site lisible ne parle de cette bouteille.').' La fiche garde ce qu’elle contient déjà.'] + $empty;
+            return ['outcome' => self::NO_PAGE, 'message' => ($seen === [] ? 'Aucun site lisible ne parle de cette bouteille.' : 'Aucun autre site lisible ne parle de cette bouteille.').' La fiche garde ce qu’elle contient déjà.'] + $empty;
         }
         // Degré inconnu et pages en désaccord : plusieurs éditions, sans moyen de savoir laquelle. Aucun appel facturé.
         if (count(array_unique(array_merge(...array_map(fn ($p) => EditionSection::degrees($p['text']), $pages)), SORT_REGULAR)) > 1) {
@@ -118,7 +127,7 @@ final class BottleResearch
         // Longueurs bornées ici, plus dans la structure demandée.
         $d = array_map(fn ($v) => is_array($v) && array_is_list($v) ? array_slice($v, 0, self::MAX_ENTRIES) : $v, $d);
         $list = fn (string $key) => is_array($d[$key] ?? null) ? $d[$key] : [];
-        [$fields, $conflicts] = self::fields($name, $list('fields'), $pages, $wanted);
+        [$fields, $conflicts, $refused] = self::fields($name, $list('fields'), $pages, $wanted);
         $story = in_array(self::STORY, $wanted, true) ? self::story($name, $list('histoire'), $pages) : null;
         [$classification, $disputed] = self::classification($name, $d, $pages, $lists, $type, $wanted);
         array_push($conflicts, ...$disputed);
@@ -129,9 +138,12 @@ final class BottleResearch
         }
         $used = array_unique(array_filter([...array_column($fields, 'url'), ...array_column($offer['points'] ?? [], 'url'), ...array_column($offer['axes'] ?? [], 'url'), $story['url'] ?? null, ...array_merge([], ...array_map(fn ($c) => array_column($c['proofs'], 'url'), array_values($classification ?? []))), ...array_merge([], ...array_map(fn ($c) => array_column($c['values'], 'url'), $conflicts))]));
 
+        $nothing = $fields === [] && $story === null && $classification === null && $offer === null && $conflicts === [];
+
         return ['fields' => $fields, 'story' => $story, 'classification' => $classification, 'offer' => $offer, 'conflicts' => $conflicts, 'sites' => $sites, 'read' => $empty['read'],
+            'outcome' => $nothing ? self::NOTHING : self::FOUND, 'refused' => $refused,
             'sources' => array_values(array_map(fn ($p) => ['url' => $p['url'], 'site' => $p['site']], array_filter($pages, fn ($p) => in_array($p['url'], $used, true)))),
-            'message' => $fields === [] && $story === null && $classification === null && $offer === null && $conflicts === [] ? 'Les sites lus n’ajoutent rien de sûr sur cette bouteille.' : null];
+            'message' => $nothing ? 'Les sites lus n’ajoutent rien de sûr sur cette bouteille.' : null];
     }
 
     /**
@@ -139,7 +151,7 @@ final class BottleResearch
      * nomme un autre, et le seul degré écrit. Reste acquis si le moteur refuse la demande. Le moindre désaccord : rien.
      *
      * @param  list<array{url: string, site: string, text: string}>  $pages
-     * @return ?array{category: ?array{slug: string, name: string, url: string, site: string}, abv: ?array{value: float, url: string, site: string}}
+     * @return ?array{category: ?array{slug: string, name: string, url: string, site: string, passage: string}, abv: ?array{value: float, url: string, site: string, passage: string}}
      */
     private static function plainly(string $name, ?Category $type, array $pages): ?array
     {
@@ -147,10 +159,11 @@ final class BottleResearch
         $types = $degrees = [];
         foreach ($pages as $p) {
             foreach ($type !== null ? [] : OfferIdentity::categories(mb_substr($p['text'], 0, 600)) as $c) {
-                $types[$c['slug']] ??= ['slug' => $c['slug'], 'name' => $c['name']] + $from($p);
+                $types[$c['slug']] ??= ['slug' => $c['slug'], 'name' => $c['name'], 'passage' => mb_substr($p['text'], 0, 160)] + $from($p);
             }
             foreach (EditionSection::degrees($p['text']) as $d) {
-                $degrees[(string) $d] ??= ['value' => $d] + $from($p);
+                $written = preg_match('/[^.!?]{0,60}(?<![\d.,])'.str_replace('\.', '[.,]', preg_quote((string) $d, '/')).'(?:[.,]0+)?\s*[%°][^.!?]{0,40}/u', $p['text'], $m) ? trim($m[0]) : $d.' %';
+                $degrees[(string) $d] ??= ['value' => $d, 'passage' => $written] + $from($p);
             }
         }
         // Le nom demandé peut lui aussi contredire les pages.
@@ -179,18 +192,18 @@ final class BottleResearch
         }
         // Relance : les mots qui mènent aux pages où se trouve ce qui manque encore.
         if (array_intersect($only, ['nose', 'palate', 'finish', 'families']) !== []) {
-            $parts[] = 'dégustation nez bouche finale';
+            $parts[] = 'dégustation nez bouche finale tasting notes';
         } elseif (in_array(self::STORY, $only, true)) {
-            $parts[] = 'histoire distillerie';
+            $parts[] = 'histoire distillerie history';
         } elseif ($only !== []) {
-            $parts[] = 'fiche technique';
+            $parts[] = 'fiche technique cask region details';
         }
 
         return mb_substr($name, 0, 150).($parts === [] ? '' : ' '.implode(' ', $parts));
     }
 
     /**
-     * Le site du producteur d'abord, puis les sites spécialisés, puis l'ordre du moteur.
+     * Les fiches dont l'adresse porte le nom d'abord ; à égalité, le producteur, puis les sites spécialisés, puis l'ordre du moteur.
      *
      * @param  list<string>  $links
      * @param  array<string, scalar>  $known
@@ -200,13 +213,15 @@ final class BottleResearch
     {
         $house = array_filter(explode(' ', DuplicateFinder::normalize(implode(' ', [$known['distillery'] ?? '', $known['brand'] ?? '', $name]))), fn (string $w) => strlen($w) >= 5);
         $generic = ['whisky', 'whiskey', 'cognac', 'armagnac', 'calvados', 'tequila', 'mezcal', 'vodka', 'distillerie', 'distillery', 'single', 'reserve', 'vieux', 'agricole', 'finish', 'years'];
+        $words = WebSearch::words($name);
+        $exact = fn (string $url) => WebSearch::score($url, $words) >= 0.6 ? 0 : 1;
         $rank = function (string $url) use ($house, $generic): int {
             $site = self::site($url);
             $label = (string) preg_replace('/[^a-z0-9]/', '', explode('.', $site)[0]);
 
             return in_array($site, self::SPECIALISTS, true) ? 1 : (array_filter(array_diff($house, $generic), fn (string $w) => str_contains($label, $w)) !== [] ? 0 : 2);
         };
-        usort($links, fn (string $a, string $b) => $rank($a) <=> $rank($b));
+        usort($links, fn (string $a, string $b) => [$exact($a), $rank($a)] <=> [$exact($b), $rank($b)]);
 
         return $links;
     }
@@ -296,16 +311,17 @@ final class BottleResearch
      * @param  list<mixed>  $list
      * @param  list<array{url: string, site: string, text: string}>  $pages
      * @param  list<string>  $wanted
-     * @return array{0: list<array<string, mixed>>, 1: list<array{field: string, values: list<array{value: mixed, site: string, url: string}>}>}
+     * @return array{0: list<array<string, mixed>>, 1: list<array{field: string, values: list<array{value: mixed, site: string, url: string}>}>, 2: list<string>} valeurs, désaccords, champs proposés sans preuve suffisante
      */
     private static function fields(string $name, array $list, array $pages, array $wanted): array
     {
-        $out = $all = [];
+        $out = $all = $proposed = [];
         foreach ($list as $f) {
             $field = is_array($f) ? ($f['field'] ?? null) : null;
             if (! is_string($field) || ! is_string($f['value'] ?? null) || ! in_array($field, $wanted, true) || ! in_array($field, BottleReading::FIELDS, true)) {
                 continue;
             }
+            $proposed[$field] = true;
             $text = in_array($field, BottleReading::TEXTS, true);
             $proof = self::proof($name, $f, $pages, $text ? 8 : 2);
             if ($proof === null || ($text && isset($out[$field]))) {
@@ -360,7 +376,7 @@ final class BottleResearch
             }
         }
 
-        return [array_values($out), $conflicts];
+        return [array_values($out), $conflicts, array_values(array_diff(array_keys($proposed), array_keys($out), array_column($conflicts, 'field')))];
     }
 
     /** Même valeur, ou l'une plus précise que l'autre (« Fût de sherry » et « Fût de sherry oloroso »). */

@@ -251,10 +251,11 @@ export function CollectionPage() {
     if (!original?.width || !original.height) return;
     try {
       const { computeMask, CUTOUT_MODEL } = await import('../detourage/cutout');
-      const { mask, sha256 } = await computeMask(original.url, original.width, original.height);
-      if (direct) {
-        const { assertBottle } = await import('../detourage/preview');
-        await assertBottle(mask);
+      const made = await computeMask(original.url, original.width, original.height);
+      const { mask, sha256 } = made;
+      if (direct && made.doubt) {
+        showToast({ message: `« ${b.card.name} » est enregistrée avec sa photo entière : ${made.doubt}. À reprendre dans « Modifier ».` });
+        return;
       }
       const done = await uploadCutout(b.id, mask, original.id, sha256, CUTOUT_MODEL);
       if (direct) {

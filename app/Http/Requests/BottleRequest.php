@@ -18,7 +18,7 @@ class BottleRequest extends FormRequest
 
     public function rules(): array
     {
-        $byAi = implode(',', [...BottleReading::FIELDS, 'story_text', ...BottleResearch::CLASSIFICATION, BottleResearch::DETAILS]);
+        $byAi = implode(',', [...BottleReading::FIELDS, 'category', 'story_text', ...BottleResearch::CLASSIFICATION, BottleResearch::DETAILS]);
         $axisKeys = Axis::query()->pluck('key')->all();
 
         return [

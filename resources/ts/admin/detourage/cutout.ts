@@ -6,6 +6,8 @@
  */
 import * as ort from 'onnxruntime-web/wasm';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
+import { inspect } from './integrity';
+import type { Box } from './silhouette';
 
 export const CUTOUT_MODEL = 'u2netp';
 /** Réservé à l'administrateur connecté (route /gestion/modeles/…), jamais à une adresse publique. */
@@ -39,7 +41,8 @@ function canvas(w: number, h: number): [OffscreenCanvas, OffscreenCanvasRenderin
   return [c, ctx];
 }
 
-export type CutoutMask = { mask: Blob; sha256: string };
+/** `box`, `w`, `h` : cadre de la bouteille dans le masque ; `doubt` : pourquoi il ne s'applique pas sans relecture. */
+export type CutoutMask = { mask: Blob; sha256: string; box: Box; w: number; h: number; doubt: string | null };
 
 /**
  * Calcule le masque de la photo originale (dimensions connues, pour ne jamais décoder une photo de
@@ -65,6 +68,8 @@ export async function computeMask(photo: string | Blob, width: number, height: n
   // Entrée du modèle : 320 × 320, normalisée comme rembg.
   const [, inCtx] = canvas(INPUT, INPUT);
   inCtx.drawImage(bitmap, 0, 0, INPUT, INPUT);
+  const [, seenCtx] = canvas(w, h);
+  seenCtx.drawImage(bitmap, 0, 0, w, h);
   bitmap.close();
   const px = inCtx.getImageData(0, 0, INPUT, INPUT).data;
   const n = INPUT * INPUT;
@@ -99,5 +104,9 @@ export async function computeMask(photo: string | Blob, width: number, height: n
   const [big, bCtx] = canvas(w, h);
   bCtx.imageSmoothingQuality = 'high';
   bCtx.drawImage(small, 0, 0, w, h);
-  return { mask: await big.convertToBlob({ type: 'image/png' }), sha256 };
+  const lum = bCtx.getImageData(0, 0, w, h).data;
+  const alpha = new Uint8Array(w * h);
+  for (let i = 0; i < alpha.length; i++) alpha[i] = lum[i * 4];
+  const { box, doubt } = inspect(alpha, seenCtx.getImageData(0, 0, w, h).data, w, h);
+  return { mask: await big.convertToBlob({ type: 'image/png' }), sha256, box, w, h, doubt };
 }

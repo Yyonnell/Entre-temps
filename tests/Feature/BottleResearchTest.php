@@ -363,6 +363,66 @@ class BottleResearchTest extends TestCase
         $this->postJson('/gestion/api/ia-directe/recherche', ['name' => self::NAME, 'seulement' => ['prix']])->assertUnprocessable();
     }
 
+    /** Mandat du 31.12 (8250387990) : une référence sans âge sur l'étiquette, dont les sites disent l'âge, est complétée ; sa voisine jamais. */
+    public function test_a_page_that_says_more_than_the_label_fills_the_sheet_without_mixing_editions(): void
+    {
+        $sheet = fn (string $title, string $abv, string $more = '') => fn () => Http::response("<html><head><title>$title</title><meta name=\"description\" content=\"Né sur la Côte inventée, tiré à $abv %.\"></head><body><main><header><h1>$title</h1></header><p>70 cl.</p>
+            <h2>How it is made: the production process</h2><p>Matured with 30% new oak and 70% refill casks.</p><h2>Customer reviews</h2><p>Livré vite, 5 étoiles.</p><h2>Geschmack und Nase</h2><p>Nose: ripe pear and honey. Palate: baked apple. Finish: long and spicy.</p>$more</main></body></html>", 200, ['Content-Type' => 'text/html']);
+        Http::fake(['*/robots.txt' => Http::response('', 404), 'api.tavily.com/*' => Http::response(['results' => [['url' => 'https://voisine-fictif.ch/equinoxe'], ['url' => 'https://a-fictif.ch/equinoxe-19'], ['url' => 'https://b-fictif.ch/equinoxe-14']]]),
+            'voisine-fictif.ch/*' => $sheet('Distillerie Boréale Équinoxe', '46'), 'a-fictif.ch/*' => $sheet('Équinoxe 19 years 57%', '57', '<h2>Vous aimerez aussi</h2><p>Un gin.</p>'), 'b-fictif.ch/*' => $sheet('Boréale Équinoxe Zéphyr', '57')]);
+        // La maison absente du titre est nommée ailleurs dans la page.
+        $f = fn ($field, $value, $quote) => ['field' => $field, 'value' => $value, 'confidence' => 0.9, 'source' => 1, 'passage' => $quote];
+        $this->answer = ['fields' => [$f('age_years', '19', 'Équinoxe 19 years'), $f('nose', 'Poire mûre et miel.', 'ripe pear and honey'), $f('volume_ml', '700 ml', '70 cl'), $f('finish', 'Longue et épicée.', 'long and spicy'), $f('cask', 'Fût inventé', 'absent de la page')]];
+        $known = ['abv' => 57, 'distillery' => 'Distillerie Boréale'];
+        $r = $this->search(['name' => 'Équinoxe', 'category' => 'whisky', 'known' => $known]);
+        $sent = $this->calls[0]['contents'][0]['parts'][0]['text'];
+        $this->assertStringContainsString('Côte inventée', $sent, 'résumé de la page gardé');
+        $this->assertStringContainsString('ripe pear', $sent, 'rubrique en langue étrangère, après les avis');
+        foreach (['5 étoiles', 'Un gin', 'voisine-fictif', 'Zéphyr'] as $absent) {
+            $this->assertStringNotContainsString($absent, $sent);
+        }
+        $this->assertEquals(['age_years' => 19, 'nose' => 'Poire mûre et miel.', 'volume_ml' => 700, 'finish' => 'Longue et épicée.'], collect($r['fields'])->pluck('value', 'field')->all());
+        $this->assertSame([['cask'], 'trouve'], [$r['refused'], $r['outcome']]);
+        $this->assertCount(1, $this->calls);
+    }
+
+    public function test_what_a_title_may_add_or_leave_out_stays_bounded(): void
+    {
+        $page = fn (string $title, string $text = 'Distillerie Boréale. 57 % vol.') => [['level' => 1, 'title' => $title, 'text' => $text]];
+        $of = EditionSection::of(...);
+        $this->assertNotNull($of('Boréale Équinoxe', $page('Équinoxe'), 57.0, ['brand' => 'Boréale']), 'maison tue par le titre, dite par la page');
+        $this->assertNull($of('Boréale Équinoxe', $page('Équinoxe', '57 % vol.'), 57.0, ['brand' => 'Boréale']), 'maison jamais nommée');
+        $this->assertNull($of('Boréale Équinoxe', $page('Équinoxe'), null, ['brand' => 'Boréale']), 'degré inconnu');
+        $this->assertNull($of('Boréale Cask Finish', $page('Cask Finish'), 57.0, ['brand' => 'Boréale']), 'il ne resterait qu’une gamme');
+        $this->assertNull($of('Boréale Équinoxe', $page('Boréale Équinoxe 19 ans'), null), 'âge ajouté sans degré pour le confirmer');
+        $this->assertNull($of('Boréale Équinoxe', $page('Boréale Équinoxe 19 ans'), 57.0, ['age_years' => 14]));
+        $this->assertNull($of('Boréale Équinoxe', $page('Boréale Équinoxe 2009'), 57.0), 'un millésime désigne une autre bouteille');
+        $two = [['level' => 2, 'title' => 'Boréale Équinoxe 14 ans', 'text' => '57 % vol.'], ['level' => 2, 'title' => 'Boréale Équinoxe 19 ans', 'text' => '57 % vol.']];
+        $this->assertNull($of('Boréale Équinoxe', $two, 57.0), 'deux âges possibles');
+        $this->assertSame([57.0], EditionSection::degrees('57 % vol. 30% new oak, 25% malted barley, 40 % rye'));
+        $this->assertSame([57.0], EditionSection::degrees('57% American oak cask'));
+        // Une longue présentation ne fait pas disparaître les notes de bas de page.
+        $long = [['level' => 1, 'title' => 'Boréale Équinoxe', 'text' => str_repeat('Récit. ', 1500)], ['level' => 2, 'title' => 'Dégustation', 'text' => 'Poire mûre.']];
+        $this->assertStringEndsWith('Poire mûre.', (string) $of('Boréale Équinoxe', $long));
+        $this->assertStringNotContainsString('Canne', (string) $of('Boréale Équinoxe', [['level' => 2, 'title' => 'Boréale Équinoxe', 'text' => 'Miel.'], ['level' => 2, 'title' => 'Origine Gin', 'text' => 'Canne.']]));
+    }
+
+    /** Type inconnu : la page le dit, avec sa preuve ; une réponse vide n'est pas confondue avec un refus. */
+    public function test_an_unknown_type_is_read_and_each_outcome_is_told_apart(): void
+    {
+        $this->web(['https://www.un-fictif.ch/rhum']);
+        $this->answer = ['fields' => []];
+        $r = $this->search(['category' => null, 'known' => []]);
+        $this->assertSame(['rhum', 43.5, 'rien'], [$r['read']['category']['slug'], $r['read']['abv']['value'], $r['outcome']]);
+        $this->assertStringContainsString('43,5 %', $r['read']['abv']['passage']);
+        $this->assertSame('aucune-page', $this->search(['name' => 'Bouteille jamais vue'])['outcome']);
+        config(['entretemps.ai.web_search_monthly_max' => 0]);
+        $this->assertSame('arrete', $this->search(['name' => 'Encore une autre'])['outcome']);
+        $body = ['category' => 'rhum', 'name' => 'Type lu', 'published' => false, 'sources' => [], 'ai_origins' => ['category' => 'deduit'], 'ai_sources' => ['category' => 'https://un-fictif.ch/rhum']];
+        $this->postJson('/gestion/api/collection/bottles', $body)->assertCreated();
+        $this->assertSame('estimated', FieldProvenance::query()->where('field', 'identity.category')->latest('id')->value('certainty'));
+    }
+
     public function test_the_section_of_a_page_belongs_to_one_edition(): void
     {
         $page = fn (string ...$titles) => array_map(fn (string $t, int $i) => ['level' => min($i, 2), 'title' => $t, 'text' => "Texte $i."], $titles, array_keys($titles));
