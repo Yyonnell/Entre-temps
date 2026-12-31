@@ -362,3 +362,54 @@ test('fiche existante : la recherche complète le vide, sans remplacer ce qui es
   const saved = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("uuid", "${id}")->sole(); echo json_encode([$b->cask, $b->nose, App\\Models\\FieldProvenance::query()->where("bottle_id", $b->id)->where("field", "tasting.nose")->value("certainty"), App\\Models\\FieldProvenance::query()->where("bottle_id", $b->id)->where("field", "identity.cask")->where("certainty", "sourced")->count()]); $b->delete();`);
   expect(String(saved)).toContain('["Mon f\\u00fbt","Vanille et poire.","sourced",0]');
 });
+
+test('étiquette incomplète : le nom est demandé avant toute recherche, le type et l’âge viennent des sites, la fiche rouverte les garde', async ({ page }, testInfo) => {
+  const name = `Équinoxe Fictive ${testInfo.project.name} ${Date.now()}`;
+  const url = 'https://boreale-fictif.ch/equinoxe';
+  await page.route('**/ia-directe/etiquettes', (r) =>
+    r.fulfill({ json: { ...READING, fields: [{ field: 'abv', value: 57, origin: 'etiquette', confidence: 0.9 }, { field: 'volume_ml', value: 500, origin: 'etiquette', confidence: 0.9 }], category: null, story: null, page: null, unsure: true } }),
+  );
+  const asked: Record<string, unknown>[] = [];
+  const found = (field: string, value: string | number, passage: string) => ({ field, value, origin: 'page', confidence: 0.9, url, passage });
+  await page.route('**/ia-directe/recherche', (r) => {
+    asked.push(r.request().postDataJSON() as Record<string, unknown>);
+    return r.fulfill({
+      json:
+        asked.length === 1
+          ? { fields: [], read: { category: { slug: 'rhum', name: 'Rhum', url, site: 'boreale-fictif.ch', passage: 'Rhum de la Distillerie Boréale' }, abv: { value: 57, url, passage: '57 %' } }, story: null, sites: [{ site: 'boreale-fictif.ch', state: 'lu' }], sources: [{ url, site: 'boreale-fictif.ch' }], refused: ['nose'], outcome: 'rien', message: 'Les pages lues n’ont rien donné.' }
+          : { fields: [found('age_years', 19, 'Équinoxe 19 years'), found('finish', 'Longue et épicée.', 'long and spicy')], story: { title: null, text: 'La distillerie fictive domine un fjord.', origin: 'page', url, passage: 'above a fjord' }, sites: [{ site: 'deux-fictif.ch', state: 'lu' }], sources: [{ url: 'https://deux-fictif.ch/a', site: 'deux-fictif.ch' }], refused: [], outcome: 'trouve', message: null },
+    });
+  });
+  const editor = await open(page, true, true);
+  await editor.locator('input[type="file"]').first().setInputFiles('tests/fixtures/gps-fictif.jpg');
+  const assist = editor.getByTestId('lecture-photos');
+  await assist.getByRole('button', { name: 'Identifier et compléter' }).click();
+  await expect(assist).toContainText('Bouteille non reconnue avec certitude');
+  expect(asked).toHaveLength(0);
+  await assist.getByLabel('Nom écrit sur l’étiquette').fill(name);
+  await assist.getByRole('button', { name: 'Continuer' }).click();
+  const report = assist.getByTestId('bilan-recherche');
+  await expect(assist.getByTestId('sources-trouvees')).toContainText('boreale-fictif.ch, deux-fictif.ch');
+  // Aucun type envoyé tant qu'il n'est pas établi ; une réponse vide laisse sa chance à la seconde recherche, une seule.
+  expect(asked).toHaveLength(2);
+  expect(asked[0]).toMatchObject({ name, category: null, known: { abv: 57, volume_ml: 500 } });
+  expect(asked[1]).toMatchObject({ category: 'rhum' });
+  expect(asked[1]!.seulement).toEqual(expect.arrayContaining(['nose', 'age_years', 'vintage']));
+  await expect(editor.getByLabel('Catégorie *')).toHaveValue('rhum');
+  await expect(report).toContainText('Proposé sans preuve suffisante, donc écarté : Nez');
+  await expect(report).not.toContainText('Type à confirmer');
+  await expect(assist).not.toContainText('n’ont rien donné');
+  await assist.screenshot({ path: `storage/e2e-results/ajout-equinoxe-${testInfo.project.name}.png` });
+  await editor.getByLabel(/Visible sur la carte/).uncheck();
+  await editor.getByRole('button', { name: 'Enregistrer la bouteille' }).click();
+  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+  const id = String(artisan('tinker', `--execute=echo App\\Models\\Bottle::query()->where("name", "${name}")->sole()->uuid;`)).trim();
+  await page.goto(`/gestion/collection?fiche=${id}`);
+  await page.getByTestId('fiche-actions').getByRole('button', { name: 'Modifier' }).click();
+  const again = page.locator('.editor-backdrop');
+  await expect(again.getByLabel('Finale', { exact: true })).toHaveValue('Longue et épicée.');
+  await expect(again.getByLabel('Catégorie *')).toHaveValue('rhum');
+  await expect(again.getByLabel(/J’ai vérifié cette histoire/)).not.toBeChecked();
+  const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("uuid", "${id}")->sole(); echo json_encode([$b->age_years, $b->volume_ml, App\\Models\\FieldProvenance::query()->where("bottle_id", $b->id)->whereIn("field", ["identity.category", "tasting.finish"])->orderBy("field")->pluck("certainty", "field")]); $b->delete();`);
+  expect(String(out)).toContain('[19,500,{"identity.category":"sourced","tasting.finish":"sourced"}]');
+});

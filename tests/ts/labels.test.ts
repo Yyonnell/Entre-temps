@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyForm } from '../../resources/ts/admin/collection/BottleEditor';
-import { silhouette } from '../../resources/ts/admin/detourage/preview';
-import { asked, choices, complete, gaps, known, origins, prefill, proofs, sameBottle, sources, withdraw, withdrawWeb, type Reading, type Research } from '../../resources/ts/admin/collection/labels';
+import { silhouette } from '../../resources/ts/admin/detourage/silhouette';
+import { asked, choices, complete, extras, gaps, known, origins, prefill, proofs, sameBottle, sources, withdraw, withdrawWeb, type Reading, type Research } from '../../resources/ts/admin/collection/labels';
 
 const reading = (r: Partial<Reading> = {}): Reading => ({
   fields: [
@@ -157,5 +157,37 @@ describe('préremplissage par les photos', () => {
     const back = withdrawWeb({ ...r.form, abv: 46 }, r.filled);
     expect(back.form).toMatchObject({ name: 'Rhum Fictif 12 ans', abv: 46, volume_ml: 500, region: 'Ma région', cask: null, country: null, story_text: null });
     expect(Object.keys(back.filled).sort()).toEqual(['abv', 'name', 'volume_ml']);
+  });
+
+  it('reprend le type et le degré écrits sur la page, seulement si rien ne les dit déjà', () => {
+    const page: Research = { fields: [], story: null, sources: [{ url: 'https://un-fictif.ch/a', site: 'un-fictif.ch' }], message: null, read: { category: { slug: 'rhum', url: 'https://un-fictif.ch/a', passage: 'Rhum' }, abv: { value: 57, url: 'https://un-fictif.ch/a', passage: '57 %' } } };
+    const r = complete(emptyForm('whisky'), {}, page, false, [], true);
+    expect([r.form.category, r.form.abv, r.filled.category?.origin, r.filled.abv?.passage]).toEqual(['rhum', 57, 'page', '57 %']);
+    expect(sameBottle(asked(emptyForm('whisky'), {}, false, false), r.form, r.filled)).toBe(true);
+    expect(asked(emptyForm('whisky'), {}, false, false).category).toBeNull();
+    expect(complete({ ...emptyForm('whisky'), abv: 46 }, {}, page, false).form).toMatchObject({ category: 'whisky', abv: 46 });
+    // Le jugement de l'IA contredit la page : le type reste à confirmer.
+    expect(complete(emptyForm('whisky'), {}, { ...page, offer: { axes: {}, category: { slug: 'gin', name: 'Gin' } } }, false, [], true).filled.category).toBeUndefined();
+    const guessed = complete(emptyForm('whisky'), {}, { ...page, read: null, offer: { axes: {}, category: { slug: 'gin', name: 'Gin' } } }, false, [], true);
+    expect([guessed.form.category, guessed.filled.category?.origin]).toEqual(['gin', 'deduit']);
+    expect(withdraw(r.form, r.filled)).toMatchObject({ category: 'rhum', abv: null });
+  });
+
+  it('une relance complète intensités, familles et mots-clés commencés par l’IA, jamais ceux de l’hôte', () => {
+    const url = 'https://un-fictif.ch/a';
+    const proofs = (...keys: string[]) => keys.map((k) => ({ key: k, label: k, value: k, url, site: 'un-fictif.ch', passage: k }));
+    const say = (axes: string[], families: string[]): Research => ({ fields: [], story: null, sources: [], message: null, offer: { axes: Object.fromEntries(axes.map((k) => [k, { value: 3, url, passage: k }])) }, classification: { families: { value: families, proofs: proofs(...families) } } });
+    const first = complete(emptyForm(), {}, say(['fruite'], ['fruite']), false);
+    expect(extras(first.form, first.filled, false)).toEqual(expect.arrayContaining(['axes', 'families', 'volume_ml', 'vintage']));
+    const second = complete(first.form, first.filled, say(['fruite', 'boise'], ['fruite', 'boise', 'epice', 'floral', 'fume']), false);
+    expect(Object.keys(second.form.axes)).toEqual(['fruite', 'boise']);
+    expect(second.form.families).toEqual(['fruite', 'boise', 'epice', 'floral']);
+    expect(second.filled.axes?.proofs?.map((p) => p.key)).toEqual(['fruite', 'boise']);
+    expect(second.filled.families?.proofs?.map((p) => p.key)).toEqual(['fruite', 'boise', 'epice', 'floral']);
+    // Une valeur de l'hôte parmi elles : plus rien n'est ajouté.
+    const own = { ...first.form, families: ['tourbe'], axes: { ...first.form.axes, sucre: { value: 1, certainty: null } } };
+    const kept = complete(own, first.filled, say(['boise'], ['boise']), false);
+    expect([kept.form.axes, kept.form.families]).toEqual([own.axes, ['tourbe']]);
+    expect(extras(own, first.filled, true)).not.toContain('axes');
   });
 });

@@ -5,7 +5,7 @@ import type { BottleForm } from './api';
 import { FIELDS } from '../ia/IaReview';
 import { gaps, ORIGIN, proofsOf, readLabels, untouchedByHost, type Filled, type Origin, type Reading, type Research, type SearchOptions } from './labels';
 
-const LABELS: Record<string, string> = { ...FIELDS, story_text: 'Histoire', subcategory: 'Sous-catégorie', families: 'Familles aromatiques', axes: 'Intensités', tags: 'Mots-clés', type_details: 'Détails propres au type' };
+const LABELS: Record<string, string> = { ...FIELDS, category: 'Type', story_text: 'Histoire', subcategory: 'Sous-catégorie', families: 'Familles aromatiques', axes: 'Intensités', tags: 'Mots-clés', type_details: 'Détails propres au type' };
 const empty = (v: unknown) => v === undefined || v === null || v === '';
 const names = (keys: string[]) => keys.map((k) => LABELS[k] ?? k).join(', ');
 export type Stage = 'photo' | 'recherche' | 'fiche';
@@ -27,6 +27,9 @@ const joined = (before: Research | null, r: Research): Research =>
     ? r
     : {
         ...r,
+        // Une relance sans résultat n'efface pas ce que la première recherche a donné.
+        message: r.outcome === 'arrete' || before.message !== null ? r.message : null,
+        refused: [...new Set([...(before.refused ?? []), ...(r.refused ?? [])])],
         story: r.story ?? before.story,
         sources: [...before.sources, ...r.sources.filter((s) => !before.sources.some((b) => b.url === s.url))],
         sites: [...(before.sites ?? []), ...(r.sites ?? [])],
@@ -52,6 +55,7 @@ export function LabelAssist({
   onReading,
   onSearch,
   searched,
+  typed,
   onStale,
   onName,
   onManual,
@@ -72,9 +76,11 @@ export function LabelAssist({
   /** Rend les champs déjà saisis par l'hôte, donc gardés. */
   onReading: (r: Reading) => (keyof BottleForm)[];
   /** Cherche la bouteille nommée sur plusieurs sites et complète le formulaire (décision 0079) ; `after` : la fiche complétée. */
-  onSearch: (still: () => boolean, options?: SearchOptions) => Promise<Research & { after?: BottleForm }>;
+  onSearch: (still: () => boolean, options?: SearchOptions) => Promise<Research & { after?: BottleForm; more?: (keyof BottleForm)[] }>;
   /** La fiche décrit toujours la bouteille de la dernière recherche. */
   searched: boolean;
+  /** Type choisi, lu sur les photos ou écrit sur une page ; sinon, celui du formulaire est à confirmer. */
+  typed: boolean;
   /** Contre-étiquette changée : les suggestions des anciennes photos sont retirées. */
   onStale: () => void;
   onName: (name: string) => void;
@@ -89,6 +95,7 @@ export function LabelAssist({
   const [web, setWeb] = useState(true);
   const [lastFound, setFound] = useState<Research | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [typedName, setTypedName] = useState<string | null>(null);
   const [last, setResult] = useState<{ reading: Reading; kept: (keyof BottleForm)[]; face: File; back: File | null } | null>(null);
   const backUrl = useMemo(() => (back ? URL.createObjectURL(back) : null), [back]);
   useEffect(() => () => void (backUrl && URL.revokeObjectURL(backUrl)), [backUrl]);
@@ -130,7 +137,7 @@ export function LabelAssist({
       if (!still()) return null;
       const all = only ? joined(before, r) : r;
       setFound(all);
-      return { all, own: r, after: r.after ?? null };
+      return { all, own: r, after: r.after ?? null, more: r.more ?? [] };
     };
     setError(null);
     try {
@@ -148,10 +155,12 @@ export function LabelAssist({
       // pages décrivent plusieurs éditions : le résultat serait le même.
       const lack = first.after ? review(first.after, first.all) : null;
       const sites = first.all.sites ?? [];
-      const useful = first.all.message === null ? (lack?.missing.length ?? 0) > 0 : sites.length > 0 && !sites.some((s) => s.state === 'lu');
+      const elsewhere = sites.length > 0 && !sites.some((s) => s.state === 'lu');
+      const outcome = first.all.outcome ?? (first.all.message === null ? 'trouve' : 'aucune-page');
+      const useful = outcome !== 'arrete' && (outcome === 'aucune-page' ? elsewhere : (lack?.missing.length ?? 0) > 0);
       if (!lack || !useful) return setSteps((s) => ({ ...s, more: 'off' }));
       setSteps((s) => ({ ...s, more: 'now' }));
-      const second = await ask(first.all, lack.missing, lack.disputed);
+      const second = await ask(first.all, [...new Set([...lack.missing, ...first.more.filter((k) => !lack.conflicts.some((c) => c.field === k && !c.detail))])], lack.disputed);
       if (second) setSteps((s) => ({ ...s, more: second.own.sources.length > 0 ? 'done' : 'none' }));
     } catch (e) {
       if (still()) setError(httpMessage(e, 'La recherche sur Internet n’a pas abouti.') + ' Ce qui est déjà rempli est gardé.');
@@ -189,7 +198,7 @@ export function LabelAssist({
         setResult({ reading, kept: onReading(reading), face, back });
         setSteps((s) => ({ ...s, photos: 'done' }));
         // Bouteille incertaine : l'hôte choisit avant toute recherche.
-        if (reading.candidates.length > 0) return;
+        if (reading.candidates.length > 0 || reading.unsure) return;
         if (searching) await search(mine);
         if (turn.current === mine) onStage('fiche');
       } catch (e) {
@@ -223,6 +232,7 @@ export function LabelAssist({
     return f.passage && f.url ? [{ id: k as string, name: names([k]), url: f.url, passage: f.passage }] : [];
   });
 
+  const refused = (found?.refused ?? []).filter((k) => missing.includes(k as keyof BottleForm));
   const deduced = shown.filter(([, f]) => f.origin === 'deduit').map(([k]) => k);
   const lines: [string, Step][] = [
     ['Reconnaissance d’après les photos', steps.photos],
@@ -330,6 +340,24 @@ export function LabelAssist({
               </button>
             </div>
           </div>
+        ) : !busy && result?.reading.unsure ? (
+          <div>
+            <p>
+              <strong>Bouteille non reconnue avec certitude.</strong> Son nom évite de chercher la mauvaise.
+            </p>
+            <div className="field">
+              <label htmlFor="f-nom-lu">Nom écrit sur l’étiquette</label>
+              <input id="f-nom-lu" maxLength={200} value={typedName ?? form.name} onChange={(e) => setTypedName(e.target.value)} />
+            </div>
+            <div className="link-actions">
+              <button type="button" className="btn btn-primary" disabled={(typedName ?? form.name).trim().length < 3} onClick={() => void choose((typedName ?? form.name).trim())}>
+                Continuer
+              </button>
+              <button type="button" className="btn" onClick={() => onStage('fiche')}>
+                Saisir à la main
+              </button>
+            </div>
+          </div>
         ) : (
           stopButton
         )}
@@ -354,12 +382,17 @@ export function LabelAssist({
           {lastFound && !found && !lastFound.message && <p className="small">La bouteille a changé depuis la recherche : ce qu’Internet avait apporté est retiré, votre saisie est gardée.</p>}
           {lastFound?.message && <p className="small">{lastFound.message}</p>}
           <div data-testid="bilan-recherche">
-            {(conflicts.length > 0 || (found && missing.length > 0) || deduced.length > 0 || story) && <h3>À vérifier</h3>}
+            {(conflicts.length > 0 || (found && missing.length > 0) || deduced.length > 0 || story || (!typed && !existing)) && <h3>À vérifier</h3>}
             {conflicts.map((c) => (
               <p key={c.field + (c.detail ?? '')} className="small">
                 <strong>{c.label ?? names([c.field])} : les sites se contredisent.</strong> {c.values.map((v) => `${v.value} (${v.site})`).join(' ; ')}. À trancher sur la bouteille.
               </p>
             ))}
+            {!typed && !existing && (result || found) && (
+              <p className="small">
+                <strong>Type à confirmer</strong> dans « Identité » : ni les photos ni les pages lues ne le disent.
+              </p>
+            )}
             {deduced.length > 0 && (
               <p className="small">
                 <strong>Estimé :</strong> {names(deduced)}.
@@ -370,6 +403,7 @@ export function LabelAssist({
                 <strong>Non trouvé :</strong> {lacking}.
               </p>
             )}
+            {refused.length > 0 && <p className="muted small">Proposé sans preuve suffisante, donc écarté : {names(refused)}.</p>}
             {found && notApplicable.length > 0 && <p className="muted small">Sans objet en général pour ce type : {names(notApplicable)}.</p>}
             {story && form.story_text === story.text && !form.story_validated && <p className="small">Histoire : à relire et à valider avant d’être montrée aux invités.</p>}
             {result && result.kept.length > 0 && <p className="muted small">Votre saisie est gardée : {names(result.kept)}.</p>}

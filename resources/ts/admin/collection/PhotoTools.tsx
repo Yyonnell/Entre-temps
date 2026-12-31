@@ -25,12 +25,14 @@ export function PhotoTools({
   const [framing, setFraming] = useState(false);
   // Seule la photo publiable issue de l'original se recadre ; un visuel détouré ou importé suit la bouteille.
   const reframable = original?.width && publishable?.processing === 'none';
+  const [doubt, setDoubt] = useState<string | null>(null);
   const detour = async () => {
     if (!original?.width || !original.height) return;
     setCutting('Détourage en cours sur cet appareil (la première fois, le modèle de 44 Mo est téléchargé)…');
     const ok = await run(async () => {
       const { computeMask, CUTOUT_MODEL } = await import('../detourage/cutout');
-      const { mask, sha256 } = await computeMask(original.url, original.width ?? 0, original.height ?? 0);
+      const { mask, sha256, doubt } = await computeMask(original.url, original.width ?? 0, original.height ?? 0);
+      setDoubt(doubt);
       return uploadCutout(b.id, mask, original.id, sha256, CUTOUT_MODEL);
     });
     setCutting(ok ? null : 'Le détourage n’a pas abouti : essayez une photo sur un fond plus uni, ou depuis un ordinateur.');
@@ -69,6 +71,11 @@ export function PhotoTools({
             <img src={cutout.url} alt="Détourage automatique à valider" />
             <figcaption>Détouré sur cet appareil, masqué aux invités</figcaption>
           </figure>
+          {doubt && (
+            <p className="small" role="status">
+              À comparer avec l’original : {doubt}.
+            </p>
+          )}
           <button className="btn" type="button" disabled={busy} onClick={() => void run(() => api.approveCutout(b.id, cutout.cutout?.source ?? ''))}>
             Utiliser ce détourage
           </button>

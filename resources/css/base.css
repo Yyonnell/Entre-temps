@@ -326,7 +326,7 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
 /*
  * Visuels des bouteilles (recette 22.12) : grands, sans cadre, proportions naturelles.
  * L'image garde ses dimensions propres (jamais recadrée ni déformée, ni fusionnée ni filtrée :
- * couleurs intactes) ; seuls ses bords se fondent dans le halo ambré qui l'entoure.
+ * couleurs intactes, bords compris : un fondu effaçait le bouchon ou le pied d'une bouteille qui remplit la photo).
  */
 .bottle-photo, .fiche-photo, .compare-photo { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; isolation: isolate; }
 .bottle-photo::before, .fiche-photo::before, .compare-photo::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(farthest-side, #8a5a3058, #6b472624 55%, transparent 100%); }
@@ -334,12 +334,10 @@ body:has(#carte) { background: radial-gradient(ellipse at 13% -15%, #61412555, t
 .fiche-photo.empty { position: relative; aspect-ratio: 4 / 5; }
 .bottle-photo img, .fiche-photo img, .compare-photo img {
   position: absolute; inset: 0; margin: auto; width: auto; height: auto; max-width: 100%; max-height: 100%;
-  mix-blend-mode: normal; filter: none;
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 16%, #000 84%, transparent), linear-gradient(transparent, #000 5%, #000 95%, transparent);
-  -webkit-mask-composite: source-in; mask-image: linear-gradient(to right, transparent, #000 16%, #000 84%, transparent), linear-gradient(transparent, #000 5%, #000 95%, transparent); mask-composite: intersect;
+  mix-blend-mode: normal; filter: none; border-radius: 12px;
 }
-/* Visuel détouré (fond transparent, décision 0015) : jamais de fondu, il atténuerait les contours ; halo CSS seul, bouteille posée avec une ombre douce. */
-.cutout img { -webkit-mask-image: none; mask-image: none; filter: drop-shadow(0 14px 18px #0009); }
+/* Visuel détouré (fond transparent, décision 0015) : halo CSS seul, bouteille posée avec une ombre douce. */
+.cutout img { border-radius: 0; filter: drop-shadow(0 14px 18px #0009); }
 .fiche-photo.cutout::before, .compare-photo.cutout::before { background: radial-gradient(farthest-side, #9a663a66, #6b47262e 50%, transparent 100%); }
 .bottle-photo.cutout { background: radial-gradient(ellipse 62% 56% at 50% 52%, #8a5a3055, #6b472622 55%, transparent 80%); }
 .bottle-photo { aspect-ratio: 4 / 5; overflow: hidden; background: radial-gradient(ellipse 70% 60% at 50% 52%, #6b472640, transparent 75%); }

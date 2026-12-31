@@ -9,6 +9,8 @@ export interface Reading {
   category: string | null;
   subcategory: string | null;
   candidates: string[];
+  /** Bouteille incertaine, sans nom à proposer : l'hôte le saisit avant toute recherche. */
+  unsure?: boolean;
   story: { title: string | null; text: string; origin: 'page' } | null;
   page: { url: string; site: string } | null;
   page_message: string | null;
@@ -64,6 +66,8 @@ export function prefill(form: BottleForm, filled: Filled, reading: Reading, unto
   const free = (key: keyof BottleForm) => blank(form[key]) || untouchedByHost(form, filled, key) || (key === 'volume_ml' && untouched.volume);
   // Une valeur d'une lecture précédente, absente de la nouvelle, ne reste pas : elle pouvait venir d'une autre photo.
   for (const key of Object.keys(filled) as (keyof BottleForm)[]) {
+    // Un type ne se vide pas : il redevient une valeur de départ.
+    if (key === 'category') continue;
     if (key === 'type_details') {
       const ours = filled.type_details?.value as Record<string, unknown>;
       next.type_details = Object.fromEntries(Object.entries(form.type_details).filter(([k, v]) => !(k in ours && same(ours[k], v))));
@@ -149,7 +153,13 @@ export interface Research {
   story: { title: string | null; text: string; origin: 'page'; url: string; passage?: string } | null;
   classification?: { families?: Choice<string[]>; tags?: Choice<string[]>; subcategory?: Choice<string>; type_details?: Choice<Record<string, unknown>> } | null;
   /** Intensités de 0 à 5 tirées des notes de dégustation lues : une estimation. */
-  offer?: { axes: Record<string, { value: number; label?: string; url: string; site?: string; passage: string }> } | null;
+  offer?: { axes: Record<string, { value: number; label?: string; url: string; site?: string; passage: string }>; category?: { slug: string; name: string } | null } | null;
+  /** Type et degré écrits en toutes lettres sur les pages, relevés sans IA. */
+  read?: { category: { slug: string; url: string; passage?: string } | null; abv: { value: number; url: string; passage?: string } | null } | null;
+  /** Dit si une relance peut servir : `arrete`, le moteur, le budget, un quota ou deux éditions l'empêchent. */
+  outcome?: 'trouve' | 'rien' | 'aucune-page' | 'arrete';
+  /** Champs proposés sans preuve suffisante, donc écartés. */
+  refused?: string[];
   sources: { url: string; site: string }[];
   /** Sites qui se contredisent : rien n'est posé, l'hôte voit les valeurs. */
   conflicts?: Conflict[];
@@ -174,17 +184,18 @@ export function known(form: BottleForm, filled: Filled, volumeChosen: boolean): 
 /** Bouteille pour laquelle Internet a été interrogé : nom, catégorie et repères d'édition envoyés. */
 export interface Asked {
   name: string;
-  category: string;
+  /** Null : ni choisi, ni lu, donc à trouver. */
+  category: string | null;
   known: Record<string, string | number>;
 }
-export const asked = (form: BottleForm, filled: Filled, volumeChosen: boolean): Asked => ({ name: form.name.trim(), category: form.category, known: known(form, filled, volumeChosen) });
+export const asked = (form: BottleForm, filled: Filled, volumeChosen: boolean, typed = true): Asked => ({ name: form.name.trim(), category: typed ? form.category : null, known: known(form, filled, volumeChosen) });
 
 /** Repères qui distinguent deux éditions : saisis, corrigés ou effacés après la recherche, ils peuvent désigner une autre bouteille. */
 const EDITION = KNOWN.filter((k) => k !== 'volume_ml' && k !== 'brand' && k !== 'country');
 
 /** La fiche décrit-elle toujours la bouteille cherchée ? Une valeur apportée par la recherche elle-même ne la change pas. */
 export function sameBottle(a: Asked, form: BottleForm, filled: Filled): boolean {
-  if (a.name !== form.name.trim() || a.category !== form.category) return false;
+  if (a.name !== form.name.trim() || (a.category !== null && a.category !== form.category)) return false;
   if (Object.entries(a.known).some(([k, v]) => form[k as keyof BottleForm] !== v)) return false;
   return EDITION.every((k) => k in a.known || form[k] === null || form[k] === '' || (filled[k]?.value === form[k] && filled[k]?.origin !== 'etiquette'));
 }
@@ -198,9 +209,9 @@ export function withdrawWeb(form: BottleForm, filled: Filled): { form: BottleFor
 /**
  * Complète seulement ce qui est vide ou simplement déduit : ni l'étiquette, ni une saisie ne sont remplacées. `disputed` :
  * caractéristiques déjà en désaccord entre des sites ; une relance ne les tranche pas. `conflicts` : désaccords avec ce
- * qu'une recherche précédente avait posé, alors retiré.
+ * qu'une recherche précédente avait posé, alors retiré. `typeFree` : le type n'est encore qu'une valeur de départ.
  */
-export function complete(form: BottleForm, filled: Filled, found: Research, volumeChosen: boolean, disputed: string[] = []): { form: BottleForm; filled: Filled; conflicts: Conflict[] } {
+export function complete(form: BottleForm, filled: Filled, found: Research, volumeChosen: boolean, disputed: string[] = [], typeFree = false): { form: BottleForm; filled: Filled; conflicts: Conflict[] } {
   const next = { ...form } as BottleForm & Record<string, unknown>;
   const now: Filled = { ...filled };
   // Une déduction faite d'après la photo cède à un fait lu ; une déduction déjà tirée d'une page, non.
@@ -211,16 +222,41 @@ export function complete(form: BottleForm, filled: Filled, found: Research, volu
     now[key] = { value, origin: from.origin, url: from.url, passage: from.passage };
   };
   for (const f of found.fields) if (free(f.field)) put(f.field, f.value, f);
-  const c = found.classification ?? {};
-  for (const key of ['families', 'tags', 'subcategory'] as const) if (c[key] && free(key)) {
-    put(key, c[key].value, { origin: 'deduit', url: c[key].proofs[0]?.url ?? '' });
-    now[key] = { ...now[key]!, proofs: c[key].proofs };
+  // Écrits en toutes lettres sur les pages : posés même quand l'IA ne les a pas repris. Un type déjà précisé par l'hôte reste.
+  const read = found.read;
+  if (read?.abv && blank(next.abv)) put('abv', read.abv.value, { origin: 'page', ...read.abv });
+  if (typeFree && blank(form.subcategory) && blank(form.type_details)) {
+    const [said, guessed] = [read?.category, found.offer?.category];
+    if (said && (!guessed || guessed.slug === said.slug)) put('category', said.slug, { origin: 'page', ...said });
+    else if (!said && guessed) put('category', guessed.slug, { origin: 'deduit', url: found.sources[0]?.url ?? '' });
   }
-  const axes = Object.entries(found.offer?.axes ?? {});
-  if (axes.length > 0 && free('axes')) {
-    put('axes', Object.fromEntries(axes.map(([k, a]) => [k, { value: a.value, certainty: 'estimated' }])), { origin: 'deduit', url: axes[0]![1].url });
+  const c = found.classification ?? {};
+  if (c.subcategory && free('subcategory')) {
+    put('subcategory', c.subcategory.value, { origin: 'deduit', url: c.subcategory.proofs[0]?.url ?? '' });
+    now.subcategory = { ...now.subcategory!, proofs: c.subcategory.proofs };
+  }
+  for (const key of ['families', 'tags'] as const) {
+    const more = c[key];
+    if (!more) continue;
+    // Liste venue des pages et laissée telle quelle : complétée, dans la limite de la fiche. Une liste retouchée par l'hôte reste.
+    const ours = !free(key) && filled[key]?.origin === 'deduit' && untouchedByHost(form, filled, key);
+    if (!free(key) && !ours) continue;
+    const start = ours ? form[key] : [];
+    const added = more.value.filter((v) => !start.includes(v)).slice(0, Math.max(0, MOST[key] - start.length));
+    if (added.length === 0) continue;
+    const proofs = [...(ours ? (filled[key]?.proofs ?? []) : []), ...more.proofs.filter((p) => added.includes(p.key))];
+    put(key, [...start, ...added], { origin: 'deduit', url: proofs[0]?.url ?? '' });
+    now[key] = { ...now[key]!, proofs };
+  }
+  // Une seule intensité donnée par l'hôte, et toutes restent les siennes (décision 0088) ; sinon, chacune se complète à part.
+  const mine = ourAxes(form, filled);
+  const removed = Object.keys((filled.axes?.value ?? {}) as Record<string, unknown>).filter((k) => !mine.includes(k));
+  const axes = Object.entries(found.offer?.axes ?? {}).filter(([k]) => !mine.includes(k) && !removed.includes(k));
+  if (axes.length > 0 && Object.entries(form.axes).every(([k, v]) => mine.includes(k) || blank(v?.value))) {
+    const kept = proofsOf(form, filled, 'axes');
+    put('axes', { ...Object.fromEntries(mine.map((k) => [k, form.axes[k]])), ...Object.fromEntries(axes.map(([k, a]) => [k, { value: a.value, certainty: 'estimated' }])) }, { origin: 'deduit', url: kept[0]?.url ?? axes[0]![1].url });
     // Chaque intensité garde sa propre preuve : celle de la première ne vaut pas pour les autres.
-    now.axes = { ...now.axes!, proofs: axes.map(([k, a]) => ({ key: k, label: a.label ?? k, value: `${a.value} sur 5`, url: a.url, site: a.site ?? new URL(a.url).hostname.replace(/^www\./, ''), passage: a.passage })) };
+    now.axes = { ...now.axes!, proofs: [...kept, ...axes.map(([k, a]) => ({ key: k, label: a.label ?? k, value: `${a.value} sur 5`, url: a.url, site: a.site ?? new URL(a.url).hostname.replace(/^www\./, ''), passage: a.passage }))] };
   }
   const conflicts: Conflict[] = [];
   if (c.type_details || found.conflicts?.some((x) => x.detail)) {
@@ -262,6 +298,21 @@ export function complete(form: BottleForm, filled: Filled, found: Research, volu
     if (found.story.title) now.story_title = { value: found.story.title, origin: 'page', url: found.story.url };
   }
   return { form: next, filled: now, conflicts };
+}
+
+/** Taille d'une liste complète : au-delà, une relance n'ajoute rien. */
+const MOST = { families: 4, tags: 6 } as const;
+
+/**
+ * Ce qu'une seconde recherche peut encore préciser, sans le réclamer : repères souvent absents, listes à peine commencées par
+ * l'IA. Ajouté à une relance déjà utile, jamais une raison d'en payer une.
+ */
+export function extras(form: BottleForm, filled: Filled, volumeChosen: boolean): (keyof BottleForm)[] {
+  const secondary = (['age_years', 'producer', 'bottler', 'expression', 'vintage', 'bottled_year', 'batch', 'edition'] as const).filter((k) => blank(form[k]));
+  const short = (['families', 'tags'] as const).filter((k) => form[k].length > 0 && form[k].length < MOST[k] / 2 && filled[k]?.url !== undefined && untouchedByHost(form, filled, k));
+  const mine = ourAxes(form, filled);
+  const axes = mine.length > 0 && Object.entries(form.axes).every(([k, v]) => mine.includes(k) || blank(v?.value));
+  return [...secondary, ...short, ...(axes ? (['axes'] as const) : []), ...(!volumeChosen && filled.volume_ml === undefined ? (['volume_ml'] as const) : [])];
 }
 
 /** Ce qu'une fiche complète contient, hors saisie personnelle ; l'année ou le lot, souvent absents, ne sont pas réclamés. */

@@ -53,6 +53,8 @@ final class PageText
         $x = self::visible($html);
         // Le résumé que la page donne d'elle-même : souvent le seul texte lisible d'une boutique en ligne.
         $summary = preg_match('#<meta\s[^>]*(?:name|property)=["\'](?:og:)?description["\'][^>]*>#i', $html, $tag) && preg_match('#content=(["\'])(.*?)\1#is', $tag[0], $said) ? [$said[2].' '] : [];
+        // La fiche que la page publie pour les moteurs dit parfois plus que son texte, rempli plus tard par un script.
+        array_push($summary, ...PageOffer::told($html));
         $blocks = [['level' => 0, 'title' => preg_match('#<title[^>]*>(.*?)</title>#is', $html, $m) ? [$m[1]] : [], 'text' => $summary]];
         $open = null;
         foreach ($x?->query('//body//text()') ?: [] as $t) {
@@ -85,7 +87,7 @@ final class PageText
             return null;
         }
         $x = new DOMXPath($dom);
-        foreach (iterator_to_array($x->query('//script|//style|//noscript|//template|//svg|//nav|//header|//footer|//form|//aside|//head') ?: []) as $n) {
+        foreach (iterator_to_array($x->query('//script|//style|//noscript|//template|//svg|//nav|//header[not(ancestor::main or ancestor::article)]|//footer|//form|//aside|//head') ?: []) as $n) {
             $n->parentNode?->removeChild($n);
         }
 
