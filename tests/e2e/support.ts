@@ -140,3 +140,11 @@ export async function openAromas(page: Page): Promise<void> {
   const box = page.locator('.advisor-aromas');
   if (!(await box.evaluate((d) => (d as HTMLDetailsElement).open))) await box.getByText('Affiner les arômes').click();
 }
+
+/** Déplie « Paramètres avancés » une fois les blocs du dessus chargés : sinon la page bouge entre l'appui et le relâchement, et le clic se perd. */
+export async function openAdvancedSettings(page: Page): Promise<void> {
+  await expect(page.getByRole('region', { name: 'Hôtes' }).getByRole('listitem').first()).toBeVisible();
+  const fold = page.getByTestId('parametres-avances');
+  await fold.locator('summary').first().click();
+  await expect(fold).toHaveAttribute('open', '');
+}
