@@ -30,6 +30,8 @@ final class TasteInsight
     /** Types analysés en plus du profil global, les mieux étayés d'abord : la réponse reste courte. */
     public const MAX_TYPES = 4;
 
+    private const RANKS = ['faible' => 1, 'moyenne' => 2, 'bonne' => 3, 'élevée' => 3];
+
     private const SIDES = ['apprecie', 'moins', 'partage', 'niveau'];
 
     /** Structure de la réponse, volontairement simple : chaque valeur est revue par `validate()`. */
@@ -165,8 +167,9 @@ final class TasteInsight
                 }
             }
             $summary = LiveText::clean($p['synthese'] ?? null, 300);
-            if ($summary !== null || $tastes !== []) {
-                $out[$subject['scope']] = ['summary' => $summary, 'tastes' => array_slice(array_values($tastes), 0, 6),
+            // Une phrase seule n'est rattachée à aucun constat : ce n'est pas une analyse.
+            if ($tastes !== []) {
+                $out[$subject['scope']] = ['facts' => self::marks($subject['facts']), 'summary' => $summary, 'tastes' => array_slice(array_values($tastes), 0, 6),
                     'contradictions' => LiveText::lines($p['contradictions'] ?? null, 2, 200), 'leads' => LiveText::lines($p['pistes'] ?? null, 2, 200)];
             }
         }
@@ -175,7 +178,38 @@ final class TasteInsight
     }
 
     /**
-     * Remplace les analyses de cette personne pour ces périmètres. À appeler dans une transaction.
+     * Ce qu'un constat affirme, sans son libellé : gardé avec l'analyse, comparé à chaque lecture.
+     *
+     * @param  array<string, array<string, mixed>>  $facts
+     * @return array<string, array<string, mixed>>
+     */
+    private static function marks(array $facts): array
+    {
+        return array_map(fn (array $f) => ['side' => $f['side'], 'level' => $f['level'], 'fixed' => $f['fixed'], 'confidence' => $f['confidence']], $facts);
+    }
+
+    /**
+     * Tous les constats envoyés tiennent-ils encore ? Une fiabilité en baisse, une correction ou un sens différent défait la
+     * synthèse. Seuls de nouveaux avis peuvent déplacer un niveau d'un cran : l'analyse se dit alors à actualiser.
+     *
+     * @param  array<string, array<string, mixed>>  $sent
+     * @param  array<string, array<string, mixed>>  $now
+     */
+    private static function stands(array $sent, array $now, bool $more): bool
+    {
+        foreach ($sent as $key => $was) {
+            $is = $now[$key] ?? null;
+            if ($is === null || $is['side'] !== $was['side'] || $is['fixed'] !== $was['fixed'] || self::RANKS[$is['confidence']] < self::RANKS[$was['confidence']]
+                || ($is['level'] !== $was['level'] && ($was['fixed'] || ! $more || $is['level'] === null || $was['level'] === null || abs($is['level'] - $was['level']) > 1))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Remplace les analyses de cette personne pour ces périmètres ; une analyse d'un autre périmètre reste. À appeler dans une transaction.
      *
      * @param  array<string, array<string, mixed>>  $insights  par périmètre
      * @param  array<string, list<string>>  $proofs  par périmètre
@@ -192,18 +226,21 @@ final class TasteInsight
      * Analyse encore justifiée par les avis d'aujourd'hui ; null s'il n'y en a pas.
      *
      * @param  array<string, array<string, mixed>>  $facts  constats actuels du même périmètre
-     * @param  list<string>  $proofs  avis actuels du même périmètre
+     * @param  \Closure(): list<string>  $proofs  avis actuels du même périmètre
      * @return ?array{state: string, at: string, summary: ?string, tastes: list<array<string, mixed>>, contradictions: list<string>, leads: list<string>}
      */
-    public static function current(Guest|Host $owner, string $scope, array $facts, array $proofs): ?array
+    public static function current(Guest|Host $owner, string $scope, array $facts, \Closure $proofs): ?array
     {
         $row = TasteEnrichment::query()->where($owner instanceof Guest ? 'guest_id' : 'host_id', $owner->id)->where('scope', $scope)->first();
         if ($row === null) {
             return null;
         }
+        $proofs = $proofs();
+        $more = count($proofs) > count($row->proofs);
+        // Le stockage JSON ne garde pas l'ordre des clés : la comparaison n'en tient pas compte.
         $state = match (true) {
-            array_diff($row->proofs, $proofs) !== [] => self::UNFOUNDED,
-            count($proofs) > count($row->proofs) => self::DATED,
+            array_diff($row->proofs, $proofs) !== [] || ! self::stands($row->data['facts'], $facts, $more) => self::UNFOUNDED,
+            $more || $row->data['facts'] != self::marks($facts) => self::DATED,
             default => self::FRESH,
         };
         $tastes = array_values(array_filter($row->data['tastes'], function (array $t) use ($facts) {
@@ -214,7 +251,8 @@ final class TasteInsight
         $whole = $state !== self::UNFOUNDED;
 
         return ['state' => $state, 'at' => $row->updated_at->toIso8601String(), 'summary' => $whole ? $row->data['summary'] : null,
-            'tastes' => array_map(fn (array $t) => array_diff_key($t, ['from' => 1]), $tastes), 'contradictions' => $whole ? $row->data['contradictions'] : [], 'leads' => $whole ? $row->data['leads'] : []];
+            // Fiabilité d'aujourd'hui, jamais celle du jour de l'analyse.
+            'tastes' => array_map(fn (array $t) => ['confidence' => $facts[$t['key']]['confidence']] + array_diff_key($t, ['from' => 1]), $tastes), 'contradictions' => $whole ? $row->data['contradictions'] : [], 'leads' => $whole ? $row->data['leads'] : []];
     }
 
     /**
@@ -269,7 +307,8 @@ final class TasteInsight
         $out = ['subjects' => [], 'proofs' => [], 'payload' => ['profils' => []], 'tastings' => $tastings];
         foreach ($profiles as $scope => [$p, $label]) {
             $facts = self::guestFacts($p);
-            if ($facts === []) {
+            // Rien, ou seulement des niveaux fixés par la personne : aucune nuance possible.
+            if (array_filter($facts, fn (array $f) => ! $f['fixed']) === []) {
                 continue;
             }
             $ref = 'p'.(count($out['subjects']) + 1);

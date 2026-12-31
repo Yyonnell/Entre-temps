@@ -395,7 +395,7 @@ class NotebookController extends Controller
                     if (! $fresh?->profile()->first()?->enabled) {
                         return false;
                     }
-                    $fresh->tasteEnrichments()->delete();
+                    // Un périmètre sans réponse exploitable garde son analyse précédente, relue face aux avis du moment.
                     TasteInsight::store($fresh, $insights, $snapshot['proofs']);
                     // Seulement les évaluations parties : une autre, enregistrée entre-temps, reste à analyser.
                     $fresh->tastings()->whereIn('id', $snapshot['tastings'])->toBase()->update(['analysed_at' => now()]);
@@ -443,7 +443,7 @@ class NotebookController extends Controller
             'email' => $guest->email,
         ] + $this->snapshot($guest) + [
             'profile' => ['enabled' => (bool) ($guest->profile?->enabled ?? true), 'shared' => (bool) $guest->profile?->shared, 'corrections' => $guest->profile?->corrections ?? [],
-                'analyses' => $guest->tasteEnrichments()->orderBy('id')->get()->map(fn (TasteEnrichment $e) => ['scope' => $e->scope, 'at' => $e->updated_at->toIso8601String()] + $e->data)->all()],
+                'analyses' => $guest->tasteEnrichments()->orderBy('id')->get()->map(fn (TasteEnrichment $e) => ['scope' => $e->scope, 'at' => $e->updated_at->toIso8601String()] + array_diff_key($e->data, ['facts' => 1]))->all()],
         ];
 
         return response()->json($payload, 200, [

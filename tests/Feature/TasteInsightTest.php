@@ -233,7 +233,7 @@ class TasteInsightTest extends TestCase
         $this->assertSame([null, false], [$during['lock'], $during['second']]);
         $this->assertCount($before + 1, $this->calls);
         $this->assertTrue($p['can_deepen'], 'l’avis arrivé pendant l’appel n’est pas compté comme analysé');
-        $this->assertSame(TasteInsight::DATED, $p['insight']['state']);
+        $this->assertNotSame(TasteInsight::FRESH, $p['insight']['state']);
 
         // Profil désactivé pendant l'appel : rien n'est gardé.
         $this->reply = function (array $sent) use ($good) {
@@ -269,15 +269,71 @@ class TasteInsightTest extends TestCase
         $this->assertSame(0, TasteEnrichment::query()->count());
     }
 
+    public function test_a_summary_without_any_valid_finding_neither_replaces_the_analysis_nor_uses_the_right(): void
+    {
+        foreach ([0, 1, 2] as $i) {
+            $this->taste($this->bottle('rhum', $i), 5);
+        }
+        $good = $this->reply;
+        $this->analyse()->assertOk();
+        $kept = TasteEnrichment::query()->orderBy('id')->get(['scope', 'data', 'proofs'])->toArray();
+        $this->assertSame(['global', 'rhum'], array_column($kept, 'scope'));
+
+        $this->taste($this->bottle('rhum', 3), 5);
+        $hollow = fn (array $p) => ['gouts' => [['cle' => 'axe:invente', 'sens' => 'apprecie', 'niveau' => 5, 'nuance' => 'Inventé.'], ['cle' => $p['constats'][0]['cle'], 'sens' => 'retourne', 'niveau' => 3, 'nuance' => 'x']]] + $this->echoed($p);
+        $this->reply = fn (array $sent) => ['profils' => array_map($hollow, $sent['profils'])];
+        $this->analyse()->assertStatus(503);
+        $this->assertSame($kept, TasteEnrichment::query()->orderBy('id')->get(['scope', 'data', 'proofs'])->toArray());
+        $this->assertTrue($this->profile()['can_deepen'], 'le droit reste');
+
+        // Réponse exploitable pour le profil global seulement : l'analyse du rhum n'est pas perdue.
+        $this->reply = fn (array $sent) => ['profils' => array_map(fn (array $p) => $p['ref'] === 'p1' ? $this->echoed($p) : $hollow($p), $sent['profils'])];
+        $this->analyse()->assertOk()->assertJsonPath('insight.state', TasteInsight::FRESH)->assertJsonPath('can_deepen', false);
+        $this->assertSame(TasteInsight::DATED, $this->profile('rhum')['insight']['state']);
+        $this->reply = $good;
+    }
+
+    public function test_changed_evidence_drops_the_free_text_and_lowers_the_confidence_without_reopening_the_right(): void
+    {
+        // Deux avis concordants, puis un seul : même sens, même niveau, fiabilité en baisse.
+        $a = $this->taste($this->bottle('rhum', 0), 5);
+        $b = $this->taste($this->bottle('rhum', 1), 5);
+        $p = $this->analyse()->assertOk()->json();
+        $kept = fn (array $p) => collect($p['insight']['tastes'])->firstWhere('key', 'axe:fruite');
+        $this->assertSame(['moyenne', 4], [$kept($p)['confidence'], $this->axis($p, 'fruite')['effective']]);
+        $a->delete();
+        $p = $this->profile();
+        $this->assertSame([TasteInsight::UNFOUNDED, null, []], [$p['insight']['state'], $p['insight']['summary'], $p['insight']['leads']]);
+        $this->assertSame(['faible', null, 3], [$kept($p)['confidence'], $this->axis($p, 'fruite')['refined'], $this->axis($p, 'fruite')['effective']], 'un seul avis ne garde pas le niveau précisé');
+        $this->assertFalse($p['can_deepen']);
+
+        // Ressenti modifié à note identique, même sans effet sur le niveau affiché.
+        $this->taste($this->bottle('rhum', 2), 5);
+        $this->analyse()->assertOk()->assertJsonPath('insight.state', TasteInsight::FRESH);
+        $b->update(['perceptions' => ['fruite' => 3]]);
+        $p = $this->profile();
+        $this->assertSame([TasteInsight::UNFOUNDED, null, [], false], [$p['insight']['state'], $p['insight']['summary'], $p['insight']['leads'], $p['can_deepen']]);
+        $b->update(['comment' => 'Un autre mot, jamais envoyé']);
+        $b->update(['perceptions' => null]);
+        $this->assertSame(TasteInsight::FRESH, $this->profile()['insight']['state'], 'avis revenu à l’identique');
+
+        // Correction de l'invité après l'analyse.
+        $p = $this->as()->putJson('/api/card/moi/carnet/profil', ['enabled' => true, 'corrections' => ['fruite' => 1]])->assertOk()->json();
+        $this->assertSame([TasteInsight::UNFOUNDED, null, [], false], [$p['insight']['state'], $p['insight']['summary'], $p['insight']['leads'], $p['can_deepen']]);
+        $this->assertCount(2, $this->calls);
+    }
+
     public function test_a_reply_can_only_qualify_what_was_sent(): void
     {
         $facts = ['axe:fume' => ['label' => 'Fumé', 'side' => 'moins', 'level' => 2, 'fixed' => false, 'confidence' => 'moyenne'],
             'axe:boise' => ['label' => 'Boisé', 'side' => 'niveau', 'level' => 4, 'fixed' => true, 'confidence' => 'bonne']];
         $taste = fn (string $key, string $side, mixed $level, string $nuance = 'x') => ['cle' => $key, 'sens' => $side, 'niveau' => $level, 'nuance' => $nuance];
         $ok = fn (array $tastes) => TasteInsight::validate(['profils' => [['ref' => 'p1', 'synthese' => '<b>Doux</b> https://site.test', 'gouts' => $tastes]]], ['p1' => ['scope' => 'global', 'facts' => $facts]])['global'];
-        $this->assertSame('Doux', $ok([])['summary']);
+        $this->assertSame('Doux', $ok([$taste('axe:fume', 'moins', 2)])['summary']);
         // Goût inventé, sens retourné, constat corrigé : ignorés ; niveau trop éloigné : inconnu.
-        $this->assertSame([], $ok([$taste('axe:floral', 'apprecie', 5), $taste('axe:fume', 'apprecie', 2), $taste('axe:boise', 'niveau', 5)])['tastes']);
+        $this->assertSame(['axe:fume'], array_column($ok([$taste('axe:floral', 'apprecie', 5), $taste('axe:boise', 'niveau', 5), $taste('axe:fume', 'moins', 2)])['tastes'], 'key'));
+        // Une synthèse dont tous les constats sont rejetés n'est rattachée à rien : ce n'est pas une analyse.
+        $this->assertSame([], TasteInsight::validate(['profils' => [['ref' => 'p1', 'synthese' => 'Belle phrase.', 'pistes' => ['Une piste.'], 'gouts' => [$taste('axe:floral', 'apprecie', 5), $taste('axe:fume', 'apprecie', 2)]]]], ['p1' => ['scope' => 'global', 'facts' => $facts]]));
         $this->assertNull($ok([$taste('axe:fume', 'moins', 5)])['tastes'][0]['level']);
         $this->assertSame(['partage', 1], [$ok([$taste('axe:fume', 'partage', 1)])['tastes'][0]['side'], $ok([$taste('axe:fume', 'moins', 1)])['tastes'][0]['level']]);
         $this->assertSame([], TasteInsight::validate(null, []));
@@ -320,6 +376,14 @@ class TasteInsightTest extends TestCase
         $this->assertSame([null], array_values(array_unique(array_column($r['by_category'], 'insight'))), 'aucun type n’hérite de l’analyse globale');
         $this->assertNotNull(collect($r['profile']['axes'])->firstWhere('key', 'fume')['refined']);
         $this->assertStringContainsString('Nuance.', $this->getJson('/gestion/api/conseils/lecture')->getContent());
+        // Un indice envoyé change (rachat, mot reconnu d'un commentaire) : la phrase libre n'est plus étayée ; une virgule, si.
+        $rating = OwnerRating::query()->orderBy('id')->firstOrFail();
+        $rating->update(['comment' => 'Avec une amie, au chalet']);
+        $this->assertSame(TasteInsight::FRESH, $this->getJson('/gestion/api/conseils/profil')->json('profile.insight.state'));
+        $rating->update(['comment' => 'Très fumé']);
+        $r = $this->getJson('/gestion/api/conseils/profil')->json('profile.insight');
+        $this->assertSame([TasteInsight::UNFOUNDED, null], [$r['state'], $r['summary']]);
+        $rating->update(['comment' => null]);
         // « À corriger » écarte aussitôt le constat, sans appel.
         $this->putJson('/gestion/api/conseils/retours', ['scope' => 'global', 'conclusion' => 'axe:fume:liked', 'statement' => 'Fumé', 'verdict' => 'wrong'])->assertOk();
         $this->assertNull(collect($this->getJson('/gestion/api/conseils/profil')->json('profile.axes'))->firstWhere('key', 'fume')['refined']);
@@ -327,6 +391,7 @@ class TasteInsightTest extends TestCase
         // Une réponse vide ne remplace rien.
         OwnerRating::query()->create(['bottle_id' => $this->bottle('whisky', 9)->id, 'rated_on' => '2026-12-02', 'score_100' => 95]);
         $this->reply = fn () => [];
-        $this->postJson('/gestion/api/ia-directe/lecture', [])->assertOk()->assertJsonPath('insight.state', TasteInsight::DATED)->assertJsonPath('message', fn ($m) => is_string($m));
+        $this->postJson('/gestion/api/ia-directe/lecture', [])->assertOk()->assertJsonPath('insight.state', TasteInsight::UNFOUNDED)->assertJsonPath('message', fn ($m) => is_string($m));
+        $this->assertNotSame([], $this->getJson('/gestion/api/conseils/profil')->json('profile.insight.tastes'));
     }
 }

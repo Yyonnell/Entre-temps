@@ -139,7 +139,7 @@ final class TasteProfile
         ];
         // Analyse gardée de cet hôte (décision 0096), encore justifiée par ses avis et ses corrections d'aujourd'hui.
         $scope = $category ? $category->slug.($subcategory ? '/'.$subcategory->slug : '') : 'global';
-        $insight = TasteInsight::current($host, $scope, TasteInsight::hostFacts($result, TasteInsight::verdicts($host, $scope)), self::proofs($result));
+        $insight = TasteInsight::current($host, $scope, TasteInsight::hostFacts($result, TasteInsight::verdicts($host, $scope)), fn () => self::proofs($result));
         $precise = TasteInsight::levels($insight);
         foreach ($result['axes'] as &$a) {
             // Niveau visé par les conseils : précisé par l'analyse, sinon moyenne des références appréciées.
@@ -197,10 +197,23 @@ final class TasteProfile
         return ['profile' => self::build(), 'scope' => 'global', 'note' => 'Profil global : catégorie non précisée.'];
     }
 
-    /** Avis marqués, sous une forme opaque : voir TasteInsight. @param  array<string, mixed>  $profile @return list<string> */
+    /**
+     * Avis marqués, avec l'empreinte des indices envoyés à leur sujet (mots-clés, mots des commentaires, rachat), sous une forme
+     * opaque : voir TasteInsight.
+     *
+     * @param  array<string, mixed>  $profile
+     * @return list<string>
+     */
     public static function proofs(array $profile): array
     {
-        $proof = fn (string $side) => fn (array $e) => $e['id'].':'.$side;
+        $bottles = Bottle::query()->whereIn('uuid', array_column([...$profile['liked'], ...$profile['disliked']], 'id'))->with('tags:id,label')->get(['id', 'uuid'])->keyBy('uuid');
+        $comments = CurrentHost::get()->restrict(OwnerRating::query())->whereIn('bottle_id', $bottles->pluck('id'))->whereNotNull('comment')->get(['bottle_id', 'comment'])->groupBy('bottle_id');
+        $proof = fn (string $side) => function (array $e) use ($side, $bottles, $comments): string {
+            $b = $bottles[$e['id']];
+            $words = SommelierReading::words(($comments[$b->id] ?? collect())->pluck('comment')->implode(' '));
+
+            return $e['id'].':'.$side.':'.substr(hash('sha256', (string) json_encode([$b->tags->pluck('label')->sort()->values()->all(), $words, $e['repurchase']])), 0, 12);
+        };
 
         return [...array_map($proof('+'), $profile['liked']), ...array_map($proof('-'), $profile['disliked'])];
     }

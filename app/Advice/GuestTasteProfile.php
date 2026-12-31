@@ -38,14 +38,21 @@ final class GuestTasteProfile
     public const CORRECTIONS = [1, 2, 3, 4, 5, 'ignore'];
 
     /**
-     * Dernier avis marqué par référence, sous une forme opaque : seul moyen de savoir si une analyse repose encore sur eux.
+     * Dernier avis marqué par référence, avec l'empreinte des ressentis qu'il porte, sous une forme opaque : seul moyen de savoir si une analyse repose encore sur eux.
      *
      * @return list<string>
      */
     public static function proofs(Guest $guest, ?Category $category = null): array
     {
         [$liked, $disliked] = self::judged($guest, false, $category);
-        $proof = fn (string $side) => fn (array $e) => $e['bottle']->id.':'.$side;
+        $proof = fn (string $side) => function (array $e) use ($side): string {
+            $felt = $e['perceptions'] ?? [];
+            $flavors = $e['flavors'];
+            ksort($felt);
+            sort($flavors);
+
+            return $e['bottle']->id.':'.$side.':'.substr(hash('sha256', (string) json_encode([$felt, $flavors])), 0, 12);
+        };
 
         return [...array_map($proof('+'), $liked), ...array_map($proof('-'), $disliked)];
     }
@@ -144,7 +151,7 @@ final class GuestTasteProfile
         if ($forHosts) {
             return $profile;
         }
-        $insight = TasteInsight::current($guest, $category->slug ?? 'global', TasteInsight::guestFacts($profile), self::proofs($guest, $category));
+        $insight = TasteInsight::current($guest, $category->slug ?? 'global', TasteInsight::guestFacts($profile), fn () => self::proofs($guest, $category));
         // Priorité : correction de l'invité, puis niveau précisé par l'analyse et encore justifié, puis déduction.
         $precise = TasteInsight::levels($insight);
         foreach ($profile['axes'] as &$a) {
