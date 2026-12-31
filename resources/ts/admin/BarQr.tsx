@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 const SIDE = 1080;
 
@@ -19,10 +19,23 @@ async function qrPng(src: string): Promise<Blob> {
 }
 
 /**
- * QR d'un lien actif, affiché en grand. Celui du bar s'affiche sans confirmation récente (décision de Lionel du
+ * Accès mis en avant : son QR s'affiche en grand, d'un geste (décision 0090). Celui du bar s'affiche sans confirmation récente (décision de Lionel du
  * 28.12, écart 0055) ; tout autre QR la demande. Télécharger ou partager reste un geste volontaire ; l'adresse en clair garde sa confirmation.
  */
-export function BarQr({ id, label }: { id: string; label: string }) {
+export function BarQr({ id, label, meta, menu, initial, onCopy, onClose, children }: {
+  id: string;
+  label: string;
+  meta: ReactNode;
+  menu: ReactNode;
+  /** Déjà demandé d'un geste, sous confirmation récente : affiché aussitôt. */
+  initial: boolean;
+  /** Absent pendant une action en cours. */
+  onCopy?: () => void;
+  /** Autre accès que celui du bar : retour à celui du bar. */
+  onClose?: () => void;
+  children?: ReactNode;
+}) {
+  const [open, setOpen] = useState(initial);
   const src = `/gestion/api/card-links/${id}/qr.svg`;
   const [message, setMessage] = useState<string | null>(null);
   const canShare = typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
@@ -42,10 +55,27 @@ export function BarQr({ id, label }: { id: string; label: string }) {
 
   return (
     <section className="bar-qr" aria-labelledby="bar-qr-titre" data-testid="qr-bar">
-      <h2 id="bar-qr-titre">{label}</h2>
-      <img src={src} alt={`QR de la carte : ${label}`} onError={() => setMessage('QR indisponible : rechargez la page.')} />
-      <p className="muted small">À scanner pour ouvrir la carte. Toute personne qui voit ce QR peut y accéder.</p>
+      <div className="list-card-head">
+        <div className="grow">
+          <h2 id="bar-qr-titre">{label}</h2>
+          {meta}
+        </div>
+        {menu}
+      </div>
+      <button type="button" className="btn btn-primary bar-qr-show" aria-expanded={open} onClick={() => (open && onClose ? onClose() : setOpen(!open))}>
+        {open ? 'Masquer le QR code' : 'Afficher le QR code'}
+      </button>
+      {open && (
+        <>
+          <img src={src} alt={`QR de la carte : ${label}`} onError={() => setMessage('QR indisponible : rechargez la page.')} />
+          <p className="muted small">À scanner pour ouvrir la carte. Toute personne qui voit ce QR peut y accéder.</p>
+        </>
+      )}
+      {children}
       <div className="link-actions">
+        <button className="btn" type="button" disabled={!onCopy} onClick={onCopy}>
+          Copier le lien
+        </button>
         <a className="btn" href={src} download>
           Télécharger
         </a>

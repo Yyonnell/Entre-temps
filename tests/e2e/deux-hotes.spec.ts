@@ -25,12 +25,12 @@ test('l’avis des hôtes : privé par défaut, publié par l’hôte lui-même,
   test.skip(isMobile, 'Parcours admin vérifié sur ordinateur');
   await page.goto('/gestion/parametres');
   const mine = page.getByTestId('mon-avis-carte');
-  const scores = mine.getByLabel(/Afficher mes notes sur la carte/);
+  const scores = mine.getByLabel('Mes notes');
   await expect(scores).not.toBeChecked();
-  await expect(mine.getByLabel(/Afficher mes favoris sur la carte/)).not.toBeChecked();
+  await expect(mine.getByLabel('Mes favoris')).not.toBeChecked();
 
   // Aperçu invité : aucun avis tant que rien n'est publié.
-  await page.getByRole('button', { name: 'Voir la carte comme un invité' }).click();
+  await page.getByRole('button', { name: 'Aperçu de la carte invité' }).click();
   await page.getByRole('button', { name: /Glen d’Or 18 ans/ }).first().click();
   await expect(page.getByRole('heading', { name: 'Glen d’Or 18 ans', level: 2 })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'L’avis des hôtes' })).toHaveCount(0);
@@ -38,7 +38,7 @@ test('l’avis des hôtes : privé par défaut, publié par l’hôte lui-même,
 
   await scores.click();
   await expect(scores).toBeChecked();
-  await page.getByRole('button', { name: 'Voir la carte comme un invité' }).click();
+  await page.getByRole('button', { name: 'Aperçu de la carte invité' }).click();
   await page.getByRole('button', { name: /Glen d’Or 18 ans/ }).first().click();
   const opinion = page.getByTestId('avis-hote');
   await expect(opinion).toHaveCount(1);

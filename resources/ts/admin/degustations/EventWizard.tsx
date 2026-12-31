@@ -88,6 +88,11 @@ export function EventWizard({ event, list, initial, busy, error, run, onDone }: 
             Précédent
           </button>
         )}
+        {step > INFOS && step < RECAP && (
+          <button type="button" className="btn" disabled={busy} onClick={() => void go(RECAP)}>
+            Récapitulatif
+          </button>
+        )}
         <button type="submit" className="btn btn-primary" disabled={busy || infos.title.trim() === ''}>
           {step === RECAP ? 'Enregistrer' : 'Suivant'}
         </button>
@@ -161,7 +166,7 @@ function GuestsStep({ list, chosen, frozen, fixed, onChange }: { list: EventsSta
   return (
     <>
       <p className="muted">
-        Facultatif : le QR suffit pour participer. {chosen.length > 0 && <strong>{chosen.length} choisi(s)</strong>}
+        Facultatif : le QR suffit pour participer. {chosen.length > 0 && <strong>{chosen.length > 1 ? `${chosen.length} invités choisis` : '1 invité choisi'}</strong>}
       </p>
       <label className="field">
         <span>Rechercher un invité</span>

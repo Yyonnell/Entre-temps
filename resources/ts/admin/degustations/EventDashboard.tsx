@@ -1,17 +1,18 @@
 import { useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
+import { count } from '../ListTools';
 import { TastingRecap } from '../../shared/TastingRecap';
 import { TastingSheet } from '../../shared/TastingSheet';
 import { BOTTLES, GUESTS, INFOS, Thumb } from './EventWizard';
 import { base, eventDate, LEVEL_LABELS, MODE_LABELS, STATUS_LABELS, updateEvent, type EventItem, type HostedEvent, type Run } from './types';
 
 /** Tableau de bord d'une dégustation (décision 0068) : actions selon son état, QR, participants, progression et résultats. */
-export function EventDashboard({ event, busy, run, onEdit, onDuplicated, onDeleted }: {
+export function EventDashboard({ event, busy, run, onEdit, onDuplicate, onDeleted }: {
   event: HostedEvent;
   busy: boolean;
   run: Run;
   onEdit: (step: number) => void;
-  onDuplicated: (copy: HostedEvent, /** Références plus disponibles, non reprises. */ leftOut: number) => void;
+  onDuplicate: () => void;
   onDeleted: () => void;
 }) {
   const url = `${base}/${event.id}`;
@@ -19,13 +20,6 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicated, onDelet
   const frozen = event.status === 'terminee';
   const masked = event.mode !== 'classique';
   const setStatus = (status: HostedEvent['status']) => void run(() => updateEvent(event, { status })).then(() => setConfirming(null));
-  const duplicate = () => {
-    let copy: { event: HostedEvent; left_out: number } | null = null;
-    void run(async () => {
-      copy = await requestJson<{ event: HostedEvent; left_out: number }>('POST', `${url}/duplication`);
-      return {};
-    }).then(() => copy && onDuplicated(copy.event, copy.left_out));
-  };
 
   return (
     <div className="event-board" data-testid="degustation-editeur">
@@ -49,7 +43,7 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicated, onDelet
         <button type="button" className="btn" disabled={busy} onClick={() => onEdit(INFOS)}>
           Modifier
         </button>
-        <button type="button" className="btn" disabled={busy} onClick={duplicate}>
+        <button type="button" className="btn" disabled={busy} onClick={onDuplicate}>
           Dupliquer
         </button>
       </div>
@@ -145,13 +139,14 @@ function LiveStep({ event, masked, busy, run }: { event: HostedEvent; masked: bo
   const go = (to: number) => void run(() => requestJson('PUT', `${url}/etape`, { item: event.items[to].item }));
   return (
     <section className="live-step" data-testid="etape-en-cours" aria-label="Étape en cours">
+      <progress className="live-progress" max={event.items.length} value={index + 1} aria-label={`Verre ${index + 1} sur ${event.items.length}`} />
       {item && (
         <>
           {event.sheet ? <TastingSheet sheet={event.sheet} label={`Verre ${item.position} sur ${event.items.length}`} /> : <h3>{item.name}</h3>}
           <p className="live-state small">
             {masked && <span>{item.revealed ? 'Dévoilée' : 'Masquée pour les invités'}</span>}
             <span>
-              {item.answered} sur {event.participants} évaluation(s)
+              {item.answered} avis sur {count(event.participants, 'participant')}
             </span>
           </p>
           {masked && !item.revealed && (
@@ -165,7 +160,7 @@ function LiveStep({ event, masked, busy, run }: { event: HostedEvent; masked: bo
         <button type="button" className="btn" disabled={busy || index <= 0} onClick={() => go(index - 1)}>
           ‹ Précédent
         </button>
-        <button type="button" className="btn" disabled={busy || index >= event.items.length - 1} onClick={() => go(index + 1)}>
+        <button type="button" className={masked && item && !item.revealed ? 'btn' : 'btn btn-primary'} disabled={busy || index >= event.items.length - 1} onClick={() => go(index + 1)}>
           {item ? 'Verre suivant ›' : 'Premier verre ›'}
         </button>
       </div>
@@ -193,9 +188,9 @@ function BoardItem({ item: i, event, masked, busy, run }: { item: EventItem; eve
         )}
         {r.count + r.comments.length > 0 && (
           <small className="event-results" data-testid="degustation-resultats">
-            {r.count} appréciation(s)
-            {r.average !== null ? `, moyenne ${r.average.toFixed(1)} / 5` : ''}
-            {r.favourites ? `, ${r.favourites} coup(s) de cœur` : ''}
+            {count(r.count, 'note')}
+            {r.average !== null ? `, moyenne ${r.average.toLocaleString('fr-CH', { minimumFractionDigits: 1 })} / 5` : ''}
+            {r.favourites ? `, ${count(r.favourites, 'coup')} de cœur` : ''}
             {r.comments.length ? ` — « ${r.comments.join(' » · « ')} »` : ''}
           </small>
         )}
@@ -241,7 +236,7 @@ function Participation({ event, busy, run, onAdd }: { event: HostedEvent; busy: 
   return (
     <section data-testid="degustation-participation" aria-labelledby="participation-titre">
       <div className="recap-head">
-        <h3 id="participation-titre">{event.participants} participant(s)</h3>
+        <h3 id="participation-titre">{count(event.participants, 'participant')}</h3>
         {!frozen && (
           <button type="button" className="link-button" onClick={onAdd}>
             Ajouter des invités

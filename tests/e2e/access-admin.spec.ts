@@ -1,4 +1,4 @@
-import { expect, test, type Browser } from '@playwright/test';
+import { expect, test, type Browser, type Locator } from '@playwright/test';
 import { ADMIN_STATE } from './support';
 
 async function adminPage(browser: Browser, baseURL: string) {
@@ -6,15 +6,24 @@ async function adminPage(browser: Browser, baseURL: string) {
   const page = await context.newPage();
   page.on('dialog', (dialog) => void dialog.accept());
   await page.goto('/gestion/acces');
-  await expect(page.getByRole('heading', { name: 'Carte invités', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Accès à la carte invités', level: 1 })).toBeVisible();
   return page;
 }
 
+/** Action du menu « … » d'un accès. */
+async function more(row: Locator, action: string) {
+  await row.getByRole('button', { name: /^Autres actions/ }).click();
+  await row.getByRole('button', { name: action, exact: true }).click();
+}
+
 async function createLink(page: Awaited<ReturnType<typeof adminPage>>, label: string): Promise<string> {
-  await page.getByLabel('Nom du nouveau lien').fill(label);
-  await page.getByRole('button', { name: 'Créer un lien' }).click();
+  await page.getByRole('button', { name: '+ Créer un nouvel accès' }).click();
+  await page.getByLabel('Nom du nouvel accès').fill(label);
+  // Seul le QR du bar est mis en avant ; ces accès d'essai restent dans la liste.
+  await page.getByRole('checkbox', { name: /En faire le QR du bar/ }).uncheck();
+  await page.getByRole('button', { name: 'Créer l’accès' }).click();
   const row = page.getByTestId('card-link').filter({ hasText: label }).first();
-  await row.getByRole('button', { name: 'Afficher l’adresse' }).click();
+  await more(row, 'Afficher l’adresse');
   const url = (await row.getByTestId('card-link-url').textContent())!.trim();
   return url.replace(/^https?:\/\/[^/]+/, '');
 }
@@ -30,7 +39,7 @@ test.describe('Carte invités (admin)', () => {
     await guest.goto(path);
     await expect(guest.locator('article.bottle')).toHaveCount(8);
 
-    await admin.getByTestId('card-link').filter({ hasText: 'E2E révocation' }).getByRole('button', { name: 'Révoquer' }).click();
+    await more(admin.getByTestId('card-link').filter({ hasText: 'E2E révocation' }), 'Révoquer');
     await expect(admin.getByTestId('card-link').filter({ hasText: 'E2E révocation' })).toContainText('Révoqué');
 
     await guest.reload();
@@ -42,7 +51,7 @@ test.describe('Carte invités (admin)', () => {
     const admin = await adminPage(browser, baseURL!);
     const oldPath = await createLink(admin, 'E2E renouvellement');
 
-    await admin.getByTestId('card-link').filter({ hasText: 'E2E renouvellement' }).first().getByRole('button', { name: 'Renouveler' }).click();
+    await more(admin.getByTestId('card-link').filter({ hasText: 'E2E renouvellement' }).first(), 'Renouveler');
     const rows = admin.getByTestId('card-link').filter({ hasText: 'E2E renouvellement' });
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: 'Révoqué' })).toHaveCount(1);
@@ -50,7 +59,7 @@ test.describe('Carte invités (admin)', () => {
     await expect(active).toHaveCount(1);
     // L'ancienne adresse révélée disparaît avec la révocation ; la nouvelle doit être révélée.
     await expect(rows.filter({ hasText: 'Révoqué' }).getByTestId('card-link-url')).toHaveCount(0);
-    await active.getByRole('button', { name: 'Afficher l’adresse' }).click();
+    await more(active, 'Afficher l’adresse');
     const newPath = (await active.getByTestId('card-link-url').textContent())!.trim().replace(/^https?:\/\/[^/]+/, '');
     expect(newPath).not.toBe(oldPath);
 

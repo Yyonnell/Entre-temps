@@ -67,6 +67,7 @@ test('classement proposé : réutilisation exacte, notion voisine distincte just
 
 test('contrôle qualité : incohérences du référentiel signalées sans correction automatique', async ({ page }) => {
   await page.goto('/gestion/qualite');
+  await page.getByRole('button', { name: 'Référentiel' }).click();
   const block = page.getByTestId('referentiel-incoherences');
   await expect(block.getByRole('heading', { name: 'Référentiel' })).toBeVisible();
   await expect(block).toContainText(/Aucune incohérence|Signalé seulement/);

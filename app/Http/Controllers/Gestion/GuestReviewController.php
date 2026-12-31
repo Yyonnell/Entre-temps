@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Gestion;
 
 use App\Advice\GuestTasteProfile;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\AdminBottleResource;
 use App\Models\AnonymousReview;
 use App\Models\AuditLog;
 use App\Models\Bottle;
+use App\Models\Category;
 use App\Models\Guest;
 use App\Models\GuestFavorite;
 use App\Models\GuestProfile;
@@ -48,20 +50,20 @@ class GuestReviewController extends Controller
             }
         };
 
-        $tastings = GuestTasting::query()->with(['guest:id,uuid,email,first_name', 'bottle:id,uuid,name'])->where($scope)->visibleToHosts()
+        $tastings = GuestTasting::query()->with(['guest:id,uuid,email,first_name', 'bottle:id,uuid,name,category_id', 'bottle.category:id,name', 'bottle.media'])->where($scope)->visibleToHosts()
             ->when($data['du'] ?? null, fn ($q, $d) => $q->where('tasted_on', '>=', $d))
             ->when($data['au'] ?? null, fn ($q, $d) => $q->where('tasted_on', '<=', $d))
             ->orderByDesc('tasted_on')->orderByDesc('id')->limit(self::LIMIT + 1)->get();
         $truncated = $tastings->count() > self::LIMIT;
 
         // Avis transmis sans compte (décision 0056) : jamais rapprochés d'un invité ; hors sujet quand on en filtre un.
-        $anonymous = $guest ? collect() : AnonymousReview::query()->with('bottle:id,uuid,name')
+        $anonymous = $guest ? collect() : AnonymousReview::query()->with('bottle:id,uuid,name,category_id', 'bottle.category:id,name', 'bottle.media')
             ->when($bottle, fn ($q) => $q->where('bottle_id', $bottle->id))
             ->when($data['du'] ?? null, fn ($q, $d) => $q->where('tasted_on', '>=', $d))
             ->when($data['au'] ?? null, fn ($q, $d) => $q->where('tasted_on', '<=', $d))
             ->orderByDesc('tasted_on')->orderByDesc('id')->limit(self::LIMIT)->get();
 
-        $favorites = GuestFavorite::query()->with(['guest:id,uuid,email,first_name', 'bottle:id,uuid,name'])->where($scope)->visibleToHosts()
+        $favorites = GuestFavorite::query()->with(['guest:id,uuid,email,first_name', 'bottle:id,uuid,name,category_id', 'bottle.category:id,name', 'bottle.media'])->where($scope)->visibleToHosts()
             ->when($data['du'] ?? null, fn ($q, $d) => $q->whereDate('created_at', '>=', $d))
             ->when($data['au'] ?? null, fn ($q, $d) => $q->whereDate('created_at', '<=', $d))
             ->orderByDesc('created_at')->orderByDesc('id')->get();
@@ -76,7 +78,7 @@ class GuestReviewController extends Controller
             ->get()->map(function (GuestProfile $p) {
                 $g = Guest::query()->find($p->guest_id);
 
-                return $g ? ['guest' => $this->guest($g)] + GuestTasteProfile::build($g, $p->corrections ?? [], forHosts: true) : null;
+                return $g ? ['guest' => $this->guest($g), 'byType' => $this->byType($g, $p->corrections ?? [])] + GuestTasteProfile::build($g, $p->corrections ?? [], forHosts: true) : null;
             })->filter()->values();
 
         return response()->json([
@@ -91,7 +93,8 @@ class GuestReviewController extends Controller
                 'comment' => $t->comment,
                 'flavors' => $t->flavors ?? [],
                 'perceptions' => (object) ($t->perceptions ?? []),
-                // Le titre de la soirée reste dans le carnet : montrer un avis ne dit pas où il a été donné.
+                // Le titre de la soirée reste dans le carnet (0067) : seule sa nature est dite (décision 0090).
+                'organised' => $t->event_title !== null,
             ])->values()->all(),
             'anonymous' => $anonymous->map(fn (AnonymousReview $a) => [
                 'id' => $a->uuid,
@@ -132,15 +135,35 @@ class GuestReviewController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    /**
+     * Même profil partagé, par type de spiritueux, quand les avis visibles des hôtes suffisent (décision 0082).
+     *
+     * @param  array<string, mixed>  $corrections
+     * @return list<array<string, mixed>>
+     */
+    private function byType(Guest $g, array $corrections): array
+    {
+        $out = [];
+        $types = array_column(GuestTasteProfile::build($g, $corrections, forHosts: true)['types'], 'key');
+        foreach (Category::query()->whereIn('slug', $types)->whereNull('parent_id')->orderBy('sort_order')->get() as $c) {
+            $own = GuestTasteProfile::build($g, $corrections, true, $c);
+            if ($own['basis']['liked'] + $own['basis']['disliked'] >= GuestTasteProfile::CATEGORY_MIN) {
+                $out[] = ['key' => $c->slug, 'label' => $c->name, 'axes' => $own['axes'], 'basis' => $own['basis']];
+            }
+        }
+
+        return $out;
+    }
+
     /** @return array{id: string, email: string, firstName: string|null} */
     private function guest(Guest $g): array
     {
         return ['id' => $g->uuid, 'email' => $g->email, 'firstName' => $g->first_name];
     }
 
-    /** @return array{id: string|null, name: string} */
+    /** @return array{id: string|null, name: string, category: string|null, thumb: string|null} */
     private function bottle(?Bottle $b, string $name): array
     {
-        return ['id' => $b?->uuid, 'name' => $b?->name ?? $name];
+        return ['id' => $b?->uuid, 'name' => $b?->name ?? $name, 'category' => $b?->category?->name, 'thumb' => $b ? AdminBottleResource::thumb($b) : null];
     }
 }

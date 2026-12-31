@@ -8,15 +8,17 @@ test('contrôle qualité : bilan, filtre par point, fiche ouvrable', async ({ pa
   await page.goto('/gestion');
   await page.getByRole('link', { name: 'Contrôle qualité' }).click();
   await expect(page.getByRole('heading', { name: 'Contrôle qualité', level: 1 })).toBeVisible();
-  await expect(page.getByTestId('quality-summary')).toContainText(/fiche\(s\)/);
+  await expect(page.getByTestId('quality-summary')).toContainText('Sans anomalie');
 
   const items = page.getByTestId('quality-item');
   if (await items.count()) {
-    const select = page.getByLabel('Afficher');
+    await page.getByText('Filtres', { exact: true }).click();
+    const select = page.getByLabel('Point signalé');
     const first = await select.locator('option').nth(1).getAttribute('value');
     await select.selectOption(first!);
     const label = (await select.locator('option').nth(1).innerText()).split(' (')[0];
     await expect(items.first()).toContainText(label);
+    await page.screenshot({ path: `storage/e2e-results/qualite-${test.info().project.name}.png`, fullPage: true });
     const link = items.first().getByRole('link');
     const name = (await link.innerText()).trim();
     await link.click();
@@ -96,7 +98,7 @@ test('gestion : accueil en quatre tuiles et liens compacts, le logo y ramène, a
   await expect(main).toHaveCount(4);
   for (const [i, name] of ['Collection', 'Ajouter une bouteille', 'Mes dégustations', 'Mon sommelier'].entries()) await expect(main.nth(i)).toContainText(name);
   const links = home.getByRole('navigation', { name: 'Autres rubriques' }).getByRole('link');
-  await expect(links).toHaveText(['Statistiques', 'Dégustations invitées', 'Avis des invités', 'Carte invités', 'Contrôle qualité', 'Paramètres']);
+  await expect(links).toHaveText(['Statistiques', 'Dégustations organisées', 'Avis des invités', 'Accès à la carte invités', 'Contrôle qualité', 'Paramètres']);
   // Les fonctions techniques restent accessibles depuis Paramètres.
   await links.filter({ hasText: 'Paramètres' }).click();
   for (const href of ['/gestion/imports', '/gestion/sauvegarde', '/gestion/ia', '/gestion/invites', '/gestion/securite'])
@@ -116,12 +118,12 @@ test('actions qualité (lot 6g) : estimation du coût avant validation, sans env
   await page.goto('/gestion');
   await page.getByRole('link', { name: 'Contrôle qualité' }).click();
   const block = page.getByTestId('actions-qualite');
-  await expect(block).toContainText('Compléter');
   const items = page.getByTestId('quality-item');
+  await expect(page.getByTestId('quality-summary')).toBeVisible();
   test.skip((await items.count()) === 0, 'aucune fiche signalée');
   await items.first().getByRole('checkbox').check();
-  await block.getByLabel('Action groupée').selectOption('verifier');
-  await block.getByRole('button', { name: 'Estimer pour 1 fiche(s)' }).click();
+  await block.getByLabel('Action groupée (IA)').selectOption('verifier');
+  await block.getByRole('button', { name: 'Estimer pour 1 fiche' }).click();
   const est = page.getByTestId('estimation');
   await expect(est).toContainText('Vérifier');
   await expect(est).toContainText('coût estimé');

@@ -21,9 +21,9 @@ interface Hosts {
 }
 
 const CARD_TOGGLES: [keyof CardVisibility, string, string][] = [
-  ['scores', 'Afficher mes notes sur la carte', 'Ma dernière note sur 100 (hors évaluations exclues) apparaît dans « L’avis des hôtes ».'],
-  ['comments', 'Afficher mes commentaires sur la carte', 'Le commentaire de cette évaluation apparaît sous mon nom affiché.'],
-  ['favorites', 'Afficher mes favoris sur la carte', 'Un cœur signale mes bouteilles favorites.'],
+  ['scores', 'Mes notes', 'Ma dernière note sur 100 (hors évaluations exclues) apparaît dans « L’avis des hôtes ».'],
+  ['comments', 'Mes commentaires', 'Le commentaire de cette évaluation apparaît sous mon nom affiché.'],
+  ['favorites', 'Mes favoris', 'Un cœur signale mes bouteilles favorites.'],
 ];
 
 /**
@@ -32,6 +32,7 @@ const CARD_TOGGLES: [keyof CardVisibility, string, string][] = [
  */
 export function MyCardOpinion() {
   const [card, setCard] = useState<CardVisibility | null>(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -47,10 +48,13 @@ export function MyCardOpinion() {
   const save = async (key: keyof CardVisibility, value: boolean) => {
     setError(null);
     try {
+      setSaving(true);
       const d = await requestJson<Hosts>('PUT', '/gestion/api/hotes/moi', { card: { [key]: value } });
       setCard(d.myCard);
     } catch (e) {
       setError(explain(e));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -62,16 +66,24 @@ export function MyCardOpinion() {
         </p>
       )}
       {card &&
-        CARD_TOGGLES.map(([key, label, help]) => (
-          <label key={key} className="check">
-            <input type="checkbox" checked={card[key]} onChange={(e) => void save(key, e.target.checked)} />
-            <span>
-              {label}
-              <span className="muted small"> — {help}</span>
-            </span>
+        CARD_TOGGLES.map(([key, label]) => (
+          <label key={key} className="switch-row">
+            <span>{label}</span>
+            <input type="checkbox" role="switch" checked={card[key]} disabled={saving} onChange={(e) => void save(key, e.target.checked)} />
           </label>
         ))}
-      <p className="muted small">Ces choix ne concernent que vous : l’autre hôte règle les siens. Une évaluation précise peut être exclue depuis la fiche.</p>
+      <details className="help-fold">
+        <summary>Ce que cela montre</summary>
+        <ul>
+          {CARD_TOGGLES.map(([key, label, help]) => (
+            <li key={key}>
+              <strong>{label}</strong> : {help}
+            </li>
+          ))}
+        </ul>
+        <p>Masqués par défaut. Ces choix ne concernent que vous : l’autre hôte règle les siens. Une évaluation précise peut être exclue depuis la fiche.</p>
+        <p>Sur une carte déjà ouverte, le changement s’applique dès son retour au premier plan, et au plus tard en 10 minutes.</p>
+      </details>
     </div>
   );
 }
@@ -114,10 +126,6 @@ export function HostsBlock() {
   return (
     <section className="plus-block" aria-labelledby="hotes-titre" data-testid="hotes">
       <h2 id="hotes-titre">Hôtes</h2>
-      <p className="muted small">
-        La collection est commune ; évaluations, favoris, intentions de racheter, profil et conseils sont propres à chaque hôte. Chacun consulte
-        l’avis de l’autre sans pouvoir le modifier.
-      </p>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -156,6 +164,13 @@ export function HostsBlock() {
           {notice}
         </p>
       )}
+      <details className="help-fold">
+        <summary>Ce qui est commun, ce qui est à chacun</summary>
+        <p>
+          La collection est commune ; évaluations, favoris, intentions de racheter, profil et conseils sont propres à chaque hôte. Chacun consulte
+          l’avis de l’autre sans pouvoir le modifier.
+        </p>
+      </details>
       {data && !data.secondEnabled && data.hosts.length < 2 && (
         <p className="muted small">Second hôte : pas encore activé. Son compte individuel (avec sa propre clé d’accès) sera créé avec votre accord.</p>
       )}

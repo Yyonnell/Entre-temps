@@ -202,12 +202,12 @@ test('l’hôte choisit ses invités, compose avec leurs profils, puis coupe l�
   await expect(page.locator('.carnet-who')).toBeVisible();
   await carnetPage(page, 'Mes dégustations organisées');
   await expect(page.getByTestId('degustations-organisees')).toContainText('invitation');
-  await page.getByRole('button', { name: title }).click();
+  await page.getByRole('button', { name: title, exact: true }).click();
   await expect(page.getByTestId('evenement')).toBeVisible();
 
   // Accès coupé puis rétabli pour elle seule, puis coupé pour tous.
   await desk.goto('/gestion/degustations');
-  await desk.getByRole('button', { name: title }).click();
+  await desk.getByRole('button', { name: title, exact: true }).click();
   await editor.getByRole('button', { name: /^Couper l’accès : Zoé/ }).click();
   await expect(editor.getByTestId('participant')).toContainText('accès coupé');
   await page.getByRole('button', { name: 'Actualiser' }).click();

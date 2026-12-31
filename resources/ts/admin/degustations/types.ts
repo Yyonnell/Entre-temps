@@ -14,6 +14,8 @@ export interface EventSummary {
   status: Status;
   notes: string | null;
   bottles?: number;
+  /** Personnes venues, sans les invitations encore jamais ouvertes. */
+  participants?: number;
 }
 
 export interface EventItem {

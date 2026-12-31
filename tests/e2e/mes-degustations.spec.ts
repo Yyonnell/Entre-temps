@@ -8,7 +8,8 @@ test('mes dégustations : rechercher, évaluer en quelques gestes, retrouver l�
   await page.goto('/gestion');
   await page.locator('.home').getByRole('link', { name: /^Mes dégustations/ }).click();
   await expect(page.getByRole('heading', { name: 'Mes dégustations', level: 1 })).toBeVisible();
-  await page.getByLabel('Évaluer une bouteille').fill('kumo');
+  await page.getByRole('button', { name: 'Évaluer une bouteille' }).click();
+  await page.getByLabel('Bouteille de la collection').fill('kumo');
   await page.getByTestId('recherche-evaluation').getByRole('button', { name: '★ Évaluer' }).first().click();
 
   const quick = page.getByTestId('evaluation-rapide');
@@ -73,7 +74,8 @@ test('fiche : les flèches dans le panneau d’évaluation ne changent pas de bo
 test('évaluation inachevée : gardée sans être enregistrée, reprise après rechargement, abandonnée sur « Annuler » (décision 0073)', async ({ page }) => {
   const quick = page.getByTestId('evaluation-rapide');
   const start = async () => {
-    await page.getByLabel('Évaluer une bouteille').fill('sylve');
+    await page.getByRole('button', { name: 'Évaluer une bouteille' }).click();
+  await page.getByLabel('Bouteille de la collection').fill('sylve');
     await page.getByTestId('recherche-evaluation').getByRole('button', { name: '★ Évaluer' }).first().click();
   };
   await page.goto('/gestion/mes-degustations');
@@ -126,7 +128,8 @@ test('évaluation inachevée, réseau lent : fermer garde la saisie, « Annuler 
   };
   const open = async () => {
     const asked = page.waitForRequest((r) => r.url().endsWith('/brouillon') && r.method() === 'GET');
-    await page.getByLabel('Évaluer une bouteille').fill('sylve');
+    await page.getByRole('button', { name: 'Évaluer une bouteille' }).click();
+  await page.getByLabel('Bouteille de la collection').fill('sylve');
     await page.getByTestId('recherche-evaluation').getByRole('button', { name: '★ Évaluer' }).first().click();
     await asked;
   };

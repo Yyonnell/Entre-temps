@@ -86,7 +86,7 @@ test('préparer en quatre étapes, réordonner, dévoiler, terminer puis dupliqu
   await wizard.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(refs.first()).toHaveAttribute('data-revealed', 'non');
   await page.goto('/gestion/degustations');
-  await expect(page.getByTestId('degustations-organisees').getByRole('button', { name: title })).toHaveCount(2);
+  await expect(page.getByTestId('degustation-carte').filter({ hasText: title })).toHaveCount(2);
   await noOverflow(page);
 });
 

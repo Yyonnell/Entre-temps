@@ -8,6 +8,7 @@ use App\Advice\PriceEvidence;
 use App\Advice\PriceResearch;
 use App\Advice\PurchaseAnalysis;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\AdminBottleResource;
 use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\PurchaseIdea;
@@ -248,7 +249,7 @@ class PurchaseIdeaController extends Controller
             'referenceUrl' => $i->reference_url,
             'status' => $i->status,
             // Fiche créée depuis l'envie ; null si elle a été supprimée depuis.
-            'bottle' => $bottle ? ['id' => $bottle->uuid, 'name' => $bottle->name] : null,
+            'bottle' => $bottle ? ['id' => $bottle->uuid, 'name' => $bottle->name, 'thumb' => AdminBottleResource::thumb($bottle)] : null,
             'updatedAt' => $i->updated_at?->toIso8601String(),
             'prices' => PriceEvidence::summarize($i->price_observations ?? [], isset($i->criteria['price_chf']) ? (float) $i->criteria['price_chf'] : null, $i->criteria['price_volume_cl'] ?? null),
         ];

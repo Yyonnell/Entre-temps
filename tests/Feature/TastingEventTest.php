@@ -129,6 +129,7 @@ class TastingEventTest extends TestCase
         }
         $list = $this->actingAs($this->admin)->getJson($this->base)->assertOk();
         $this->assertSame($ids->count(), $list->json('events.0.bottles'));
+        $this->assertSame(0, $list->json('events.0.participants'));
         $this->assertSame(TastingEvent::MAX_BOTTLES, $list->json('max_bottles'));
         $this->assertSame(['classique', 'aveugle', 'progressive'], $list->json('modes'));
         $this->assertNotContains('Sylve Botanique (terminée)', array_column($list->json('available'), 'name'));

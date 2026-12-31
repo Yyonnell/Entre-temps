@@ -24,6 +24,8 @@ function suggestedName(): string {
   return 'Mon appareil';
 }
 
+const closed = (n: number) => (n === 0 ? 'Aucune autre session ouverte.' : n === 1 ? '1 autre session fermée.' : `${n} autres sessions fermées.`);
+
 export function SecurityPage() {
   const [passkeys, setPasskeys] = useState<PasskeyItem[]>([]);
   const [name, setName] = useState(suggestedName);
@@ -82,7 +84,7 @@ export function SecurityPage() {
     if (!window.confirm(`Supprimer la clé « ${passkey.name} » ? Elle ne fonctionnera plus, et toutes vos autres sessions seront fermées.`)) return;
     void act(async () => {
       const { closedSessions } = await requestJson<{ closedSessions: number }>('DELETE', `/gestion/api/passkeys/${passkey.id}`);
-      return `Clé supprimée. ${closedSessions} autre(s) session(s) fermée(s).`;
+      return `Clé supprimée. ${closed(closedSessions)}`;
     });
   };
 
@@ -90,22 +92,41 @@ export function SecurityPage() {
     if (!window.confirm('Déconnecter tous vos autres appareils ? Cette session reste ouverte.')) return;
     void act(async () => {
       const { closedSessions } = await requestJson<{ closedSessions: number }>('POST', '/gestion/api/sessions/close-others');
-      return `${closedSessions} autre(s) session(s) fermée(s).`;
+      return closed(closedSessions);
     });
   };
 
   return (
     <section aria-labelledby="securite-titre">
-      <h1 id="securite-titre">Sécurité et clés d’accès</h1>
-      <p className="warning">
-        Une clé d’accès (passkey) vous connecte avec l’empreinte, Face ID, Touch ID ou Windows Hello. Aucune donnée biométrique ne
-        quitte votre appareil. Le mot de passe et le code de l’application d’authentification restent la voie de secours.
-      </p>
-
+      <h1 id="securite-titre">Sécurité</h1>
       {!supported && <p className="error">Ce navigateur ne prend pas en charge les clés d’accès.</p>}
 
+      {error && <p className="error" role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+
+      <h2>Clés d’accès</h2>
+      {passkeys.length === 0 && <p className="muted">Aucune clé d’accès pour l’instant.</p>}
+      <ul className="card-list">
+        {passkeys.map((passkey) => (
+          <li key={passkey.id} className="list-card" data-testid="passkey">
+            <div className="list-card-head">
+              <div className="grow">
+                <h3>{passkey.name}</h3>
+                <span className="muted small">
+                  {passkey.authenticator ? `${passkey.authenticator} · ` : ''}inscrite le {fmt(passkey.createdAt)}
+                </span>
+                <span className="muted small">Dernière utilisation : {fmt(passkey.lastUsedAt)}</span>
+              </div>
+              <button className="btn btn-danger" type="button" disabled={busy} onClick={() => remove(passkey)}>
+                Supprimer
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <h2>Ajouter une clé</h2>
       <form
-        className="link-row"
+        className="list-card"
         onSubmit={(e) => {
           e.preventDefault();
           void register();
@@ -121,26 +142,13 @@ export function SecurityPage() {
           </button>
         </div>
       </form>
-
-      {error && <p className="error" role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
-
-      <h2>Clés inscrites</h2>
-      {passkeys.length === 0 && <p className="muted">Aucune clé d’accès pour l’instant.</p>}
-      {passkeys.map((passkey) => (
-        <article key={passkey.id} className="link-row" data-testid="passkey">
-          <h3>{passkey.name}</h3>
-          <p className="muted">
-            {passkey.authenticator ? `${passkey.authenticator} · ` : ''}inscrite le {fmt(passkey.createdAt)} · dernière utilisation :{' '}
-            {fmt(passkey.lastUsedAt)}
-          </p>
-          <div className="link-actions">
-            <button className="btn btn-danger" type="button" disabled={busy} onClick={() => remove(passkey)}>
-              Supprimer
-            </button>
-          </div>
-        </article>
-      ))}
+      <details className="help-fold">
+        <summary>À quoi sert une clé d’accès ?</summary>
+        <p>
+          Une clé d’accès (passkey) vous connecte avec l’empreinte, Face ID, Touch ID ou Windows Hello. Aucune donnée biométrique ne
+          quitte votre appareil. Le mot de passe et le code de l’application d’authentification restent la voie de secours.
+        </p>
+      </details>
 
       <h2>Sessions</h2>
       <p className="muted">En cas de doute (appareil perdu, session oubliée ailleurs), fermez toutes les autres sessions.</p>

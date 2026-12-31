@@ -2,6 +2,7 @@
 
 namespace App\Quality;
 
+use App\Http\Resources\AdminBottleResource;
 use App\Models\Bottle;
 use App\Models\FieldProvenance;
 use App\Models\Media;
@@ -101,7 +102,7 @@ final class QualityReport
         return self::issues($b, $provenance, $sameKey) + ['labels' => self::LABELS];
     }
 
-    private const WITH = ['category:id,slug,name', 'media:id,bottle_id,kind,variant,path,guest_visible,has_alpha,is_primary,needs_owner_review'];
+    private const WITH = ['category:id,slug,name', 'media:id,uuid,bottle_id,kind,variant,path,guest_visible,has_alpha,is_primary,needs_owner_review'];
 
     /** @return Builder<Bottle> */
     private static function active(): Builder
@@ -210,6 +211,7 @@ final class QualityReport
         return [
             'id' => $b->uuid,
             'name' => $b->name,
+            'thumb' => AdminBottleResource::thumb($b),
             'category' => $b->category?->name,
             'published' => $b->published_at !== null,
             'status' => $b->status,

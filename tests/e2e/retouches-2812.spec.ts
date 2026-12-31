@@ -96,11 +96,14 @@ test('carte invités : QR du bar affiché en grand, sans adresse en clair', asyn
   await page.goto('/gestion/acces');
   const qr = page.getByTestId('qr-bar');
   await expect(qr.getByRole('heading', { name: 'QR du bar' })).toBeVisible();
+  // Décision 0090 : en grand, d'un seul geste.
+  await expect(qr.getByRole('img')).toHaveCount(0);
+  await qr.getByRole('button', { name: 'Afficher le QR code' }).click();
   await expect(qr.getByRole('img')).toHaveAttribute('src', /card-links\/bar\/qr\.svg$/);
   expect((await qr.getByRole('img').boundingBox())!.width).toBeGreaterThanOrEqual(260);
   await expect(qr.getByRole('link', { name: 'Télécharger' })).toBeVisible();
   await expect(page.locator('main')).not.toContainText('/#');
-  await page.getByRole('button', { name: 'Afficher le QR' }).click();
+  await page.getByRole('button', { name: 'Afficher le QR', exact: true }).click();
   await expect(qr.getByRole('heading', { name: 'Message du bar' })).toBeVisible();
 });
 
@@ -112,7 +115,7 @@ test('carte invités : aucun QR affiché tant que celui du bar n’est pas dési
   await page.goto('/gestion/acces');
   await expect(page.getByTestId('qr-bar-a-designer')).toBeVisible();
   await expect(page.getByTestId('qr-bar')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Afficher le QR' }).click();
+  await page.getByRole('button', { name: 'Afficher le QR', exact: true }).click();
   await expect(page).toHaveURL(/\/gestion\/(confirmer|acces)/);
   await expect(page.getByTestId('qr-bar')).toHaveCount(0);
 });

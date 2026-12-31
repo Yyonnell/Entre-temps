@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { requestJson } from '../../shared/http';
 import { explain } from '../collection/api';
+import { count, matches } from '../ListTools';
+import { navigate } from '../router';
 
 interface GuestRow {
   id: string;
@@ -65,6 +67,8 @@ export function GuestsPage() {
   const [guests, setGuests] = useState<GuestRow[] | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState(false);
   const [linking, setLinking] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -80,18 +84,22 @@ export function GuestsPage() {
 
   const erase = async (g: GuestRow) => {
     if (!window.confirm(`Effacer ${g.email} ? Son adresse, ses connexions et ses appareils enregistrés seront supprimés.`)) return;
+    setBusy(true);
     try {
       await requestJson('DELETE', `/gestion/api/invites/${g.id}`);
       setMessage(`${g.email} effacé.`);
       load();
     } catch (e) {
       setMessage(explain(e));
+    } finally {
+      setBusy(false);
     }
   };
+  const shown = (guests ?? []).filter((g) => matches(`${g.firstName ?? ''} ${g.email}`, query));
 
   return (
     <section className="guests-admin">
-      <h1>Invités de Mon carnet</h1>
+      <h1>Comptes invités</h1>
       <p className="muted">
         La carte reste accessible sans identification. Une adresse « non vérifiée » a seulement été saisie à l’inscription.
         {enabled ? '' : ' Mon carnet est actuellement masqué pour les invités (réglage GUEST_NOTEBOOK).'}
@@ -102,14 +110,28 @@ export function GuestsPage() {
       ) : guests.length === 0 ? (
         <p>Aucun invité identifié.</p>
       ) : (
-        <ul className="guests-list">
-          {guests.map((g) => (
-            <li key={g.id} data-testid="guest">
-              <strong>{g.firstName ? `${g.firstName} (${g.email})` : g.email}</strong>
-              <span className="muted">
-                {g.emailVerified ? 'Adresse vérifiée' : 'Adresse non vérifiée'} · depuis le {date(g.createdAt)} · dernière connexion {date(g.lastLoginAt)} · {g.hasPassword ? 'mot de passe choisi' : 'sans mot de passe'} · {g.sessions} connexion(s) ouverte(s)
-              </span>
-              {g.pendingLink && <span className="muted">Lien envoyé à {g.pendingLink}, pas encore ouvert.</span>}
+        <>
+          {guests.length > 5 && (
+            <label className="field">
+              <span>Rechercher un invité</span>
+              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
+            </label>
+          )}
+          {shown.length === 0 && <p className="muted">Aucun invité ne correspond.</p>}
+        <ul className="card-list">
+          {shown.map((g) => (
+            <li key={g.id} className="list-card" data-testid="guest">
+              <p>
+                <strong>{g.firstName ?? g.email}</strong>
+                {g.firstName && <span className="muted small guest-mail">{g.email}</span>}
+              </p>
+              <p className="small">
+                {g.emailVerified ? 'Adresse vérifiée' : 'Adresse non vérifiée'} · {g.hasPassword ? 'mot de passe choisi' : 'sans mot de passe'}
+              </p>
+              <p className="muted small">
+                Depuis le {date(g.createdAt)} · dernière connexion {date(g.lastLoginAt)} · {count(g.sessions, 'connexion ouverte', 'connexions ouvertes')}
+              </p>
+              {g.pendingLink && <p className="muted small">Lien envoyé à {g.pendingLink}, pas encore ouvert.</p>}
               {linking === g.id ? (
                 <LinkForm
                   guest={g}
@@ -122,12 +144,15 @@ export function GuestsPage() {
                 />
               ) : (
                 <div className="guests-actions">
+                  <button className="btn" type="button" onClick={() => navigate(`/gestion/avis?invite=${g.id}`)}>
+                    Ses avis et son profil
+                  </button>
                   {enabled && (
                     <button className="btn" type="button" onClick={() => setLinking(g.id)}>
                       Corriger l’adresse ou envoyer un lien
                     </button>
                   )}
-                  <button className="btn" type="button" onClick={() => void erase(g)}>
+                  <button className="btn btn-danger" type="button" disabled={busy} onClick={() => void erase(g)}>
                     Effacer cet invité
                   </button>
                 </div>
@@ -135,6 +160,7 @@ export function GuestsPage() {
             </li>
           ))}
         </ul>
+        </>
       )}
     </section>
   );

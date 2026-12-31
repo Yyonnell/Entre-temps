@@ -227,7 +227,7 @@ export const api = {
   draft: (id: string, ratingId?: number) => requestJson<{ draft: { values: RatingDraftValues; savedAt: string } | null }>('GET', draftUrl(id, ratingId)),
   saveDraft: (id: string, values: RatingDraftValues, ratingId?: number) => requestJson<{ savedAt: string }>('PUT', draftUrl(id, ratingId), values, {}, true),
   forgetDraft: (id: string, ratingId?: number) => requestJson<unknown>('DELETE', draftUrl(id, ratingId), undefined, {}, true),
-  history: () => requestJson<{ ratings: HistoryRating[] }>('GET', `${base}/evaluations`),
+  history: () => requestJson<{ ratings: HistoryRating[]; truncated: boolean }>('GET', `${base}/evaluations`),
   ratingCard: (id: string, ratingId: number, hidden: boolean) =>
     requestJson<{ bottle: AdminBottle }>('PUT', `${base}/bottles/${id}/ratings/${ratingId}/carte`, { hidden }),
   deleteRating: (id: string, ratingId: number) => requestJson<{ bottle: AdminBottle }>('DELETE', `${base}/bottles/${id}/ratings/${ratingId}`),
