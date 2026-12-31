@@ -35,4 +35,4 @@ Deux fiches peu renseignées n'ont pas de voisines. Le seuil de ressemblance est
 
 ## Bouteilles similaires des invités pendant une dégustation
 
-- Une fiche ouverte vérifie l'état des dégustations comme « Me conseiller » : à l'ouverture, au retour au premier plan, puis chaque minute. Rien n'est proposé avant la réponse, après un échec ou pendant une dégustation à l'aveugle ; les bouteilles d'une dégustation en cours sont écartées.
+- Une fiche ouverte vérifie l'état des dégustations comme « Me conseiller » : à l'ouverture, au retour au premier plan, puis chaque minute. Rien n'est proposé avant la réponse, même tardive (dans « Me conseiller » affiché, une vérification de routine a trois secondes pour répondre avant que la liste se retire), après un échec ou pendant une dégustation à l'aveugle ; les bouteilles d'une dégustation en cours sont écartées.

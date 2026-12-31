@@ -42,6 +42,13 @@ test('fiche déjà ouverte : une dégustation qui démarre fait taire les boutei
   await page.clock.runFor(61_000);
   await expect(near).not.toContainText('Kumo Harmony');
   await expect(near).toContainText('Maison d’Ambre XO');
+  // Vérification périodique qui tarde : les anciennes suggestions ne restent pas en attendant.
+  hold = new Promise<void>((done) => (release = done));
+  await page.clock.runFor(61_000);
+  await expect(near).toHaveCount(0);
+  hold = null;
+  release();
+  await expect(near).toContainText('Maison d’Ambre XO');
   state = { advisor_paused: true, suggestion_exclusions: [] };
   await page.clock.runFor(61_000);
   await expect(near).toHaveCount(0);
@@ -62,4 +69,29 @@ test('fiche déjà ouverte : une dégustation qui démarre fait taire les boutei
   hold = null;
   release();
   await expect(near).toContainText('Kumo Harmony');
+});
+
+test('« Me conseiller » affiché : une vérification périodique sans réponse retire les suggestions', async ({ page }) => {
+  let hold: Promise<void> | null = null;
+  let release = () => {};
+  let checks = 0;
+  await page.route('**/api/card/conseil', async (r) => {
+    checks++;
+    await hold;
+    await r.continue();
+  });
+  await page.clock.install();
+  await page.goto(artisan('card:link', 'E2E conseil lent').replace(/^https?:\/\/[^/]+/, ''));
+  await page.getByRole('button', { name: 'Me conseiller' }).click();
+  const item = page.locator('.advisor-item').first();
+  await expect(item).toBeVisible();
+  const before = checks;
+  hold = new Promise<void>((done) => (release = done));
+  await page.clock.runFor(65_000);
+  expect(checks).toBeGreaterThan(before);
+  await expect(page.getByTestId('conseil-verification')).toBeVisible();
+  await expect(item).toHaveCount(0);
+  hold = null;
+  release();
+  await expect(item).toBeVisible();
 });

@@ -46,6 +46,8 @@ type State =
 const REFRESH_MS = 10 * 60 * 1000;
 /** « Me conseiller » affiché : la pause d'une dégustation à l'aveugle est revérifiée plus souvent (revue de la PR 59). */
 const ADVISOR_CHECK_MS = 60 * 1000;
+/** « Me conseiller » affiché : délai laissé à une vérification périodique avant de retirer les suggestions. */
+const ADVISOR_GRACE_MS = 3 * 1000;
 
 /** Mon carnet (lot 3b) : visible seulement si l'administration l'a activé (GUEST_NOTEBOOK). */
 const NOTEBOOK_ENABLED = document.getElementById('carte')?.dataset.carnet === '1';
@@ -487,6 +489,11 @@ function App() {
   const checkGate = useCallback(
     () => {
       const seq = ++gateSeq.current;
+      // Sans réponse, rien ne reste proposé : tout de suite sur une fiche ; dans « Me conseiller », après un court délai, pour ne
+      // pas faire clignoter la liste en cours de lecture chaque minute.
+      const doubt = () => seq === gateSeq.current && setAdvisorGate('checking');
+      if (openRef.current !== null) doubt();
+      const late = window.setTimeout(doubt, ADVISOR_GRACE_MS);
       requestJson<Pick<Catalog, 'advisor_paused' | 'suggestion_exclusions' | 'ai_advisor' | 'ai_advisor_paused'>>('GET', '/api/card/conseil')
         .then((gate) => {
           if (seq !== gateSeq.current) return;
@@ -499,7 +506,8 @@ function App() {
           setAdvisorGate('failed');
           // Session de carte expirée : la revalidation complète prend le relais (écran d'accès), avec le même arbitrage.
           if (e instanceof HttpError && e.status === 401) refreshCatalog();
-        });
+        })
+        .finally(() => window.clearTimeout(late));
     },
     [refreshCatalog],
   );
