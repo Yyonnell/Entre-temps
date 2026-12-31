@@ -442,8 +442,6 @@ function App() {
     setSelecting(key === 'comparer');
     if (key === 'conseil') {
       setAdvisorMounted(true);
-      // Aucune suggestion tant que la pause n'est pas revérifiée (voir l'effet ci-dessous).
-      if (NOTEBOOK_ENABLED) setAdvisorGate('checking');
       setTab('conseil');
     } else setTab('carte');
   };
@@ -452,8 +450,15 @@ function App() {
   // chaque minute tant qu'il est affiché (revues ChatGPT des PR 59 et 60). Aucune suggestion tant que la
   // vérification n'a pas abouti : un échec laisse les suggestions indisponibles, avec « Réessayer ». Seule la
   // réponse la plus récente compte ; un catalogue complet demandé avant elle ne peut pas lever une pause plus récente.
-  const advisorShown = ready && tab === 'conseil';
+  // Les « Bouteilles similaires » d'une fiche ouverte suivent la même règle.
+  const gateShown = ready && (tab === 'conseil' || openId !== null);
   const [advisorGate, setAdvisorGate] = useState<AdvisorGate>('ok');
+  const [gateWasShown, setGateWasShown] = useState(false);
+  if (gateShown !== gateWasShown) {
+    setGateWasShown(gateShown);
+    // Dès le premier affichage, avant toute suggestion.
+    if (gateShown && NOTEBOOK_ENABLED) setAdvisorGate('checking');
+  }
   const gateSeq = useRef(0);
   const gateApplied = useRef<{ seq: number; gate: Pick<Catalog, 'advisor_paused' | 'suggestion_exclusions' | 'ai_advisor' | 'ai_advisor_paused'> } | null>(null);
   /**
@@ -499,7 +504,7 @@ function App() {
     [refreshCatalog],
   );
   useEffect(() => {
-    if (!NOTEBOOK_ENABLED || !advisorShown) return;
+    if (!NOTEBOOK_ENABLED || !gateShown) return;
     const seqRef = gateSeq;
     checkGate();
     const onVisible = () => {
@@ -516,7 +521,7 @@ function App() {
       document.removeEventListener('visibilitychange', onVisible);
       window.clearInterval(timer);
     };
-  }, [advisorShown, checkGate]);
+  }, [gateShown, checkGate]);
 
   // Revalidation au retour au premier plan et à intervalle régulier (collection, révocation, réglages).
   useEffect(() => {
@@ -996,8 +1001,8 @@ function App() {
                 basis={`D’après ${mine.types[open.categoryKey ?? ''] ? `tes avis en ${open.category}` : 'tous tes avis'} et tes réglages de profil. Calcul de l’application, sans IA.`}
               />
             )}
-            {/* Pendant une dégustation à l'aveugle, aucune bouteille n'est suggérée ; celles d'une dégustation en cours sont écartées. */}
-            {!state.catalog.advisor_paused && <SimilarSection list={similar(open, bottles, state.catalog.families, state.catalog.suggestion_exclusions)} onOpen={navigate} />}
+            {/* Pendant une dégustation à l'aveugle, aucune bouteille n'est suggérée ; celles d'une dégustation en cours sont écartées. État non vérifié : rien. */}
+            {!state.catalog.advisor_paused && (!NOTEBOOK_ENABLED || advisorGate === 'ok') && <SimilarSection list={similar(open, bottles, state.catalog.families, state.catalog.suggestion_exclusions)} onOpen={navigate} />}
             </>
           }
           compare={

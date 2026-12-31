@@ -32,3 +32,7 @@ Date : 31.12.2026. Statut : accepté (issue 26 : 8250411770, 8250550191, 8250566
 ## Limites
 
 Deux fiches peu renseignées n'ont pas de voisines. Le seuil de ressemblance est à juger sur la vraie collection.
+
+## Bouteilles similaires des invités pendant une dégustation
+
+- Une fiche ouverte vérifie l'état des dégustations comme « Me conseiller » : à l'ouverture, au retour au premier plan, puis chaque minute. Rien n'est proposé avant la réponse, après un échec ou pendant une dégustation à l'aveugle ; les bouteilles d'une dégustation en cours sont écartées.
