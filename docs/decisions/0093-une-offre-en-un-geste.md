@@ -14,7 +14,7 @@ Date : 31.12.2026. Statut : accepté (issue 26 : 8250518489, 8251906023, 8251934
 
 - « 1 bouteille », « 3 × 70 cl » ou « lot de 6 » décrivent un conditionnement, pas une autre bouteille. Les articles de même nom, édition, degré et format sont réunis ; l'offre à l'unité sert de prix, les lots deviennent des options avec leur prix par bouteille.
 - Deux éditions, degrés ou formats différents restent deux choix. Un coffret, un lot au contenu non dit, ou deux prix pour la même quantité ne donnent pas de prix unitaire.
-- La quantité est gardée même si l'offre n'a qu'une variante. Un lot attesté de bouteilles identiques, au format individuel certain, est comparé dès le premier avis au prix d'une bouteille ; son total reste affiché. Au moindre signe d'un contenu mêlé, rien n'est divisé.
+- La quantité est gardée même si l'offre n'a qu'une variante. Un lot attesté de bouteilles identiques, au format individuel certain, est comparé dès le premier avis au prix d'une bouteille ; son total reste affiché. Au moindre signe d'un contenu mêlé, rien n'est divisé. Un volume de lot (« 2 bouteilles 140 cl », « 70 cl au total ») n'est jamais pris pour le format d'une bouteille, ni gardé dans le nom relu aux étapes suivantes.
 
 ## Photo du marchand
 

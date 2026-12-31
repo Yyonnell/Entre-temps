@@ -9,6 +9,11 @@ final class OfferText
 {
     private const COUNT = '/\b(?:lot|set|pack|carton|caisse|kiste|karton)\s?(?:de|of|von|à)?\s?(\d{1,2})\b(?:\s?(?:bouteilles?|bottles?|flaschen?))?|(?<![\d.,])(\d{1,2})\s?(?:bouteilles?|bottles?|flaschen?|btl\.?)(?![\p{L}\d])|(?<![\d.,])(\d{1,2})\s?[x×]\s?(?=\d{2,3}\s?(?:cl|ml)|bouteilles?|bottles?|flaschen?)|\b[x×]\s?(\d{1,2})\b(?!\s?(?:cl|ml|%))|(?<![\d.,])(\d{1,2})er\b/iu';
 
+    private const VOLUME = '/(?<![\d.,])(\d{1,4}(?:[.,]\d{1,2})?)\s?(cl|ml|l|litres?)\b/iu';
+
+    /** Volume dit pour l'ensemble du lot : « 140 cl au total », « total : 1,4 l ». */
+    private const TOTAL = '/\d\s?(?:cl|ml|l|litres?)\s*[(,:–-]?\s*(?:au total|en tout|in total|total|insgesamt|gesamt)\b\)?|\b(?:au total|en tout|in total|total|insgesamt|gesamt\w*)\s*(?:de|von|:)?\s*\d{1,4}(?:[.,]\d{1,2})?\s?(?:cl|ml|l|litres?)\b/iu';
+
     public static function abv(string $text): ?float
     {
         preg_match_all('/(?<![\d.,])(\d{2}(?:[.,]\d{1,2})?)\s?(?:%|°)/u', $text, $m);
@@ -17,9 +22,16 @@ final class OfferText
         return count($found) === 1 ? $found[0] : null;
     }
 
+    /** Format d'UNE bouteille. Un volume de lot (« 2 bouteilles 140 cl », « 70 cl au total ») n'en est pas un : inconnu. */
     public static function volumeCl(string $text): ?int
     {
-        preg_match_all('/(?<![\d.,])(\d{1,4}(?:[.,]\d{1,2})?)\s?(cl|ml|l|litres?)\b/iu', $text, $m, PREG_SET_ORDER);
+        return self::eachVolume($text, self::quantity($text) ?? 1);
+    }
+
+    /** Le seul volume écrit, quel que soit ce qu'il mesure. */
+    private static function written(string $text): ?int
+    {
+        preg_match_all(self::VOLUME, $text, $m, PREG_SET_ORDER);
         $found = array_map(function (array $x) {
             $n = (float) str_replace(',', '.', $x[1]);
 
@@ -62,15 +74,23 @@ final class OfferText
         return preg_match('/\b(?:coffrets?|geschenk\w*|gift|assorti\w*|mixtes?|mixed|panach\w*|variety|différente?s|verschiedene\w*)\b/iu', $text) === 1;
     }
 
-    /** Format d'une seule bouteille d'un lot. « 2 bouteilles 140 cl » peut être le total : inconnu. */
+    /** Format d'une seule bouteille d'un lot de cette taille, seulement s'il ne peut pas être celui du lot entier. */
     public static function eachVolume(string $text, int $quantity): ?int
     {
-        $volume = self::volumeCl($text);
-        if ($volume === null || $volume <= 50 || in_array($volume, [70, 75], true) || preg_match('/(?<![\d.,])\d{1,2}\s?[x×]\s?\d{1,4}(?:[.,]\d{1,2})?\s?(?:cl|ml|l)\b/iu', $text) === 1) {
-            return $volume;
+        if (preg_match(self::TOTAL, $text) === 1) {
+            return null;
         }
+        $volume = self::written($text);
+        $explicit = preg_match('/(?<![\d.,])\d{1,2}\s?[x×]\s?\d{1,4}(?:[.,]\d{1,2})?\s?(?:cl|ml|l)\b/iu', $text) === 1;
 
-        return in_array(intdiv($volume, $quantity), [20, 35, 50, 70, 75, 100, 150], true) && $volume % $quantity === 0 ? null : $volume;
+        return $volume === null || $explicit || ! self::maybeWhole($volume, $quantity) ? $volume : null;
+    }
+
+    /** Ce volume, partagé entre les bouteilles du lot, donnerait un format courant : il peut être celui du lot. */
+    private static function maybeWhole(int $volume, int $quantity): bool
+    {
+        return $quantity > 1 && $volume > 50 && ! in_array($volume, [70, 75], true)
+            && $volume % $quantity === 0 && in_array(intdiv($volume, $quantity), [20, 35, 50, 70, 75, 100, 150], true);
     }
 
     /**
@@ -106,7 +126,12 @@ final class OfferText
             }
             $lot = ($first['quantity'] ?? 1) > 1;
             if ($lot) {
-                $first['volume_cl'] = $first['same'] ? self::eachVolume($first['label'], $first['quantity']) ?? ($first['volume_cl'] === self::volumeCl($first['label']) ? null : $first['volume_cl']) : null;
+                $told = $first['volume_cl'];
+                // Lu ailleurs que dans le libellé, le volume est soumis au même doute.
+                $told = $told === null || $told === self::written($first['label']) || self::maybeWhole($told, $first['quantity']) ? null : $told;
+                $first['volume_cl'] = $first['same'] ? self::eachVolume($first['label'], $first['quantity']) ?? $told : null;
+                // Le nom de la bouteille ne garde pas le volume du lot : relu plus loin, il deviendrait son format.
+                $first['name'] = $first['same'] && $first['volume_cl'] === null ? self::bare((string) preg_replace(['/\d{1,4}(?:[.,]\d{1,2})?(?=\s?(?:cl|ml|l|litres?)\s*[(,:–-]?\s*(?:au total|en tout|in total|total|insgesamt|gesamt)\b)/iu', self::TOTAL, self::VOLUME], ['0', ' ', ' '], $first['name'])) ?: $first['name'] : $first['name'];
             }
             $out[] = ['name' => $lot ? $first['label'] : $first['name'], 'price_chf' => count($group) > 1 ? $single($first['quantity']) : $first['price_chf'],
                 'bundle' => $lot || $first['bundle'], 'packs' => count($packs) > 1 || $lot ? $packs : [], 'bottle' => $first['name']] + array_diff_key($first, ['quantity' => 1, 'label' => 1, 'same' => 1, 'mixed_lot' => 1]);

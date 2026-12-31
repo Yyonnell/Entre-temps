@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Advice\OfferIdentity;
 use App\Merchant\MerchantImage;
 use App\Merchant\OfferLink;
 use App\Merchant\OfferText;
@@ -162,6 +163,9 @@ class OfferTest extends TestCase
             '*offers/4?*' => $of([['name' => 'Équinoxe 14 ans', 'variants' => [$v('1 bouteille', 80), $v('Coffret avec 2 verres', 95)]]]),
             '*offers/5?*' => $of([['name' => 'Équinoxe 14 ans', 'variants' => [$v('3 bouteilles', 210)]]]),
             '*offers/6?*' => $of([['name' => 'Coffret 2 bouteilles', 'variants' => [$v('Standard', 150)]], ['name' => 'Équinoxe et Solstice', 'variants' => [$v('2 bouteilles', 150)]], ['name' => 'Assortiment boréal, 2 bouteilles', 'variants' => [$v('Unité', 160)]]]),
+            '*offers/8?*' => Http::response($this->offer(['name' => 'Maison Boréale', 'subtitle' => '46 % vol.', 'products' => [['name' => 'Équinoxe 14 ans', 'variants' => [$v('2 bouteilles 140 cl', 150)]]]])),
+            '*offers/9?*' => Http::response($this->offer(['name' => 'Maison Boréale', 'subtitle' => '46 % vol.', 'products' => [['name' => 'Équinoxe 14 ans', 'variants' => [$v('2 bouteilles 70 cl au total', 150)]]]])),
+            '*offers/10?*' => Http::response($this->offer(['name' => 'Maison Boréale', 'subtitle' => '46 % vol., 140 cl', 'products' => [['name' => 'Équinoxe 14 ans', 'variants' => [$v('2 bouteilles', 150)]]]])),
             '*offers/7?*' => $of([['name' => 'Équinoxe 14 ans', 'variants' => [$v('2 bouteilles', 150), $v('Lot de 2 bouteilles', 140)]]]),
         ]);
         $read = fn (int $n) => $this->link('https://www.qoqa.ch/fr/offers/'.$n)->assertOk()->json('offer.items');
@@ -191,6 +195,19 @@ class OfferTest extends TestCase
         // Total possible : le format d'une bouteille reste inconnu.
         $this->assertNull(OfferText::eachVolume('Rhum 2 bouteilles 140 cl', 2));
         $this->assertSame([70, 70, 5], [OfferText::eachVolume('Rhum 3 x 70 cl', 3), OfferText::eachVolume('Lot de 2 Rhum 70 cl', 2), OfferText::eachVolume('Lot de 10, 5 cl', 10)]);
+        // De bout en bout (revue de la PR 112) : ce total ne devient pas non plus le format de la bouteille quand son nom est relu.
+        $this->travel(61)->seconds();
+        foreach ([8, 9, 10] as $n) {
+            $total = $read($n);
+            $this->assertCount(1, $total);
+            $this->assertEquals([true, 2, null], [$total[0]['bundle'], $total[0]['packs'][0]['quantity'], $total[0]['volume_cl']], $total[0]['name']);
+            $this->assertSame('Équinoxe 14 ans', $total[0]['bottle']);
+            foreach (['bottle', 'name'] as $k) {
+                $this->assertNull(OfferIdentity::describe($total[0][$k])['volume_cl'], $total[0][$k]);
+            }
+        }
+        // Le doute ne vaut que pour un lot, et une preuve écrite suffit : magnum seul, ou deux bouteilles de 70 cl.
+        $this->assertSame([150, 70, 70, null, null], array_map(fn (string $t) => OfferText::volumeCl($t), ['Rhum 150 cl', 'Rhum, 2 bouteilles 70 cl', '2 x 70 cl', '2 bouteilles 70 cl au total', 'Lot de 2, total : 1,4 l']));
         // Un coffret n'est pas un multiple de la bouteille.
         $gift = $read(4);
         $this->assertSame([false, true], array_column($gift, 'bundle'));
