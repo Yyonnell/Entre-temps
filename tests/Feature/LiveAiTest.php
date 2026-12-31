@@ -760,6 +760,21 @@ class LiveAiTest extends TestCase
         $this->postJson($url, ['request' => 'x'])->assertUnauthorized();
     }
 
+    public function test_a_malformed_idea_is_ignored_and_the_valid_ones_remain(): void
+    {
+        $url = '/gestion/api/ia-directe/suggestion';
+        $bad = [['raison' => 'Sans nom.', 'a_verifier' => ''], ['nom' => null], ['nom' => ['x']], ['nom' => ' … '], 'texte', null];
+        $this->reply = fn () => ['idees' => $bad];
+        $this->admin()->postJson($url, ['request' => 'Rhum rare'])->assertOk()->assertJsonPath('ideas', [])->assertJsonPath('owned', 0)
+            ->assertJsonPath('message', 'L’IA n’a trouvé aucune bouteille assez sûre pour cette demande.');
+
+        $this->reply = fn () => ['idees' => [$bad[0], ['nom' => 'Rhum Fictif Rare', 'raison' => 'Fruité.', 'a_verifier' => 'Le degré.'], $bad[2], $bad[3], ['nom' => 'Rhum Fictif Ambré'], $bad[4]]];
+        $r = $this->admin()->postJson($url, ['request' => 'Rhum ambré'])->assertOk()->json();
+        $this->assertSame(['Rhum Fictif Rare', 'Rhum Fictif Ambré'], array_column($r['ideas'], 'name'));
+        $this->assertNull($r['ideas'][1]['why']);
+        $this->assertStringNotContainsString('Port Royal', $this->sent());
+    }
+
     public function test_only_the_same_edition_counts_as_owned(): void
     {
         $b = Bottle::query()->where('status', 'available')->firstOrFail();

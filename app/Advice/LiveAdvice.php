@@ -262,8 +262,8 @@ final class LiveAdvice
         $had = 0;
         foreach (is_array($reply->data['idees'] ?? null) ? array_slice($reply->data['idees'], 0, $asked) : [] as $i) {
             $name = is_array($i) ? LiveText::clean($i['nom'] ?? null, 200) : null;
-            $key = DuplicateFinder::normalize($name);
-            if ($name === null || isset($out[$key])) {
+            // Idée mal formée (sans nom, ou nom sans lettre ni chiffre) : ignorée, les autres restent.
+            if ($name === null || ($key = DuplicateFinder::normalize($name)) === '' || isset($out[$key])) {
                 continue;
             }
             $known = $owned->of($name);
