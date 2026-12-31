@@ -13,7 +13,7 @@ final class DispatchRefused extends RuntimeException
 {
     /**
      * @param  ?int  $status  réponse HTTP du fournisseur, s'il a répondu
-     * @param  ?string  $detail  son explication, expurgée : pour le journal du serveur, jamais pour l'écran
+     * @param  ?string  $detail  motif technique prédéfini, jamais le texte du fournisseur : pour le journal du serveur
      */
     public function __construct(string $message, public readonly ?int $status = null, public readonly ?string $detail = null)
     {

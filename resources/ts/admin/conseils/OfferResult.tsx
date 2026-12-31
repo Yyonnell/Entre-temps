@@ -167,6 +167,12 @@ export function OfferResult({ analysis: a, opinion, notice, facts, children, ...
   const compared = scales.some((s) => s.host !== null && s.bottle !== null);
   const near = all ? a.similar : a.similar.slice(0, 4);
   const taste = d.affinite.level === 'inconnue' ? 'à préciser' : d.affinite.level;
+  const why = () => {
+    if (d.affinite.bottle_profile === false) return 'Le goût de cette bouteille n’est pas connu.';
+    if (d.affinite.scope === 'aucun') return '';
+    if (d.affinite.level === 'inconnue') return compared ? 'Vos évaluations ne permettent pas encore de conclure.' : 'Vos évaluations ne permettent pas encore de comparer.';
+    return `(fiabilité de vos goûts : ${d.affinite.confidence}${a.estimated ? ' ; profil de la bouteille estimé' : ''})`;
+  };
   const partial = notice !== null || a.missing.length > 0;
   return (
     <div className="advice-result" role="status">
@@ -206,13 +212,7 @@ export function OfferResult({ analysis: a, opinion, notice, facts, children, ...
         <p className="small">
           <strong>{d.affinite.level === 'inconnue' ? (d.affinite.bottle_profile === false ? 'Adéquation à préciser' : 'Adéquation inconnue') : `Adéquation ${d.affinite.level}`}</strong>{' '}
           <span className="muted">
-            {d.affinite.level === 'inconnue'
-              ? d.affinite.bottle_profile === false
-                ? 'Le goût de cette bouteille n’est pas connu.'
-                : compared
-                  ? 'Vos évaluations ne permettent pas encore de conclure.'
-                  : 'Vos évaluations ne permettent pas encore de comparer.'
-              : `(fiabilité de vos goûts : ${d.affinite.confidence}${a.estimated ? ' ; profil de la bouteille estimé' : ''})`}{' '}
+            {why()}{' '}
             {d.affinite.basis}
             {d.affinite.category_note && ` Repère : ${d.affinite.category_note}`}
           </span>

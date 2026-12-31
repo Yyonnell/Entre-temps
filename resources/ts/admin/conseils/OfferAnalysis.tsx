@@ -239,7 +239,7 @@ export function OfferAnalysis({ axes, families, categories }: { axes: Ref[]; fam
       const r = await requestJson<WebOffer>('POST', '/gestion/api/ia-directe/offre', { name: label, category: f.category || null, abv: known(f), lien: secure(offerUrl(f.offer)) });
       seen.message = r.message;
       // Sans réponse exploitable de l'IA, le type et le degré que les pages disent toutes restent acquis.
-      return { data: foundSomething(r) ? r : null, plain: fill(f, { category: r.read?.category?.slug, abv: r.read?.abv }, 'pages'), message: r.message, paid: billed(r) };
+      return { data: foundSomething(r) ? r : null, plain: fill(f, { category: r.read?.category?.slug, abv: r.read?.abv?.value }, 'pages'), message: r.message, paid: billed(r) };
     } catch (e) {
       seen.message = httpMessage(e, 'La recherche sur Internet n’a pas abouti.');
       return { data: null, plain: f, message: seen.message, paid: true };

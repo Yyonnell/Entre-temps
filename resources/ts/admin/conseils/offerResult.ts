@@ -26,7 +26,7 @@ export interface WebOffer {
   sources: { url: string; site: string }[];
   sites: { site: string; state: string }[];
   /** Type et degré que les pages disent toutes, lus sans IA : acquis même si l'IA refuse. */
-  read?: { category: { slug: string; name: string } | null; abv: number | null; url: string; site: string } | null;
+  read?: { category: { slug: string; name: string; url: string; site: string } | null; abv: { value: number; url: string; site: string } | null } | null;
   message: string | null;
 }
 export interface MarketOffer {
@@ -86,28 +86,37 @@ export function fromPages(name: string, r: WebOffer): { opinion: Opinion; values
   ].flatMap(([label, v]) => (label && v ? [{ label, value: v }] : []));
   const points = (side: 'qualite' | 'vigilance') => (r.offer?.points ?? []).filter((p) => p.side === side);
   const abv = Number(value('abv'));
+  const judged = r.offer?.category ?? null;
+  const written = r.read?.category ?? null;
+  // Type jugé par l'IA et type écrit par les pages en désaccord : aucun n'est retenu, le désaccord est dit.
+  const split = judged !== null && written !== null && judged.slug !== written.slug;
+  const degree = value('abv') !== undefined ? (Number.isFinite(abv) ? abv : undefined) : r.conflicts.some((c) => c.field === 'abv') ? undefined : r.read?.abv?.value;
+  // La page qui écrit le type ou le degré retenu compte parmi les sources.
+  const plain = [degree !== undefined && value('abv') === undefined ? r.read?.abv : null, !split && judged === null ? written : null].flatMap((p) => (p ? [{ url: p.url, site: p.site }] : []));
+  const sources = [...r.sources, ...plain].filter((s, i, all) => all.findIndex((x) => x.url === s.url) === i);
   return {
     opinion: {
       name,
       read: true,
       auto: false,
-      source: `D’après ${r.sources.length > 1 ? `${r.sources.length} sites lus` : 'un seul site lu'} aujourd’hui`,
+      source: `D’après ${sources.length > 1 ? `${sources.length} sites lus` : 'un seul site lu'} aujourd’hui`,
       about: text('description'),
       qualities: points('qualite'),
       cautions: [
+        ...(split ? [{ text: `Type à vérifier : ${judged.name} selon l’analyse, ${written.name} sur ${written.site}.` }] : []),
         ...points('vigilance'),
         ...r.conflicts.map((c) => ({ text: `${fieldLabel(c.field)} : les sites se contredisent (${c.values.map((v) => `${v.value} sur ${v.site}`).join(', ')}).` })),
       ],
       facts,
-      sources: r.sources,
+      sources,
       passages: [
         ...r.fields.map((f) => ({ label: fieldLabel(f.field), passage: f.passage, url: f.url })),
         ...Object.values(r.offer?.axes ?? {}).map((a) => ({ label: 'Profil gustatif', passage: a.passage, url: a.url })),
       ],
     },
     values: {
-      category: r.offer?.category?.slug ?? r.read?.category?.slug,
-      abv: value('abv') !== undefined && Number.isFinite(abv) ? abv : undefined,
+      category: split ? undefined : (judged ?? written)?.slug,
+      abv: degree,
       axes: Object.fromEntries(Object.entries(r.offer?.axes ?? {}).map(([k, a]) => [k, a.value])),
       families: r.classification?.families?.value ?? [],
     },

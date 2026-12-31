@@ -137,6 +137,11 @@ class PurchaseAdviceTest extends TestCase
         $this->assertSame([[], 'À découvrir avant de décider'], [$b['similar'], $b['verdict']]);
         $this->assertStringContainsString('Type de spiritueux non précisé', implode(' ', $b['counter']));
         $this->assertStringNotContainsString('Glen', implode(' ', [...$b['counter'], ...$b['reasons']]));
+        // Ni goûts de l'hôte, ni motif personnel ; les faits de la bouteille restent.
+        $this->assertNotSame([], $this->analyse(['name' => 'Avec catégorie', 'category' => 'whisky', 'axes' => self::GLEN])['reasons'], 'l’hôte a bien un profil');
+        $this->assertSame(['inconnue', 'aucun', [], null], [$b['dimensions']['affinite']['level'], $b['dimensions']['affinite']['scope'], $b['reasons'], $b['goal']]);
+        $this->assertSame([], array_filter(array_column($b['scales'], 'host'), fn ($v) => $v !== null));
+        $this->assertCount(count(self::GLEN), array_filter(array_column($b['scales'], 'bottle'), fn ($v) => $v !== null));
         // Autre type : jamais dans les bouteilles proches ; les échelles gardent l'inconnu absent.
         $this->assertNotContains('Whisky', array_column($a['similar'], 'category'));
         $this->assertNull(collect($this->analyse(['name' => 'Un axe', 'category' => 'rhum', 'axes' => ['fruite' => 0]])['scales'])->firstWhere('key', 'boise')['bottle']);
@@ -208,7 +213,7 @@ class PurchaseAdviceTest extends TestCase
         $whisky = $this->analyse(['name' => 'Whisky envisagé', 'category' => 'whisky']);
         $this->assertSame('global', $whisky['dimensions']['affinite']['scope']);
         $this->assertStringContainsString('trop peu d’évaluations en Whisky', $whisky['dimensions']['affinite']['basis']);
-        $this->assertSame('global', $this->analyse(['name' => 'Sans catégorie'])['dimensions']['affinite']['scope']);
+        $this->assertSame('aucun', $this->analyse(['name' => 'Sans catégorie'])['dimensions']['affinite']['scope']);
     }
 
     /** Revue ChatGPT de la PR 53 : des goûts divergents entre catégories ne s'imposent pas l'un à l'autre. */
@@ -239,9 +244,9 @@ class PurchaseAdviceTest extends TestCase
         $this->assertStringContainsString('hors catégorie', implode(' ', $inRum['counter']));
         $this->assertStringNotContainsString('Réserve : profil proche de Whisky épais', implode(' ', $inRum['counter']));
 
-        // Sans catégorie, le profil global s'applique : la proximité avec le whisky moins apprécié impose la réserve.
+        // Sans catégorie, aucune conclusion personnelle (décision 0086) : la réserve reste.
         $global = $this->analyse(['name' => 'Candidat sans catégorie', 'axes' => $axes, 'families' => ['fruite', 'epice']]);
-        $this->assertSame('global', $global['dimensions']['affinite']['scope']);
+        $this->assertSame('aucun', $global['dimensions']['affinite']['scope']);
         $this->assertSame('À découvrir avant de décider', $global['verdict']);
     }
 }

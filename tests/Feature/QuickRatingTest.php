@@ -114,7 +114,7 @@ class QuickRatingTest extends TestCase
         $this->assertNull($signals->firstWhere('key', 'vanille'));
 
         $a = $this->actingAs($this->admin)->postJson('/gestion/api/conseils/analyse', [
-            'name' => 'Boisé de test', 'axes' => ['boise' => 5, 'fruite' => 4, 'fume' => 5],
+            'name' => 'Boisé de test', 'category' => 'whisky', 'axes' => ['boise' => 5, 'fruite' => 4, 'fume' => 5],
         ])->assertOk()->json('analysis');
         $this->assertStringContainsString('« trop boisé »', implode(' ', $a['counter']));
         $this->assertStringContainsString('apprécié : fruité', implode(' ', $a['reasons']));

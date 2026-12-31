@@ -39,8 +39,8 @@ final class HttpGeminiClient implements GeminiClient
         $status = $response->status();
         // 4xx (sauf 408) : requête refusée avant traitement, non facturée. Le reste est incertain.
         if ($status >= 400 && $status < 500 && $status !== 408) {
-            $reason = (string) ($response->json('error.status') ?? '');
-            throw new DispatchRefused('API Gemini : refus HTTP '.$status.($reason !== '' ? ' ('.mb_substr($reason, 0, 60).')' : '').'.', $status, $this->explained($response->json('error.message')));
+            $reason = $response->json('error.status');
+            throw new DispatchRefused('API Gemini : refus HTTP '.$status.(in_array($reason, self::STATUSES, true) ? " ({$reason})" : '').'.', $status, self::motive($response->json('error.message')));
         }
         if (! $response->successful()) {
             throw new RuntimeException('API Gemini : réponse HTTP '.$status.', prise en compte inconnue.');
@@ -49,18 +49,21 @@ final class HttpGeminiClient implements GeminiClient
         return self::reply($model, (array) $response->json());
     }
 
-    /**
-     * Explication du fournisseur, pour le journal du serveur seulement : ni clé, ni texte cité (il peut reprendre la demande).
-     */
-    private function explained(mixed $message): ?string
-    {
-        if (! is_string($message) || trim($message) === '') {
-            return null;
-        }
-        $message = str_replace($this->apiKey, '…', $message);
-        $message = (string) preg_replace(['/AIza[\w-]+/', '/"(?:[^"\\\\]|\\\\.)*"?/su', '/“[^”]*”?/u', '/«[^»]*»?/u'], '…', $message);
+    /** Codes d'état publiés par le fournisseur ; tout autre texte est ignoré. */
+    private const STATUSES = ['INVALID_ARGUMENT', 'FAILED_PRECONDITION', 'PERMISSION_DENIED', 'UNAUTHENTICATED', 'NOT_FOUND', 'RESOURCE_EXHAUSTED', 'OUT_OF_RANGE', 'CANCELLED'];
 
-        return mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F\s]+/u', ' ', $message)), 0, 300);
+    /** Motifs prédéfinis, reconnus dans l'explication du fournisseur. Celle-ci peut reprendre la demande : elle n'est jamais gardée. */
+    private const MOTIVES = ['cle' => '/api.?key/i', 'structure' => '/schema|too many states|response_?json/i', 'taille' => '/token count|too large|exceeds/i', 'image' => '/image|inline_?data|mime/i'];
+
+    private static function motive(mixed $message): string
+    {
+        foreach (is_string($message) ? self::MOTIVES : [] as $motive => $pattern) {
+            if (preg_match($pattern, $message) === 1) {
+                return $motive;
+            }
+        }
+
+        return 'autre';
     }
 
     /**

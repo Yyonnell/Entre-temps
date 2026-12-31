@@ -63,7 +63,7 @@ final class OfferIdentity
     }
 
     /** @return list<array{slug: string, name: string, origin: string}> */
-    private static function categories(string $text): array
+    public static function categories(string $text): array
     {
         // « Cognac cask », « finition porto », « fût de bourbon » : un élevage, pas le type de la bouteille.
         $t = ' '.DuplicateFinder::normalize($text).' ';

@@ -114,7 +114,8 @@ final class PurchaseAnalysis
 
         $own = $bottles->first(fn (Bottle $b) => DuplicateFinder::normalize($b->name) === DuplicateFinder::normalize($in['name']));
 
-        $affinity = self::affinity($candidate, $profile, $close);
+        // Sans type établi, vos goûts d'un autre type ne disent rien de cette bouteille : aucune conclusion personnelle.
+        $affinity = $typed ? self::affinity($candidate, $profile, $close) : ['level' => 'inconnue', 'reasons' => [], 'against' => [], 'support' => 0];
         // Redondance = même catégorie connue des deux côtés ; une autre catégorie n'est qu'une proximité aromatique.
         $redundant = $close->filter(fn ($x) => $x['active'] && $x['same_category'] === true)->values();
         $aromaticOnly = $close->filter(fn ($x) => $x['active'] && $x['same_category'] !== true)->values();
@@ -149,12 +150,12 @@ final class PurchaseAnalysis
         array_push($reasons, ...$affinity['reasons']);
         array_push($counter, ...$affinity['against']);
         // Signaux de l'évaluation rapide (lot 7b) : tendances seulement, en complément, sans changer le verdict.
-        [$liked, $wary] = self::signalNotes($profile['signals'] ?? [], $candidate['axes']);
+        [$liked, $wary] = self::signalNotes($typed ? $profile['signals'] ?? [] : [], $candidate['axes']);
         array_push($reasons, ...$liked);
         array_push($counter, ...$wary);
 
         // Même maison (décision 0071) : un repère connu, sans incidence sur le verdict.
-        foreach (array_slice(array_filter(OfferIdentity::references($in['name'], $bottles), fn ($r) => ! $r['same'] && $r['score'] !== null), 0, 2) as $r) {
+        foreach (! $typed ? [] : array_slice(array_filter(OfferIdentity::references($in['name'], $bottles), fn ($r) => ! $r['same'] && $r['score'] !== null), 0, 2) as $r) {
             if ($r['score'] >= TasteProfile::LIKED_MIN) {
                 $reasons[] = "Même maison que {$r['name']} ({$r['score']}/100), que vous appréciez.";
             } elseif ($r['score'] <= TasteProfile::DISLIKED_MAX) {
@@ -204,11 +205,11 @@ final class PurchaseAnalysis
             'estimated' => $estimated,
             'identity' => $sameName ? ['status' => 'à confirmer', 'note' => 'Même nom que '.implode(', ', $sameName).' : vérifiez l’expression exacte (âge, degré, édition, format).'] : ['status' => 'non vérifiée', 'note' => 'Expression à vérifier : cette analyse part de vos seules fiches.'],
             'dimensions' => [
-                'affinite' => ['level' => $affinity['level'], 'confidence' => $profile['confidence'], 'scope' => $basis['scope'], 'basis' => $basis['note'], 'category_note' => $categoryNote, 'bottle_profile' => $candidate['axes'] || $candidate['families']],
+                'affinite' => ['level' => $affinity['level'], 'confidence' => $profile['confidence'], 'scope' => $typed ? $basis['scope'] : 'aucun', 'basis' => $typed ? $basis['note'] : 'Type de spiritueux non précisé : vos goûts ne sont pas comparés.', 'category_note' => $categoryNote, 'bottle_profile' => $candidate['axes'] || $candidate['families']],
                 'complementarite' => match (true) {
+                    ! $typed && $candidate['axes'] !== [] => 'indéterminée : catégorie non précisée',
                     $redundant->isNotEmpty() => 'risque de doublon',
                     ! $comparable => $candidate['axes'] ? 'indéterminée : aucune comparaison possible (profil trop parcellaire ou sans axes communs)' : 'indéterminée : le profil gustatif de cette bouteille n’est pas connu',
-                    ! $candidate['category'] => 'indéterminée : catégorie non précisée',
                     $goal === 'diversification' => 'diversifie la collection',
                     default => 'pas de doublon parmi les références comparables',
                 },
@@ -222,7 +223,7 @@ final class PurchaseAnalysis
             'own_thumb' => $own === null ? null : AdminBottleResource::thumb($own),
             // Vos goûts et la bouteille sur les mêmes axes ; une valeur inconnue reste absente, jamais zéro.
             'scales' => $axisRefs->map(fn (Axis $a) => ['key' => $a->key, 'label' => $a->label,
-                'host' => collect($profile['axes'])->firstWhere('key', $a->key)['liked_mean'] ?? null, 'bottle' => $candidate['axes'][$a->key] ?? null])
+                'host' => $typed ? collect($profile['axes'])->firstWhere('key', $a->key)['liked_mean'] ?? null : null, 'bottle' => $candidate['axes'][$a->key] ?? null])
                 ->filter(fn ($s) => $s['host'] !== null || $s['bottle'] !== null)->values()->all(),
             'missing' => $missing,
         ];

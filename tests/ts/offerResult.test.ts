@@ -26,9 +26,17 @@ describe('résultat d’une offre', () => {
     expect(r.opinion.cautions[0]!.text).toContain('bourbon sur un.ch, sherry sur deux.ch');
   });
   it('garde le type lu sans IA et ne dit « intéressant » que si le prix l’est aussi', () => {
-    const read = { category: { slug: 'whisky', name: 'Whisky' }, abv: 43, url: 'https://un.ch/x', site: 'un.ch' };
+    const read = { category: { slug: 'whisky', name: 'Whisky', url: 'https://un.ch/x', site: 'un.ch' }, abv: { value: 43, url: 'https://deux.ch/x', site: 'deux.ch' } };
     expect(foundSomething({ ...none, read })).toBe(false);
-    expect(fromPages('Glen', { ...none, read }).values.category).toBe('whisky');
+    const plain = fromPages('Glen', { ...none, read });
+    expect([plain.values.category, plain.values.abv, plain.opinion.sources.map((s) => s.site)]).toEqual(['whisky', 43, ['deux.ch', 'un.ch']]);
+    // Réponse partielle de l'IA : le degré relevé reste ; un désaccord n'est pas tranché.
+    const partial = { ...none, read, fields: [f('country', 'Écosse')] };
+    expect(fromPages('Glen', partial).values.abv).toBe(43);
+    expect(fromPages('Glen', { ...partial, conflicts: [{ field: 'abv', values: [] }] }).values.abv).toBeUndefined();
+    const split = fromPages('Glen', { ...partial, offer: { axes: {}, category: { slug: 'rhum', name: 'Rhum' }, points: [] } });
+    expect(split.values.category).toBeUndefined();
+    expect(split.opinion.cautions[0]!.text).toContain('Rhum selon l’analyse, Whisky sur un.ch');
     expect(recommendation('Très pertinent', 60, market(2, 'sous la fourchette relevée'))).toBe('Achat intéressant');
     expect(recommendation('Très pertinent', 60, 'loading')).toContain('prix à juger');
     expect(recommendation('Très pertinent', 90, market(2, 'au-dessus de la fourchette relevée'))).toContain('prix à juger');

@@ -282,8 +282,8 @@ class AiGeminiProviderTest extends TestCase
             $client->generate(GeminiLabelRequest::MODEL, []);
             $this->fail('400 accepté');
         } catch (DispatchRefused $e) {
-            // Détail gardé pour le journal, sans clé ni texte cité de la demande.
-            $this->assertSame([400, 'The schema has too many states: … key …'], [$e->status, $e->detail]);
+            // Pour le journal : un motif prédéfini, jamais le texte reçu, qui peut reprendre la demande.
+            $this->assertSame([400, 'structure'], [$e->status, $e->detail]);
             $this->assertStringNotContainsString('states', $e->getMessage());
         }
         $this->assertSame('max_tokens', HttpGeminiClient::reply('m', ['candidates' => [['finishReason' => 'MAX_TOKENS']]])->stopReason);

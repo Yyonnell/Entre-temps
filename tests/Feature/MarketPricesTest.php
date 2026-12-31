@@ -297,7 +297,7 @@ class MarketPricesTest extends TestCase
         Log::spy();
         Http::fake(['api.tavily.com/*' => Http::response(['results' => [['url' => 'https://avis-fictif.ch/x']]]), '*/robots.txt' => Http::response('', 404),
             'avis-fictif.ch/*' => fn () => Http::response('<html><head><title>'.self::NAME.'</title></head><body><h1>'.self::NAME.'</h1><p>Un rhum ambré titrant 43 % vol. Bouche très boisée.</p></body></html>', 200, ['Content-Type' => 'text/html'])]);
-        $refused = fn () => new DispatchRefused('API Gemini : refus HTTP 400 (INVALID_ARGUMENT).', 400, 'too many states');
+        $refused = fn () => new DispatchRefused('API Gemini : refus HTTP 400 (INVALID_ARGUMENT).', 400, 'structure');
         $ask = fn (string $name = self::NAME) => $this->actingAs($this->admin)->postJson('/gestion/api/ia-directe/offre', ['name' => $name])->assertOk()->json();
         $this->answer = ['fields' => [], 'intensites' => [['cle' => 'boise', 'valeur' => 4, 'passage' => 'Bouche très boisée', 'source' => 1]]];
 
@@ -320,9 +320,9 @@ class MarketPricesTest extends TestCase
         $this->assertCount(2, $this->calls, 'jamais un troisième envoi');
         $this->assertStringContainsString('erreur 400', $r['message']);
         $this->assertStringNotContainsString('states', (string) json_encode($r));
-        $this->assertEquals([null, 'rhum', 43.0], [$r['offer'], $r['read']['category']['slug'], $r['read']['abv']]);
+        $this->assertEquals([null, 'rhum', 43.0], [$r['offer'], $r['read']['category']['slug'], $r['read']['abv']['value']]);
         $this->assertEqualsWithDelta($spent, AiBudget::monthSpent(), 0.0001, 'rien n’est réservé pour un refus');
-        Log::shouldHaveReceived('warning')->withArgs(fn ($m, $c = []) => $m === 'IA : appel refusé.' && $c['detail'] === 'too many states');
+        Log::shouldHaveReceived('warning')->withArgs(fn ($m, $c = []) => $m === 'IA : appel refusé.' && $c['motif'] === 'structure');
 
         // Un refus d'accès n'est pas renvoyé.
         Cache::flush();
@@ -330,6 +330,48 @@ class MarketPricesTest extends TestCase
         [$this->calls, $this->refusals] = [[], [new DispatchRefused('API Gemini : refus HTTP 403 (PERMISSION_DENIED).', 403)]];
         $this->assertStringContainsString('erreur 403', $ask()['message']);
         $this->assertCount(1, $this->calls);
+        // Ni une clé refusée en 400, ni un autre usage du moteur.
+        foreach (['cle' => fn () => $ask(), 'structure' => fn () => $this->postJson('/gestion/api/ia-directe/suggestion', ['request' => 'Un rhum'])->assertOk()] as $motive => $go) {
+            Cache::flush();
+            TrialScope::open($this->admin);
+            [$this->calls, $this->refusals] = [[], [new DispatchRefused('API Gemini : refus HTTP 400 (INVALID_ARGUMENT).', 400, $motive)]];
+            $go();
+            $this->assertCount(1, $this->calls, $motive);
+        }
+    }
+
+    public function test_the_analysed_shop_alone_does_not_stop_the_second_search(): void
+    {
+        $asked = 0;
+        Http::fake(['api.tavily.com/*' => function () use (&$asked) {
+            return Http::response(['results' => [['url' => ++$asked === 1 ? 'https://cave-a.ch/x' : 'https://haendler.ch/x']]]);
+        }, '*/robots.txt' => Http::response('', 404), 'cave-a.ch/*' => $this->shop(self::NAME.' 70cl', 60), 'haendler.ch/*' => $this->shop(self::NAME.' 70cl', 72)]);
+        $r = $this->prices(['price_chf' => 60, 'price_volume_cl' => 70, 'url' => 'https://www.cave-a.ch/offre']);
+        $this->assertSame([2, ['https://haendler.ch/x']], [$asked, array_column($r['observations'], 'source_url')]);
+        // Sans offre analysée, le prix du premier marchand suffit : aucune autre recherche, et rien du marchand exclu n'est resté caché.
+        $this->assertContains('https://cave-a.ch/x', array_column($this->prices()['observations'], 'source_url'));
+        $this->assertSame(2, $asked);
+    }
+
+    public function test_plain_facts_keep_their_own_page_and_disagreement_gives_nothing(): void
+    {
+        $page = fn (string $text) => fn () => Http::response('<html><head><title>'.self::NAME.'</title></head><body><h1>'.self::NAME."</h1><p>{$text}</p></body></html>", 200, ['Content-Type' => 'text/html']);
+        $ask = function (string $name, array $texts) use ($page) {
+            Cache::flush();
+            TrialScope::open($this->admin);
+            $this->answer = ['fields' => []];
+            Http::swap(new Factory);
+            Http::preventStrayRequests();
+            $this->market(['un-fictif.ch' => $page($texts[0]), 'deux-fictif.ch' => $page($texts[1])]);
+
+            return $this->actingAs($this->admin)->postJson('/gestion/api/ia-directe/offre', ['name' => $name])->assertOk()->json('read');
+        };
+        $read = $ask(self::NAME, ['Un rhum ambré, élevé en fût.', 'Embouteillé à 43 % vol. dans la grande tradition.']);
+        $this->assertSame(['rhum', 'https://deux-fictif.ch/x'], [$read['category']['slug'], $read['abv']['url']]);
+        $this->assertEquals(43, $read['abv']['value']);
+        $read = $ask(self::NAME, ['Un rhum ambré, élevé en fût.', 'Entre rhum et whisky, à 43 % vol.']);
+        $this->assertNull($read['category'], 'une page qui nomme deux types contredit l’accord');
+        $this->assertEquals(43, $read['abv']['value']);
     }
 
     public function test_an_offer_is_judged_on_pages_with_their_proof(): void

@@ -33,6 +33,9 @@ final class LiveEngine
 
     public function __construct(private Container $app, private GeminiApiProvider $gemini) {}
 
+    /** Recherche d'une offre et des pages d'une bouteille (même structure, même contrôle dans BottleResearch), reconnaissance d'un nom. */
+    private const PLAIN_RETRY = [AiUsage::OFFER_WEB, AiUsage::WEB_READ, AiUsage::IDENTIFY];
+
     /** Durée pendant laquelle une réponse validée est reprise pour des données strictement identiques. */
     public const REMEMBER_HOURS = 4;
 
@@ -94,7 +97,7 @@ final class LiveEngine
             $reply = $this->send($kind, $body);
         } catch (DispatchRefused $e) {
             AiLedger::release($job, AiLedger::note($job, $e->getMessage()));
-            Log::warning('IA : appel refusé.', ['usage' => $kind, 'raison' => $e->getMessage(), 'detail' => $e->detail]);
+            Log::warning('IA : appel refusé.', ['usage' => $kind, 'raison' => $e->getMessage(), 'motif' => $e->detail]);
 
             return new LiveReply(null, self::plain($e), 0.0);
         } catch (\Throwable $e) {
@@ -114,7 +117,8 @@ final class LiveEngine
 
     /**
      * Une structure de réponse trop contrainte est refusée avant tout traitement (HTTP 400, rien de facturé) : la même demande
-     * repart alors UNE fois, la structure décrite en clair (décision 0086). L'appelant valide la réponse de la même façon.
+     * repart alors UNE fois, la structure décrite en clair (décision 0086). Seulement pour les usages de PLAIN_RETRY, dont l'appelant
+     * vérifie déjà chaque valeur, et jamais si le refus vient de la clé, de la taille ou de l'image.
      *
      * @param  array<string, mixed>  $body
      */
@@ -124,10 +128,10 @@ final class LiveEngine
         try {
             return $client->generate(GeminiLabelRequest::MODEL, $body, self::TIMEOUT_SECONDS);
         } catch (DispatchRefused $e) {
-            if ($e->status !== 400) {
+            if ($e->status !== 400 || ! in_array($kind, self::PLAIN_RETRY, true) || in_array($e->detail, ['cle', 'taille', 'image'], true)) {
                 throw $e;
             }
-            Log::warning('IA : structure de réponse refusée, demande reprise sans elle.', ['usage' => $kind, 'raison' => $e->getMessage(), 'detail' => $e->detail]);
+            Log::warning('IA : structure de réponse refusée, demande reprise sans elle.', ['usage' => $kind, 'raison' => $e->getMessage(), 'motif' => $e->detail]);
             $schema = json_encode($body['generationConfig']['responseJsonSchema'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
             unset($body['generationConfig']['responseJsonSchema']);
             $body['systemInstruction']['parts'][0]['text'] .= "\nRéponds par un seul objet JSON, sans aucun autre texte, conforme à ce schéma JSON :\n".$schema;

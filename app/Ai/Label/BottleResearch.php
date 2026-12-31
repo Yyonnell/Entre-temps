@@ -128,22 +128,30 @@ final class BottleResearch
     }
 
     /**
-     * Ce que les pages disent sans aucune IA (décision 0086) : le type qu'elles nomment toutes et le seul degré qu'elles écrivent.
-     * Reste acquis si le moteur refuse la demande. Des pages en désaccord : rien.
+     * Ce que les pages disent sans aucune IA (décision 0086), chaque valeur avec la page qui l'écrit : le type, si aucune page n'en
+     * nomme un autre, et le seul degré écrit. Reste acquis si le moteur refuse la demande. Le moindre désaccord : rien.
      *
      * @param  list<array{url: string, site: string, text: string}>  $pages
-     * @return ?array{category: ?array{slug: string, name: string}, abv: ?float, url: string, site: string}
+     * @return ?array{category: ?array{slug: string, name: string, url: string, site: string}, abv: ?array{value: float, url: string, site: string}}
      */
     private static function plainly(string $name, ?Category $type, array $pages): ?array
     {
-        $types = $type !== null ? [] : array_filter(array_map(fn ($p) => OfferIdentity::category($name.' '.mb_substr($p['text'], 0, 600)), $pages));
-        $slugs = array_unique(array_column($types, 'slug'));
-        $degrees = array_values(array_unique(array_merge([], ...array_map(fn ($p) => EditionSection::degrees($p['text']), $pages)), SORT_REGULAR));
-        $category = count($slugs) === 1 ? array_intersect_key(reset($types), ['slug' => 1, 'name' => 1]) : null;
-        $abv = count($degrees) === 1 ? $degrees[0] : null;
-        $page = $pages[$category === null ? 0 : array_key_first($types)];
+        $from = fn (array $p) => ['url' => $p['url'], 'site' => $p['site']];
+        $types = $degrees = [];
+        foreach ($pages as $p) {
+            foreach ($type !== null ? [] : OfferIdentity::categories(mb_substr($p['text'], 0, 600)) as $c) {
+                $types[$c['slug']] ??= ['slug' => $c['slug'], 'name' => $c['name']] + $from($p);
+            }
+            foreach (EditionSection::degrees($p['text']) as $d) {
+                $degrees[(string) $d] ??= ['value' => $d] + $from($p);
+            }
+        }
+        // Le nom demandé peut lui aussi contredire les pages.
+        $named = $type !== null ? [] : array_column(OfferIdentity::categories($name), 'slug');
+        $category = count($types) === 1 && array_diff($named, array_keys($types)) === [] ? reset($types) : null;
+        $abv = count($degrees) === 1 ? reset($degrees) : null;
 
-        return $category === null && $abv === null ? null : ['category' => $category, 'abv' => $abv, 'url' => $page['url'], 'site' => $page['site']];
+        return $category === null && $abv === null ? null : ['category' => $category, 'abv' => $abv];
     }
 
     /**

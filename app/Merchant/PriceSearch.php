@@ -46,31 +46,47 @@ class PriceSearch
     {
         $abv ??= OfferText::abv($name);
         $own = $except === null ? null : self::site($except);
-        $key = 'prix-verifies:'.hash('sha256', DuplicateFinder::normalize($name).'|'.$abv.'|'.$reads.'|'.($again ? 2 : 1));
+        $key = 'prix-verifies:'.hash('sha256', DuplicateFinder::normalize($name).'|'.$abv.'|'.$reads);
+        // Ce que l'hôte verra : le doute se juge sur tout ce qui a été lu, l'offre analysée comprise, qui n'est pas un comparable.
+        $shown = function (array $found) use ($abv, $own): array {
+            [$all, $doubt] = $abv === null ? self::sorted($found['offers']) : [$found['offers'], null];
+
+            return [array_values(array_filter($all, fn (array $o) => self::site($o['source_url']) !== $own)), $doubt];
+        };
+        $compared = fn (array $offers) => array_filter($offers, fn (array $o) => $o['comparable']) !== [];
+        $keep = fn (string $key, array $f) => Cache::put($key, $f, now()->addHours($compared($f['offers']) ? self::REMEMBER_HOURS : self::REMEMBER_VAIN_HOURS));
+        $degree = $abv === null ? '' : ' '.$abv.'%';
         $found = Cache::get($key);
         if (! is_array($found)) {
-            $degree = $abv === null ? '' : ' '.$abv.'%';
             try {
                 $found = $this->read(self::ranked($this->search->links('acheter '.$name.$degree.' prix CHF', $type, true), $name), $name, $abv, $reads, $seconds);
             } catch (OfferUnreadable $e) {
                 return ['offers' => [], 'sites' => [], 'message' => $e->getMessage(), 'searched' => false];
             }
-            $compared = fn (array $f) => array_filter($f['offers'], fn (array $o) => $o['comparable']) !== [];
-            if ($again && ! $compared($found)) {
+            $keep($key, $found);
+        }
+        [$offers, $doubt] = $shown($found);
+        // Seconde recherche si aucun prix d'un AUTRE marchand n'est comparable. Plusieurs degrés sous ce nom : elle n'y changerait
+        // rien, c'est à l'hôte de préciser le sien. Gardée à part : le marchand mis de côté dépend de l'offre analysée.
+        if ($again && $doubt === null && ! $compared($offers)) {
+            $more = Cache::get($key.':2');
+            if (! is_array($more)) {
                 // Beaucoup de boutiques suisses écrivent en allemand ; les sites déjà lus ne sont pas redemandés.
                 try {
                     $seen = array_column($found['sites'], 'site');
                     $links = array_filter($this->search->links($name.$degree.' 70cl kaufen Schweiz Shop', $type, true), fn (string $u) => ! in_array(self::site($u), $seen, true));
-                    $found = array_merge_recursive($found, $this->read(self::ranked(array_values($links), $name), $name, $abv, self::MORE_READS, self::MORE_SECONDS));
+                    $more = $this->read(self::ranked(array_values($links), $name), $name, $abv, self::MORE_READS, self::MORE_SECONDS);
+                    $keep($key.':2', $more);
                 } catch (OfferUnreadable) {
                     // La première recherche reste le résultat.
+                    $more = ['offers' => [], 'sites' => []];
                 }
             }
-            Cache::put($key, $found, now()->addHours($compared($found) ? self::REMEMBER_HOURS : self::REMEMBER_VAIN_HOURS));
+            $known = array_column($found['offers'], 'source_url');
+            $found = ['offers' => [...$found['offers'], ...array_filter($more['offers'], fn (array $o) => ! in_array($o['source_url'], $known, true))],
+                'sites' => array_values(array_unique([...$found['sites'], ...$more['sites']], SORT_REGULAR))];
+            [$offers, $doubt] = $shown($found);
         }
-        // Le doute se juge sur tout ce qui a été lu, l'offre analysée comprise.
-        [$all, $doubt] = $abv === null ? self::sorted($found['offers']) : [$found['offers'], null];
-        $offers = array_values(array_filter($all, fn (array $o) => self::site($o['source_url']) !== $own));
 
         return ['offers' => $offers, 'sites' => $found['sites'], 'searched' => true,
             'message' => $doubt ?? ($offers === [] ? 'Aucun prix en francs suisses trouvé pour cette bouteille précise.'.self::discarded($found['sites']) : null)];
