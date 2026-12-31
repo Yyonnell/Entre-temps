@@ -39,14 +39,31 @@ final class HttpGeminiClient implements GeminiClient
         $status = $response->status();
         // 4xx (sauf 408) : requête refusée avant traitement, non facturée. Le reste est incertain.
         if ($status >= 400 && $status < 500 && $status !== 408) {
-            $reason = (string) ($response->json('error.status') ?? '');
-            throw new DispatchRefused('API Gemini : refus HTTP '.$status.($reason !== '' ? ' ('.mb_substr($reason, 0, 60).')' : '').'.');
+            $reason = $response->json('error.status');
+            throw new DispatchRefused('API Gemini : refus HTTP '.$status.(in_array($reason, self::STATUSES, true) ? " ({$reason})" : '').'.', $status, self::motive($response->json('error.message')));
         }
         if (! $response->successful()) {
             throw new RuntimeException('API Gemini : réponse HTTP '.$status.', prise en compte inconnue.');
         }
 
         return self::reply($model, (array) $response->json());
+    }
+
+    /** Codes d'état publiés par le fournisseur ; tout autre texte est ignoré. */
+    private const STATUSES = ['INVALID_ARGUMENT', 'FAILED_PRECONDITION', 'PERMISSION_DENIED', 'UNAUTHENTICATED', 'NOT_FOUND', 'RESOURCE_EXHAUSTED', 'OUT_OF_RANGE', 'CANCELLED'];
+
+    /** Motifs prédéfinis, reconnus dans l'explication du fournisseur. Celle-ci peut reprendre la demande : elle n'est jamais gardée. */
+    private const MOTIVES = ['cle' => '/api.?key/i', 'structure' => '/schema|too many states|response_?json/i', 'taille' => '/token count|too large|exceeds/i', 'image' => '/image|inline_?data|mime/i'];
+
+    private static function motive(mixed $message): string
+    {
+        foreach (is_string($message) ? self::MOTIVES : [] as $motive => $pattern) {
+            if (preg_match($pattern, $message) === 1) {
+                return $motive;
+            }
+        }
+
+        return 'autre';
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Advice;
 
 use App\Hosts\CurrentHost;
+use App\Http\Resources\AdminBottleResource;
 use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\Category;
@@ -23,6 +24,12 @@ final class PurchaseAnalysis
 
     /** Similarité (0 à 1) à partir de laquelle deux profils sont « très semblables ». */
     private const CLOSE = 0.85;
+
+    /** Similarité à partir de laquelle une bouteille du même type est montrée comme proche. */
+    private const NEAR = 0.7;
+
+    /** Bouteilles proches montrées au plus. */
+    private const SHOWN = 8;
 
     /** Axes connus en commun nécessaires pour comparer deux profils. */
     private const MIN_SHARED = 3;
@@ -46,11 +53,11 @@ final class PurchaseAnalysis
             $v = $axes[$axis];
             $label = mb_strtolower($s['label']);
             if ($s['side'] === 'liked' && $v >= 3) {
-                $reasons[] = "Tu as souvent apprécié : {$label} ({$s['count']} bouteilles) ; cette référence l'est aussi ({$v}/5).";
+                $reasons[] = "Vous avez souvent apprécié : {$label} ({$s['count']} bouteilles) ; cette référence l'est aussi ({$v}/5).";
             } elseif ($s['side'] === 'disliked' && $direction === 'plus' && $v >= 4) {
-                $counter[] = "Tu as plusieurs fois noté « {$label} » ({$s['count']} bouteilles) ; cette référence est marquée sur ce point ({$v}/5).";
+                $counter[] = "Vous avez plusieurs fois noté « {$label} » ({$s['count']} bouteilles) ; cette référence est marquée sur ce point ({$v}/5).";
             } elseif ($s['side'] === 'disliked' && $direction === 'moins' && $v <= 1) {
-                $counter[] = "Tu as plusieurs fois noté « {$label} » ({$s['count']} bouteilles) ; cette référence est discrète sur ce point ({$v}/5).";
+                $counter[] = "Vous avez plusieurs fois noté « {$label} » ({$s['count']} bouteilles) ; cette référence est discrète sur ce point ({$v}/5).";
             }
         }
 
@@ -63,12 +70,13 @@ final class PurchaseAnalysis
      */
     public static function analyse(array $in): array
     {
-        $axisKeys = Axis::query()->pluck('key', 'id');
+        $axisRefs = Axis::query()->orderBy('sort_order')->get(['id', 'key', 'label']);
+        $axisKeys = $axisRefs->pluck('key', 'id');
         $candidate = ['axes' => array_filter($in['axes'] ?? [], fn ($v) => $v !== null), 'families' => array_values($in['families'] ?? []), 'category' => $in['category'] ?? null];
         // Mandat du 26.12 (point 5) : dans une catégorie, le conseil s'appuie d'abord sur les évaluations de cette catégorie.
         $basis = TasteProfile::forAdvice($in['category'] ?? null);
         $profile = $basis['profile'];
-        $bottles = Bottle::query()->whereNull('draft_source')->with(['category:id,slug,name', 'axisValues', 'aromaFamilies:id,key', 'ownerNote', 'hostNotes'])->get();
+        $bottles = Bottle::query()->whereNull('draft_source')->with(['category:id,slug,name', 'axisValues', 'aromaFamilies:id,key', 'ownerNote', 'hostNotes', 'media'])->get();
         // Lot 8b : conseil individuel, fondé sur les seules évaluations de l'hôte connecté.
         $host = CurrentHost::get();
         $latest = $host->restrict(OwnerRating::query())->whereNotNull('score_100')->orderBy('rated_on')->orderBy('id')->get()->groupBy('bottle_id')->map(fn ($r) => $r->last()->score_100);
@@ -92,16 +100,22 @@ final class PurchaseAnalysis
                 'id' => $b->uuid, 'name' => $b->name, 'category' => $b->category?->name,
                 'active' => $b->status === Bottle::STATUS_AVAILABLE, 'score' => $latest->get($b->id),
                 'repurchase' => $host->noteFor($b)?->repurchase_intent, 'favorite' => (bool) $host->noteFor($b)?->favorite,
+                'thumb' => AdminBottleResource::thumb($b),
             ];
         })->filter()->sortByDesc('similarity')->values();
-        $close = $similar->filter(fn ($x) => self::isClose($x))->values();
+        // Type inconnu : ressembler à une bouteille d'un type quelconque ne prouve rien, donc aucune proximité n'entre dans l'avis.
+        $typed = $candidate['category'] !== null;
+        $close = $typed ? $similar->filter(fn ($x) => self::isClose($x))->values() : collect();
         // Comparaison possible seulement sur des axes communs suffisants (pas sur une famille seule).
         $comparable = $similar->filter(fn ($x) => $x['shared_axes'] >= self::MIN_SHARED)->isNotEmpty();
 
         // Correspondance d'identité : même nom qu'une référence connue = à confirmer.
         $sameName = $bottles->filter(fn (Bottle $b) => DuplicateFinder::normalize($b->name) === DuplicateFinder::normalize($in['name']))->map(fn ($b) => $b->name)->values()->all();
 
-        $affinity = self::affinity($candidate, $profile, $close);
+        $own = $bottles->first(fn (Bottle $b) => DuplicateFinder::normalize($b->name) === DuplicateFinder::normalize($in['name']));
+
+        // Sans type établi, vos goûts d'un autre type ne disent rien de cette bouteille : aucune conclusion personnelle.
+        $affinity = $typed ? self::affinity($candidate, $profile, $close) : ['level' => 'inconnue', 'reasons' => [], 'against' => [], 'support' => 0];
         // Redondance = même catégorie connue des deux côtés ; une autre catégorie n'est qu'une proximité aromatique.
         $redundant = $close->filter(fn ($x) => $x['active'] && $x['same_category'] === true)->values();
         $aromaticOnly = $close->filter(fn ($x) => $x['active'] && $x['same_category'] !== true)->values();
@@ -115,11 +129,14 @@ final class PurchaseAnalysis
 
         $reasons = [];
         $counter = [];
+        if (! $typed && ($candidate['axes'] || $candidate['families'])) {
+            $counter[] = 'Type de spiritueux non précisé : cette bouteille n’est comparée à aucune des vôtres. Indiquez-le pour un avis fondé.';
+        }
         if ($redundant->isNotEmpty()) {
             $counter[] = 'Alerte de redondance : très semblable à '.$redundant->take(3)->pluck('name')->implode(', ').' (déjà dans la collection).';
         }
         if ($aromaticOnly->isNotEmpty()) {
-            $counter[] = 'Profil aromatique proche de '.$aromaticOnly->take(3)->pluck('name')->implode(', ').' ('.($candidate['category'] ? 'autre catégorie' : 'catégorie non précisée').') : pas un doublon établi.';
+            $counter[] = 'Profil aromatique proche de '.$aromaticOnly->take(3)->pluck('name')->implode(', ').' (autre catégorie) : pas un doublon établi.';
         }
         if ($nearDisliked->isNotEmpty()) {
             $counter[] = 'Réserve : profil proche de '.$nearDisliked->take(3)->map(fn ($s) => "{$s['name']} ({$s['score']}/100)")->implode(', ').', moins appréciée.';
@@ -133,12 +150,12 @@ final class PurchaseAnalysis
         array_push($reasons, ...$affinity['reasons']);
         array_push($counter, ...$affinity['against']);
         // Signaux de l'évaluation rapide (lot 7b) : tendances seulement, en complément, sans changer le verdict.
-        [$liked, $wary] = self::signalNotes($profile['signals'] ?? [], $candidate['axes']);
+        [$liked, $wary] = self::signalNotes($typed ? $profile['signals'] ?? [] : [], $candidate['axes']);
         array_push($reasons, ...$liked);
         array_push($counter, ...$wary);
 
         // Même maison (décision 0071) : un repère connu, sans incidence sur le verdict.
-        foreach (array_slice(array_filter(OfferIdentity::references($in['name'], $bottles), fn ($r) => ! $r['same'] && $r['score'] !== null), 0, 2) as $r) {
+        foreach (! $typed ? [] : array_slice(array_filter(OfferIdentity::references($in['name'], $bottles), fn ($r) => ! $r['same'] && $r['score'] !== null), 0, 2) as $r) {
             if ($r['score'] >= TasteProfile::LIKED_MIN) {
                 $reasons[] = "Même maison que {$r['name']} ({$r['score']}/100), que vous appréciez.";
             } elseif ($r['score'] <= TasteProfile::DISLIKED_MAX) {
@@ -165,6 +182,7 @@ final class PurchaseAnalysis
 
         $verdict = match (true) {
             ! $candidate['axes'] && ! $candidate['families'] => $inCategory->count() >= self::MIN_SHARED ? 'À découvrir avant de décider' : 'Informations insuffisantes',
+            ! $typed => 'À découvrir avant de décider',
             $sameName !== [] && $redundant->isNotEmpty() && $wantedAgain->isEmpty() => 'Peu d’intérêt pour ta collection',
             $wantedAgain->isNotEmpty() && $nearDisliked->isEmpty() => 'À envisager',
             $nearDisliked->isNotEmpty() => 'À découvrir avant de décider',
@@ -187,11 +205,11 @@ final class PurchaseAnalysis
             'estimated' => $estimated,
             'identity' => $sameName ? ['status' => 'à confirmer', 'note' => 'Même nom que '.implode(', ', $sameName).' : vérifiez l’expression exacte (âge, degré, édition, format).'] : ['status' => 'non vérifiée', 'note' => 'Expression à vérifier : cette analyse part de vos seules fiches.'],
             'dimensions' => [
-                'affinite' => ['level' => $affinity['level'], 'confidence' => $profile['confidence'], 'scope' => $basis['scope'], 'basis' => $basis['note'], 'category_note' => $categoryNote, 'bottle_profile' => $candidate['axes'] || $candidate['families']],
+                'affinite' => ['level' => $affinity['level'], 'confidence' => $profile['confidence'], 'scope' => $typed ? $basis['scope'] : 'aucun', 'basis' => $typed ? $basis['note'] : 'Type de spiritueux non précisé : vos goûts ne sont pas comparés.', 'category_note' => $categoryNote, 'bottle_profile' => $candidate['axes'] || $candidate['families']],
                 'complementarite' => match (true) {
+                    ! $typed && $candidate['axes'] !== [] => 'indéterminée : catégorie non précisée',
                     $redundant->isNotEmpty() => 'risque de doublon',
                     ! $comparable => $candidate['axes'] ? 'indéterminée : aucune comparaison possible (profil trop parcellaire ou sans axes communs)' : 'indéterminée : le profil gustatif de cette bouteille n’est pas connu',
-                    ! $candidate['category'] => 'indéterminée : catégorie non précisée',
                     $goal === 'diversification' => 'diversifie la collection',
                     default => 'pas de doublon parmi les références comparables',
                 },
@@ -201,7 +219,12 @@ final class PurchaseAnalysis
                     ? 'Aucun prix : pas de verdict financier.'
                     : 'Prix indiqué '.number_format((float) $price, 2, '.', '’').' CHF, non vérifié ici : cette analyse ne juge pas le prix, et les prix relevés chez les marchands sont montrés à part.',
             ],
-            'similar' => $similar->filter(fn ($x) => $x['shared_axes'] >= self::MIN_SHARED)->take(3)->values()->all(),
+            'similar' => $similar->filter(fn ($x) => $x['same_category'] === true && $x['shared_axes'] >= self::MIN_SHARED && $x['similarity'] >= self::NEAR)->take(self::SHOWN)->values()->all(),
+            'own_thumb' => $own === null ? null : AdminBottleResource::thumb($own),
+            // Vos goûts et la bouteille sur les mêmes axes ; une valeur inconnue reste absente, jamais zéro.
+            'scales' => $axisRefs->map(fn (Axis $a) => ['key' => $a->key, 'label' => $a->label,
+                'host' => $typed ? collect($profile['axes'])->firstWhere('key', $a->key)['liked_mean'] ?? null : null, 'bottle' => $candidate['axes'][$a->key] ?? null])
+                ->filter(fn ($s) => $s['host'] !== null || $s['bottle'] !== null)->values()->all(),
             'missing' => $missing,
         ];
     }

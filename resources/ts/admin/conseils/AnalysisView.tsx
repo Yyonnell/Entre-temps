@@ -8,7 +8,11 @@ export interface Analysis {
   estimated?: boolean;
   identity: { status: string; note: string };
   dimensions: { affinite: { level: string; confidence: string; scope?: string; basis?: string; category_note?: string | null; bottle_profile?: boolean }; complementarite: string; diversification?: string; qualite: string; prix: string };
-  similar: { id: string; name: string; category: string | null; similarity: number; active: boolean; score: number | null }[];
+  similar: { id: string; name: string; category: string | null; similarity: number; active: boolean; score: number | null; thumb?: string | null }[];
+  /** Vos goûts et cette bouteille sur les mêmes axes. */
+  scales?: { key: string; label: string; host: number | null; bottle: number | null }[];
+  /** Photo de votre propre fiche du même nom. */
+  own_thumb?: string | null;
   missing: string[];
 }
 

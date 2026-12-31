@@ -2,9 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Ai\AiBudget;
 use App\Ai\AiSettings;
 use App\Ai\Api\ApiReply;
+use App\Ai\DispatchRefused;
 use App\Ai\Gemini\GeminiClient;
+use App\Ai\Label\BottleResearch;
+use App\Ai\Label\EditionSection;
 use App\Ai\TrialScope;
 use App\Merchant\PageLink;
 use App\Merchant\PageOffer;
@@ -18,6 +22,7 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 /** Décision 0085 : prix relevés, budget vérifié et offre jugée sur des pages lues. Marchands, moteur et recherche fictifs. */
@@ -32,6 +37,9 @@ class MarketPricesTest extends TestCase
 
     /** @var array<string, mixed> */
     public array $answer = [];
+
+    /** Refus à rendre avant toute réponse, dans l'ordre. @var list<DispatchRefused> */
+    public array $refusals = [];
 
     private User $admin;
 
@@ -54,6 +62,9 @@ class MarketPricesTest extends TestCase
             public function generate(string $model, array $body, ?int $timeout = null): ApiReply
             {
                 $this->test->calls[] = $body;
+                if ($refused = array_shift($this->test->refusals)) {
+                    throw $refused;
+                }
 
                 return new ApiReply('end_turn', (string) json_encode($this->test->answer), $model, 3000, 400);
             }
@@ -138,7 +149,7 @@ class MarketPricesTest extends TestCase
         $r = $this->prices(['name' => $name, 'abv' => 46, 'price_chf' => 60, 'price_volume_cl' => 70]);
         $this->assertSame(['cave-a.ch', 'cave-e.ch'], array_column($r['observations'], 'merchant'));
         $this->assertEquals([70, 80], [$r['range']['min'], $r['range']['max']]);
-        $this->assertSame(['autre', 'autre', 'autre'], array_column(array_filter($r['sites'], fn ($s) => $s['state'] !== 'lu'), 'state'));
+        $this->assertSame(['autre', 'degre', 'edition'], array_column(array_filter($r['sites'], fn ($s) => $s['state'] !== 'lu'), 'state'));
 
         // Degré non donné : deux degrés sous le même nom, donc ni fourchette ni budget validé avant de savoir laquelle.
         $r = $this->prices(['name' => $name, 'price_chf' => 60, 'price_volume_cl' => 70]);
@@ -198,6 +209,7 @@ class MarketPricesTest extends TestCase
         $r = $this->prices(['price_chf' => 60, 'price_volume_cl' => 70]);
         $this->assertSame([true, [], null, null], [$r['searched'], $r['observations'], $r['range'], $r['comparison']]);
         $this->assertStringContainsString('Aucun prix', $r['message']);
+        $this->assertStringContainsString('1 page trouvée mais écartée : autre bouteille (1).', $r['message']);
         config(['entretemps.ai.web_search_key' => '']);
         $r = $this->prices(['name' => 'Autre rhum fictif']);
         $this->assertFalse($r['searched']);
@@ -238,6 +250,128 @@ class MarketPricesTest extends TestCase
         $this->assertSame([[], [], 5], [$r['within'], $r['over'], count($r['unverified'])]);
         $this->assertStringStartsWith('Aucune bouteille dont le prix vérifié respecte 50.00 CHF', $r['message']);
         $this->postJson('/gestion/api/conseils/offre/budget', ['budget_chf' => 0] + $body)->assertUnprocessable();
+    }
+
+    /** Retour de recette du 30.12 : des titres de boutique ordinaires étaient pris pour d'autres éditions. */
+    public function test_ordinary_shop_titles_name_the_same_bottle_and_real_variants_do_not(): void
+    {
+        $name = 'Glen Fictif 16 ans';
+        foreach (['Glen Fictif 16 Years Old Single Malt Scotch Whisky 70cl', 'Glen Fictif Aged 16 Years', 'Glen Fictif 16 Jahre 0,7 Liter Geschenkbox', 'Whisky Glen Fictif 16 yo 43% vol. 70 cl'] as $title) {
+            $this->assertTrue(EditionSection::same($name, $title, 43.0, 43.0), $title);
+        }
+        $this->assertTrue(EditionSection::same($name, 'Glen Fictif 16 Years Islay Single Malt', 43.0, 43.0), 'provenance admise à degré égal');
+        $this->assertFalse(EditionSection::same($name, 'Glen Fictif 16 Years Islay Single Malt', null, 43.0), 'degré inconnu : dans le doute, non');
+        foreach (['Glen Fictif 12 Years', 'Glen Fictif 16 Years Sherry Cask', 'Glen Fictif 16 Years Distillers Edition', 'Glen Fictif 16 Years Private Stock'] as $title) {
+            $this->assertFalse(EditionSection::same($name, $title, 43.0, 43.0), $title);
+        }
+        $this->assertFalse(EditionSection::same($name, 'Glen Fictif 16 Years', 43.0, 46.0));
+        $this->assertFalse(EditionSection::same($name, 'Glen Fictif 16 Years', 43.0, null));
+    }
+
+    public function test_a_vain_search_is_followed_by_one_other_on_new_sites_only(): void
+    {
+        $asked = [];
+        Http::fake(['api.tavily.com/*' => function (Request $q) use (&$asked) {
+            $asked[] = $q['query'];
+
+            // Seconde formulation : la fiche du marchand passe avant sa page de rubrique.
+            return Http::response(['results' => array_map(fn ($u) => ['url' => $u], count($asked) === 1 ? ['https://cave-c.ch/x'] : ['https://cave-c.ch/x', 'https://haendler.ch/rum', 'https://haendler.ch/rhum-fictif-ambre-12-ans'])]);
+        }, '*/robots.txt' => Http::response('', 404),
+            'cave-c.ch/*' => $this->shop('Rhum Fictif Ambré 18 ans', 150), 'haendler.ch/rhum-fictif-ambre-12-ans' => $this->shop('Rhum Fictif Ambré 12 Jahre 70cl', 72)]);
+        $r = $this->prices(['price_chf' => 60, 'price_volume_cl' => 70]);
+        $this->assertCount(2, $asked);
+        $this->assertStringContainsString('kaufen', $asked[1]);
+        $this->assertSame(['https://haendler.ch/rhum-fictif-ambre-12-ans'], array_column($r['observations'], 'source_url'));
+        $this->assertSame(['autre', 'lu'], array_column($r['sites'], 'state'));
+        $this->assertCount(1, Http::recorded(fn (Request $q) => $q->url() === 'https://cave-c.ch/x'), 'un site déjà lu n’est pas relu');
+        $this->prices(['price_chf' => 61, 'price_volume_cl' => 70]);
+        $this->assertCount(2, $asked, 'résultat gardé');
+        $this->assertSame([], $this->calls, 'aucune IA');
+    }
+
+    /** Retour de recette du 30.12 : HTTP 400 sur la recherche d'une offre (décision 0086). */
+    public function test_a_refused_structure_is_asked_once_more_without_it_then_the_refusal_is_said(): void
+    {
+        $this->assertStringNotContainsString('enum', $schema = (string) json_encode(BottleResearch::schema(['families' => ['a' => 'A'], 'tags' => ['x'], 'subcategories' => ['s' => 'S'], 'details' => ['d' => []], 'axes' => ['boise' => 'Boisé'], 'types' => ['rhum' => 'Rhum']])));
+        $this->assertStringNotContainsString('maxItems', $schema);
+        Log::spy();
+        Http::fake(['api.tavily.com/*' => Http::response(['results' => [['url' => 'https://avis-fictif.ch/x']]]), '*/robots.txt' => Http::response('', 404),
+            'avis-fictif.ch/*' => fn () => Http::response('<html><head><title>'.self::NAME.'</title></head><body><h1>'.self::NAME.'</h1><p>Un rhum ambré titrant 43 % vol. Bouche très boisée.</p></body></html>', 200, ['Content-Type' => 'text/html'])]);
+        $refused = fn () => new DispatchRefused('API Gemini : refus HTTP 400 (INVALID_ARGUMENT).', 400, 'structure');
+        $ask = fn (string $name = self::NAME) => $this->actingAs($this->admin)->postJson('/gestion/api/ia-directe/offre', ['name' => $name])->assertOk()->json();
+        $this->answer = ['fields' => [], 'intensites' => [['cle' => 'boise', 'valeur' => 4, 'passage' => 'Bouche très boisée', 'source' => 1]]];
+
+        $this->refusals = [$refused()];
+        $r = $ask();
+        $this->assertSame(['boise'], array_keys($r['offer']['axes']));
+        $this->assertCount(2, $this->calls);
+        $this->assertArrayHasKey('responseJsonSchema', $this->calls[0]['generationConfig']);
+        $this->assertArrayNotHasKey('responseJsonSchema', $this->calls[1]['generationConfig']);
+        $this->assertStringContainsString('"intensites"', $this->calls[1]['systemInstruction']['parts'][0]['text']);
+        $this->assertSame(1, DB::table('ai_ledger')->distinct()->count('job_uuid'), 'une seule demande au registre');
+
+        // Second refus : dit, sans détail technique, et ce que les pages disent sans IA reste acquis.
+        Cache::flush();
+        TrialScope::open($this->admin);
+        $this->calls = [];
+        $this->refusals = [$refused(), $refused()];
+        $spent = AiBudget::monthSpent();
+        $r = $ask();
+        $this->assertCount(2, $this->calls, 'jamais un troisième envoi');
+        $this->assertStringContainsString('erreur 400', $r['message']);
+        $this->assertStringNotContainsString('states', (string) json_encode($r));
+        $this->assertEquals([null, 'rhum', 43.0], [$r['offer'], $r['read']['category']['slug'], $r['read']['abv']['value']]);
+        $this->assertEqualsWithDelta($spent, AiBudget::monthSpent(), 0.0001, 'rien n’est réservé pour un refus');
+        Log::shouldHaveReceived('warning')->withArgs(fn ($m, $c = []) => $m === 'IA : appel refusé.' && $c['motif'] === 'structure');
+
+        // Un refus d'accès n'est pas renvoyé.
+        Cache::flush();
+        TrialScope::open($this->admin);
+        [$this->calls, $this->refusals] = [[], [new DispatchRefused('API Gemini : refus HTTP 403 (PERMISSION_DENIED).', 403)]];
+        $this->assertStringContainsString('erreur 403', $ask()['message']);
+        $this->assertCount(1, $this->calls);
+        // Ni une clé refusée en 400, ni un autre usage du moteur.
+        foreach (['cle' => fn () => $ask(), 'structure' => fn () => $this->postJson('/gestion/api/ia-directe/suggestion', ['request' => 'Un rhum'])->assertOk()] as $motive => $go) {
+            Cache::flush();
+            TrialScope::open($this->admin);
+            [$this->calls, $this->refusals] = [[], [new DispatchRefused('API Gemini : refus HTTP 400 (INVALID_ARGUMENT).', 400, $motive)]];
+            $go();
+            $this->assertCount(1, $this->calls, $motive);
+        }
+    }
+
+    public function test_the_analysed_shop_alone_does_not_stop_the_second_search(): void
+    {
+        $asked = 0;
+        Http::fake(['api.tavily.com/*' => function () use (&$asked) {
+            return Http::response(['results' => [['url' => ++$asked === 1 ? 'https://cave-a.ch/x' : 'https://haendler.ch/x']]]);
+        }, '*/robots.txt' => Http::response('', 404), 'cave-a.ch/*' => $this->shop(self::NAME.' 70cl', 60), 'haendler.ch/*' => $this->shop(self::NAME.' 70cl', 72)]);
+        $r = $this->prices(['price_chf' => 60, 'price_volume_cl' => 70, 'url' => 'https://www.cave-a.ch/offre']);
+        $this->assertSame([2, ['https://haendler.ch/x']], [$asked, array_column($r['observations'], 'source_url')]);
+        // Sans offre analysée, le prix du premier marchand suffit : aucune autre recherche, et rien du marchand exclu n'est resté caché.
+        $this->assertContains('https://cave-a.ch/x', array_column($this->prices()['observations'], 'source_url'));
+        $this->assertSame(2, $asked);
+    }
+
+    public function test_plain_facts_keep_their_own_page_and_disagreement_gives_nothing(): void
+    {
+        $page = fn (string $text) => fn () => Http::response('<html><head><title>'.self::NAME.'</title></head><body><h1>'.self::NAME."</h1><p>{$text}</p></body></html>", 200, ['Content-Type' => 'text/html']);
+        $ask = function (string $name, array $texts) use ($page) {
+            Cache::flush();
+            TrialScope::open($this->admin);
+            $this->answer = ['fields' => []];
+            Http::swap(new Factory);
+            Http::preventStrayRequests();
+            $this->market(['un-fictif.ch' => $page($texts[0]), 'deux-fictif.ch' => $page($texts[1])]);
+
+            return $this->actingAs($this->admin)->postJson('/gestion/api/ia-directe/offre', ['name' => $name])->assertOk()->json('read');
+        };
+        $read = $ask(self::NAME, ['Un rhum ambré, élevé en fût.', 'Embouteillé à 43 % vol. dans la grande tradition.']);
+        $this->assertSame(['rhum', 'https://deux-fictif.ch/x'], [$read['category']['slug'], $read['abv']['url']]);
+        $this->assertEquals(43, $read['abv']['value']);
+        $read = $ask(self::NAME, ['Un rhum ambré, élevé en fût.', 'Entre rhum et whisky, à 43 % vol.']);
+        $this->assertNull($read['category'], 'une page qui nomme deux types contredit l’accord');
+        $this->assertEquals(43, $read['abv']['value']);
     }
 
     public function test_an_offer_is_judged_on_pages_with_their_proof(): void

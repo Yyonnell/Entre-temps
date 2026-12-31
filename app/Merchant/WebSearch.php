@@ -3,6 +3,7 @@
 namespace App\Merchant;
 
 use App\Ai\Live\LiveText;
+use App\Support\DuplicateFinder;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Cache;
@@ -70,19 +71,44 @@ class WebSearch
         if (! $r->ok() || ! is_array($r->json('results'))) {
             throw new OfferUnreadable('La recherche sur Internet n’a pas abouti.');
         }
-        $links = [];
+        $links = $best = [];
+        $words = self::words($name);
         foreach ($r->json('results') as $found) {
             try {
                 $link = PageLink::parse(is_array($found) && is_string($found['url'] ?? null) ? $found['url'] : '');
             } catch (OfferUnreadable) {
                 continue;
             }
-            if (strlen($link->url) <= 500) {
-                $links[(string) preg_replace('/\Awww\./', '', $link->host)] ??= $link->url;
+            if (strlen($link->url) > 500) {
+                continue;
+            }
+            // Une adresse par site : la fiche de la bouteille plutôt qu'une page de rubrique du même marchand.
+            $site = (string) preg_replace('/\Awww\./', '', $link->host);
+            $score = self::score($link->url, $words);
+            if (! isset($links[$site]) || $score > $best[$site]) {
+                [$links[$site], $best[$site]] = [$link->url, $score];
             }
         }
 
         return array_slice(array_values($links), 0, self::MAX_LINKS);
+    }
+
+    /**
+     * Part des mots du nom écrite dans l'adresse, de 0 à 1.
+     *
+     * @param  list<string>  $words
+     */
+    public static function score(string $url, array $words): float
+    {
+        $path = ' '.DuplicateFinder::normalize(rawurldecode((string) parse_url($url, PHP_URL_PATH))).' ';
+
+        return $words === [] ? 0.0 : count(array_filter($words, fn (string $w) => str_contains($path, ' '.$w.' '))) / count($words);
+    }
+
+    /** @return list<string> mots du nom utiles pour reconnaître son adresse */
+    public static function words(string $name): array
+    {
+        return array_values(array_unique(array_filter(explode(' ', DuplicateFinder::normalize($name)), fn (string $w) => strlen($w) >= 3 || ctype_digit($w))));
     }
 
     /** Frein propre à l'application, très en dessous du quota gratuit. */

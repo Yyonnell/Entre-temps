@@ -20,7 +20,8 @@ test('profil expliqué puis analyse critique sans prix inventé', async ({ page 
   await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('Bouteille envisagée');
   await page.getByRole('button', { name: 'Analyser', exact: true }).click();
   const result = page.getByRole('status');
-  await expect(result).toContainText('Informations insuffisantes');
+  await expect(result).toContainText('Analyse insuffisante');
+  await expect(result).toContainText('Analyse partielle');
   // Décision 0085 : un seul résultat ; ce qui n'est pas connu est dit, et le prix est jugé à part du goût.
   await expect(result.getByTestId('analyse-synthese')).toContainText('aucun avis sur le prix');
   await expect(result.getByTestId('offre-prix').locator('dt')).toHaveText(['Votre prix', 'Prix relevés', 'Écart']);
@@ -35,7 +36,8 @@ test('profil expliqué puis analyse critique sans prix inventé', async ({ page 
   await page.getByRole('combobox', { name: 'Fumé' }).selectOption('0');
   await page.getByLabel('Prix proposé (CHF, facultatif)').fill('89');
   await page.getByRole('button', { name: 'Analyser', exact: true }).click();
-  await expect(result).not.toContainText('Informations insuffisantes');
+  await expect(result).not.toContainText('Analyse insuffisante');
+  await expect(result.getByTestId('offre-gouts').locator('.mark-bottle')).toHaveCount(4); // trois axes et la légende
   await expect(result).toContainText('pas de conclusion, faute de prix comparable');
   await expect(result).toContainText('La décision vous appartient.');
 
@@ -231,7 +233,7 @@ test('nom ou lien avec l’IA : un geste, un appel, bouteille confirmée par l�
   const result = page.locator('.advice-result');
   await expect(result.getByRole('heading', { level: 3 })).toHaveText('Rhum Fictif Tokaj Cask Finish');
   await expect(result).not.toContainText('À préciser');
-  await expect(result.getByTestId('offre-avis')).toContainText('affiné en fût de Tokaj');
+  await expect(result.getByTestId('offre-caracteristiques')).toContainText('affiné en fût de Tokaj');
   await expect(result.getByTestId('offre-avis')).toContainText('certitude moyenne');
   await expect(result).toContainText('Édition à vérifier');
   await expect(result.getByTestId('offre-avis')).toContainText('sans source : à confirmer · certitude moyenne');
@@ -335,7 +337,7 @@ test('offre pauvre : pages lues, prix comparés au même format, prix saisi prio
   for (const t of ['Rhum', 'Martinique', '12 ans', '46.2 %', 'un seul site lu']) await expect(bottle).toContainText(t);
   await expect(result).toContainText('Longue maturation.');
   await expect(result).toContainText('Finale sèche.');
-  await result.getByText('Sources et détail de l’analyse').click();
+  await result.getByText('Sources et points de vigilance').click();
   await expect(result).toContainText('« aged 12 years »');
   await page.screenshot({ path: `storage/e2e-results/offre-complete-${test.info().project.name}.png`, fullPage: true });
   expect(memory).toBe(0);

@@ -21,38 +21,102 @@ class PriceSearch
     /** Au-delà, d'autres prix n'apprennent rien de plus. */
     public const ENOUGH = 4;
 
-    /** Un même nom n'est pas recherché deux fois dans la journée. */
+    /** Un même nom n'est pas recherché deux fois dans la journée ; une recherche vaine est reprise plus tôt. */
     public const REMEMBER_HOURS = 12;
+
+    public const REMEMBER_VAIN_HOURS = 1;
+
+    /** Seconde recherche, seulement si la première n'a donné aucun prix comparable (décision 0086) : pages et temps en plus. */
+    public const MORE_READS = 3;
+
+    public const MORE_SECONDS = 8;
+
+    /** Pourquoi une page trouvée n'a pas donné de prix, en clair. */
+    private const WHY = ['autre' => 'autre bouteille', 'liste' => 'page de plusieurs produits', 'edition' => 'autre degré', 'degre' => 'degré non précisé par le vendeur',
+        'lot' => 'lot ou coffret', 'occasion' => 'occasion', 'incertain' => 'conditions de vente contradictoires', 'sans-prix' => 'aucun prix en francs publié', 'epuisee' => 'épuisée', 'illisible' => 'lecture impossible ou refusée par le site'];
 
     public function __construct(private WebSearch $search, private PublicFetch $fetch) {}
 
     /**
+     * @param  bool  $again  une seconde recherche, autrement formulée, si la première est vaine
      * @param  ?string  $except  page de l'offre analysée : son prix est celui à juger, pas un comparable
      * @return array{offers: list<array<string, mixed>>, sites: list<array{site: string, state: string}>, message: ?string, searched: bool}
      */
-    public function find(string $name, ?string $type = null, ?float $abv = null, ?string $except = null, int $reads = self::READS, int $seconds = self::SECONDS): array
+    public function find(string $name, ?string $type = null, ?float $abv = null, ?string $except = null, int $reads = self::READS, int $seconds = self::SECONDS, bool $again = false): array
     {
         $abv ??= OfferText::abv($name);
         $own = $except === null ? null : self::site($except);
         $key = 'prix-verifies:'.hash('sha256', DuplicateFinder::normalize($name).'|'.$abv.'|'.$reads);
+        // Ce que l'hôte verra : le doute se juge sur tout ce qui a été lu, l'offre analysée comprise, qui n'est pas un comparable.
+        $shown = function (array $found) use ($abv, $own): array {
+            [$all, $doubt] = $abv === null ? self::sorted($found['offers']) : [$found['offers'], null];
+
+            return [array_values(array_filter($all, fn (array $o) => self::site($o['source_url']) !== $own)), $doubt];
+        };
+        $compared = fn (array $offers) => array_filter($offers, fn (array $o) => $o['comparable']) !== [];
+        $keep = fn (string $key, array $f) => Cache::put($key, $f, now()->addHours($compared($f['offers']) ? self::REMEMBER_HOURS : self::REMEMBER_VAIN_HOURS));
+        $degree = $abv === null ? '' : ' '.$abv.'%';
         $found = Cache::get($key);
         if (! is_array($found)) {
             try {
-                $links = $this->search->links('acheter '.$name.($abv === null ? '' : ' '.$abv.'%').' prix CHF', $type, true);
+                $found = $this->read(self::ranked($this->search->links('acheter '.$name.$degree.' prix CHF', $type, true), $name), $name, $abv, $reads, $seconds);
             } catch (OfferUnreadable $e) {
                 return ['offers' => [], 'sites' => [], 'message' => $e->getMessage(), 'searched' => false];
             }
-            // Marchands suisses d'abord : ailleurs, le prix est rarement en francs.
-            usort($links, fn (string $a, string $b) => str_ends_with(self::site($b), '.ch') <=> str_ends_with(self::site($a), '.ch'));
-            $found = $this->read($links, $name, $abv, $reads, $seconds);
-            Cache::put($key, $found, now()->addHours(self::REMEMBER_HOURS));
+            $keep($key, $found);
         }
-        // Le doute se juge sur tout ce qui a été lu, l'offre analysée comprise.
-        [$all, $doubt] = $abv === null ? self::sorted($found['offers']) : [$found['offers'], null];
-        $offers = array_values(array_filter($all, fn (array $o) => self::site($o['source_url']) !== $own));
+        [$offers, $doubt] = $shown($found);
+        // Seconde recherche si aucun prix d'un AUTRE marchand n'est comparable. Plusieurs degrés sous ce nom : elle n'y changerait
+        // rien, c'est à l'hôte de préciser le sien. Gardée à part : le marchand mis de côté dépend de l'offre analysée.
+        if ($again && $doubt === null && ! $compared($offers)) {
+            $more = Cache::get($key.':2');
+            if (! is_array($more)) {
+                // Beaucoup de boutiques suisses écrivent en allemand ; les sites déjà lus ne sont pas redemandés.
+                try {
+                    $seen = array_column($found['sites'], 'site');
+                    $links = array_filter($this->search->links($name.$degree.' 70cl kaufen Schweiz Shop', $type, true), fn (string $u) => ! in_array(self::site($u), $seen, true));
+                    $more = $this->read(self::ranked(array_values($links), $name), $name, $abv, self::MORE_READS, self::MORE_SECONDS);
+                    $keep($key.':2', $more);
+                } catch (OfferUnreadable) {
+                    // La première recherche reste le résultat.
+                    $more = ['offers' => [], 'sites' => []];
+                }
+            }
+            $known = array_column($found['offers'], 'source_url');
+            $found = ['offers' => [...$found['offers'], ...array_filter($more['offers'], fn (array $o) => ! in_array($o['source_url'], $known, true))],
+                'sites' => array_values(array_unique([...$found['sites'], ...$more['sites']], SORT_REGULAR))];
+            [$offers, $doubt] = $shown($found);
+        }
 
         return ['offers' => $offers, 'sites' => $found['sites'], 'searched' => true,
-            'message' => $doubt ?? ($offers === [] ? 'Aucun prix en francs suisses trouvé pour cette bouteille précise.' : null)];
+            'message' => $doubt ?? ($offers === [] ? 'Aucun prix en francs suisses trouvé pour cette bouteille précise.'.self::discarded($found['sites']) : null)];
+    }
+
+    /**
+     * Marchands suisses d'abord : ailleurs, le prix est rarement en francs. Puis les adresses qui portent le nom cherché.
+     *
+     * @param  list<string>  $links
+     * @return list<string>
+     */
+    private static function ranked(array $links, string $name): array
+    {
+        $words = WebSearch::words($name);
+        usort($links, fn (string $a, string $b) => [str_ends_with(self::site($b), '.ch'), WebSearch::score($b, $words)] <=> [str_ends_with(self::site($a), '.ch'), WebSearch::score($a, $words)]);
+
+        return $links;
+    }
+
+    /**
+     * Pages trouvées puis écartées : combien, et pourquoi.
+     *
+     * @param  list<array{site: string, state: string}>  $sites
+     */
+    private static function discarded(array $sites): string
+    {
+        $why = array_count_values(array_map(fn (array $s) => self::WHY[$s['state']] ?? 'écartée', array_filter($sites, fn (array $s) => $s['state'] !== 'lu')));
+        arsort($why);
+
+        return $why === [] ? '' : ' '.array_sum($why).(array_sum($why) > 1 ? ' pages trouvées mais écartées : ' : ' page trouvée mais écartée : ').implode(', ', array_map(fn (string $w, int $n) => "{$w} ({$n})", array_keys($why), $why)).'.';
     }
 
     /**
@@ -107,7 +171,9 @@ class PriceSearch
             $written = $item === null || $item['abv'] !== null ? [] : EditionSection::degrees(PageText::extract($page['html']));
             $theirs = $item['abv'] ?? (count($written) === 1 ? $written[0] : null);
             $state = match (true) {
-                $item === null || ! EditionSection::same($name, $item['name'], $abv, $theirs) => 'autre',
+                $item === null => 'liste',
+                ! EditionSection::same($name, $item['name'], null, null) && ! EditionSection::same($name, $item['name'], $abv, $theirs) => 'autre',
+                ! EditionSection::same($name, $item['name'], $abv, $theirs) => $theirs === null ? 'degre' : 'edition',
                 $item['bundle'] => 'lot',
                 $item['used'] => 'occasion',
                 $item['mixed'] => 'incertain',
