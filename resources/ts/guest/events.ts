@@ -130,6 +130,13 @@ export const eventError = (e: unknown): string =>
       ? 'Trop d’essais. Réessaie dans une minute.'
       : notebookError(e);
 
+/** Participation active : à reprendre depuis l'accueil du carnet. Une seule par dégustation, celle du compte d'abord. */
+export const activeEvents = (events: EventSummary[]): EventSummary[] =>
+  events.filter((e, i) => e.status !== 'terminee' && events.findIndex((x) => x.id === e.id) === i).sort((a, b) => Number(b.status === 'en_cours') - Number(a.status === 'en_cours'));
+
+/** Repère d'une participation : la même dégustation peut être suivie avec le compte et, à part, sur cet appareil. */
+export const visitKey = (e: Pick<EventSummary, 'id' | 'account'>): string => (e.account ? e.id : `${e.id}:appareil`);
+
 /** Dégustation ouverte dans cet onglet, retrouvée après un rechargement ; un simple identifiant, sans aucun accès. */
 const OPEN_KEY = 'et-degustation-ouverte';
 export const openEvent = {

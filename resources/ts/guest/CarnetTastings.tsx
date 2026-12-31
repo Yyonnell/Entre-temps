@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { plural } from '../shared/tasting';
+import { visitKey, type EventSummary } from './events';
 import { historyOf, sameBottle, timeline, type Entry, type HistoryOf, type Kind } from './history';
 import { filterTastings, isPending, type NotebookData, type Tasting } from './notebook';
 import { formatDate, useNotebookRun, type NotebookOps } from './notebookOps';
@@ -17,6 +18,7 @@ export function Tastings({
   families,
   axes,
   pendingFirst = false,
+  visits,
   onOpen,
   onStale,
   onNotice,
@@ -27,10 +29,12 @@ export function Tastings({
   ops: NotebookOps;
   /** Ouvert depuis un bilan pour compléter ses avis. */
   pendingFirst?: boolean;
+  /** Ses participations terminées : leur bilan reste accessible, même sans bouteille au carnet. */
+  visits: EventSummary[];
   onStale: () => void;
   onNotice: (text: string) => void;
-  /** Bilan d'une soirée encore ouverte à l'invité. */
-  onEvent?: (id: string) => void;
+  /** Bilan d'une soirée encore ouverte à l'invité, par le repère de sa participation. */
+  onEvent: (visit: string) => void;
   onHistory: (of: HistoryOf) => void;
   /** Complément par dégustation (transmission anonyme, sans compte). */
   footer?: (t: Tasting) => ReactNode;
@@ -61,7 +65,7 @@ export function Tastings({
   const waiting = data.tastings.filter(isPending).length;
   const onlyPending = pendingOnly && waiting > 0;
   const found = new Set(filterTastings(data.tastings, query, hearts, favoriteNames));
-  const entries = timeline(data.tastings, kind, (t) => (found.has(t) || (query.trim() !== '' && !hearts && matches(t.event, query))) && (!onlyPending || isPending(t) || editing === t.id));
+  const entries = timeline(data.tastings, kind, (t) => (found.has(t) || (query.trim() !== '' && !hearts && matches(t.event, query))) && (!onlyPending || isPending(t) || editing === t.id), visits, (title) => !onlyPending && !hearts && matches(title, query));
   const familyLabel = useMemo(() => new Map(families.map((f) => [f.key, f.label])), [families]);
   const days = entries.reduce((m, e) => m.set(e.date, [...(m.get(e.date) ?? []), e]), new Map<string, Entry[]>());
   const narrowed = query.trim() !== '' || onlyPending || hearts;
@@ -89,7 +93,24 @@ export function Tastings({
     />
   );
 
+  const visit = (e: Extract<Entry, { type: 'event' }>) => {
+    const list = e.visits.length > 0 ? e.visits : e.open ? [{ id: e.id, account: true }] : [];
+    return list.map((v) => (
+      <button key={visitKey(v)} type="button" className="btn" onClick={() => onEvent(visitKey(v))}>
+        {list.length > 1 && !v.account ? 'Voir ma participation sans compte' : 'Voir la dégustation'}
+      </button>
+    ));
+  };
+
   const evening = (e: Extract<Entry, { type: 'event' }>) => {
+    if (e.all.length === 0)
+      return (
+        <li key={e.id} className="carnet-item" data-testid="carnet-soiree">
+          <strong>{e.title}</strong>
+          <p className="muted small">Dégustation organisée · aucune bouteille dans ton carnet</p>
+          <div className="carnet-item-actions">{visit(e)}</div>
+        </li>
+      );
     const planned = e.all.filter((t) => t.planned).length;
     const reviewed = e.all.filter((t) => !isPending(t)).length;
     return (
@@ -111,11 +132,7 @@ export function Tastings({
               {e.items.length < e.all.length && <span className="small">{plural(e.items.length, 'bouteille')} pour ce filtre</span>}
             </span>
           </summary>
-          {e.open && onEvent && (
-            <button type="button" className="btn" onClick={() => onEvent(e.id)}>
-              Voir la dégustation
-            </button>
-          )}
+          {visit(e)}
           <ul className="carnet-list">{e.items.map((t) => card(t, 'event'))}</ul>
         </details>
       </li>
@@ -124,7 +141,7 @@ export function Tastings({
 
   return (
     <div className="carnet-tastings">
-      {data.tastings.length === 0 ? (
+      {data.tastings.length === 0 && visits.length === 0 ? (
         <p className="muted">
           Ton carnet est vide. Sur une fiche, sélectionne « J’ai dégusté » pour garder le souvenir d’une bouteille, avec ou sans appréciation.
         </p>
@@ -157,8 +174,8 @@ export function Tastings({
             <p className="muted">Aucune dégustation ne correspond.</p>
           ) : (
             [...days].map(([date, list]) => (
-              <section key={date} className="carnet-day" aria-label={formatDate(date)}>
-                <h3>{formatDate(date)}</h3>
+              <section key={date} className="carnet-day" aria-label={dayOf(date)}>
+                <h3>{dayOf(date)}</h3>
                 <ul className="carnet-list">{list.map((e) => (e.type === 'event' ? evening(e) : card(e.tasting)))}</ul>
               </section>
             ))
@@ -174,6 +191,7 @@ export function Tastings({
   );
 }
 
+const dayOf = (date: string) => (date === '' ? 'Date non précisée' : formatDate(date));
 const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 /** Le titre d'une soirée se cherche aussi. */
 const matches = (title: string | null | undefined, query: string) => Boolean(title) && fold(title!).includes(fold(query.trim()));

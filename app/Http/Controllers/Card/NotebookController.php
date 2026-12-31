@@ -73,6 +73,8 @@ class NotebookController extends Controller
                 'bottle_name' => $bottle->name,
                 'client_key' => $data['client_key'],
                 'separate' => $data['separate'] ?? false,
+                // Une bouteille gardée sans avis n'est pas une évaluation : rien à montrer aux hôtes (décision 0094).
+                'is_private' => self::reviewed($data) === null,
                 'reviewed_at' => self::reviewed($data),
             ] + TastingInput::values($data));
         });
@@ -88,7 +90,7 @@ class NotebookController extends Controller
 
     /**
      * Même bouteille, même jour, entrée encore « À évaluer » : c'est elle qui reçoit l'avis, sans doublon. S'il y en a
-     * plusieurs (deux soirées distinctes), rien n'est deviné. Son partage ne change pas.
+     * plusieurs (deux soirées distinctes), rien n'est deviné. Évaluée ici pour la première fois, elle devient visible des hôtes.
      *
      * @param  array<string, mixed>  $data
      */
@@ -100,7 +102,7 @@ class NotebookController extends Controller
             return null;
         }
         $tasting = $waiting->first();
-        $tasting->fill(TastingInput::values($data) + ['planned' => false, 'completion_key' => $data['client_key'], 'reviewed_at' => self::reviewed($data)])->save();
+        $tasting->fill(TastingInput::values($data) + ['planned' => false, 'completion_key' => $data['client_key'], 'reviewed_at' => self::reviewed($data), 'is_private' => self::reviewed($data) === null])->save();
 
         return $tasting;
     }
@@ -115,7 +117,8 @@ class NotebookController extends Controller
      * Rattachement des souvenirs gardés sur l'appareil avant l'inscription ou la connexion (décision 0056).
      * Idempotent : la clé d'appareil identifie chaque dégustation. Une référence qui n'est plus à la carte est gardée
      * sous le nom que l'appareil connaissait, sans rien chercher ni révéler. Une dégustation déjà transmise
-     * anonymement est marquée comme telle. Tout ce qui est rattaché reste privé : sauvegarder n'est pas partager.
+     * anonymement est marquée comme telle. Tout ce qui est rattaché reste privé : sauvegarder n'est pas partager, et
+     * une évaluation nouvelle a déjà été transmise sans nom par l'appareil (décision 0094).
      */
     public function attach(Request $request): JsonResponse
     {
@@ -191,13 +194,21 @@ class NotebookController extends Controller
     public function update(Request $request, string $tasting): JsonResponse
     {
         $model = $this->own($request, $tasting);
-        // `private` : montrer ou non cette dégustation aux hôtes ; absent, inchangé.
+        // `private` : ancien choix, que les pages actuelles n'envoient plus. `true` ne cache plus rien (décision 0094) ;
+        // `false` reste un geste explicite de l'invité sur une évaluation gardée privée jusque-là.
         $data = $request->validate(TastingInput::strictRules() + ['private' => ['sometimes', 'boolean']]);
         DB::transaction(function () use ($model, $data) {
+            $evaluated = $model->hasOpinion();
             // Enregistrée par l'invité : ce verre prévu est bien une dégustation.
             $model->fill(TastingInput::values($data) + ['planned' => false]);
-            if (isset($data['private']) && ! $model->shared_anonymously) {
-                $model->is_private = $data['private'];
+            if (! $model->shared_anonymously) {
+                $model->is_private = match (true) {
+                    ! $model->hasOpinion() => true,
+                    // Première évaluation, donnée en sachant que les hôtes la voient.
+                    ! $evaluated, ($data['private'] ?? null) === false => false,
+                    // Déjà évaluée : ce qui était privé le reste, ce qui était visible aussi.
+                    default => $model->is_private,
+                };
             }
             $model->reviewed_at = $model->hasOpinion() ? ($model->reviewed_at ?? now()) : null;
             $model->save();
@@ -255,7 +266,7 @@ class NotebookController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    /** Profil gustatif (décision 0061) : actif par défaut, désactivable ; une désactivation est toujours respectée. */
+    /** Profil gustatif (décisions 0061 et 0094) : actif par défaut et visible des hôtes, désactivable ; une désactivation est toujours respectée. */
     public function profile(Request $request): JsonResponse
     {
         $guest = $this->guest($request);
@@ -277,7 +288,7 @@ class NotebookController extends Controller
         $axes = Axis::query()->pluck('key')->all();
         $data = $request->validate([
             'enabled' => ['required', 'boolean'],
-            // Absent : partage inchangé.
+            // Ancien choix de partage : `true` valide un profil gardé privé jusque-là, `false` ne cache plus rien (décision 0094).
             'shared' => ['sometimes', 'boolean'],
             'corrections' => ['nullable', 'array', 'max:'.count($axes)],
             'corrections.*' => [Rule::in(GuestTasteProfile::CORRECTIONS)],
@@ -289,11 +300,15 @@ class NotebookController extends Controller
         }
         $corrections = array_map(fn ($v) => $v === 'ignore' ? 'ignore' : (int) $v, $corrections);
 
+        // Un profil activé est visible des hôtes. Un profil déjà actif mais gardé privé le reste jusqu'à un geste explicite.
+        $was = $guest->profile;
+        $shared = $data['enabled'] && (($was !== null && ! $was->enabled) || ($data['shared'] ?? false) || $was?->shared);
+
         // Désactiver efface aussi les corrections : aucune donnée de profil n'est gardée sans usage.
         $guest->profile()->updateOrCreate([], [
             'enabled' => $data['enabled'],
             'corrections' => $data['enabled'] && $corrections ? $corrections : null,
-            'shared' => (bool) ($data['shared'] ?? $guest->profile?->shared ?? false),
+            'shared' => $shared,
         ]);
 
         return response()->json($this->presentProfile($guest->refresh()));

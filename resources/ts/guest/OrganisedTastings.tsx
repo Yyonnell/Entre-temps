@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { HttpError } from '../shared/http';
 import { plural } from '../shared/tasting';
-import { eventError, eventsApi, openEvent, type EventDetail, type EventsAccess, type EventSummary } from './events';
+import { eventError, eventsApi, openEvent, visitKey, type EventDetail, type EventsAccess, type EventSummary } from './events';
 import { Glasses } from './Glasses';
 import { isGuestChanged, type Identity } from './notebook';
 import { formatDate } from './notebookOps';
@@ -86,7 +86,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
   const noted = useRef<string | null>(null);
   const setCurrent = useCallback((event: EventDetail | null) => {
     if (!alive.current) return;
-    openEvent.set(event && event.status !== 'terminee' ? event.id : null);
+    openEvent.set(event && event.status !== 'terminee' ? visitKey(event) : null);
     setCurrentState((was) => (JSON.stringify(was) === JSON.stringify(event) ? was : event));
     // Dégustation finie : ses verres viennent d'entrer dans le carnet, relu une fois.
     if (event?.account && event.status === 'terminee' && noted.current !== event.id) {
@@ -189,7 +189,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
       // Même événement avec et sans compte : à enregistrer, celle de l'appareil ; sinon celle du compte, listée d'abord.
       // Rouvert sans compte : retour direct à la seule dégustation en cours déjà rejointe.
       const running = account === null && again === null && !joinToken && joined.current === null ? list.filter((e) => e.status === 'en_cours' && !e.invited) : [];
-      const found = list.find((e) => e.id === again && (!toSave || !e.account)) ?? (running.length === 1 ? running[0] : undefined);
+      const found = (toSave ? list.find((e) => e.id === again && !e.account) : (list.find((e) => visitKey(e) === again) ?? list.find((e) => visitKey(e) === `${again}:appareil`))) ?? (running.length === 1 ? running[0] : undefined);
       if (!found) return;
       if (toSave) await save(found);
       else setCurrent((await accessTo(found).show(found.id)).event);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sameBottle, summarize, timeline } from '../../resources/ts/guest/history';
+import { activeEvents, visitKey, type EventSummary } from '../../resources/ts/guest/events';
 import type { Tasting } from '../../resources/ts/guest/notebook';
 
 const t = (id: string, tastedOn: string, extra: Partial<Tasting> = {}): Tasting => ({
@@ -44,5 +45,24 @@ describe('Mes dégustations', () => {
     const [only] = timeline(list, 'organised', (x) => x.rating === 5);
     expect(only).toMatchObject({ id: 'e1', items: [{ id: 'b' }] });
     expect(only!.type === 'event' && only!.all).toHaveLength(2);
+  });
+});
+
+describe('Soirées terminées dans Mes dégustations', () => {
+  const visit = (id: string, account: boolean, held_on: string | null = '2026-11-02'): EventSummary => ({ id, title: `Soirée ${id}`, held_on, theme: null, mode: 'classique', status: 'terminee', account });
+
+  it('garde une carte à une soirée sans bouteille au carnet, une seule fois, et jamais parmi les individuelles', () => {
+    const list = [t('a', '2026-12-24', { event: 'Noël', eventId: 'e1', eventOpen: true })];
+    const visits = [visit('e1', true), visit('e1', false), visit('e9', false), visit('e8', false, null)];
+    const all = timeline(list, 'organised', () => true, visits);
+    expect(all.map((e) => (e.type === 'event' ? [e.id, e.all.length, e.visits.length] : e))).toEqual([['e1', 1, 2], ['e9', 0, 1], ['e8', 0, 1]]);
+    expect(timeline(list, 'own', () => true, visits)).toEqual([]);
+    expect(timeline(list, 'all', () => false, visits, (title) => title === 'Soirée e9').map((e) => (e.type === 'event' ? e.id : ''))).toEqual(['e9']);
+  });
+
+  it('propose de reprendre ce qui est actif, une fois par dégustation, en cours d’abord', () => {
+    const events = [{ ...visit('b', true), status: 'brouillon' as const }, { ...visit('a', true), status: 'en_cours' as const }, { ...visit('a', false), status: 'en_cours' as const }, visit('z', true)];
+    expect(activeEvents(events).map(visitKey)).toEqual(['a', 'b']);
+    expect(activeEvents([{ ...visit('a', false), status: 'en_cours' }]).map(visitKey)).toEqual(['a:appareil']);
   });
 });

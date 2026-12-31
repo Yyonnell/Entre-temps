@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
-import { ADMIN_STATE, artisan, carnetPage } from './support';
+import { ADMIN_STATE, artisan, carnetHome, carnetPage } from './support';
 
 /** Décisions 0062 et 0063 : un seul scan, sans carte ni compte ; accès coupé par l'hôte ; invités et parcours au choix. */
 const path = (url: string) => url.replace(/^https?:\/\/[^/]+/, '');
@@ -109,20 +109,23 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await expect(entries.getByRole('radiogroup', { name: 'Fruité' })).toContainText('Non renseigné');
   await noOverflow(page);
   await page.screenshot({ path: `storage/e2e-results/echelles-${testInfo.project.name}.png`, fullPage: true });
-  await expect(entries.getByLabel('Montrer à mes hôtes')).not.toBeChecked();
+  await expect(page.getByLabel('Montrer à mes hôtes')).toHaveCount(0);
+  await expect(entries.getByTestId('visibilite-avis')).toHaveText('Ton évaluation sera visible par les hôtes, jamais par les autres invités.');
   await entries.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(entries).toHaveCount(2);
   const kumo = entries.filter({ hasText: 'Kumo Harmony' });
   await expect(kumo).toContainText('Perçu : Boisé marqué · Fumé absent');
   await expect(kumo).toContainText('Dégusté · Sans évaluation');
-  await expect(kumo).toContainText('Privé');
+  await expect(kumo).not.toContainText('Privé');
   await expect(kumo).toBeVisible();
   await page.getByRole('button', { name: 'Individuelles' }).click();
   await expect(page.getByText('Aucune dégustation ne correspond.')).toBeVisible();
   await page.getByRole('button', { name: 'Toutes' }).click();
   await page.screenshot({ path: `storage/e2e-results/carnet-soiree-${testInfo.project.name}.png`, fullPage: true });
-  // Suivie sans compte, cette participation n'est jamais reliée au carnet : pas de lien vers la soirée.
-  await expect(page.getByRole('button', { name: 'Voir la dégustation' })).toHaveCount(0);
+  // Suivie sans compte, son bilan se retrouve depuis cet appareil, sans être relié au carnet.
+  await page.getByRole('button', { name: 'Voir la dégustation' }).click();
+  await expect(event.getByRole('heading', { name: title })).toBeVisible();
+  await expect(event.getByTestId('sans-compte')).toBeVisible();
 
   // Autre dégustation suivie sans compte, puis carnet ouvert : elle reste celle de l'appareil jusqu'à ce qu'on l'enregistre.
   const second = `Partagée ${testInfo.project.name} ${Date.now() % 100000}`;
@@ -144,7 +147,8 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await shared.getByLabel('Mot de passe', { exact: true }).fill('souvenirs-de-cave');
   await shared.locator('.carnet').getByRole('button', { name: 'Me connecter' }).click();
   await expect(shared.locator('.carnet-who')).toBeVisible();
-  await carnetPage(shared, 'Mes dégustations organisées');
+  await (await carnetHome(shared)).getByRole('button', { name: /^Reprendre ma dégustation/ }).click();
+  await expect(local.getByRole('heading', { name: second })).toBeVisible();
   finish(second);
   await expect(local.getByRole('heading', { name: second })).toBeVisible();
   await local.getByRole('button', { name: 'Actualiser' }).click();
@@ -200,9 +204,7 @@ test('l’hôte choisit ses invités, compose avec leurs profils, puis coupe l�
   await page.locator('.carnet').getByRole('button', { name: 'Me connecter' }).click();
   // Connexion terminée : son arrivée ramène à l'accueil du carnet.
   await expect(page.locator('.carnet-who')).toBeVisible();
-  await carnetPage(page, 'Mes dégustations organisées');
-  await expect(page.getByTestId('degustations-organisees')).toContainText('invitation');
-  await page.getByRole('button', { name: title, exact: true }).click();
+  await (await carnetHome(page)).getByRole('button', { name: `Ouvrir mon invitation ${title}` }).click();
   await expect(page.getByTestId('evenement')).toBeVisible();
 
   // Accès coupé puis rétabli pour elle seule, puis coupé pour tous.

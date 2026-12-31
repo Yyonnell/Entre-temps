@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { isGuestChanged, isPending, notebookApi, notebookData, notebookError, opinionLabel, type Identity, type NotebookData, type TastingInput } from './notebook';
 import { putDraft, setDraftFavorite, useDrafts } from './drafts';
 import { localOps, remoteOps } from './notebookOps';
+import { shareDraft, visibility } from './reviews';
 import { ShareReview } from './ShareReview';
 import { TastingForm } from './TastingForm';
 import type { PublicBottle, RefItem } from './types';
@@ -120,7 +121,8 @@ export function NotebookZone({
       if (ref === null) {
         if (!putDraft({ ...input, key, bottle: bottle.id, name: bottle.name })) return keepHere(false, '');
         setLastKey(key);
-        setMessage('Dégustation gardée sur cet appareil.');
+        const sent = !isPending(input) && (await shareDraft(key));
+        setMessage(sent || isPending(input) ? 'Dégustation gardée sur cet appareil.' : 'Dégustation gardée sur cet appareil. L’envoi à tes hôtes n’a pas abouti.');
       } else {
         await notebookData.add(ref, bottle.id, input, key, waiting.length > 0);
         setMessage('Dégustation ajoutée à ton carnet.');
@@ -181,8 +183,8 @@ export function NotebookZone({
           key={target.id}
           families={families}
           axes={axes}
-          sharing={'isPrivate' in target && target.isPrivate !== undefined && !target.sharedAnonymously}
-          initial={{ tasted_on: target.tastedOn, private: 'isPrivate' in target ? target.isPrivate : undefined }}
+          notice={visibility(null, target.local)}
+          initial={{ tasted_on: target.tastedOn }}
           submitLabel="Enregistrer"
           busy={busy}
           draftKey={`carnet:${target.id}`}
@@ -194,6 +196,7 @@ export function NotebookZone({
         <TastingForm
           families={families}
           axes={axes}
+          notice={visibility(null, !signedIn)}
           submitLabel={signedIn ? 'Enregistrer dans mon carnet' : 'Enregistrer'}
           busy={busy}
           draftKey={draftKey}
@@ -209,7 +212,7 @@ export function NotebookZone({
       {!signedIn && last && <ShareReview key={last.key} draft={last} />}
       {!signedIn && (drafts.tastings.length > 0 || drafts.favorites.length > 0) && (
         <p className="muted notebook-local">
-          Tes dégustations restent dans ce navigateur : effacer ses données les supprime.{' '}
+          Ton carnet reste dans ce navigateur : effacer ses données les supprime.{' '}
           <button type="button" className="link" onClick={onSave}>
             Sauvegarder mes dégustations
           </button>

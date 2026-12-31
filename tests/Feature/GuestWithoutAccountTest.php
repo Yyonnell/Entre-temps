@@ -368,7 +368,7 @@ class GuestWithoutAccountTest extends TestCase
         $this->device(null, $this->openCardSession($token))->postJson('/api/card/moi/inscription', $this->registration('autre@exemple.test'))->assertTooManyRequests();
     }
 
-    public function test_the_profile_is_on_and_shared_from_the_registration_and_the_guest_can_cut_both(): void
+    public function test_the_profile_is_on_and_seen_by_the_hosts_from_the_registration_until_it_is_turned_off(): void
     {
         $me = $this->device()->postJson('/api/card/moi/inscription', $this->registration())->assertCreated()
             ->getCookie(config('entretemps.guest.cookie'), false)->getValue();
@@ -379,14 +379,30 @@ class GuestWithoutAccountTest extends TestCase
             $this->app['auth']->forgetGuards();
         };
         $seen(1);
-        $this->device($me)->putJson('/api/card/moi/carnet/profil', ['enabled' => true, 'shared' => false])->assertOk()->assertJson(['enabled' => true, 'shared' => false]);
-        $seen(0);
-        // Corriger un axe ne rétablit jamais le partage.
-        $this->device($me)->putJson('/api/card/moi/carnet/profil', ['enabled' => true, 'corrections' => ['fruite' => 2]])->assertOk()->assertJson(['shared' => false]);
-        $seen(0);
+        // Décision 0094 : une page ancienne ne coupe plus le partage en silence ; seul l'arrêt du profil le retire.
+        $this->device($me)->putJson('/api/card/moi/carnet/profil', ['enabled' => true, 'shared' => false])->assertOk()->assertJson(['enabled' => true, 'shared' => true]);
+        $this->device($me)->putJson('/api/card/moi/carnet/profil', ['enabled' => true, 'corrections' => ['fruite' => 2]])->assertOk()->assertJson(['shared' => true]);
+        $seen(1);
         $this->device($me)->putJson('/api/card/moi/carnet/profil', ['enabled' => false])->assertOk()->assertExactJson(['enabled' => false]);
         $this->device($me)->getJson('/api/card/moi/carnet/profil')->assertExactJson(['enabled' => false]);
         $seen(0);
+        // Réactivé en connaissance de cause : de nouveau visible.
+        $this->device($me)->putJson('/api/card/moi/carnet/profil', ['enabled' => true])->assertOk()->assertJson(['shared' => true]);
+        $seen(1);
+    }
+
+    /** Décision 0094 : un profil gardé privé avant cette règle n'est montré qu'après un geste explicite. */
+    public function test_a_profile_kept_private_before_is_shown_only_after_an_explicit_act(): void
+    {
+        $me = $this->account('a@exemple.test');
+        Guest::query()->firstOrFail()->profile()->updateOrCreate([], ['enabled' => true, 'shared' => false]);
+        $url = '/api/card/moi/carnet/profil';
+        $this->device($me)->putJson($url, ['enabled' => true, 'corrections' => ['fruite' => 2]])->assertOk()->assertJson(['shared' => false]);
+        $admin = $this->makeAdmin();
+        $this->actingAs($admin)->getJson('/gestion/api/avis')->assertOk()->assertJsonCount(0, 'profiles');
+        $this->app['auth']->forgetGuards();
+        $this->device($me)->putJson($url, ['enabled' => true, 'shared' => true, 'corrections' => ['fruite' => 2]])->assertOk()->assertJson(['shared' => true]);
+        $this->actingAs($admin)->getJson('/gestion/api/avis')->assertOk()->assertJsonCount(1, 'profiles');
     }
 
     public function test_an_anonymous_review_is_sent_once_updated_and_withdrawn_only_with_its_secret(): void

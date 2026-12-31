@@ -242,6 +242,7 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
             <span>Commentaire</span>
             <input type="text" maxLength={1000} value={comment} onChange={(e) => patch({ comment: e.target.value })} />
           </label>
+          <p className="muted small">Tes hôtes voient cet avis sans ton nom ; les autres invités, seulement les moyennes du groupe.</p>
           <div className="event-actions">
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onRate(opinion)}>
               Enregistrer

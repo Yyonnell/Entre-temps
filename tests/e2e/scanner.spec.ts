@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
-import { artisan, carnetPage } from './support';
+import { artisan, carnetHome } from './support';
 
 /** Lecteur de QR intégré (décision 0059) : caméra simulée, refus, mauvais QR, jeton jamais dans l'adresse. */
 const path = (url: string) => url.replace(/^https?:\/\/[^/]+/, '');
@@ -60,9 +60,8 @@ test('rejoindre une dégustation avec la caméra : mauvais QR signalé, bon QR s
   await page.locator('.carnet').getByRole('button', { name: 'Me connecter' }).click();
   await expect(page.locator('.carnet-who')).toContainText('Bonjour Camille');
 
-  // Accueil du carnet sans doublon : le scan est dans « Mes dégustations organisées » (décision 0066).
-  await expect(page.getByRole('button', { name: 'Rejoindre une dégustation' })).toHaveCount(0);
-  await page.locator('.carnet').getByRole('button', { name: /^Mes dégustations organisées/ }).click();
+  // Accueil du carnet : une seule action pour rejoindre, aucune tuile en double (décision 0094).
+  await expect(page.locator('.tile')).toHaveCount(3);
   await page.getByRole('button', { name: 'Rejoindre une dégustation' }).click();
   const scanner = page.getByRole('dialog', { name: 'Rejoindre une dégustation' });
   await expect(scanner.getByRole('status')).toHaveText('Ce QR code n’est pas celui d’une dégustation.');
@@ -73,8 +72,11 @@ test('rejoindre une dégustation avec la caméra : mauvais QR signalé, bon QR s
   expect(page.url()).not.toContain(token);
   expect(await page.evaluate(() => (window as unknown as { cameraTracks: MediaStreamTrack[] }).cameraTracks.every((t) => t.readyState === 'ended'))).toBe(true);
 
-  await carnetPage(page, 'Mes dégustations organisées');
-  await expect(page.getByTestId('degustations-organisees')).toContainText(title);
+  // En cours : reprise d'un geste, et toujours possible d'en rejoindre une autre.
+  const home = await carnetHome(page);
+  await expect(home.getByRole('button', { name: 'Rejoindre une autre dégustation' })).toBeVisible();
+  await home.getByRole('button', { name: /^Reprendre ma dégustation/ }).click();
+  await expect(page.getByTestId('evenement').getByRole('heading', { name: title })).toBeVisible();
   await context.close();
   // Fin de la dégustation : ses références redeviennent proposées aux autres essais de « Me conseiller ».
   artisan('tinker', `--execute=App\\Models\\TastingEvent::where('title', '${title}')->update(['status' => 'terminee']);`);
@@ -86,7 +88,6 @@ test('caméra refusée ou absente : explication et autre solution, sans blocage'
   });
   await page.goto(path(artisan('card:link', `E2E caméra refusée ${test.info().project.name}`)));
   await page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'Mon carnet' }).click();
-  await page.locator('.carnet').getByRole('button', { name: /^Mes dégustations organisées/ }).click();
   await page.getByRole('button', { name: 'Rejoindre une dégustation' }).click();
   const scanner = page.getByRole('dialog');
   await expect(scanner.getByRole('alert')).toContainText('La caméra n’est pas autorisée.');
@@ -111,8 +112,7 @@ for (const cas of ['lecteur non chargé', 'fermeture'] as const) {
     if (cas === 'lecteur non chargé') await page.route(/jsqr/i, (r) => r.abort());
     await page.goto(path(artisan('card:link', `E2E caméra tardive ${test.info().project.name}`)));
     await page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'Mon carnet' }).click();
-    await page.locator('.carnet').getByRole('button', { name: /^Mes dégustations organisées/ }).click();
-    await page.getByRole('button', { name: 'Rejoindre une dégustation' }).click();
+      await page.getByRole('button', { name: 'Rejoindre une dégustation' }).click();
     const scanner = page.getByRole('dialog');
     if (cas === 'fermeture') {
       await expect(scanner).toBeVisible();

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { dropDraft, getDrafts, patchDraft, putDraft, setDraftFavorite } from './drafts';
-import { anonymousApi, isGuestChanged, notebookData, notebookError, type NotebookData, type TastingInput } from './notebook';
-import { withdrawReview } from './ShareReview';
+import { anonymousApi, isGuestChanged, isPending, notebookData, notebookError, type NotebookData, type TastingInput } from './notebook';
+import { shareDraft, withdrawReview } from './reviews';
 
 export const formatDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -25,15 +25,24 @@ export const remoteOps = (ref: string, onData: (d: NotebookData) => void): Noteb
   reload: async () => onData(await notebookData.load(ref)),
 });
 
-/** Sur l'appareil : un avis déjà transmis est d'abord mis à jour ou retiré chez les hôtes ; en cas d'échec, rien ne change. */
+/**
+ * Sur l'appareil : un avis déjà transmis est d'abord mis à jour ou retiré chez les hôtes ; en cas d'échec, rien ne change.
+ * Une évaluation nouvelle part aux hôtes sans nom ; un avis gardé pour soi avant cette règle ne part pas d'une correction.
+ */
 export const localOps: NotebookOps = {
   add: async (bottle, input, key) => {
     if (!putDraft({ ...input, key, bottle: bottle.id, name: bottle.name })) throw new Error('stockage');
+    if (!isPending(input)) await shareDraft(key);
   },
   update: async (id, input) => {
     const draft = getDrafts().tastings.find((t) => t.key === id);
-    if (draft?.sent && draft.secret) await anonymousApi.update(id, draft.secret, input);
-    patchDraft(id, input);
+    if (!draft) return;
+    const empty = isPending(input);
+    if (draft.sent && draft.secret && !empty) await anonymousApi.update(id, draft.secret, input);
+    // Avis effacé, dégustation gardée : il n'y a plus rien à montrer.
+    if (draft.secret && empty) await withdrawReview(draft);
+    patchDraft(id, empty ? { ...input, sent: undefined, secret: undefined, told: undefined } : input);
+    if (!empty && !draft.sent && (draft.told || isPending(draft))) await shareDraft(id);
   },
   remove: async (id) => {
     const draft = getDrafts().tastings.find((t) => t.key === id);

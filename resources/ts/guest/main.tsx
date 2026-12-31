@@ -12,6 +12,7 @@ import { arbitrate } from './gate';
 import { Carnet } from './Carnet';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
 import { attachDrafts, useDrafts } from './drafts';
+import { sendWaiting } from './reviews';
 import { NotebookZone } from './NotebookZone';
 import { AccountBanner, InstallBanner, ResumeAccess } from './Proposals';
 import { BottleHistory } from './BottleHistory';
@@ -235,6 +236,8 @@ function App() {
   const [advice, setAdvice] = useState<AdvisorPrefs>(EMPTY_PREFS);
   /** Monté à la première ouverture seulement (aucune image chargée tant qu'on reste sur la carte). */
   const [advisorMounted, setAdvisorMounted] = useState(false);
+  /** Change à chaque « Me conseiller selon mes goûts » : le profil est alors demandé explicitement. */
+  const [adviseEpoch, setAdviseEpoch] = useState(0);
   /** Comparaison ouverte ; `back` = fiche à rouvrir en la quittant (null : retour à la carte). */
   const [comparing, setComparing] = useState<{ back: string | null } | null>(null);
   const [ficheFromCompare, setFicheFromCompare] = useState(false);
@@ -379,7 +382,9 @@ function App() {
       if (attaching.current) return;
       attaching.current = true;
       setAttachFailed(false);
-      attachDrafts(ref)
+      // Une évaluation annoncée aux hôtes part d'abord, sans nom ; sans réseau, tout attend un nouvel essai.
+      sendWaiting()
+        .then(() => attachDrafts(ref))
         .then(async (n) => {
           if (n > 0) setNotice('Tes dégustations gardées sur cet appareil sont dans ton carnet.');
           setCarnetState({ owner: ref, data: await notebookData.load(ref) });
@@ -803,6 +808,7 @@ function App() {
                           identityEpoch: carnetEpoch,
                           profileEpoch,
                           visible: tab === 'conseil',
+                          adviseEpoch,
                           onIdentity: setIdentity,
                           onCarnet: () => {
                             openCarnet();
@@ -822,6 +828,11 @@ function App() {
                   onNotice={setNotice}
                   onStale={refreshIdentity}
                   onProfileChange={bumpProfile}
+                  onAdvise={(type) => {
+                    setAdvice({ ...EMPTY_PREFS, category: type || null });
+                    setAdviseEpoch((n) => n + 1);
+                    go('conseil');
+                  }}
                   identity={identity}
                   onIdentity={setIdentity}
                   data={carnetData}
@@ -964,6 +975,7 @@ function App() {
           live={evaluating.id ? byId.get(evaluating.id) : undefined}
           data={identity?.identified ? carnetData! : draftsAsNotebook(drafts, bottles)}
           ops={identity?.identified ? remoteOps(identity.ref, setCarnet) : localOps}
+          device={!identity?.identified}
           families={state.catalog.families}
           axes={state.catalog.axes}
           onClose={closeHistory}

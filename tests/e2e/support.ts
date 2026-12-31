@@ -125,7 +125,7 @@ export async function addPhotoThenEdit(page: Page, id: string): Promise<void> {
 }
 
 /** Ouvre une page de Mon carnet (tuile ou « Réglages ») depuis n'importe quelle rubrique. */
-export async function carnetPage(page: Page, name: 'Mes dégustations' | 'Mes favoris' | 'Mon profil gustatif' | 'Mes dégustations organisées' | 'Réglages') {
+export async function carnetPage(page: Page, name: 'Mes dégustations' | 'Mes favoris' | 'Mon profil gustatif' | 'Réglages') {
   await page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'Mon carnet' }).click();
   const back = page.locator('.carnet-back');
   if (await back.isVisible()) await back.click();
@@ -133,6 +133,14 @@ export async function carnetPage(page: Page, name: 'Mes dégustations' | 'Mes fa
   if (name === 'Réglages') await carnet.getByRole('button', { name }).click();
   else await carnet.locator('.tile').filter({ has: page.getByText(name, { exact: true }) }).click();
   return carnet;
+}
+
+/** Accueil du carnet, d'où une dégustation se rejoint ou se reprend (décision 0094). */
+export async function carnetHome(page: Page) {
+  await page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'Mon carnet' }).click();
+  const back = page.locator('.carnet-back');
+  if (await back.isVisible()) await back.click();
+  return page.getByTestId('carnet-rejoindre');
 }
 
 /** Arômes de « Me conseiller », repliés d'office (décision 0089) : dépliés s'ils ne le sont pas déjà. */

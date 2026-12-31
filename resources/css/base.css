@@ -588,10 +588,6 @@ html:has(.card-wrap.with-tray) { scroll-padding-bottom: 210px; }
 .advisor-kind-close { border-color: var(--gold); color: var(--gold); }
 .advisor-profile { display: grid; gap: 6px; margin: 4px 0; }
 .advisor-profile p { margin: 0; }
-.profile-share { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0; min-height: 44px; }
-.carnet .profile-share input { width: 22px; height: 22px; min-width: 0; min-height: 0; padding: 0; margin: 2px 0 0; flex: 0 0 22px; accent-color: var(--champagne); }
-.profile-share span { flex: 1; min-width: 0; }
-.profile-share small { display: block; font-size: 0.85em; }
 
 /* Mon carnet (lot 3b) : identité invitée, une colonne sur mobile. */
 .carnet { display: grid; gap: 10px; max-width: 720px; overflow-wrap: anywhere; }
@@ -637,6 +633,24 @@ button.stats-tile:hover { border-color: var(--gold); }
 .carnet-devices li { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid #4a4347; border-radius: var(--radius); padding: 8px 12px; }
 /* Profil gustatif facultatif (lot 3d). */
 .carnet-profile { display: grid; gap: 8px; }
+/* Profil gustatif de l'invité (décision 0094) : l'essentiel visible, le reste replié. */
+.profile-summary { display: grid; gap: 4px; padding: 14px; border: 1px solid var(--line); border-left: 4px solid var(--gold); border-radius: var(--radius); background: var(--surface); }
+.profile-summary strong { font-family: var(--serif); font-size: 21px; font-weight: 600; line-height: 1.25; color: var(--champagne); }
+.profile-summary p { margin: 0; }
+.profile-scales { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.profile-scales li { display: grid; grid-template-columns: minmax(84px, 32%) minmax(0, 1fr) 58px; gap: 10px; align-items: center; min-height: 32px; font-size: 14px; }
+.profile-scales .scale { grid-column: auto; }
+.profile-scales .scale.unknown { height: 8px; border: 1px dashed #6b6670; border-radius: 2px; }
+.profile-scales li > :last-child { text-align: right; white-space: nowrap; }
+.profile-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.profile-sides section { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.profile-sides h2 { margin: 0 0 4px; font-size: 17px; }
+.profile-sides p { margin: 0; overflow-wrap: anywhere; }
+.profile-fold { border-top: 1px solid var(--line); }
+.profile-fold > summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; color: var(--gold); }
+.profile-fold[open] { padding-bottom: 14px; }
+.carnet-evenings { display: grid; gap: 10px; justify-items: start; margin: 14px 0; }
+.carnet-evenings .btn-primary { display: grid; gap: 2px; text-align: left; overflow-wrap: anywhere; }
 .profile-axes { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .profile-axes li { display: grid; gap: 6px; border: 1px solid #4a4347; border-radius: var(--radius); padding: 8px 12px; }
 .profile-axes select { width: 100%; min-height: 44px; padding: 8px 10px; border-radius: var(--radius); border: 1px solid #554f55; background: var(--surface); color: inherit; }
@@ -1112,7 +1126,6 @@ button.stats-tile:hover { border-color: var(--gold); }
 @media (hover: hover) { .aroma-levels label:not(.on):hover span { background: #6a656f; } }
 .aroma-levels label:has(input:focus-visible) { outline: 2px solid var(--champagne); outline-offset: 2px; }
 .carnet-waiting { color: var(--gold); font-weight: 600; }
-.tasting-share { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 /* Saisie d'une dégustation : cases à leur taille, libellés entiers, saveurs sur deux colonnes. */
 .tasting-form :is(input[type='radio'], input[type='checkbox']):not(.aroma-levels input) { flex: 0 0 22px; width: 22px; height: 22px; min-height: 0; margin: 0; }
 .tasting-flavors { grid-template-columns: repeat(2, 1fr); }

@@ -103,6 +103,35 @@ class GuestNotebookTest extends TestCase
         $this->assertSame(2, GuestTasting::query()->count());
     }
 
+    /** Décision 0094 : toute nouvelle évaluation est visible des hôtes, sans choix ; ce qui était privé le reste. */
+    public function test_a_new_evaluation_is_shown_to_the_hosts_and_an_older_private_one_stays_private(): void
+    {
+        $alice = $this->identify('alice@exemple.ch');
+        [$a, $b] = [$this->bottle(), $this->bottle('Kumo Harmony')];
+        $url = '/api/card/moi/carnet/degustations';
+        $entry = fn (string $id) => GuestTasting::query()->where('uuid', $id)->sole();
+        $today = '2026-12-01';
+
+        // Bouteille gardée sans avis : rien à montrer. Évaluée ensuite, même par une page ancienne qui la voudrait privée : visible.
+        $kept = $this->as($alice)->postJson($url, ['bottle' => $a->uuid, 'client_key' => (string) Str::uuid(), 'tasted_on' => $today])->assertCreated()->json('tasting');
+        $this->assertTrue($kept['isPrivate']);
+        $this->assertSame(0, GuestTasting::query()->visibleToHosts()->count());
+        $this->as($alice)->putJson("{$url}/{$kept['id']}", ['tasted_on' => $today, 'rating' => 4, 'private' => true])->assertOk()->assertJsonPath('tasting.isPrivate', false);
+        $this->as($alice)->putJson("{$url}/{$kept['id']}", ['tasted_on' => $today, 'rating' => 5, 'private' => true])->assertOk()->assertJsonPath('tasting.isPrivate', false);
+        // Avis effacé : la bouteille reste au carnet, plus rien n'est montré.
+        $this->as($alice)->putJson("{$url}/{$kept['id']}", ['tasted_on' => $today])->assertOk()->assertJsonPath('tasting.isPrivate', true);
+
+        // « J'ai dégusté » du même jour complète l'entrée en attente et la rend visible.
+        $again = $this->as($alice)->postJson($url, ['bottle' => $a->uuid, 'client_key' => (string) Str::uuid(), 'tasted_on' => $today, 'comment' => 'Miel'])->assertOk()->json('tasting');
+        $this->assertSame([$kept['id'], false], [$again['id'], $again['isPrivate']]);
+
+        // Évaluation privée d'avant : la corriger ne la montre pas.
+        $old = $this->as($alice)->postJson($url, ['bottle' => $b->uuid, 'client_key' => (string) Str::uuid(), 'tasted_on' => $today, 'rating' => 2])->assertCreated()->assertJsonPath('tasting.isPrivate', false)->json('tasting');
+        $entry($old['id'])->forceFill(['is_private' => true])->save();
+        $this->as($alice)->putJson("{$url}/{$old['id']}", ['tasted_on' => $today, 'rating' => 3])->assertOk()->assertJsonPath('tasting.isPrivate', true);
+        $this->assertSame([$a->id], GuestTasting::query()->visibleToHosts()->pluck('bottle_id')->all());
+    }
+
     public function test_repeated_submission_with_the_same_device_key_creates_no_duplicate(): void
     {
         $cookie = $this->identify('invite@exemple.ch');

@@ -4,7 +4,7 @@ import type { PublicBottle } from './types';
 
 /**
  * Souvenirs d'un invité sans compte (mandat du 28.12, décision 0056) : gardés dans ce navigateur seulement, avec leur
- * date d'origine, jusqu'au rattachement réussi à son carnet. Rien n'est envoyé sans un geste explicite.
+ * date d'origine, jusqu'au rattachement réussi à son carnet. Seule une évaluation part aux hôtes, sans nom (décision 0094).
  */
 export interface Draft extends TastingInput {
   /** Clé de l'appareil : la même pour l'avis anonyme et pour le carnet, donc jamais de doublon. */
@@ -15,6 +15,8 @@ export interface Draft extends TastingInput {
   secret?: string;
   /** Envoi confirmé par le serveur. */
   sent?: boolean;
+  /** Évaluée en sachant que les hôtes la voient ; absent : souvenir plus ancien, gardé pour soi. */
+  told?: boolean;
 }
 
 export interface Drafts {
@@ -113,7 +115,7 @@ export function draftsAsNotebook(d: Drafts, bottles: PublicBottle[]): NotebookDa
   const bottle = (id: string, name: string) =>
     live.has(id) ? { id, name: live.get(id)!, state: 'available' as const } : { id: null, name, state: 'removed' as const };
   return {
-    tastings: d.tastings.map((t) => ({ id: t.key, bottle: bottle(t.bottle, t.name), tastedOn: t.tasted_on, rating: t.rating, comment: t.comment || null, flavors: t.flavors, perceptions: t.perceptions })),
+    tastings: d.tastings.map((t) => ({ id: t.key, bottle: bottle(t.bottle, t.name), tastedOn: t.tasted_on, rating: t.rating, comment: t.comment || null, flavors: t.flavors, perceptions: t.perceptions, device: t.sent ? ('sent' as const) : t.told ? ('told' as const) : ('kept' as const) })),
     favorites: d.favorites.map((f) => ({ id: f.id, bottle: bottle(f.id, f.name) })),
     ratings: {},
   };

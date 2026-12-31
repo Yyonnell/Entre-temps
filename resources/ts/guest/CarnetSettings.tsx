@@ -7,9 +7,9 @@ import { InstallSetting } from './Proposals';
 function PrivacyNote() {
   return (
     <p className="muted" data-testid="carnet-visible-hotes">
-      Les hôtes voient ton prénom, ton adresse e-mail, les dégustations, avis et favoris que tu enregistres ici, et ton profil gustatif tant que tu le partages. Les
-      autres invités ne voient rien de ton carnet, et ce que tu consultes sur la carte n’est pas suivi. Ce que tu avais gardé sur ton appareil
-      avant de te connecter reste privé, et un avis envoyé anonymement le reste.
+      Les hôtes voient ton prénom, ton adresse e-mail, tes évaluations, tes favoris et ton profil gustatif tant qu’il est actif. Les autres invités ne
+      voient rien de ton carnet, et ce que tu consultes sur la carte n’est pas suivi. Une bouteille gardée sans avis n’est pas montrée. Une évaluation
+      privée jusqu’ici le reste, un avis envoyé sans ton nom aussi, et ceux donnés pendant une dégustation organisée ne portent pas ton nom.
     </p>
   );
 }

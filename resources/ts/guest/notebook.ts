@@ -108,6 +108,8 @@ export interface Tasting {
   sharedAnonymously?: boolean;
   /** Gardée sur l'appareil avant la connexion : les hôtes ne la voient pas. */
   isPrivate?: boolean;
+  /** Sans compte : évaluation envoyée, à envoyer, ou gardée pour soi avant la décision 0094. */
+  device?: 'sent' | 'told' | 'kept';
 }
 
 export interface NotebookFavorite {
@@ -129,8 +131,6 @@ export interface TastingInput {
   comment: string;
   flavors: string[];
   perceptions: Perceptions;
-  /** Montrer ou non aux hôtes une dégustation du carnet ; absent : inchangé. */
-  private?: boolean;
 }
 
 /** Dégusté sans aucun avis : à évaluer quand on veut, jamais obligatoire. */
@@ -199,8 +199,9 @@ export const notebookData = {
   removeFavorite: (ref: string, id: string) => requestJson('DELETE', `${carnet}/favoris-enregistres/${id}`, undefined, scoped(ref)),
   /** `type` : ses avis sur ce seul type de spiritueux, à lire seulement. */
   profile: (ref: string, type = '') => requestJson<GuestProfile>('GET', `${carnet}/profil${type ? `?type=${encodeURIComponent(type)}` : ''}`, undefined, scoped(ref)),
-  saveProfile: (ref: string, enabled: boolean, shared: boolean, corrections: Record<string, Correction> = {}) =>
-    requestJson<GuestProfile>('PUT', `${carnet}/profil`, { enabled, shared, corrections }, scoped(ref)),
+  /** `validate` : un profil gardé privé jusque-là devient visible des hôtes, sur ce geste seulement. */
+  saveProfile: (ref: string, enabled: boolean, corrections: Record<string, Correction> = {}, validate = false) =>
+    requestJson<GuestProfile>('PUT', `${carnet}/profil`, { enabled, corrections, ...(validate ? { shared: true } : {}) }, scoped(ref)),
   exportUrl: (ref: string) => `${carnet}/export?ref=${encodeURIComponent(ref)}`,
 };
 
