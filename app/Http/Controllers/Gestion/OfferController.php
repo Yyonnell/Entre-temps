@@ -6,6 +6,7 @@ use App\Advice\BudgetCheck;
 use App\Advice\OfferIdentity;
 use App\Advice\PriceEvidence;
 use App\Http\Controllers\Controller;
+use App\Merchant\MerchantImage;
 use App\Merchant\OfferLink;
 use App\Merchant\OfferUnreadable;
 use App\Merchant\PageLink;
@@ -15,6 +16,7 @@ use App\Merchant\QoqaOffer;
 use App\Models\Category;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Throwable;
@@ -43,6 +45,8 @@ class OfferController extends Controller
         $type = empty($data['category']) ? null : Category::query()->where('slug', $data['category'])->value('name');
         $found = $search->find(trim($data['name']), $type, isset($data['abv']) ? (float) $data['abv'] : null, $data['url'] ?? null, again: true);
 
+        $found['offers'] = self::pictured($found['offers']);
+
         return response()->json(array_diff_key($found, ['offers' => 1])
             + PriceEvidence::summarize($found['offers'], isset($data['price_chf']) ? (float) $data['price_chf'] : null, isset($data['price_volume_cl']) ? (int) $data['price_volume_cl'] : null));
     }
@@ -57,14 +61,41 @@ class OfferController extends Controller
             'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
         ]);
 
-        return response()->json($check->check($data['names'], isset($data['budget_chf']) ? (float) $data['budget_chf'] : null, empty($data['category']) ? null : Category::query()->where('slug', $data['category'])->first()));
+        $r = $check->check($data['names'], isset($data['budget_chf']) ? (float) $data['budget_chf'] : null, empty($data['category']) ? null : Category::query()->where('slug', $data['category'])->first());
+        foreach (['within', 'over'] as $side) {
+            $r[$side] = array_map(fn (array $row) => ['offer' => self::pictured([$row['offer']])[0]] + $row, $r[$side]);
+        }
+
+        return response()->json($r);
+    }
+
+    /**
+     * L'adresse d'une photo ne quitte jamais le serveur : seul un jeton est rendu, si l'usage est ouvert.
+     *
+     * @param  list<array<string, mixed>>  $offers
+     * @return list<array<string, mixed>>
+     */
+    private static function pictured(array $offers): array
+    {
+        return array_map(fn (array $o) => ['image' => MerchantImage::token($o['image'] ?? null)] + $o, $offers);
+    }
+
+    /** Photo de l'offre, pour l'hôte connecté seulement. */
+    public function image(string $token, MerchantImage $images): Response
+    {
+        $bytes = $images->bytes($token);
+        abort_if($bytes === null, 404);
+
+        return response($bytes, 200, ['Content-Type' => 'image/webp', 'Cache-Control' => 'private, max-age=3600', 'X-Content-Type-Options' => 'nosniff']);
     }
 
     public function link(Request $request, QoqaOffer $qoqa, PageOffer $page): JsonResponse
     {
         $data = $request->validate(['url' => ['required', 'string', 'max:2000']]);
         try {
-            return response()->json(['offer' => OfferLink::isQoqa($data['url']) ? $qoqa->read(OfferLink::parse($data['url'])) : $page->read($data['url'])]);
+            $offer = OfferLink::isQoqa($data['url']) ? $qoqa->read(OfferLink::parse($data['url'])) : $page->read($data['url']);
+
+            return response()->json(['offer' => ['image' => MerchantImage::token($offer['image'] ?? null)] + $offer]);
         } catch (OfferUnreadable $e) {
             $message = $e->getMessage();
         } catch (Throwable $e) {

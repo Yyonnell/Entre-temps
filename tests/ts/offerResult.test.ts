@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY, fill } from '../../resources/ts/admin/conseils/offerForm';
-import { type Market, type WebOffer, billed, foundSomething, fromPages, otherPrice, priceInterest, recommendation } from '../../resources/ts/admin/conseils/offerResult';
+import { type Market, type WebOffer, billed, evident, exploitable, foundSomething, fromPages, otherPrice, priceInterest, recommendation } from '../../resources/ts/admin/conseils/offerResult';
 
 const none: WebOffer = { fields: [], classification: null, offer: null, conflicts: [], sources: [], sites: [{ site: 'autre.ch', state: 'autre' }], message: 'Aucun site.' };
 const f = (field: string, value: string | number) => ({ field, value, url: 'https://un.ch/x', passage: String(value) });
@@ -56,5 +56,22 @@ describe('résultat d’une offre', () => {
     expect(priceInterest(60, market(2, null))).toContain('format');
     expect(priceInterest(60, market(2, 'sous la fourchette relevée'))).toContain('favorable, sous');
     expect(priceInterest(90, market(2, 'au-dessus de la fourchette relevée'))).toContain('peu favorable');
+  });
+  it('reconnaît un titre exploitable et une bouteille évidente, sans deviner', () => {
+    for (const t of ['Maison Boréale Équinoxe 14 ans', 'Gin Fictif Doré']) expect(exploitable(t)).toBe(true);
+    for (const t of ['Nos rhums', 'Whiskys', 'Gamme Boréale', 'Boutique en ligne', 'Accueil', 'Boréale']) expect(exploitable(t)).toBe(false);
+    const c = (name: string, confidence = 'moyenne') => ({ name, confidence });
+    expect(evident('boréale equinoxe', [c('Équinoxe Boréale'), c('Équinoxe Boréale 18 ans')])?.name).toBe('Équinoxe Boréale');
+    expect(evident('Boréale', [c('Boréale Équinoxe', 'forte')])?.name).toBe('Boréale Équinoxe');
+    expect(evident('Boréale', [c('Boréale Équinoxe')])).toBeNull();
+    expect(evident('Boréale', [c('Boréale', 'faible')])).toBeNull();
+    expect(evident('Boréale', [c('Boréale A', 'forte'), c('Boréale B', 'forte')])).toBeNull();
+  });
+  it('dit ce qui manque et les sites écartés, et prend le format lu', () => {
+    const r = fromPages('Rhum', { ...none, fields: [f('country', 'Martinique'), f('volume_ml', 700)], conflicts: [{ field: 'cask', values: [] }] });
+    expect(r.values.volume).toBe(70);
+    expect(r.opinion.absent).toEqual(['l’âge', 'les notes de dégustation']);
+    expect(r.opinion.aside).toEqual(['autre.ch (autre bouteille ou autre édition)']);
+    expect(billed({ ...none, sites: [{ site: 'un.ch', state: 'lu' }], billed: false })).toBe(false);
   });
 });

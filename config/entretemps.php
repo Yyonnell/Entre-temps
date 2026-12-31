@@ -68,6 +68,10 @@ return [
         'max' => 2,
     ],
 
+    'advice' => [
+        // Photo du marchand dans « Conseils d'achat » (décision 0093) : FIGÉ à false jusqu'à l'accord de Lionel.
+        'merchant_images' => false,
+    ],
     'ai' => [
         // Verrou du moteur réel : FIGÉ à false (pas de variable d'environnement). Le lever exige
         // une PR revue et la validation explicite de Lionel (décision 0017).

@@ -17,6 +17,9 @@ export interface Opinion {
   facts: { label: string; value: string }[];
   sources: { url: string; site: string }[];
   passages: { label: string; passage: string; url: string }[];
+  /** Cherché et non trouvé, puis sites écartés et pourquoi : dit tel quel, jamais compté comme un défaut de la bouteille. */
+  absent?: string[];
+  aside?: string[];
 }
 export interface WebOffer {
   fields: { field: string; value: string | number; url: string; passage: string }[];
@@ -28,6 +31,8 @@ export interface WebOffer {
   /** Type et degré que les pages disent toutes, lus sans IA : acquis même si l'IA refuse. */
   read?: { category: { slug: string; name: string; url: string; site: string } | null; abv: { value: number; url: string; site: string } | null } | null;
   message: string | null;
+  /** Un appel d'IA a réellement été compté. */
+  billed?: boolean;
 }
 export interface MarketOffer {
   amount_chf: number;
@@ -41,6 +46,8 @@ export interface MarketOffer {
   /** Degré écrit par le vendeur ; absent, l'édition n'est pas attestée. */
   abv: number | null;
   comparable: boolean;
+  /** Photo publiée par ce marchand, servie par l'application. */
+  image?: string | null;
   /** Pourquoi ce prix ne désigne peut-être pas cette édition. */
   doubt?: string | null;
 }
@@ -63,6 +70,7 @@ const LABELS: Record<string, string> = {
   age_statement: 'Âge',
   abv: 'Degré',
   cask: 'Fût',
+  volume_ml: 'Format',
   description: 'Présentation',
   nose: 'Nez',
   palate: 'Bouche',
@@ -72,10 +80,12 @@ export const fieldLabel = (k: string) => LABELS[k] ?? k;
 
 /** Les pages lues disent-elles quelque chose de cette bouteille ? Un simple message ou un site écarté, non. */
 export const foundSomething = (r: WebOffer) => r.fields.length > 0 || r.offer !== null || (r.classification?.families?.value.length ?? 0) > 0;
-/** Des pages ont été envoyées à l'IA : la demande a compté. */
-export const billed = (r: WebOffer) => r.sites.some((s) => s.state === 'lu');
+/** La demande a compté : dit par le serveur ; à défaut, des pages ont été envoyées à l'IA. */
+export const billed = (r: WebOffer) => r.billed ?? r.sites.some((s) => s.state === 'lu');
 
-export function fromPages(name: string, r: WebOffer): { opinion: Opinion; values: { category?: string; abv?: number; axes: Record<string, number>; families: string[] } } {
+const ASIDE: Record<string, string> = { autre: 'autre bouteille ou autre édition', refuse: 'lecture refusée par le site', illisible: 'page illisible' };
+
+export function fromPages(name: string, r: WebOffer): { opinion: Opinion; values: { category?: string; abv?: number; volume?: number; axes: Record<string, number>; families: string[] } } {
   const value = (k: string) => r.fields.find((f) => f.field === k)?.value;
   const text = (k: string) => (value(k) === undefined ? null : String(value(k)));
   const age = value('age_years');
@@ -95,6 +105,14 @@ export function fromPages(name: string, r: WebOffer): { opinion: Opinion; values
   const degree = value('abv') !== undefined ? (Number.isFinite(abv) ? abv : undefined) : r.conflicts.some((c) => c.field === 'abv') ? undefined : r.read?.abv?.value;
   // La page qui écrit le type ou le degré retenu compte parmi les sources.
   const plain = [degree !== undefined && value('abv') === undefined ? r.read?.abv : null, !split && judged === null ? written : null].flatMap((p) => (p ? [{ url: p.url, site: p.site }] : []));
+  const volume = Number(value('volume_ml')) / 10;
+  const disputed = (k: string) => r.conflicts.some((c) => c.field === k);
+  const absent = [
+    ['l’origine', !origin && !disputed('country')],
+    ['l’âge', age === undefined && text('age_statement') === null && !disputed('age_years') && !disputed('age_statement')],
+    ['le fût', text('cask') === null && !disputed('cask')],
+    ['les notes de dégustation', ['nose', 'palate', 'finish'].every((k) => text(k) === null)],
+  ].flatMap(([what, none]) => (none ? [String(what)] : []));
   const sources = [...r.sources, ...plain].filter((s, i, all) => all.findIndex((x) => x.url === s.url) === i);
   return {
     opinion: {
@@ -115,10 +133,13 @@ export function fromPages(name: string, r: WebOffer): { opinion: Opinion; values
         ...r.fields.map((f) => ({ label: fieldLabel(f.field), passage: f.passage, url: f.url })),
         ...Object.values(r.offer?.axes ?? {}).map((a) => ({ label: 'Profil gustatif', passage: a.passage, url: a.url })),
       ],
+      absent,
+      aside: r.sites.filter((s) => s.state !== 'lu').map((s) => `${s.site} (${ASIDE[s.state] ?? 'écarté'})`),
     },
     values: {
       category: split ? undefined : (judged ?? written)?.slug,
       abv: degree,
+      volume: Number.isInteger(volume) && volume >= 3 ? volume : undefined,
       axes: Object.fromEntries(Object.entries(r.offer?.axes ?? {}).map(([k, a]) => [k, a.value])),
       families: r.classification?.families?.value ?? [],
     },
@@ -147,3 +168,20 @@ export function recommendation(verdict: string, price: number | null, m: Market 
 export const signed = (n: number, text: string) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${text}`;
 export const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('fr-CH');
 export const delivery = (d: number | null, chf: (n: number) => string) => (d === null ? 'frais de livraison non précisés' : d === 0 ? 'livraison gratuite' : `livraison ${chf(d)} en plus`);
+
+/** Mots d'une page de rayon : son titre ne nomme aucune bouteille précise. */
+const SHELF = /\b(?:nos|tous|toutes|notre|our|all|unsere?|alle|accueil|home|boutique|shop|catalogue|gamme|range|sortiment|rayon|cat[ée]gories?|s[ée]lection|collections?|promotions?|nouveaut[ée]s|offres?|whiskys|whiskies|rhums|rums|gins|cognacs|spiritueux|bouteilles)\b/iu;
+/** Titre de page assez précis pour être analysé sans demander à l'hôte de le confirmer. */
+export const exploitable = (title: string): boolean => !SHELF.test(title) && (title.match(/[\p{L}\d]{2,}/gu) ?? []).length >= 2 && /\p{L}{4,}/u.test(title);
+
+const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/**
+ * Bouteille retenue sans question : la seule proposée avec une certitude forte, ou la seule dont le nom dit tout ce que l'hôte a
+ * écrit sans rien y changer. Sinon, il choisit.
+ */
+export function evident<T extends { name: string; confidence: string }>(typed: string, list: T[]): T | null {
+  if (list.length === 1 && list[0]!.confidence === 'forte') return list[0]!;
+  const words = (s: string) => plain(s).split(' ').filter(Boolean).sort().join(' ');
+  const exact = list.filter((c) => words(c.name) === words(typed) && c.confidence !== 'faible');
+  return exact.length === 1 ? exact[0]! : null;
+}

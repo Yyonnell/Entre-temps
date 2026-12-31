@@ -1,6 +1,12 @@
 /** D'où vient une valeur ; une saisie de l'hôte l'emporte toujours et n'est jamais remplacée. */
 export type Origin = 'saisi' | 'nom' | 'maison' | 'fiche' | 'offre' | 'capture' | 'pages' | 'estime';
 export type Field = 'category' | 'abv' | 'price' | 'volume' | 'profile';
+/** Conditionnement d'une même bouteille : son total, et ce qu'il donne par bouteille. */
+export interface Pack {
+  quantity: number;
+  price_chf: number | null;
+  unit_chf: number | null;
+}
 export interface Form {
   offer: string;
   /** Nom de la bouteille quand le champ principal contient une adresse. */
@@ -13,7 +19,7 @@ export interface Form {
   volume: string;
   origin: Partial<Record<Field, Origin>>;
   /** Offre d'un lot : son montant est montré à part, jamais comme prix d'une bouteille. */
-  lot: { price: number | null } | null;
+  lot: { price: number | null; quantity?: number; unit?: number | null } | null;
 }
 
 export const EMPTY: Form = { offer: '', name: '', category: '', axes: {}, families: [], abv: '', price: '', volume: '', origin: {}, lot: null };
@@ -59,9 +65,9 @@ export function takeBack(f: Form, previous: Form): Form {
 export const hasOwn = (f: Form) => f.lot !== null || Object.keys(sameBottle(f).origin).length > 0;
 
 /** Article lu : pour un lot, le montant et le format restent à part et le prix d'une bouteille reste inconnu. */
-export function readItem(f: Form, item: { price_chf: number | null; volume_cl: number | null; abv: number | null; bundle: boolean }, origin: 'offre' | 'capture'): Form {
+export function readItem(f: Form, item: { price_chf: number | null; volume_cl: number | null; abv: number | null; bundle: boolean; packs?: Pack[] }, origin: 'offre' | 'capture'): Form {
   if (!item.bundle) return fill({ ...f, lot: null }, { price: item.price_chf, volume: item.volume_cl, abv: item.abv }, origin);
-  const next = fill({ ...f, lot: { price: item.price_chf } }, { abv: item.abv }, origin);
+  const next = fill({ ...f, lot: { price: item.price_chf, quantity: item.packs?.[0]?.quantity, unit: item.packs?.[0]?.unit_chf } }, { abv: item.abv }, origin);
   // Un montant saisi avant la lecture et égal à celui du lot était celui du lot.
   if (item.price_chf !== null && number(next.price) === item.price_chf) {
     next.price = '';

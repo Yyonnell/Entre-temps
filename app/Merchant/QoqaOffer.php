@@ -45,6 +45,8 @@ final class QoqaOffer
             $variants = array_values(array_filter(is_array($product['variants'] ?? null) ? $product['variants'] : [], 'is_array')) ?: [[]];
             foreach ($variants as $v) {
                 $label = LiveText::clean($v['name'] ?? null, 120);
+                // « Bouteille », « à l'unité » : un conditionnement, pas une édition.
+                $label = $label !== null && preg_match('/\A(?:(?:la |une? )?(?:bouteille|flasche|bottle)|(?:à )?l[’\']unité|unité|standard)\z/iu', $label) ? '1 bouteille' : $label;
                 $full = $label !== null && count($variants) > 1 && ! str_contains((string) $name, $label) ? "{$name} · {$label}" : $name;
                 if ($full !== null) {
                     $items[] = self::item($full, trim("{$name} {$label}"), $chf ? self::price($v['price'] ?? null) : null, $around, count($items) === 0);
@@ -58,6 +60,7 @@ final class QoqaOffer
         if ($items === []) {
             throw new OfferUnreadable('L’offre a été trouvée, mais sans nom de bouteille lisible.');
         }
+        $items = OfferText::grouped($items);
         // Une précision du titre ne vaut pour une bouteille que si l'offre n'en contient qu'une.
         if (count($items) > 1) {
             $items = array_map(fn (array $i) => array_diff_key($i, ['_abv' => 1, '_volume' => 1]), $items);
@@ -79,7 +82,7 @@ final class QoqaOffer
         return [
             'name' => $name, 'price_chf' => $price, 'abv' => OfferText::abv($text), 'volume_cl' => OfferText::volumeCl($text),
             // Prix d'un lot : jamais comparé à celui d'une bouteille.
-            'bundle' => OfferText::isBundle($text.' '.$around),
+            'bundle' => OfferText::isBundle($text) || (OfferText::quantity($text) === null && OfferText::isBundle($around)),
             '_abv' => OfferText::abv($around), '_volume' => OfferText::volumeCl($around),
         ];
     }

@@ -1,7 +1,15 @@
+import { useState } from 'react';
 import { Icon } from '../../shared/Icon';
 import { chf } from '../../shared/money';
 import { MerchantPrice } from './OfferResult';
 import type { PricedOffer } from './offerResult';
+
+/** La bouteille, entière : photo de la collection, sinon celle de l'offre exacte ; sinon un dessin neutre. */
+export function BottlePicture({ own, offer }: { own?: string | null; offer?: string | null }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const src = own ?? offer ?? null;
+  return <span className="offer-photo">{src && failed !== src ? <img src={src} alt="" draggable={false} onError={() => setFailed(src)} /> : <Icon name="bottle" />}</span>;
+}
 
 export interface Suggested {
   name: string;
@@ -28,7 +36,7 @@ export function IdeaCard({ idea: i, offer, reason, onAnalyse }: { idea: Suggeste
   const facts = [i.type, abv === null ? null : `${String(abv).replace('.', ',')} %`].filter(Boolean).join(' · ');
   return (
     <li className="offer-card idea-card">
-      <span className="offer-photo">{i.thumb ? <img src={i.thumb} alt="" draggable={false} /> : <Icon name="bottle" />}</span>
+      <BottlePicture own={i.known === 'voisine' ? null : i.thumb} offer={offer?.image} />
       <div className="idea-body">
         <h4>{i.name}</h4>
         {facts && <p className="muted small">{facts}</p>}

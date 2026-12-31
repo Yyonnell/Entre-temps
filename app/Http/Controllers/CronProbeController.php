@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Merchant\MerchantImage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
@@ -44,6 +45,7 @@ class CronProbeController extends Controller
         if (Cache::add('maintenance:daily', now()->toIso8601String(), now()->addDay())) {
             Artisan::call('audit:prune');
             Artisan::call('carnet:purge');
+            MerchantImage::prune();
         }
 
         return response()->json(['ok' => true]);

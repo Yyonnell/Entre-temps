@@ -354,10 +354,72 @@ test('offre pauvre : pages lues, prix comparés au même format, prix saisi prio
   await expect(result).toContainText('« aged 12 years »');
   await page.screenshot({ path: `storage/e2e-results/offre-complete-${test.info().project.name}.png`, fullPage: true });
   expect(memory).toBe(0);
-  expect(web).toEqual([{ name: 'Fictif Grande Réserve 12 ans', category: null, abv: null, lien: 'https://boutique.exemple.invalid/x' }]);
+  expect(web).toEqual([{ name: 'Fictif Grande Réserve 12 ans', category: null, abv: null, volume_cl: null, lien: 'https://boutique.exemple.invalid/x' }]);
   expect(asked.at(-1)).toMatchObject({ name: 'Fictif Grande Réserve 12 ans', category: 'rhum', price_chf: 60, price_volume_cl: 70 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('un lien, un geste : quantités en options, photo de l’offre, éditions différentes au choix (mandat du 31.12)', async ({ page }) => {
+  await page.route('**/gestion/api/ia-directe', (r) => r.fulfill({ json: live }));
+  const packs = [{ quantity: 1, price_chf: 80, unit_chf: 80 }, { quantity: 2, price_chf: 150, unit_chf: 75 }, { quantity: 3, price_chf: 210, unit_chf: 70 }];
+  const item = (name: string, price: number, more = {}) => ({ name, bottle: name, price_chf: price, volume_cl: 70, abv: 46, bundle: false, packs: [], ...more });
+  let items: object[] = [item('Whisky Fictif Équinoxe 14 ans', 80, { packs })];
+  const picture = '/gestion/api/conseils/offre/image/' + 'a'.repeat(40);
+  await page.route('**/conseils/offre/image/**', (r) => r.fulfill({ path: 'database/seeders/demo/bottle-1.webp', contentType: 'image/webp' }));
+  // Titre seul, mais précis : aucune confirmation demandée.
+  await page.route('**/gestion/api/conseils/offre/lien', (r) => r.fulfill({ json: { offer: { seller: 'Boutique fictive', url: 'https://boutique.exemple.invalid/x', title: 'x', status: 'en vente', read_at: '2026-12-31T09:00:00+01:00', more: 0, about: null, sure: false, image: picture, items } } }));
+  const asked: Record<string, unknown>[] = [];
+  await page.route('**/gestion/api/ia-directe/offre', (r) => {
+    asked.push(r.request().postDataJSON() as Record<string, unknown>);
+    return r.fulfill({ json: { fields: [{ field: 'country', value: 'Écosse', origin: 'page', confidence: 0.9, url: 'https://avis.exemple.invalid/x', passage: 'Scotland' }], story: null, classification: null, offer: null, conflicts: [], sources: [{ url: 'https://avis.exemple.invalid/x', site: 'avis.exemple.invalid' }], sites: [{ site: 'avis.exemple.invalid', state: 'lu' }, { site: 'autre.exemple.invalid', state: 'autre' }], message: null, billed: true } });
+  });
+  await page.route('**/gestion/api/conseils/offre/prix', (r) => r.fulfill({ json: { searched: true, sites: [], observations: [], range: null, position: null, comparison: null, message: null } }));
+  await page.goto('/gestion/sommelier/conseils');
+  // Une photo se choisit juste au-dessus du prix, une seule fois dans la page.
+  const capture = page.getByText('Lire une capture ou une photo');
+  await expect(capture).toHaveCount(1);
+  const [above, below, go] = await Promise.all([capture, page.getByText('Prix proposé (CHF, facultatif)'), page.getByRole('button', { name: 'Analyser', exact: true })].map((l) => l.evaluate((e) => e.getBoundingClientRect().top)));
+  expect(above).toBeLessThan(below!);
+  expect(below).toBeLessThan(go!);
+  await expect(page.getByText('rend l’analyse plus juste')).toHaveCount(0);
+  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('https://boutique.exemple.invalid/x');
+  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  const result = page.locator('.advice-result');
+  await expect(result.getByRole('heading', { level: 3 })).toHaveText('Whisky Fictif Équinoxe 14 ans');
+  await expect(page.getByLabel('Prix proposé (CHF, facultatif)')).toHaveValue('80');
+  await expect(page.getByTestId('offre-lots')).toContainText('2 bouteilles à 150.00');
+  await expect(page.getByTestId('offre-lots')).toContainText('75.00');
+  expect(asked).toEqual([{ name: 'Whisky Fictif Équinoxe 14 ans', category: 'whisky', abv: 46, volume_cl: 70, lien: 'https://boutique.exemple.invalid/x' }]);
+  const photo = result.getByTestId('offre-avis').locator('img');
+  await expect.poll(() => photo.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+  expect(await photo.evaluate((i) => getComputedStyle(i).objectFit)).toBe('contain');
+  // Entière : l'image ne dépasse pas du cadre qui la masque.
+  expect(await photo.evaluate((i) => i.getBoundingClientRect().height - i.parentElement!.getBoundingClientRect().height)).toBeLessThanOrEqual(1);
+  await result.getByText('Caractéristiques et dégustation').click();
+  await expect(result).toContainText('Non trouvé sur les sites lus : l’âge, le fût, les notes de dégustation.');
+  await result.getByText('Sources et points de vigilance').click();
+  await expect(result).toContainText('autre.exemple.invalid (autre bouteille ou autre édition)');
+  await page.screenshot({ path: `storage/e2e-results/offre-lots-${test.info().project.name}.png`, fullPage: true });
+
+  // Vendue seulement par deux : le total reste à part, et le prix par bouteille se compare à la demande.
+  items = [item('2 bouteilles Whisky Fictif Solstice', 150, { bottle: 'Whisky Fictif Solstice', bundle: true, packs: [packs[1]] })];
+  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('https://boutique.exemple.invalid/y');
+  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await expect(result.getByRole('heading', { level: 3 })).toHaveText('Whisky Fictif Solstice');
+  await expect(page.getByTestId('offre-lot')).toContainText('150.00');
+  await page.getByRole('button', { name: /Comparer à/ }).click();
+  await expect(page.getByLabel('Prix proposé (CHF, facultatif)')).toHaveValue('75');
+
+  // Deux éditions : un seul choix, et la suite part toute seule.
+  items = [item('Whisky Fictif Équinoxe 14 ans', 80), item('Whisky Fictif Équinoxe 18 ans', 120)];
+  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('https://boutique.exemple.invalid/z');
+  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await page.getByTestId('offre-lue').getByRole('button', { name: /18 ans/ }).click();
+  await expect(result.getByRole('heading', { level: 3 })).toHaveText('Whisky Fictif Équinoxe 18 ans');
+  // Photo absente ou refusée : un dessin neutre, jamais une image cassée.
+  await expect(result.getByTestId('offre-avis').locator('img')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 });
 
 test('nom seul et douteux : choix demandé, puis recherche du nom exact ; recherche vaine dite, jamais inventée (décision 0085)', async ({ page }) => {
