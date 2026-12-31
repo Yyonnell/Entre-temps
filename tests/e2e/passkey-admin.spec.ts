@@ -76,7 +76,7 @@ test.describe('clé d’accès administrateur', () => {
     await page.goto('/gestion/confirmer?retour=securite');
     await page.getByRole('button', { name: 'Confirmer avec une clé d’accès' }).click();
     await page.waitForURL('**/gestion/securite');
-    await expect(page.getByTestId('passkey').filter({ hasText: name })).toContainText('dernière utilisation');
+    await expect(page.getByTestId('passkey').filter({ hasText: name })).toContainText('Dernière utilisation');
 
     // 4. …mais pas pour inscrire une autre clé : mot de passe + code exigés.
     await page.getByRole('button', { name: 'Inscrire une clé sur cet appareil' }).click();

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
 import { chf } from '../../shared/money';
 import { IaJobs } from '../ia/IaJobs';
+import { CardThumb, Choices, count, Filters, matches, Pick } from '../ListTools';
 
 type Severity = 'a_corriger' | 'a_verifier' | 'info';
 
@@ -16,6 +17,7 @@ interface Item {
   id: string;
   name: string;
   category: string | null;
+  thumb: string | null;
   published: boolean;
   status: string;
   state: { verified: number; uncertain: number; missing: number };
@@ -60,15 +62,20 @@ function errText(e: unknown, fallback: string): string {
 }
 
 const SEVERITY: Record<Severity, string> = { a_corriger: 'À corriger', a_verifier: 'À vérifier', info: 'Confort' };
+type Tab = 'fiches' | 'actions' | 'referentiel';
 const fiche = (id: string) => `/gestion/collection?fiche=${id}`;
 
 /**
- * Plus › Contrôle qualité (lot 5b, décision 0032) : audit de toutes les fiches, déterministe et sans IA.
+ * Contrôle qualité (lot 5b, décisions 0032 et 0090), en trois onglets : fiches à vérifier, actions et suivi, référentiel. Audit de toutes les fiches, déterministe et sans IA.
  * Il signale seulement ; chaque correction se fait dans la fiche, par Lionel. Relu au retour sur la page.
  */
 export function QualityPage() {
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>('fiches');
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
+  const [severity, setSeverity] = useState('');
   const [check, setCheck] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [groupAction, setGroupAction] = useState<Action>('completer');
@@ -100,7 +107,7 @@ export function QualityPage() {
         bottles: estimation.bottles,
         estimate_chf: estimation.data.total_chf,
       });
-      setNotice(`${r.prepared} demande(s) préparée(s) : envoyez-les ci-dessous ; chaque proposition reste à valider.`);
+      setNotice(`${count(r.prepared, 'demande préparée', 'demandes préparées')} : à envoyer dans « Actions et suivi » ; chaque proposition reste à valider.`);
       setTurn((t) => t + 1);
       setEstimation(null);
       setSelected([]);
@@ -119,7 +126,7 @@ export function QualityPage() {
     setBusy(true);
     try {
       const r = await requestJson<{ audited: number; with_proposals: number }>('POST', '/gestion/api/ia/audit', {});
-      setNotice(r.with_proposals === 0 ? `${r.audited} fiche(s) contrôlée(s) : aucune correction mécanique.` : `${r.with_proposals} fiche(s) avec des corrections à revoir ci-dessous.`);
+      setNotice(r.with_proposals === 0 ? `${count(r.audited, 'fiche contrôlée', 'fiches contrôlées')} : aucune correction mécanique.` : `${count(r.with_proposals, 'fiche')} avec des corrections à revoir ci-dessous.`);
       setTurn((t) => t + 1);
     } catch (e) {
       setNotice(errText(e, 'Contrôle impossible.'));
@@ -145,158 +152,229 @@ export function QualityPage() {
   }, [load]);
 
   if (!report) return <section className="plus">{error ? <p role="alert">{error}</p> : <p>Chargement…</p>}</section>;
-  const items = check === '' ? report.items : report.items.filter((i) => i.issues.some((x) => x.code === check));
+  const items = report.items.filter(
+    (i) => matches(i.name, query) && (category === '' || i.category === category) && (severity === '' || i.worst === severity) && (check === '' || i.issues.some((x) => x.code === check)),
+  );
+  const clean = report.bottles - report.with_issues;
+  // Seules les références montrées comptent : un filtre changé ne laisse rien de sélectionné hors de vue.
+  const chosen = items.filter((i) => selected.includes(i.id)).map((i) => i.id);
+  const categories = [...new Set(report.items.map((i) => i.category))].filter((c): c is string => c !== null).sort((a, b) => a.localeCompare(b, 'fr'));
+
+  const estimateBox = estimation && (
+    <div className="quality-estimate" data-testid="estimation" role="group" aria-label="Estimation avant validation">
+      <p>
+        <strong>{estimation.data.label}</strong> : {count(estimation.data.count, 'demande')}, coût estimé <strong>{chf(estimation.data.total_chf)}</strong> (moteur {estimation.data.provider}
+        {estimation.data.billable ? '' : ', sans facturation'}).
+      </p>
+      {estimation.data.billable && (
+        <p className="muted small">
+          Budget restant ce mois : {chf(estimation.data.month_left_chf)}
+          {estimation.data.usage.left_chf !== null ? ` ; ${estimation.data.usage.label} : ${chf(estimation.data.usage.left_chf)}` : ''}.
+        </p>
+      )}
+      {!estimation.data.enabled && <p className="muted">La saisie assistée est désactivée (IA et budget) : aucune demande ne peut être préparée.</p>}
+      {estimation.data.warnings.map((w) => (
+        <p key={w} className="muted small">
+          {w}
+        </p>
+      ))}
+      {estimation.data.items
+        .filter((i) => !i.eligible)
+        .map((i) => (
+          <p key={i.id} className="muted small">
+            {i.name} : {i.reason}
+          </p>
+        ))}
+      <div className="row">
+        <button type="button" className="btn btn-primary" disabled={busy || !estimation.data.enabled || estimation.data.count === 0} onClick={() => void confirm()}>
+          Valider et préparer
+        </button>
+        <button type="button" className="link-button" onClick={() => setEstimation(null)}>
+          Annuler
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <section className="plus quality" aria-labelledby="qualite-titre">
       <h1 id="qualite-titre">Contrôle qualité</h1>
-      <p className="muted">
-        Contrôle automatique par règles, sans IA ni service en ligne. Il ne modifie rien : chaque point se corrige dans la fiche, ou par une action qualité préparée ci-dessous. Une anecdote absente n’est pas un défaut.
-      </p>
-
-      <div className="plus-block">
-        <h2>Bilan</h2>
-        <p data-testid="quality-summary">
-          {report.with_issues === 0
-            ? `Les ${report.bottles} fiche(s) contrôlée(s) ne signalent aucun point.`
-            : `${report.with_issues} fiche(s) sur ${report.bottles} avec au moins un point.`}
-        </p>
-        <label className="field">
-          <span>Afficher</span>
-          <select value={check} onChange={(e) => setCheck(e.target.value)}>
-            <option value="">Tous les points</option>
-            {Object.entries(report.labels)
-              .filter(([k]) => report.counts[k] > 0)
-              .map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label} ({report.counts[k]}) — {SEVERITY[report.severity[k]].toLowerCase()}
-                </option>
-              ))}
-          </select>
-        </label>
-      </div>
-
-      <div className="plus-block" data-testid="actions-qualite">
-        <h2>Actions qualité</h2>
-        <p className="muted small">
-          {(Object.keys(report.actions.labels) as Action[]).map((a) => `${report.actions.labels[a]} : ${report.actions.hints[a]}`).join(' ')} Le coût est estimé avant validation ; rien
-          n’est envoyé ni modifié sans ton accord.
-        </p>
-        <div className="row">
-          <label className="field">
-            <span>Action groupée</span>
-            <select value={groupAction} onChange={(e) => setGroupAction(e.target.value as Action)}>
-              {(Object.keys(report.actions.labels) as Action[]).map((a) => (
-                <option key={a} value={a}>
-                  {report.actions.labels[a]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="button" disabled={busy || selected.length === 0} onClick={() => void estimate(groupAction, selected)}>
-            Estimer pour {selected.length} fiche(s)
-          </button>
-          <button type="button" className="link" onClick={() => setSelected(items.map((i) => i.id))}>
-            Tout sélectionner
-          </button>
-        </div>
-        <p>
-          <button type="button" className="btn" disabled={busy} onClick={() => void mechanical()}>
-            Chercher les corrections mécaniques
-          </button>{' '}
-          <span className="muted small">Gratuit, sans IA : espaces superflus et mention d’âge, sur toutes les fiches.</span>
-        </p>
-        {notice && (
-          <p role="status" data-testid="actions-notice">
-            {notice}
-          </p>
-        )}
-        {estimation && (
-          <div className="quality-estimate" data-testid="estimation">
-            <p>
-              <strong>{estimation.data.label}</strong> : {estimation.data.count} demande(s), coût estimé <strong>{chf(estimation.data.total_chf)}</strong> (moteur{' '}
-              {estimation.data.provider}
-              {estimation.data.billable ? '' : ', sans facturation'}).
-            </p>
-            {estimation.data.billable && (
-              <p className="muted small">
-                Budget restant ce mois : {chf(estimation.data.month_left_chf)}
-                {estimation.data.usage.left_chf !== null ? ` ; ${estimation.data.usage.label} : ${chf(estimation.data.usage.left_chf)}` : ''}.
-              </p>
-            )}
-            {!estimation.data.enabled && <p className="muted">La saisie assistée est désactivée (IA et budget) : aucune demande ne peut être préparée.</p>}
-            {estimation.data.warnings.map((w) => (
-              <p key={w} className="muted small">
-                {w}
-              </p>
-            ))}
-            {estimation.data.items
-              .filter((i) => !i.eligible)
-              .map((i) => (
-                <p key={i.id} className="muted small">
-                  {i.name} : {i.reason}
-                </p>
-              ))}
-            <div className="row">
-              <button type="button" disabled={busy || !estimation.data.enabled || estimation.data.count === 0} onClick={() => void confirm()}>
-                Valider et préparer
-              </button>
-              <button type="button" className="link" onClick={() => setEstimation(null)}>
-                Annuler
-              </button>
-            </div>
+      <div className="quality-summary" data-testid="quality-summary">
+        <dl className="ia-tiles">
+          <div>
+            <dt>Fiches contrôlées</dt>
+            <dd>{report.bottles}</dd>
           </div>
-        )}
+          <div>
+            <dt>Sans anomalie</dt>
+            <dd>{clean}</dd>
+          </div>
+          <div>
+            <dt>À vérifier</dt>
+            <dd>{report.with_issues}</dd>
+          </div>
+        </dl>
+        {report.bottles > 0 && <progress max={report.bottles} value={clean} aria-label={`${clean} sans anomalie sur ${report.bottles}`} />}
+        <details className="help-fold">
+          <summary>Ce qui est contrôlé</summary>
+          <p>
+            Règles automatiques, sans IA ni service en ligne. « Sans anomalie » veut dire qu’aucune règle ne signale de point, pas que la fiche est complète. Une anecdote absente n’est pas
+            un défaut. Rien n’est modifié ici : chaque point se corrige dans la fiche, ou par une action que vous validez.
+          </p>
+        </details>
       </div>
 
-      <div className="plus-block" data-testid="propositions">
-        <h2>À envoyer et à revoir</h2>
-        <IaJobs turn={turn} onChanged={load} />
-      </div>
-
-      {items.length > 0 && (
-        <ul className="quality-list">
-          {items.map((b) => (
-            <li key={b.id} className={`quality-item quality-${b.worst}`} data-testid="quality-item">
-              <p>
-                <input
-                  type="checkbox"
-                  aria-label={`Sélectionner ${b.name}`}
-                  checked={selected.includes(b.id)}
-                  onChange={(e) => setSelected((s) => (e.target.checked ? [...s, b.id] : s.filter((x) => x !== b.id)))}
-                />{' '}
-                <a href={fiche(b.id)}>{b.name}</a>
-                <span className="muted">
-                  {' '}
-                  · {b.category ?? 'sans catégorie'} · {b.published ? 'sur la carte' : 'non publiée'}
-                  {b.status === 'finished' ? ' · terminée' : ''}
-                </span>
-              </p>
-              <p className="muted small">
-                Identité : {b.state.verified} vérifié(s) ou sourcé(s), {b.state.uncertain} estimé(s), {b.state.missing} inconnu(s).
-              </p>
-              <ul>
-                {b.issues.map((i) => (
-                  <li key={i.code}>
-                    <span className={`quality-tag quality-${i.severity}`}>{SEVERITY[i.severity]}</span> {i.label}
-                    {i.detail ? ` : ${i.detail}` : ''}
-                  </li>
-                ))}
-              </ul>
-              {b.actions.length > 0 && (
-                <p className="quality-actions">
-                  {b.actions.map((a) => (
-                    <button key={a} type="button" className="small" disabled={busy} onClick={() => void estimate(a, [b.id])}>
-                      {report.actions.labels[a]}
-                    </button>
-                  ))}
-                </p>
-              )}
-            </li>
-          ))}
-        </ul>
+      <Choices
+        label="Rubrique"
+        value={tab}
+        options={[
+          { key: 'fiches', label: 'Fiches à vérifier', count: report.with_issues },
+          { key: 'actions', label: 'Actions et suivi' },
+          { key: 'referentiel', label: 'Référentiel' },
+        ]}
+        onChange={setTab}
+      />
+      {notice && (
+        <p role="status" className="notice" data-testid="actions-notice">
+          {notice}
+        </p>
       )}
-      <ReferentialIssues />
+
+      {tab === 'fiches' && (
+        <>
+          <label className="field">
+            <span>Rechercher une fiche</span>
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
+          </label>
+          <Filters
+            active={[category, check, severity].filter(Boolean).length}
+            onReset={() => {
+              setCategory('');
+              setCheck('');
+              setSeverity('');
+            }}
+          >
+            <Pick label="Catégorie" all="Toutes" value={category} options={categories.map((c) => [c, c])} onChange={setCategory} />
+            <Pick
+              label="Point signalé"
+              all="Tous"
+              value={check}
+              options={Object.entries(report.labels)
+                .filter(([k]) => (report.counts[k] ?? 0) > 0)
+                .map(([k, label]) => [k, `${label} (${report.counts[k]})`])}
+              onChange={setCheck}
+            />
+            <Pick label="Gravité la plus élevée" all="Toutes" value={severity} options={Object.entries(SEVERITY)} onChange={setSeverity} />
+          </Filters>
+
+          {items.length === 0 ? (
+            <p className="muted">{report.items.length === 0 ? 'Aucune fiche ne signale de point.' : 'Aucune fiche ne correspond.'}</p>
+          ) : (
+            <div className="plus-block" data-testid="actions-qualite">
+              <div className="quality-select">
+                <button type="button" className="link-button" onClick={() => setSelected(chosen.length === items.length ? [] : items.map((i) => i.id))}>
+                  {chosen.length === items.length ? 'Tout désélectionner' : `Tout sélectionner (${count(items.length, 'fiche affichée', 'fiches affichées')})`}
+                </button>
+                <span className="muted small">{count(chosen.length, 'sélectionnée')}</span>
+              </div>
+              <div className="row">
+                <label className="field">
+                  <span>Action groupée (IA)</span>
+                  <select value={groupAction} onChange={(e) => setGroupAction(e.target.value as Action)}>
+                    {(Object.keys(report.actions.labels) as Action[]).map((a) => (
+                      <option key={a} value={a}>
+                        {report.actions.labels[a]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" className="btn" disabled={busy || chosen.length === 0} onClick={() => void estimate(groupAction, chosen)}>
+                  Estimer pour {count(chosen.length, 'fiche')}
+                </button>
+              </div>
+              <p className="muted small">{report.actions.hints[groupAction]} Le coût est estimé avant validation ; rien n’est envoyé ni modifié sans votre accord.</p>
+              {estimateBox}
+            </div>
+          )}
+
+          <ul className="card-list">
+            {items.map((b) => (
+              <li key={b.id} className={`list-card quality-item quality-${b.worst}`} data-testid="quality-item">
+                <div className="list-card-head">
+                  <input
+                    type="checkbox"
+                    aria-label={`Sélectionner ${b.name}`}
+                    checked={selected.includes(b.id)}
+                    onChange={(e) => setSelected((l) => (e.target.checked ? [...l, b.id] : l.filter((x) => x !== b.id)))}
+                  />
+                  <CardThumb src={b.thumb} />
+                  <p className="grow">
+                    <a href={fiche(b.id)}>{b.name}</a>
+                    <span className="muted small">
+                      {b.category ?? 'Sans catégorie'}
+                      {b.published ? '' : ' · non publiée'}
+                      {b.status === 'finished' ? ' · terminée' : ''}
+                    </span>
+                    <span className="small">
+                      <span className={`quality-tag quality-${b.worst}`}>{SEVERITY[b.worst]}</span> {count(b.issues.length, 'point')}
+                    </span>
+                  </p>
+                </div>
+                <details>
+                  <summary>Détails et actions</summary>
+                  <ul>
+                    {b.issues.map((i) => (
+                      <li key={i.code}>
+                        <span className={`quality-tag quality-${i.severity}`}>{SEVERITY[i.severity]}</span> {i.label}
+                        {i.detail ? ` : ${i.detail}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="muted small">
+                    Identité : {b.state.verified} vérifié{b.state.verified > 1 ? 's' : ''} ou sourcé{b.state.verified > 1 ? 's' : ''}, {count(b.state.uncertain, 'estimé')}, {count(b.state.missing, 'inconnu')}.
+                  </p>
+                  {b.actions.length > 0 && (
+                    <p className="quality-actions">
+                      {b.actions.map((a) => (
+                        <button
+                          key={a}
+                          type="button"
+                          className="btn"
+                          disabled={busy}
+                          onClick={() => {
+                            void estimate(a, [b.id]);
+                            document.querySelector('[data-testid="actions-qualite"]')?.scrollIntoView({ block: 'start' });
+                          }}
+                        >
+                          {report.actions.labels[a]}
+                        </button>
+                      ))}
+                    </p>
+                  )}
+                </details>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {tab === 'actions' && (
+        <>
+          <div className="plus-block" data-testid="corrections-gratuites">
+            <h2>Corrections gratuites, sans IA</h2>
+            <p className="muted small">Espaces superflus et mention d’âge, sur toutes les fiches. Chaque correction reste à valider.</p>
+            <button type="button" className="btn" disabled={busy} onClick={() => void mechanical()}>
+              Chercher les corrections mécaniques
+            </button>
+          </div>
+          <div className="plus-block" data-testid="propositions">
+            <h2>À envoyer et à revoir</h2>
+            <p className="muted small">Demandes préparées depuis les fiches, et propositions reçues. Rien ne part sans votre geste.</p>
+            <IaJobs turn={turn} onChanged={load} />
+          </div>
+        </>
+      )}
+      {tab === 'referentiel' && <ReferentialIssues />}
     </section>
   );
 }
@@ -317,7 +395,7 @@ function ReferentialIssues() {
         <p className="muted">Aucune incohérence signalée dans les catégories, sous-catégories, mots-clés et synonymes.</p>
       ) : (
         <>
-          <p className="muted small">Signalé seulement : rien n’est fusionné ni modifié automatiquement. Corrigez au besoin dans Paramètres › Avancé (catégories, mots-clés).</p>
+          <p className="muted small">Signalé seulement : rien n’est fusionné ni modifié automatiquement. Corrigez au besoin dans Paramètres › Paramètres avancés (catégories, mots-clés).</p>
           <ul className="plain-list">
             {issues.map((x, n) => (
               <li key={`${x.code}-${n}`}>

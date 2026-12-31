@@ -32,7 +32,7 @@ test('en direct : étape synchronisée, avis en cours préservé, révélation, 
   const admin = await browser.newContext({ baseURL, storageState: ADMIN_STATE });
   const desk = await admin.newPage();
   await desk.goto('/gestion/degustations');
-  await desk.getByRole('button', { name: title }).click();
+  await desk.getByRole('button', { name: title, exact: true }).click();
   const board = desk.getByTestId('degustation-editeur');
   await board.getByRole('button', { name: 'Démarrer la dégustation' }).click();
   const step = board.getByTestId('etape-en-cours');
@@ -92,7 +92,7 @@ test('en direct : étape synchronisée, avis en cours préservé, révélation, 
   await expect(event).not.toContainText('Kumo');
   await noOverflow(page);
   await shot(page, 'devoilee');
-  await expect(step).toContainText('sur 1 évaluation(s)');
+  await expect(step).toContainText('avis sur 1 participant');
   await noOverflow(desk);
   await shot(desk, 'pilotage');
 

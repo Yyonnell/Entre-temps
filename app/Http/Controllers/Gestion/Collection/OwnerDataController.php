@@ -30,15 +30,19 @@ class OwnerDataController extends Controller
 {
     public const DETAIL_KEYS = ['nose', 'palate', 'finish', 'balance', 'pleasure'];
 
+    /** Évaluations montrées dans « Mes dégustations », les plus récentes d'abord. */
+    public const HISTORY = 500;
+
     /** « Mes dégustations » (mandat du 27.12) : mes évaluations personnelles, les plus récentes d'abord. */
     public function history(): JsonResponse
     {
         $ratings = CurrentHost::get()->restrict(OwnerRating::query())->with('bottle:id,uuid,name,category_id,status,draft_source', 'bottle.category:id,name')
             ->whereHas('bottle', fn ($q) => $q->whereNull('draft_source'))
-            ->orderByDesc('rated_on')->orderByDesc('id')->limit(200)->get();
+            ->orderByDesc('rated_on')->orderByDesc('id')->limit(self::HISTORY + 1)->get();
 
         return response()->json([
-            'ratings' => $ratings->map(fn (OwnerRating $r) => [
+            'truncated' => $ratings->count() > self::HISTORY,
+            'ratings' => $ratings->take(self::HISTORY)->map(fn (OwnerRating $r) => [
                 'id' => $r->id,
                 'bottle' => ['id' => $r->bottle->uuid, 'name' => $r->bottle->name, 'category' => $r->bottle->category?->name, 'status' => $r->bottle->status],
                 'ratedOn' => $r->rated_on?->toDateString(),

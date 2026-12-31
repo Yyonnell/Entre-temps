@@ -40,11 +40,11 @@ class TastingEventController extends Controller
 
     public function index(): JsonResponse
     {
-        $events = TastingEvent::query()->withCount('items')
+        $events = TastingEvent::query()->withCount(['items', 'devices', 'participants as joined_count' => fn ($q) => $q->joined()])
             ->orderByRaw('held_on IS NULL')->orderByDesc('held_on')->orderByDesc('id')->get();
 
         return response()->json([
-            'events' => $events->map(fn (TastingEvent $e) => $this->summary($e) + ['bottles' => $e->items_count])->values(),
+            'events' => $events->map(fn (TastingEvent $e) => $this->summary($e) + ['bottles' => $e->items_count, 'participants' => $e->joined_count + $e->devices_count])->values(),
             // Références sélectionnables : disponibles et validées (pas de brouillon).
             'available' => Bottle::query()->where('status', Bottle::STATUS_AVAILABLE)->whereNull('draft_source')
                 ->with(['category:id,name', 'media'])->orderBy('name')->get(['id', 'uuid', 'name', 'category_id'])

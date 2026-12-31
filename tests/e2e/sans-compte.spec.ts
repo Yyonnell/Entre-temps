@@ -100,6 +100,7 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
   const admin = await browser.newContext({ baseURL, storageState: ADMIN_STATE });
   const desk = await admin.newPage();
   await desk.goto('/gestion/avis');
+  await desk.getByRole('button', { name: /^Avis anonymes/ }).click();
   const anonymous = desk.getByTestId('review-anonymous').filter({ hasText: `Avis ${tag}` });
   await expect(anonymous).toHaveCount(1);
   await expect(anonymous).toContainText('Anonyme');
@@ -142,9 +143,13 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
 
   // 6. En gestion, l'avis envoyé reste anonyme et unique ; l'autre et le favori restent privés.
   await desk.reload();
+  await desk.getByRole('button', { name: /^Avis anonymes/ }).click();
   await expect(anonymous).toHaveCount(1);
+  await desk.getByRole('button', { name: /^Évaluations/ }).click();
+  await expect(desk.getByRole('group', { name: 'Regrouper' })).toBeVisible();
   await expect(desk.getByTestId('review-tasting').filter({ hasText: email })).toHaveCount(0);
   await expect(desk.getByTestId('review-tasting').filter({ hasText: `Avis ${tag}` })).toHaveCount(0);
+  await desk.getByRole('button', { name: /^Favoris/ }).click();
   await expect(desk.getByTestId('review-favorite').filter({ hasText: email })).toHaveCount(0);
 
   // 7. Suppression par l'invité : l'avis anonyme disparaît aussi.
@@ -152,7 +157,8 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
   await page.getByTestId('carnet-tasting').filter({ hasText: `Avis ${tag}` }).getByRole('button', { name: 'Supprimer' }).click();
   await expect(page.getByTestId('carnet-tasting')).toHaveCount(1);
   await desk.reload();
-  await expect(desk.getByRole('heading', { name: /^Avis anonymes/ })).toBeVisible();
+  await desk.getByRole('button', { name: /^Avis anonymes/ }).click();
+  await expect(desk.getByText('Aucun avis anonyme pour ces filtres.').or(desk.getByTestId('review-anonymous').first())).toBeVisible();
   await expect(anonymous).toHaveCount(0);
 
   // 8. Déconnexion, nouvelle dégustation sans compte, connexion par mot de passe : elle rejoint le carnet.

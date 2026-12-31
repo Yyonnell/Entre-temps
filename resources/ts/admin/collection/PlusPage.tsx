@@ -4,32 +4,34 @@ import { CardView } from '../../guest/CardView';
 import { Fiche } from '../../guest/Fiche';
 import type { Catalog } from '../../guest/types';
 import { HostsBlock, MyCardOpinion } from '../hotes/HostsBlock';
+import { Icon, type IconName } from '../../shared/Icon';
 import { navigate } from '../router';
 import { api, explain, type Meta, type SynonymKind } from './api';
 
 /** Navigation progressive : une ligne par écran, le détail s’ouvre sur sa propre page. */
-const LINKS: [string, string, string][] = [
-  ['/gestion/invites', 'Comptes invités', 'Mon carnet : adresse e-mail, envoi d’un lien pour choisir le mot de passe, effacement à la demande.'],
-  ['/gestion/securite', 'Sécurité', 'Clés d’accès (passkeys), codes de secours.'],
-  ['/gestion/ia', 'IA et budget', 'Saisie assistée, moteur utilisé, plafonds de coût. Coupée par défaut.'],
+const LINKS: [string, IconName, string, string][] = [
+  ['/gestion/invites', 'guests', 'Comptes invités', 'Adresses, liens de mot de passe, effacement'],
+  ['/gestion/securite', 'lock', 'Sécurité', 'Clés d’accès et sessions'],
+  ['/gestion/ia', 'ai', 'IA et budget', 'Moteur, plafonds, dépenses'],
 ];
 
 /** Réglages techniques, repliés par défaut (mandat du 26.12). */
-const ADVANCED: [string, string, string][] = [
-  ['/gestion/sauvegarde', 'Sauvegarde et restauration', 'Copie chiffrée de toute la collection ; restauration qui la remplace entièrement, avec retour arrière.'],
-  ['/gestion/imports', 'Imports (ETIF)', 'Ajouter des fiches préparées par ChatGPT : revue, visuels, application, annulation. Ne remplace rien.'],
+const ADVANCED: [string, IconName, string, string][] = [
+  ['/gestion/sauvegarde', 'backup', 'Sauvegarde et restauration', 'Copie chiffrée de toute la collection ; restauration qui la remplace entièrement, avec retour arrière.'],
+  ['/gestion/imports', 'import', 'Imports (ETIF)', 'Ajouter des fiches préparées par ChatGPT : revue, visuels, application, annulation. Ne remplace rien.'],
 ];
 
 /** Page servie hors production seulement (décision 0058). */
 const MAIL_PREVIEWS = document.getElementById('gestion')?.dataset.apercusEmails;
 
-function LinkList({ label, links }: { label: string; links: [string, string, string][] }) {
+function LinkList({ label, links }: { label: string; links: [string, IconName, string, string][] }) {
   return (
     <nav aria-label={label} className="plus-nav">
       <ul>
-        {links.map(([href, title, help]) => (
+        {links.map(([href, icon, title, help]) => (
           <li key={href}>
             <a href={href} onClick={(e) => (e.preventDefault(), navigate(href))}>
+              <Icon name={icon} className="settings-icon" />
               <strong>{title}</strong>
               <span className="muted small">{help}</span>
               <span className="chevron" aria-hidden="true">
@@ -79,23 +81,25 @@ export function PlusPage({ logoutUrl, csrf }: { logoutUrl?: string; csrf?: strin
       )}
 
       <section className="plus-block" aria-labelledby="vis-titre">
-        <h2 id="vis-titre">Ce que voient les invités</h2>
-        <p className="muted">Masqués par défaut. Réglages indépendants : sur une carte déjà ouverte, le changement s’applique dès son retour au premier plan, et au plus tard en 10 minutes.</p>
+        <h2 id="vis-titre">Visibilité sur la carte invités</h2>
         <MyCardOpinion />
         <button className="btn" type="button" onClick={() => void run(() => api.preview(), setPreview)}>
-          Voir la carte comme un invité
+          Aperçu de la carte invité
         </button>
       </section>
 
       <HostsBlock />
 
-      <LinkList label="Autres réglages" links={LINKS} />
+      <section className="plus-block" aria-labelledby="gestion-titre">
+        <h2 id="gestion-titre">Gestion et sécurité</h2>
+        <LinkList label="Gestion et sécurité" links={LINKS} />
+      </section>
 
       <InstallBlock />
 
       <details className="plus-block plus-fold plus-advanced" data-testid="parametres-avances">
         <summary>
-          <h2>Avancé</h2>
+          <h2>Paramètres avancés</h2>
         </summary>
         <LinkList label="Réglages avancés" links={ADVANCED} />
         {MAIL_PREVIEWS && (

@@ -78,6 +78,24 @@ class GuestReviewTest extends TestCase
         $this->actingAs($admin)->getJson('/gestion/api/avis?invite='.Str::uuid())->assertNotFound();
     }
 
+    /** Décision 0090 : la nature d'une soirée est dite, jamais son titre ; un profil par type seulement s'il y a assez d'avis. */
+    public function test_an_organised_tasting_shows_its_nature_only_and_types_need_enough_reviews(): void
+    {
+        $this->seed(DemoSeeder::class);
+        [$a, $b] = Bottle::query()->orderBy('id')->take(2)->get()->all();
+        $alice = $this->guest('alice@exemple.ch');
+        $this->taste($alice, $a, '2026-12-20', 5);
+        $this->taste($alice, $b, '2026-12-21', 4);
+        DB::table('guest_tastings')->where('bottle_id', $a->id)->update(['event_title' => 'Soirée-secrète-41']);
+        GuestProfile::query()->create(['guest_id' => $alice->id, 'enabled' => true]);
+
+        $r = $this->actingAs($this->makeAdmin())->getJson('/gestion/api/avis')->assertOk()->assertDontSee('secrète-41', false)->assertDontSee('event_', false);
+        $this->assertSame([false, true], array_column($r->json('tastings'), 'organised'));
+        $this->assertSame($b->category->name, $r->json('tastings.0.bottle.category'));
+        $this->assertSame(['id', 'name', 'category', 'thumb'], array_keys($r->json('tastings.0.bottle')));
+        $this->assertSame([], $r->json('profiles.0.byType'));
+    }
+
     public function test_reading_reviews_changes_nothing(): void
     {
         $this->seed(DemoSeeder::class);

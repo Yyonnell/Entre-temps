@@ -65,11 +65,12 @@ test('profil expliqué puis analyse critique sans prix inventé', async ({ page 
   await expect(page.getByRole('heading', { name: 'Ma liste d’envies', level: 1 })).toBeVisible();
   const wish = page.getByTestId('wish').filter({ hasText: name });
   await expect(wish).toContainText('Note : Vue chez le caviste');
-  await expect(wish).toContainText('prix vu 89.00 CHF (non vérifié)');
+  await expect(wish).toContainText('Prix vu 89.00 CHF (non vérifié)');
   await wish.getByText(/Voir l’analyse du/).click();
   await expect(wish).toContainText('Par dimension');
   await expect(wish).toContainText('Affinité gustative');
-  await wish.getByRole('button', { name: 'Refaire l’analyse' }).click();
+  await wish.getByRole('button', { name: /^Autres actions/ }).click();
+  await wish.getByRole('button', { name: 'Refaire l’analyse', exact: true }).click();
   await expect(page.locator('.wishlist').getByRole('status')).toContainText('réanalysée');
   await wish.getByLabel(`Statut de ${name}`).selectOption('achetee');
   await expect(page.locator('.wishlist').getByRole('status')).toContainText('Statut mis à jour');
@@ -77,7 +78,8 @@ test('profil expliqué puis analyse critique sans prix inventé', async ({ page 
   await page.getByRole('button', { name: 'Toutes' }).click();
   await expect(wish).toContainText('Achetée');
   page.once('dialog', (d) => void d.accept());
-  await wish.getByRole('button', { name: 'Retirer' }).click();
+  await wish.getByRole('button', { name: /^Autres actions/ }).click();
+  await wish.getByRole('button', { name: 'Retirer', exact: true }).click();
   await expect(wish).toHaveCount(0);
   await page.screenshot({ path: `storage/e2e-results/conseils-achat-${test.info().project.name}.png`, fullPage: true });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -210,6 +212,7 @@ test('deux offres de suite et un lot : aucun prix, format ou profil ne passe d�
   await page.goto('/gestion/sommelier/envies');
   page.once('dialog', (d) => void d.accept());
   const wish = page.getByTestId('wish').filter({ hasText: 'Lot de 6 Rhum Fictif Gamma' });
+  await wish.getByRole('button', { name: /^Autres actions/ }).click();
   await wish.getByRole('button', { name: 'Retirer', exact: true }).click();
   await expect(wish).toHaveCount(0);
 });
@@ -444,7 +447,8 @@ test('une envie avec son lien devient une fiche de collection non publiée (lot 
 
   const wish = page.getByTestId('wish').filter({ hasText: name });
   await expect(wish.getByRole('link', { name: 'caviste.exemple.invalid/bouteille' })).toHaveAttribute('rel', /noopener/);
-  await wish.getByRole('button', { name: 'Modifier' }).click();
+  await wish.getByRole('button', { name: /^Autres actions/ }).click();
+  await wish.getByRole('button', { name: 'Modifier', exact: true }).click();
   await wish.getByLabel('Note').fill('Prise au salon');
   await wish.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(wish).toContainText('Note : Prise au salon');
@@ -604,6 +608,7 @@ test('prix suisses relevés, datés et sourcés, recherche simulée sans prix in
   await expect(prices).toContainText('Une seule source récente : fourchette non établie.');
   await page.screenshot({ path: `storage/e2e-results/prix-envie-${test.info().project.name}.png`, fullPage: true });
   page.once('dialog', (d) => void d.accept());
+  await wish.getByRole('button', { name: /^Autres actions/ }).click();
   await wish.getByRole('button', { name: 'Retirer', exact: true }).click();
   await expect(wish).toHaveCount(0);
 });
@@ -629,7 +634,8 @@ test('liste d’envies : ajout direct avec un seul nom, doublon dit, sans IA ni 
   await expect(wish).toHaveCount(1);
   expect(posted.every((u) => u.endsWith('/conseils/envies'))).toBe(true);
   page.once('dialog', (d) => void d.accept());
-  await wish.getByRole('button', { name: 'Retirer' }).click();
+  await wish.getByRole('button', { name: /^Autres actions/ }).click();
+  await wish.getByRole('button', { name: 'Retirer', exact: true }).click();
   await expect(wish).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 });

@@ -142,7 +142,7 @@ class PurchaseIdeaTest extends TestCase
         $this->assertSame($acquisitions, Acquisition::query()->count()); // le prix vu n'est pas un prix d'achat
         $this->assertSame($onCard, Bottle::query()->onCard()->count());
         $this->assertSame('achetee', $r['idea']['status']);
-        $this->assertSame(['id' => $bottle->uuid, 'name' => 'Envie convertie'], $r['idea']['bottle']);
+        $this->assertSame(['id' => $bottle->uuid, 'name' => 'Envie convertie', 'thumb' => null], $r['idea']['bottle']);
         $this->assertSame(1, AuditLog::query()->where('action', 'purchase_idea.converted')->count());
 
         // Une seule fiche par envie.

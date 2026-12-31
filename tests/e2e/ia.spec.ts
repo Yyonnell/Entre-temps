@@ -95,6 +95,7 @@ test('contrôle qualité : corrections mécaniques proposées puis refusées, fi
     '--execute=$b = App\\Models\\Bottle::query()->orderBy("id")->first()->replicate(); $b->uuid = (string) Illuminate\\Support\\Str::uuid7(); $b->name = "  Audit   e2e  "; $b->draft_source = "photo_ia"; $b->published_at = null; $b->save();',
   );
   await page.goto('/gestion/qualite');
+  await page.getByRole('button', { name: 'Actions et suivi' }).click();
   await page.getByRole('button', { name: 'Chercher les corrections mécaniques' }).click();
   await expect(page.getByTestId('actions-notice')).toContainText('corrections à revoir');
   const job = page.getByTestId('propositions').getByTestId('ia-demande').filter({ hasText: 'Audit e2e' }).filter({ hasText: 'à revoir' }).first();

@@ -6,6 +6,9 @@ import { LiveAiNote, useLiveAi } from '../ia/live';
 import { OfferOpinion } from './OfferOpinion';
 import { PricePanel, type Prices } from './PricePanel';
 import { WishForm } from './WishForm';
+import { ActionMenu } from '../collection/ActionMenu';
+import { CardThumb } from '../ListTools';
+import { Icon } from '../../shared/Icon';
 
 interface Idea {
   id: string;
@@ -16,7 +19,7 @@ interface Idea {
   note: string | null;
   referenceUrl: string | null;
   status: 'envie' | 'achetee' | 'abandonnee';
-  bottle: { id: string; name: string } | null;
+  bottle: { id: string; name: string; thumb: string | null } | null;
   prices: Prices;
 }
 
@@ -54,7 +57,10 @@ export function Wishlist({ version, categories }: { version: number; categories:
   }, []);
   useEffect(load, [load, version]);
 
+  const [busy, setBusy] = useState(false);
   const act = async (fn: () => Promise<unknown>, done: string) => {
+    if (busy) return;
+    setBusy(true);
     setMessage(null);
     try {
       await fn();
@@ -62,6 +68,8 @@ export function Wishlist({ version, categories }: { version: number; categories:
       load();
     } catch (e) {
       setMessage(fail(e));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -99,14 +107,33 @@ export function Wishlist({ version, categories }: { version: number; categories:
       ) : shown.length === 0 ? (
         <p className="muted">Aucune envie pour l’instant : ajoutez une bouteille, ou gardez-en une après une analyse.</p>
       ) : (
-        <ul className="wishlist-list">
+        <ul className="card-list">
           {shown.map((i) => (
-            <li key={i.id} data-testid="wish">
-              <strong>{i.name}</strong>
-              <span className="muted">
-                {STATUS[i.status]} · analysée le {when(i.analysedAt)}
-                {i.criteria.price_chf !== null ? ` · prix vu ${chf(i.criteria.price_chf)} (non vérifié)` : ''}
-              </span>
+            <li key={i.id} className="list-card" data-testid="wish">
+              <div className="list-card-head">
+                {i.bottle?.thumb ? <CardThumb src={i.bottle.thumb} /> : <span className="card-thumb wish-icon"><Icon name="bottle" className="settings-icon" /></span>}
+                <p className="grow">
+                  <strong>{i.name}</strong>
+                  <span className="muted small">
+                    {[STATUS[i.status], categories.find((c) => c.slug === i.criteria.category)?.name].filter(Boolean).join(' · ')}
+                  </span>
+                  <span className="small">{i.criteria.price_chf !== null ? `Prix vu ${chf(i.criteria.price_chf)} (non vérifié)` : 'Prix inconnu'}</span>
+                </p>
+                <ActionMenu
+                  label={`Autres actions : ${i.name}`}
+                  actions={[
+                    { label: 'Refaire l’analyse', disabled: busy, onClick: () => void act(() => requestJson('POST', `${base}/${i.id}/analyse`), `« ${i.name} » réanalysée avec votre profil actuel.`) },
+                    { label: 'Modifier', disabled: busy, onClick: () => setEditing({ id: i.id, note: i.note ?? '', link: i.referenceUrl ?? '' }) },
+                    {
+                      label: 'Retirer',
+                      disabled: busy,
+                      onClick: () => {
+                        if (window.confirm(`Retirer « ${i.name} » de la liste ? L’analyse conservée sera supprimée.`)) void act(() => requestJson('DELETE', `${base}/${i.id}`), `« ${i.name} » retirée.`);
+                      },
+                    },
+                  ]}
+                />
+              </div>
               <p>{i.analysis.verdict}</p>
               <details>
                 <summary>Voir l’analyse du {when(i.analysedAt)}</summary>
@@ -153,7 +180,7 @@ export function Wishlist({ version, categories }: { version: number; categories:
                     <span>Lien de référence</span>
                     <input type="url" inputMode="url" value={editing.link} maxLength={500} onChange={(e) => setEditing({ ...editing, link: e.target.value })} />
                   </label>
-                  <button type="submit" className="btn btn-primary">
+                  <button type="submit" className="btn btn-primary" disabled={busy}>
                     Enregistrer
                   </button>
                   <button type="button" className="btn" onClick={() => setEditing(null)}>
@@ -195,7 +222,7 @@ export function Wishlist({ version, categories }: { version: number; categories:
                       le lien aux sources de la fiche (visible des invités une fois la fiche publiée)
                     </label>
                   )}
-                  <button type="submit" className="btn btn-primary">
+                  <button type="submit" className="btn btn-primary" disabled={busy}>
                     Créer la fiche
                   </button>
                   <button type="button" className="btn" onClick={() => setConverting(null)}>
@@ -204,9 +231,6 @@ export function Wishlist({ version, categories }: { version: number; categories:
                 </form>
               )}
               <div className="wishlist-actions">
-                <button type="button" className="btn" onClick={() => void act(() => requestJson('POST', `${base}/${i.id}/analyse`), `« ${i.name} » réanalysée avec votre profil actuel.`)}>
-                  Refaire l’analyse
-                </button>
                 <label>
                   <span className="sr-only">Statut de {i.name}</span>
                   <select
@@ -220,24 +244,11 @@ export function Wishlist({ version, categories }: { version: number; categories:
                     ))}
                   </select>
                 </label>
-                <button type="button" className="btn" onClick={() => setEditing({ id: i.id, note: i.note ?? '', link: i.referenceUrl ?? '' })}>
-                  Modifier
-                </button>
                 {!i.bottle && (
-                  <button type="button" className="btn" onClick={() => setConverting({ id: i.id, category: i.criteria.category ?? '', publishLink: false })}>
+                  <button type="button" className="btn btn-primary" onClick={() => setConverting({ id: i.id, category: i.criteria.category ?? '', publishLink: false })}>
                     Ajouter à ma collection
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    if (window.confirm(`Retirer « ${i.name} » de la liste ? L’analyse conservée sera supprimée.`))
-                      void act(() => requestJson('DELETE', `${base}/${i.id}`), `« ${i.name} » retirée.`);
-                  }}
-                >
-                  Retirer
-                </button>
               </div>
             </li>
           ))}

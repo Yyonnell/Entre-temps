@@ -76,6 +76,8 @@ class QualityReportTest extends TestCase
         $this->assertNull($this->item($r, $sim));
         $this->assertNull($this->item($r, $archived));
         $this->assertContains('duplicate', $this->codes($r, $base));
+        // Vignette de gestion quand une image existe, sinon rien.
+        $this->assertStringContainsString('/media/', (string) $this->item($r, $base)['thumb']);
         $this->assertSame($before, DB::table('bottles')->max('updated_at'));
         // Les items les plus graves d'abord.
         $rank = ['a_corriger' => 0, 'a_verifier' => 1, 'info' => 2];

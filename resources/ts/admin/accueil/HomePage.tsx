@@ -26,9 +26,9 @@ const MAIN: Tile[] = [
 /** … puis des liens compacts, dans l'ordre validé. Les fonctions techniques restent dans Paramètres. */
 const LINKS: Tile[] = [
   { label: 'Statistiques', hint: '', to: '/gestion/statistiques', icon: 'chart' },
-  { label: 'Dégustations invitées', hint: '', to: '/gestion/degustations', icon: 'event' },
+  { label: 'Dégustations organisées', hint: '', to: '/gestion/degustations', icon: 'event' },
   { label: 'Avis des invités', hint: '', to: '/gestion/avis', icon: 'reviews' },
-  { label: 'Carte invités', hint: '', to: '/gestion/acces', icon: 'qr' },
+  { label: 'Accès à la carte invités', hint: '', to: '/gestion/acces', icon: 'qr' },
   { label: 'Contrôle qualité', hint: '', to: '/gestion/qualite', icon: 'check' },
   { label: 'Paramètres', hint: '', to: '/gestion/parametres', icon: 'settings' },
 ];
