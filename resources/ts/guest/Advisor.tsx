@@ -1,6 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { EMPTY_PREFS, LEVEL_LABELS, MAIN_AXES, MAX_RESULTS, recommend, recommendPicks, typeInText, typesInText, type Advice, type AdviceKind, type AdvisorPrefs, type AdvisorProfile, type Level } from './advisor';
-import { isGuestChanged, notebookApi, notebookData, notebookError, type Identity } from './notebook';
+import { isGuestChanged, notebookApi, notebookData, notebookError, RATING_LABELS, type Identity } from './notebook';
+import { CHARLES } from '../shared/charles';
 import { photoLoaded } from './photo';
 import { useSommelier } from './sommelier';
 import { buildAssociations, buildSynonyms } from './search';
@@ -59,7 +60,7 @@ type ProfileMode = keyof typeof MODES;
 /** Recommandations montrées d'office ; les autres, déjà reçues, s'affichent à la demande. */
 const MAIN_RESULTS = 3;
 
-const KIND_LABELS: Record<AdviceKind, string> = { tasted: 'Déjà dans ton carnet', close: 'Proche de tes goûts', discovery: 'Découverte' };
+const KIND_LABELS: Record<AdviceKind, string> = { close: 'Dans mes goûts', discovery: 'À découvrir' };
 
 /**
  * Envie d'intensité pour un axe (mandat du 27.12) : cinq pastilles et « Peu importe », compactes et tactiles.
@@ -141,6 +142,11 @@ function AdviceList({ list, ids, onOpen, compare, limit = MAIN_RESULTS }: { list
               </button>
               <Why advice={r} />
               {doubts(r).length > 0 && <p className="advisor-unknown muted">À savoir : {doubts(r).join(' ; ')}.</p>}
+              {r.tasted !== undefined && (
+                <p className="advisor-tasted muted" data-testid="advisor-tasted">
+                  Déjà goûtée{r.tasted && ` : ${r.tasted.toLowerCase()}`}
+                </p>
+              )}
               {(r.kind || compare) && (
                 <div className="advisor-foot">
                   {r.kind && (
@@ -294,7 +300,13 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
         }
         empty.current = false;
         const tasted = new Set(data.tastings.filter((t) => !t.planned).map((t) => t.bottle.id).filter((tid): tid is string => tid !== null));
-        setUse({ status: 'on', owner: me.ref, at, profile: { axes, byType, tasted }, axes: Object.keys(axes).length + Object.keys(byType).length, shared: p.shared });
+        const opinions = new Map(
+          [...data.tastings]
+            .filter((t) => !t.planned && t.bottle.id !== null && t.rating)
+            .sort((a, b) => a.tastedOn.localeCompare(b.tastedOn))
+            .map((t) => [t.bottle.id!, RATING_LABELS[t.rating!]!]),
+        );
+        setUse({ status: 'on', owner: me.ref, at, profile: { axes, byType, tasted, opinions }, axes: Object.keys(axes).length + Object.keys(byType).length, shared: p.shared });
         return;
       } catch (e) {
         if (id !== latest.current) return;
@@ -385,7 +397,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
   const askable = prefs.text.trim().length >= 3 || prefs.category !== null || Object.keys(wanted.axes).length > 0 || withTastes;
   const askHint = !catalog.ai_advisor
     ? catalog.ai_advisor_paused
-      ? 'Le sommelier IA est en pause : les suggestions affichées fonctionnent sans lui. Son état est dans la gestion, « Saisie assistée (IA) ».'
+      ? `${CHARLES} est en pause : les suggestions affichées fonctionnent sans lui. Son état est dans la gestion, « Saisie assistée (IA) ».`
       : null
     : !askable
       ? 'Donne-moi une envie, un type ou une intensité.'
@@ -542,7 +554,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
               disabled={!catalog.ai_advisor || gate !== 'ok' || sommelier.busy || answer !== null || !askable}
               onClick={() => (setFolded(true), void sommelier.ask({ text: prefs.text, category: prefs.category, axes: wanted.axes, ...(withTastes ? { profile: true, skip: Object.keys(adjusted), explore } : {}) }, withTastes ? (notebook?.identityRef ?? null) : null))}
             >
-              {sommelier.busy ? 'Un instant…' : 'Demander au sommelier IA'}
+              {sommelier.busy ? 'Un instant…' : `Demander conseil à ${CHARLES}`}
             </button>
           )}
           {touched && (
@@ -578,7 +590,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
           )}
           {sommelier.busy && (
             <p className="muted" role="status">
-              Le sommelier cherche parmi les bouteilles de la carte…
+              {CHARLES} cherche parmi les bouteilles de la carte…
             </p>
           )}
           {gate === 'checking' ? (
@@ -601,17 +613,18 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
           )}
           {answer && !answer.live && (
             <p className="notice" role="status" data-testid="repli-ia">
-              Le sommelier IA n’a pas pu répondre : voici les suggestions calculées sur la carte, sans IA.{answer.engine_note ? ` ${answer.engine_note}` : ''}
+              {CHARLES} n’a pas pu répondre : voici les suggestions calculées sur la carte, sans IA.{answer.engine_note ? ` ${answer.engine_note}` : ''}
             </p>
           )}
           {picks && picks.length === 0 && (
             <p className="notice" role="status" data-testid="repli-ia">
-              Le sommelier IA n’a rien trouvé qui respecte tous tes critères : voici les suggestions calculées sur la carte, sans IA.
+              {CHARLES} n’a rien trouvé qui respecte tous tes critères : voici les suggestions calculées sur la carte, sans IA.
             </p>
           )}
           {picks && picks.length > 0 ? (
             <div data-testid="conseils-ia">
-              <p className="muted" role="status">
+              <h3>{CHARLES} te recommande…</h3>
+              <p className="muted small" role="status">
                 {answer?.source}
               </p>
               {listOf(picks)}

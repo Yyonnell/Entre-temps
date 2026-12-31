@@ -283,11 +283,11 @@ final class PurchaseAnalysis
                 continue;
             }
             $n++;
-            $toLiked = abs($v - $row['liked_mean']);
+            $toLiked = abs($v - ($row['refined'] ?? $row['liked_mean']));
             $toDisliked = abs($v - $row['disliked_mean']);
             if ($toLiked + 0.5 < $toDisliked) {
                 $score++;
-                $reasons[] = "{$row['label']} {$v}/5, comme vos références appréciées ({$row['liked_mean']}/5 en moyenne).";
+                $reasons[] = "{$row['label']} {$v}/5, comme vos références appréciées ({$row['liked_mean']}/5 en moyenne".($row['refined'] !== null ? ', précisé par l’analyse de '.config('entretemps.sommelier.name') : '').').';
             } elseif ($toDisliked + 0.5 < $toLiked) {
                 $score--;
                 $against[] = "{$row['label']} {$v}/5, plus proche de vos références moins appréciées ({$row['disliked_mean']}/5).";

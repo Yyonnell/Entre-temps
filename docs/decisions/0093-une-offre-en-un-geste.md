@@ -1,6 +1,6 @@
 # 0093 — Conseils d'achat : une offre en un seul geste, les lots en options, la photo du marchand
 
-Date : 31.12.2026. Statut : accepté (issue 26 : 8250518489, 8251906023, 8251934489), sauf la photo du marchand, fermée tant que Lionel ne l'a pas acceptée. Complète 0071, 0074, 0085 à 0087.
+Date : 31.12.2026. Statut : accepté (issue 26 : 8250518489, 8251906023, 8251934489). Complète 0071, 0074, 0085 à 0087.
 
 ## Un seul geste
 
@@ -20,7 +20,7 @@ Date : 31.12.2026. Statut : accepté (issue 26 : 8250518489, 8251906023, 8251934
 
 - La photo de la collection passe toujours d'abord. Sinon, celle que la fiche produit de la page publie pour ce seul produit, jamais une image générique.
 - L'écran ne reçoit qu'un jeton. Le serveur télécharge l'image avec les protections de la lecture d'une page (HTTPS, adresses publiques, redirections, taille, type), en garde une copie réduite sans métadonnées, réservée aux hôtes et effacée après 24 heures. Elle n'entre jamais dans la collection ni sur la carte.
-- `entretemps.advice.merchant_images` est figé à `false` : l'usage d'une photo de tiers est à décider par Lionel. En attendant, l'emplacement affiche une silhouette.
+- `entretemps.advice.merchant_images` vaut `true` depuis l'accord de Lionel du 31.12.2026 (« copie privée temporaire »). À `false`, l'emplacement affiche une silhouette et rien n'est demandé.
 - QoQa ne publie pas d'image dans l'interface que nous lisons : silhouette dans tous les cas.
 
 ## Limites

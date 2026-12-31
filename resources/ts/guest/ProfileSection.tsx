@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import { LEVEL_LABELS, type Level } from './advisor';
+import { HttpError } from '../shared/http';
+import { CHARLES } from '../shared/charles';
+import { InsightView, Signature, TasteFrames } from '../shared/TasteAnalysis';
 import { Radar } from '../shared/Radar';
 import { tasteSummary } from './profile';
 import type { RefItem } from './types';
@@ -100,6 +103,24 @@ export function ProfileSection({
     }
   };
 
+  /** À la demande seulement : le serveur décide du droit, garde l'analyse et rend le profil relu avec elle. */
+  const [thinking, setThinking] = useState(false);
+  const deepen = async () => {
+    setThinking(true);
+    setMessage(null);
+    try {
+      const data = await notebookData.analyse(ownerRef);
+      setProfile({ owner: ownerRef, data });
+      onChange();
+    } catch (e) {
+      // Le serveur dit pourquoi (indisponible, déjà en cours, limite du jour) : ses mots, pas ceux d'un envoi d'e-mail.
+      setMessage(e instanceof HttpError && e.status !== 401 && !isGuestChanged(e) && typeof e.body.message === 'string' ? e.body.message : notebookError(e));
+      if (isGuestChanged(e)) onStale();
+    } finally {
+      setThinking(false);
+    }
+  };
+
   const correct = (key: string, value: string) => {
     if (!current?.enabled) return;
     const next = profileCorrections(current);
@@ -146,6 +167,11 @@ export function ProfileSection({
           {viewing ? <Tastes key={type} profile={viewing} axes={axes} /> : message === null && <p className="muted">Chargement…</p>}
           {viewing && (
             <>
+              {current.can_deepen && (
+                <button className="btn" type="button" disabled={thinking || busy} data-testid="approfondir" onClick={() => void deepen()}>
+                  {thinking ? `${CHARLES} lit ton profil…` : `${viewing.insight ? 'Actualiser' : 'Approfondir'} avec ${CHARLES}`}
+                </button>
+              )}
               <button className="btn btn-primary" type="button" onClick={() => onAdvise(types.some((t) => t.key === type) ? type : '')}>
                 Me conseiller selon mes goûts
               </button>
@@ -182,28 +208,34 @@ export function ProfileSection({
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} et ${words.at(-1)}`);
 
-/** L'essentiel d'un coup d'œil : synthèse étayée, radar, huit échelles, ce qui plaît et ce qui plaît moins. */
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/** Radar et huit échelles, puis « L'analyse de Charles » : signature, deux cadres, synthèse calculée, analyse gardée. */
 function Tastes({ profile, axes }: { profile: EnabledProfile; axes: RefItem[] }) {
   const s = tasteSummary(profile);
   const known = new Map(profile.axes.map((a) => [a.key, a]));
   const typed = profile.type ? ` en ${profile.type.label}` : '';
-  const sides = [
-    { title: 'Tu apprécies', aromas: profile.families.liked, bottles: profile.liked },
-    { title: 'Tu apprécies moins', aromas: profile.families.disliked, bottles: profile.disliked },
-  ].filter((x) => x.bottles.length > 0);
+  const names = (bottles: { name: string }[]) => (
+    <span className="muted small">
+      {bottles.slice(0, 3).map((b) => b.name).join(', ')}
+      {bottles.length > 3 && ` et ${count(bottles.length - 3, 'autre')}`}
+    </span>
+  );
+  // Sous le nombre d'avis nécessaire, rien n'est présenté comme un goût.
+  const frame = (words: string[], aromas: { label: string }[], bottles: { name: string }[], title: string) =>
+    s.building
+      ? []
+      : [
+          words.length > 0 && <li key="axes">{cap(list(words))}</li>,
+          aromas.length > 0 && <li key="aromes">Arômes : {aromas.map((f) => f.label.toLowerCase()).join(', ')}</li>,
+          bottles.length > 0 && (
+            <li key="bouteilles">
+              {title} : {names(bottles)}
+            </li>
+          ),
+        ].filter((x) => x !== false);
   return (
     <>
-      <div className="profile-summary" data-testid={s.building ? 'profile-few' : 'profil-synthese'}>
-        <strong>{s.building ? 'Profil en construction' : s.high.length > 0 ? `Tu vas vers ${list(s.high)}` : s.low.length > 0 ? `Tu préfères sans excès : ${list(s.low)} en retrait` : 'Des goûts équilibrés, sans dominante nette'}</strong>
-        <p>
-          {!s.building && s.high.length > 0 && s.low.length > 0 && `Plutôt en retrait : ${list(s.low)}. `}
-          {s.mixed.length > 0 && `Avis partagés sur ${list(s.mixed)}. `}
-          {s.judged === 0
-            ? `Aucun avis marqué${typed} pour l’instant : donne une appréciation à tes prochaines dégustations.`
-            : `${count(s.judged, 'avis ou favori pris', 'avis et favoris pris')} en compte${typed}${s.building && profile.type ? `, il en faut ${profile.type.min}` : ''}.`}
-        </p>
-        {s.judged > 0 && !s.building && <p className="muted small">Confiance {profile.confidence} : une suggestion déduite de tes avis, pas une vérité.</p>}
-      </div>
       {!s.hidden && (
         <>
           <Radar points={profile.axes.filter((a) => a.effective !== null).map((a) => ({ key: a.key, label: a.label, value: a.effective! }))} />
@@ -228,22 +260,30 @@ function Tastes({ profile, axes }: { profile: EnabledProfile; axes: RefItem[] })
               );
             })}
           </ul>
-          {sides.length > 0 && (
-            <div className="profile-sides">
-              {sides.map((x) => (
-                <section key={x.title} aria-label={x.title}>
-                  <h2>{x.title}</h2>
-                  {x.aromas.length > 0 && <p>Arômes : {x.aromas.map((f) => f.label.toLowerCase()).join(', ')}</p>}
-                  <p className="muted small">
-                    {x.bottles.slice(0, 3).map((b) => b.name).join(', ')}
-                    {x.bottles.length > 3 && ` et ${count(x.bottles.length - 3, 'autre')}`}
-                  </p>
-                </section>
-              ))}
-            </div>
-          )}
         </>
       )}
+      <section className="taste-analysis" aria-labelledby="analyse-titre">
+        <h2 id="analyse-titre">L’analyse de {CHARLES}</h2>
+        {!s.building && <Signature families={profile.families.liked} />}
+        {!s.building && (
+          <TasteFrames
+            seek={frame(s.high, profile.families.liked, profile.liked, 'Tu as aimé')}
+            watch={frame(s.low.map((w) => `${w} trop marqué`), profile.families.disliked, profile.disliked, 'Tu as moins aimé')}
+          />
+        )}
+      <div className="profile-summary" data-testid={s.building ? 'profile-few' : 'profil-synthese'}>
+        <strong>{s.building ? 'Profil en construction' : s.high.length > 0 ? `Tu vas vers ${list(s.high)}` : s.low.length > 0 ? `Tu préfères sans excès : ${list(s.low)} en retrait` : 'Des goûts équilibrés, sans dominante nette'}</strong>
+        <p>
+          {!s.building && s.high.length > 0 && s.low.length > 0 && `Plutôt en retrait : ${list(s.low)}. `}
+          {s.mixed.length > 0 && `Avis partagés sur ${list(s.mixed)}. `}
+          {s.judged === 0
+            ? `Aucun avis marqué${typed} pour l’instant : donne une appréciation à tes prochaines dégustations.`
+            : `${count(s.judged, 'avis ou favori pris', 'avis et favoris pris')} en compte${typed}${s.building && profile.type ? `, il en faut ${profile.type.min}` : ''}.`}
+        </p>
+        {s.judged > 0 && !s.building && <p className="muted small">Confiance {profile.confidence} : calculé à partir de tes avis, sans IA.</p>}
+      </div>
+        {profile.insight && <InsightView insight={profile.insight} tu />}
+      </section>
     </>
   );
 }
@@ -273,6 +313,7 @@ function Adjust({ profile, axes, busy, correct, onAll }: { profile: EnabledProfi
                 <strong>{a.label}</strong>{' '}
                 <span className="muted small">
                   {a.suggested ? `déduit : ${LEVEL_LABELS[a.suggested as Level].toLowerCase()}, confiance ${a.confidence}` : 'pas de déduction'}
+                  {a.refined != null && a.correction === null ? `, précisé par ${CHARLES} : ${LEVEL_LABELS[a.refined as Level].toLowerCase()}` : ''}
                   {a.trend === 'up' ? ', plus marqué dans ce que tu apprécies' : a.trend === 'down' ? ', plus discret dans ce que tu apprécies' : ''}
                 </span>
               </label>

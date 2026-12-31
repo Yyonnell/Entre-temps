@@ -11,7 +11,7 @@ use RuntimeException;
 /**
  * Photo de l'offre exacte, publiée par le marchand (décision 0093), pour les hôtes dans « Conseils d'achat » seulement. L'adresse
  * reste sur le serveur : l'écran ne reçoit qu'un jeton. La copie est réduite, sans métadonnées, effacée après 24 heures, jamais
- * reprise dans la collection ni montrée aux invités. Fermé tant que Lionel n'a pas donné son accord.
+ * reprise dans la collection ni montrée aux invités. Usage accepté par Lionel le 31.12.2026 ; un réglage figé permet de le refermer.
  */
 class MerchantImage
 {
@@ -46,7 +46,11 @@ class MerchantImage
         $path = self::DIR.'/'.hash('sha256', $token).'.webp';
         $disk = Storage::disk('local');
         if ($disk->exists($path)) {
-            return $disk->get($path);
+            // L'âge de la copie compte, pas celui du jeton, que chaque relecture de l'offre prolonge.
+            if ($disk->lastModified($path) > now()->subHours(self::HOURS)->getTimestamp()) {
+                return $disk->get($path);
+            }
+            $disk->delete($path);
         }
         // Un refus n'est pas redemandé à chaque affichage.
         if (Cache::has('offre-image-refus:'.$token)) {
@@ -72,10 +76,11 @@ class MerchantImage
         }
     }
 
+    /** Passe chaque heure, avec une heure d'avance : aucune copie ne reste au-delà de 24 heures. */
     public static function prune(): int
     {
         $disk = Storage::disk('local');
-        $old = array_filter($disk->files(self::DIR), fn (string $f) => $disk->lastModified($f) < now()->subHours(self::HOURS)->getTimestamp());
+        $old = array_filter($disk->files(self::DIR), fn (string $f) => $disk->lastModified($f) <= now()->subHours(self::HOURS - 1)->getTimestamp());
         $disk->delete(array_values($old));
 
         return count($old);

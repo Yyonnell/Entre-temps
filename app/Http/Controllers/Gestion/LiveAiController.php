@@ -6,29 +6,34 @@ use App\Advice\LiveAdvice;
 use App\Advice\OfferIdentity;
 use App\Advice\PurchaseSuggestion;
 use App\Advice\SommelierReading;
+use App\Advice\TasteInsight;
+use App\Advice\TasteProfile;
 use App\Ai\AiUsage;
 use App\Ai\Label\BottleReading;
 use App\Ai\Label\BottleResearch;
 use App\Ai\Label\LabelRequest;
 use App\Ai\Live\LiveEngine;
+use App\Hosts\CurrentHost;
 use App\Http\Controllers\Controller;
 use App\Merchant\WebSearch;
 use App\Models\Category;
 use App\Models\PurchaseIdea;
 use App\Models\TastingEvent;
 use App\Support\BottlePhoto;
+use App\Support\WriteLock;
 use App\Tasting\GroupTaste;
 use App\Tasting\LiveRoute;
 use App\Tasting\RouteSuggester;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 /**
  * Appels directs du moteur réel, à la demande de l'hôte (décision 0065). Chaque réponse est affichée puis oubliée :
- * rien n'est écrit dans la collection. Hors du verrou des écritures, que LiveEngine prend le temps de réserver le coût.
+ * rien n'est écrit dans la collection ; seule l'analyse du profil est gardée, à part (décision 0096). Hors du verrou des écritures, que LiveEngine prend le temps de réserver le coût.
  */
 class LiveAiController extends Controller
 {
@@ -49,8 +54,21 @@ class LiveAiController extends Controller
         $category = empty($data['categorie']) ? null : Category::query()->whereNull('parent_id')->where('slug', $data['categorie'])->firstOrFail();
         $sub = empty($data['sous_categorie']) ? null : Category::query()->where('parent_id', $category?->id)->where('slug', $data['sous_categorie'])->firstOrFail();
         $context = SommelierReading::context($category, $sub);
+        $host = CurrentHost::get();
+        // Constats et avis figés avant l'appel : ce qui change pendant qu'il dure est vu à la relecture.
+        $profile = TasteProfile::build($category, $sub);
+        $proofs = TasteProfile::proofs($profile);
+        $result = $advice->onProfile($context, TasteInsight::hostFacts($profile, TasteInsight::verdicts($host, $context['scope'])), implode(', ', array_filter([$category?->name, $sub?->name])) ?: 'tous les spiritueux');
+        if ($result['insights'] !== []) {
+            abort_unless(WriteLock::acquire(), 503, 'Une restauration est en cours. Réessayez dans quelques minutes.');
+            try {
+                DB::transaction(fn () => TasteInsight::store($host, $result['insights'], [$context['scope'] => $proofs]));
+            } finally {
+                WriteLock::release();
+            }
+        }
 
-        return response()->json(['context' => $context, 'reading' => $advice->onProfile($context)]);
+        return response()->json(['insight' => TasteProfile::build($category, $sub)['insight'], 'message' => $result['message']]);
     }
 
     public function offer(string $idea, LiveAdvice $advice): JsonResponse
@@ -145,6 +163,8 @@ class LiveAiController extends Controller
             'category' => ['nullable', 'string', Rule::exists('categories', 'slug')],
             'budget_chf' => ['nullable', 'numeric', 'min:0', 'max:100000'],
             'approche' => ['nullable', Rule::in(PurchaseSuggestion::APPROACHES)],
+            // Idées déjà montrées pour cette demande : la suivante en propose d'autres.
+            'deja' => ['sometimes', 'array', 'max:12'], 'deja.*' => ['string', 'max:200'],
         ]);
         $slugs = isset($data['category']) ? [$data['category']] : array_column(OfferIdentity::wanted((string) ($data['request'] ?? '')), 'slug');
         $chosen = Category::query()->whereIn('slug', $slugs)->orderBy('sort_order')->get();
@@ -157,7 +177,7 @@ class LiveAiController extends Controller
                 'decouvrir' => ['gaps' => PurchaseSuggestion::unexploredIn($types), 'note' => null],
                 'completer' => PurchaseSuggestion::gapsIn($types),
                 default => ['gaps' => [], 'note' => null],
-            }));
+            }, array_values($data['deja'] ?? [])));
     }
 
     public function route(Request $request, TastingEvent $event, LiveRoute $route): JsonResponse

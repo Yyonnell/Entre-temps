@@ -17,6 +17,7 @@ use App\Ai\Gemini\HttpGeminiClient;
 use App\Ai\GeminiApiProvider;
 use App\Ai\Live\LiveEngine;
 use App\Ai\TrialScope;
+use App\Hosts\CurrentHost;
 use App\Models\AiJob;
 use App\Models\AuditLog;
 use App\Models\Axis;
@@ -753,9 +754,18 @@ class LiveAiTest extends TestCase
         foreach (['Port Royal', '/100', E2eSeeder::CANARY_COMMENT, $this->admin->name] as $leak) {
             $this->assertStringNotContainsString($leak, $this->sent(), $leak);
         }
+        // Redemander en propose d'autres : une idée déjà montrée ne revient pas, même si le moteur la répète.
+        $n = count($this->calls);
+        $again = $this->admin()->postJson($url, ['request' => 'Rhum rare', 'budget_chf' => 150, 'deja' => ['rhum fictif RARE']])->assertOk()->json();
+        $this->assertSame([], $again['ideas']);
+        $this->assertSame(['rhum fictif RARE'], json_decode($this->calls[$n]['contents'][0]['parts'][0]['text'], true)['deja_proposees']);
+        // Dernière note de l'hôte connecté, seulement pour la bouteille exacte.
+        $this->assertNull($r['ideas'][0]['last_score']);
         // Un rachat demandé garde la bouteille, signalée comme possédée.
         $r = $this->admin()->postJson($url, ['request' => 'Racheter un rhum que j’ai aimé'])->assertOk()->json();
         $this->assertSame([null, 'collection'], array_column($r['ideas'], 'known'));
+        $mine = Bottle::query()->where('name', 'Port Royal Réserve')->firstOrFail();
+        $this->assertSame(CurrentHost::get()->restrict(OwnerRating::query())->where('bottle_id', $mine->id)->whereNotNull('score_100')->orderByDesc('rated_on')->orderByDesc('id')->value('score_100'), $r['ideas'][1]['last_score']);
         $this->app['auth']->forgetGuards();
         $this->flushSession();
         $this->postJson($url, ['request' => 'x'])->assertUnauthorized();

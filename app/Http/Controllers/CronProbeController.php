@@ -45,6 +45,8 @@ class CronProbeController extends Controller
         if (Cache::add('maintenance:daily', now()->toIso8601String(), now()->addDay())) {
             Artisan::call('audit:prune');
             Artisan::call('carnet:purge');
+        }
+        if (Cache::add('maintenance:offre-images', true, now()->addMinutes(55))) {
             MerchantImage::prune();
         }
 

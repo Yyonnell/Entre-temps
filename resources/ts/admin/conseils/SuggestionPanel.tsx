@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { CHARLES } from '../../shared/charles';
 import { httpMessage, requestJson } from '../../shared/http';
 import { chf } from '../../shared/money';
 import { LiveAiNote, useLiveAi } from '../ia/live';
@@ -36,6 +37,8 @@ interface Ideas {
   /** Bouteilles proposées puis retirées : déjà dans la collection. */
   owned?: number;
   message: string | null;
+  /** Des goûts ont servi : sinon, rien n'est dit « dans mes goûts ». */
+  basis?: boolean;
 }
 
 /** Prix vérifiés face au budget (décision 0085). */
@@ -46,6 +49,8 @@ interface Budget {
   message: string | null;
 }
 
+/** Pourquoi ces bouteilles : l'approche demandée, dite sur chaque carte. */
+const BADGES: Record<Approach, string> = { gouts: 'Dans mes goûts', decouvrir: 'À découvrir', completer: 'Pour ma collection' };
 const TITLES: Record<Approach, string> = { gouts: 'Goûts à rechercher', decouvrir: 'À explorer', completer: 'Peu présents dans votre collection' };
 const fiche = (id: string) => `/gestion/collection?fiche=${id}`;
 
@@ -53,9 +58,9 @@ const fiche = (id: string) => `/gestion/collection?fiche=${id}`;
  * « Demander une suggestion » (décisions 0071, 0085 et 0087) : un seul geste. Avec l'IA, des bouteilles précises hors de la
  * collection, puis leurs prix ; toujours, les pistes locales du profil, sans référence extérieure.
  */
-export function SuggestionPanel({ categories, onAnalyse }: { categories: { slug: string; name: string }[]; onAnalyse: (p: Prefill) => void }) {
+export function SuggestionPanel({ categories, type = '', onAnalyse }: { categories: { slug: string; name: string }[]; type?: string; onAnalyse: (p: Prefill) => void }) {
   const [request, setRequest] = useState('');
-  const [category, setCategory] = useState('');
+  const [category, setCategory] = useState(type);
   const [budget, setBudget] = useState('');
   const [approach, setApproach] = useState<Approach>('gouts');
   const [result, setResult] = useState<Suggestion | null>(null);
@@ -67,11 +72,14 @@ export function SuggestionPanel({ categories, onAnalyse }: { categories: { slug:
   const [showOver, setShowOver] = useState(false);
   const live = useLiveAi();
   const turn = useRef(0);
+  /** Idées déjà montrées pour ces critères : redemander en propose d'autres. */
+  const shown = useRef<string[]>([]);
   const criteria = () => ({ request: request.trim() || null, category: category || null, budget_chf: number(budget), approche: approach });
   /** Un critère changé rend la réponse affichée caduque ; aucun appel ne part tout seul. */
   const change = (apply: () => void) => {
     apply();
     turn.current++;
+    shown.current = [];
     setIdeas(null);
     setCheck(null);
     setResult(null);
@@ -100,9 +108,10 @@ export function SuggestionPanel({ categories, onAnalyse }: { categories: { slug:
   const askAi = async (mine: number) => {
     const limit = number(budget);
     try {
-      const r = await requestJson<Ideas>('POST', '/gestion/api/ia-directe/suggestion', criteria());
+      const r = await requestJson<Ideas>('POST', '/gestion/api/ia-directe/suggestion', { ...criteria(), ...(shown.current.length > 0 ? { deja: shown.current.slice(-12) } : {}) });
       if (mine !== turn.current) return;
       setIdeas(r);
+      shown.current = [...shown.current, ...r.ideas.map((i) => i.name)];
       // Avec un budget, une bouteille n'est montrée qu'une fois son prix trouvé chez un marchand.
       if (limit !== null && r.ideas.length > 0) await prices(r.ideas, limit, mine);
     } catch (e) {
@@ -135,7 +144,7 @@ export function SuggestionPanel({ categories, onAnalyse }: { categories: { slug:
   const card = (name: string, offer: PricedOffer | null = null, reason?: string) => {
     const i = known(name);
     return (
-      <IdeaCard key={name} idea={i} offer={offer} reason={reason} onAnalyse={() => onAnalyse({ name, category: categories.find((c) => c.name === i.type)?.slug ?? (category || null), offer })} />
+      <IdeaCard key={name} idea={i} badge={ideas?.basis === false && approach === 'gouts' ? undefined : BADGES[approach]} offer={offer} reason={reason} onAnalyse={() => onAnalyse({ name, category: categories.find((c) => c.name === i.type)?.slug ?? (category || null), offer })} />
     );
   };
   const link = (to: string, label: string) => (
@@ -146,7 +155,7 @@ export function SuggestionPanel({ categories, onAnalyse }: { categories: { slug:
 
   return (
     <div className="plus-block" data-testid="suggestion">
-      <h2>Demander une suggestion</h2>
+      <h2>Les suggestions de {CHARLES}</h2>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -184,7 +193,7 @@ export function SuggestionPanel({ categories, onAnalyse }: { categories: { slug:
         </div>
         {budget.trim() !== '' && <p className="muted small">Un plafond : seules les bouteilles dont un prix trouvé chez un marchand le respecte sont proposées.</p>}
         <button className="btn btn-primary" type="submit" disabled={busy}>
-          Trouver des bouteilles
+          {ideas?.ideas.length ? 'Proposer d’autres bouteilles' : 'Trouver des bouteilles'}
         </button>
         {live.active && <p className="muted small">Un appel d’IA au plus. Vos bouteilles ne lui sont pas transmises : celles que vous avez déjà sont écartées ici.</p>}
         <LiveAiNote state={live.state} />

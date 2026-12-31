@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { CHARLES } from '../shared/charles';
 import { HttpError, requestJson } from '../shared/http';
 import type { Level } from './advisor';
 
@@ -11,7 +12,7 @@ export interface SommelierAnswer {
   engine_note: string | null;
 }
 
-/** Ce qui part sur le geste « Demander au sommelier IA » (décision 0081) : jamais un nom, une adresse, un avis ni une date. */
+/** Ce qui part sur le geste « Demander conseil à Charles » (décision 0081) : jamais un nom, une adresse, un avis ni une date. */
 export interface SommelierWish {
   text: string;
   category: string | null;
@@ -44,7 +45,7 @@ export function useSommelier(key: string) {
       try {
         next = { key, answer: await requestJson<SommelierAnswer>('POST', '/api/card/conseil/sommelier', { ...wish, text: wish.text.trim().slice(0, 1000) }, notebookRef === null ? {} : { 'X-Carnet-Ref': notebookRef }) };
       } catch (e) {
-        next = { key, error: e instanceof HttpError && e.status < 500 && typeof e.body.message === 'string' ? e.body.message : 'Je n’arrive pas à joindre le sommelier IA pour l’instant.' };
+        next = { key, error: e instanceof HttpError && e.status < 500 && typeof e.body.message === 'string' ? e.body.message : `Je n’arrive pas à joindre ${CHARLES} pour l’instant.` };
       }
       running.current = false;
       setBusy(false);

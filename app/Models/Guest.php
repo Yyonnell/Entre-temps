@@ -51,6 +51,12 @@ class Guest extends Model implements PasskeyUser
         return $this->hasOne(GuestProfile::class);
     }
 
+    /** Analyses de Charles gardées dans son profil (décision 0096). */
+    public function tasteEnrichments(): HasMany
+    {
+        return $this->hasMany(TasteEnrichment::class);
+    }
+
     public function credential(): HasOne
     {
         return $this->hasOne(GuestCredential::class);

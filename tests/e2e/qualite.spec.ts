@@ -80,7 +80,7 @@ test('gestion : quatre rubriques, anciennes adresses conservées (lot 6b)', asyn
   await expect(page.getByRole('heading', { name: 'Paramètres', level: 1 })).toBeVisible();
   await expect(await sectionLink(page, 'Paramètres')).toHaveAttribute('aria-current', 'page');
   await page.goto('/gestion/conseils');
-  await expect(page.getByRole('heading', { name: 'Mon sommelier', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Mon sommelier – Charles', level: 1 })).toBeVisible();
   await page.goto('/gestion/qualite');
   await expect(await sectionLink(page, 'Ma carte')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('link', { name: '← Espace de gestion' })).toBeVisible();

@@ -79,6 +79,10 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await profile.getByRole('button', { name: 'Valider mon profil' }).click();
   await expect(profile.getByTestId('profil-prive')).toHaveCount(0);
   await expect(profile).toContainText('Ton profil gustatif actif est visible par les hôtes, jamais par les autres invités.');
+  // « L'analyse de Charles » (décision 0096) : même structure qu'en gestion ; trop peu d'avis, aucun goût affirmé ni appel proposé.
+  await expect(profile.getByRole('heading', { name: 'L’analyse de Charles' })).toBeVisible();
+  await expect(profile.getByTestId('signature-aromatique')).toHaveCount(0);
+  await expect(profile.getByTestId('approfondir')).toHaveCount(0);
   // Huit échelles, un axe sans information dit inconnu plutôt que zéro.
   const scales = profile.getByTestId('profil-echelle');
   await expect(scales).toHaveCount(8);
@@ -122,7 +126,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await chooseMode('Découvrir d’autres horizons');
   await expect(advisor.locator('.axis-pick.from-profile')).toHaveCount(0);
   await expect(advisor.locator('.advisor-results')).not.toContainText('Glen d’Or');
-  for (const kind of await advisor.getByTestId('advisor-kind').allTextContents()) expect(kind).toBe('Découverte');
+  for (const kind of await advisor.getByTestId('advisor-kind').allTextContents()) expect(kind).toBe('À découvrir');
   await page.screenshot({ path: `storage/e2e-results/conseil-horizons-${testInfo.project.name}.png` });
   await chooseMode('Rester dans mon profil');
   // Écarté par l'invité : il ne revient pas de lui-même.
@@ -185,14 +189,14 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
     await page.getByRole('button', { name: 'Me conseiller', exact: true }).click();
   };
   await revisit();
-  await advisor.getByRole('button', { name: 'Demander au sommelier IA' }).click();
+  await advisor.getByRole('button', { name: 'Demander conseil à Charles' }).click();
   await expect.poll(() => wishes.length).toBe(1);
   expect(wishes[0]!.body).toEqual({ text: '', category: null, axes: {}, profile: true, skip: [], explore: false });
   expect(wishes[0]!.notebook).toMatch(/^[0-9a-f]{16}$/);
   await page.unroute('**/api/card/conseil');
   await page.unroute('**/api/card/conseil/sommelier');
   await revisit();
-  await expect(advisor.getByRole('button', { name: 'Demander au sommelier IA' })).toHaveCount(0);
+  await expect(advisor.getByRole('button', { name: 'Demander conseil à Charles' })).toHaveCount(0);
   await expect(fromProfile.first()).toContainText('ton profil');
 
   // Un changement ne vaut que pour cette recherche : « Peu importe », puis un autre niveau, puis retour au profil.
@@ -207,7 +211,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await expect(fromProfile).toHaveCount(count);
 
   await advisor.getByRole('searchbox', { name: 'Ton envie' }).fill('Glen');
-  await expect(advisor.locator('.advisor-item').filter({ hasText: 'Glen d’Or' }).getByTestId('advisor-kind')).toHaveText('Déjà dans ton carnet');
+  await expect(advisor.locator('.advisor-item').filter({ hasText: 'Glen d’Or' }).getByTestId('advisor-tasted')).toHaveText('Déjà goûtée : coup de cœur');
   await advisor.getByRole('searchbox', { name: 'Ton envie' }).fill('');
   // Profil retiré : les réglages faits pendant son usage partent avec lui.
   const manual = advisor.locator('.axis-pick:not(.from-profile)').first();
@@ -257,4 +261,69 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await expect(mode).toHaveValue('profile');
 
   await context.close();
+});
+
+test('L’analyse de Charles dans Mon carnet : demandée d’un geste, gardée, dite dépassée quand les avis changent (décision 0096)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const axes = [['fruite', 'Fruité', 4], ['boise', 'Boisé', 5], ['fume', 'Fumé', 1]] as const;
+  const profile = (extra: object) => ({
+    enabled: true, shared: true, confidence: 'moyenne', can_deepen: false, insight: null, by_type: {},
+    liked: ['Rhum fictif A', 'Rhum fictif B', 'Rhum fictif C'].map((name) => ({ name, why: '' })), disliked: [{ name: 'Whisky fictif D', why: '' }],
+    basis: { liked: 3, disliked: 1, unrated: 0, tastings: 4 },
+    axes: axes.map(([key, label, n]) => ({ key, label, suggested: n, trend: null, correction: null, refined: null, effective: n, confidence: 'moyenne', liked: ['Rhum fictif A', 'Rhum fictif B'], disliked: [] })),
+    families: { liked: [{ key: 'fruite', label: 'Fruité', count: 3, names: [] }, { key: 'boise', label: 'Boisé', count: 2, names: [] }], disliked: [{ key: 'fume', label: 'Fumé', count: 1, names: [] }] },
+    perception: [], categories: [], types: [], ...extra,
+  });
+  const insight = { state: 'a_jour', at: '2026-12-31T12:00:00+00:00', summary: 'Synthèse fictive.', tastes: [{ key: 'axe:boise', label: 'Boisé', side: 'apprecie', level: 5, nuance: 'Surtout en finale.', confidence: 'moyenne' }], contradictions: [], leads: ['Un cognac vieux'] };
+  let now: object = profile({ can_deepen: true });
+  let calls = 0;
+  let fail = true;
+  await page.route('**/api/card/moi/carnet/profil*', (r) => r.fulfill({ json: now }));
+  await page.route('**/api/card/moi/carnet/profil/analyse', async (r) => {
+    calls++;
+    if (fail) return r.fulfill({ status: 503, json: { message: 'Charles n’a pas pu terminer ton analyse. Rien n’est perdu : réessaie dans un instant.' } });
+    now = profile({ insight });
+    await r.fulfill({ json: now });
+  });
+  const email = `charles-${test.info().project.name}@exemple.invalid`;
+  await page.goto(path(artisan('card:link', `E2E Charles ${test.info().project.name}`)));
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Mon carnet' }).first().click();
+  const carnet = page.locator('.carnet');
+  await carnet.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
+  await carnet.getByRole('button', { name: 'Mot de passe oublié ?' }).click();
+  await carnet.getByLabel('Ton adresse e-mail').fill(email);
+  await carnet.getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(carnet.getByRole('status')).toContainText('Si l’adresse est valide');
+  await page.goto('about:blank');
+  await page.goto(await lastLink(email));
+  await expect(page.locator('.carnet-who')).toBeVisible();
+  await carnetPage(page, 'Mon profil gustatif');
+  const section = carnet.locator('.carnet-profile');
+  await expect(section.getByRole('region', { name: 'À privilégier' })).toContainText('Boisé et fruité');
+  await expect(section.getByRole('region', { name: 'Points de vigilance' })).toContainText('Fumé trop marqué');
+  await expect(section.getByTestId('signature-aromatique').getByRole('listitem')).toHaveText(['Fruité', 'Boisé']);
+  expect(calls).toBe(0);
+  const button = section.getByTestId('approfondir');
+  await button.click();
+  // Échec dit en clair, bouton toujours là.
+  await expect(section.getByRole('alert')).toContainText('réessaie dans un instant');
+  fail = false;
+  await button.click();
+  await expect(section.getByTestId('analyse-ia')).toContainText('Synthèse fictive.');
+  await expect(section.getByTestId('analyse-ia')).toContainText('IA Gemini');
+  await expect(button).toHaveCount(0);
+  expect(calls).toBe(2);
+  const size = page.viewportSize()!;
+  for (const width of [320, size.width]) {
+    await page.setViewportSize({ width, height: size.height });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: `storage/e2e-results/profil-charles-${width}-${test.info().project.name}.png`, fullPage: true });
+  }
+  // Avis changés depuis : l'analyse reste lisible, et le dit.
+  now = profile({ can_deepen: true, insight: { ...insight, state: 'a_actualiser' } });
+  await carnetPage(page, 'Mes dégustations');
+  await carnetPage(page, 'Mon profil gustatif');
+  await expect(section.getByTestId('analyse-a-actualiser')).toContainText('Tes avis ont évolué');
+  await expect(section.getByRole('button', { name: 'Actualiser avec Charles' })).toBeVisible();
 });

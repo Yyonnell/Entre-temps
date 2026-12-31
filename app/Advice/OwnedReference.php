@@ -3,8 +3,10 @@
 namespace App\Advice;
 
 use App\Ai\Label\EditionSection;
+use App\Hosts\CurrentHost;
 use App\Merchant\OfferText;
 use App\Models\Bottle;
+use App\Models\OwnerRating;
 use App\Support\DuplicateFinder;
 use Illuminate\Support\Collection;
 
@@ -44,6 +46,14 @@ final class OwnedReference
         }
 
         return $found;
+    }
+
+    /** Dernière note de l'hôte connecté sur cette bouteille ; jamais celle de l'autre hôte. */
+    public function lastScore(Bottle $b): ?int
+    {
+        $score = CurrentHost::get()->restrict(OwnerRating::query())->where('bottle_id', $b->id)->whereNotNull('score_100')->orderByDesc('rated_on')->orderByDesc('id')->value('score_100');
+
+        return $score === null ? null : (int) $score;
     }
 
     /** Nom de la fiche avec ses repères d'édition, sans répéter ce qu'il dit déjà. */

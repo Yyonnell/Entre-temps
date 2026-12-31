@@ -1,4 +1,5 @@
 import type { Perceptions } from '../shared/AromaScales';
+import type { Insight } from '../shared/TasteAnalysis';
 import { HttpError, requestJson } from '../shared/http';
 
 /**
@@ -204,6 +205,8 @@ export const notebookData = {
   removeFavorite: (ref: string, id: string) => requestJson('DELETE', `${carnet}/favoris-enregistres/${id}`, undefined, scoped(ref)),
   /** `type` : ses avis sur ce seul type de spiritueux, à lire seulement. */
   profile: (ref: string, type = '') => requestJson<GuestProfile>('GET', `${carnet}/profil${type ? `?type=${encodeURIComponent(type)}` : ''}`, undefined, scoped(ref)),
+  /** Analyse approfondie, à la demande : le profil relu, avec elle. */
+  analyse: (ref: string) => requestJson<GuestProfile>('POST', `${carnet}/profil/analyse`, {}, scoped(ref)),
   /** `validate` : un profil gardé privé jusque-là devient visible des hôtes, sur ce geste seulement. */
   saveProfile: (ref: string, enabled: boolean, corrections: Record<string, Correction> = {}, validate = false) =>
     requestJson<GuestProfile>('PUT', `${carnet}/profil`, { enabled, corrections, ...(validate ? { shared: true } : {}), ...INFORMED }, scoped(ref)),
@@ -218,9 +221,11 @@ export interface ProfileAxis {
   label: string;
   /** Niveau déduit (1 à 5) ; null si seules des références moins appréciées le renseignent. */
   suggested: number | null;
+  /** Niveau précisé par l'analyse gardée (décision 0096) ; null : rien de plus que la déduction. */
+  refined?: number | null;
   trend: 'up' | 'down' | null;
   correction: Correction | null;
-  /** Niveau retenu pour « Me conseiller » (correction, sinon déduction) ; null = non pris en compte. */
+  /** Niveau retenu pour « Me conseiller » (correction, sinon analyse, sinon déduction) ; null = non pris en compte. */
   effective: number | null;
   confidence: string;
   liked: string[];
@@ -253,6 +258,9 @@ export interface EnabledProfile {
   by_type?: Record<string, Record<string, number>>;
   /** Vue d'un seul type ; `min` : avis marqués nécessaires pour en tirer un profil. */
   type?: { key: string; label: string; min: number };
+  /** Une analyse approfondie peut être demandée : décidé par le serveur, à chaque lecture. */
+  can_deepen?: boolean;
+  insight?: Insight | null;
 }
 
 export type GuestProfile = { enabled: false } | EnabledProfile;

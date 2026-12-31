@@ -1,3 +1,4 @@
+import { CHARLES } from '../../shared/charles';
 import { useRef, useState } from 'react';
 import { HttpError, httpMessage, requestJson } from '../../shared/http';
 import { chf } from '../../shared/money';
@@ -517,7 +518,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
 
   return (
     <div className="plus-block">
-      <h2>Analyser une offre</h2>
+      <h2>Analyser une offre avec {CHARLES}</h2>
       <form
         onSubmit={(e) => {
           e.preventDefault();

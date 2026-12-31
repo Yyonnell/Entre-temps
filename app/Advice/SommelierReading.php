@@ -35,6 +35,14 @@ final class SommelierReading
         'iode' => 'iodé', 'puissant' => 'puissant', 'doux' => 'doux', 'long' => 'long', 'court' => 'court',
     ];
 
+    /** Mots de dégustation reconnus dans un commentaire, seuls à pouvoir en sortir. @return list<string> */
+    public static function words(string $comment): array
+    {
+        $norm = ' '.ReferenceMatcher::normalize($comment).' ';
+
+        return array_values(array_filter(self::COMMENT_WORDS, fn (string $stem) => preg_match('/ '.$stem.'(e|ue)? /', $norm) === 1, ARRAY_FILTER_USE_KEY));
+    }
+
     /**
      * Conclusions utiles à une demande qui vise ces types (décision 0083) : celles de chaque type assez évalué, marquées de ce
      * type s'il y en a plusieurs. Aucun ne l'est : profil global, à titre indicatif, en le disant.
@@ -77,7 +85,8 @@ final class SommelierReading
         $corrected = [];
         // Le retour suit la conclusion jugée, sens compris (`axe:fume:disliked`) : après une inversion de tendance,
         // l'ancien verdict ne s'applique pas à la nouvelle conclusion. Un retour sans sens (antérieur) reste sans effet.
-        $add = function (string $base, string $side, string $statement, string $confidence) use (&$conclusions, &$corrected, $feedback) {
+        $insight = array_column($profile['insight']['tastes'] ?? [], null, 'key');
+        $add = function (string $base, string $side, string $statement, string $confidence) use (&$conclusions, &$corrected, $feedback, $insight) {
             $key = $base.':'.$side;
             $verdict = $feedback[$key] ?? null;
             if ($verdict === 'wrong') {
@@ -85,7 +94,10 @@ final class SommelierReading
 
                 return;
             }
-            $conclusions[] = ['key' => $key, 'side' => $side, 'statement' => $statement, 'confidence' => $confidence, 'confirmed' => $verdict === 'right'];
+            // L'analyse gardée (décision 0096) précise une conclusion, ou la ramène à un avis partagé ; elle n'en ajoute aucune.
+            $known = $insight[$base] ?? null;
+            $conclusions[] = ['key' => $key, 'side' => $side, 'statement' => $statement, 'confidence' => ($known['side'] ?? null) === 'partage' && $verdict !== 'right' ? 'faible' : $confidence, 'confirmed' => $verdict === 'right']
+                + (isset($known['nuance']) ? ['nuance' => $known['nuance']] : []);
         };
         foreach ($profile['axes'] as $a) {
             if ($a['trend'] === 'plutôt marqué') {
@@ -119,11 +131,8 @@ final class SommelierReading
         $comments = $host->restrict(OwnerRating::query())->whereIn('bottle_id', $bottles->pluck('id'))->whereNotNull('comment')->get(['bottle_id', 'comment']);
         $uuidOf = $bottles->pluck('uuid', 'id');
         foreach ($comments as $c) {
-            $norm = ' '.ReferenceMatcher::normalize((string) $c->comment).' ';
-            foreach (self::COMMENT_WORDS as $stem => $label) {
-                if (preg_match('/ '.$stem.'(e|ue)? /', $norm)) {
-                    $words[$label][$side[$uuidOf[$c->bottle_id]]][$c->bottle_id] = true;
-                }
+            foreach (self::words((string) $c->comment) as $label) {
+                $words[$label][$side[$uuidOf[$c->bottle_id]]][$c->bottle_id] = true;
             }
         }
 

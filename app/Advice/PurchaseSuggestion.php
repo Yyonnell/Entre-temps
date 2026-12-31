@@ -93,11 +93,14 @@ final class PurchaseSuggestion
     {
         $seek = [];
         $avoid = [];
+        // Nuance de l'analyse gardée (décision 0096), si vos avis la justifient encore.
+        $nuances = array_column($p['insight']['tastes'] ?? [], 'nuance', 'key');
+        $nuance = fn (string $key) => isset($nuances[$key]) ? ' : '.$nuances[$key] : '';
         foreach ($p['axes'] as $a) {
             if ($a['trend'] === 'plutôt marqué') {
-                $seek[] = $prefix."{$a['label']} présent (".self::mean($a['liked_mean']).' dans vos appréciées)';
+                $seek[] = $prefix."{$a['label']} présent (".self::mean($a['liked_mean']).' dans vos appréciées)'.$nuance('axe:'.$a['key']);
             } elseif ($a['trend'] === 'plutôt discret') {
-                $avoid[] = $prefix."{$a['label']} marqué (".self::mean($a['disliked_mean']).' dans vos moins appréciées)';
+                $avoid[] = $prefix."{$a['label']} marqué (".self::mean($a['disliked_mean']).' dans vos moins appréciées)'.$nuance('axe:'.$a['key']);
             }
         }
         foreach ($p['families'] as $f) {

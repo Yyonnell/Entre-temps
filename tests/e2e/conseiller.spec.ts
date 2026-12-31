@@ -122,7 +122,7 @@ test('un seul champ « Ton envie » : suggestions locales, puis sommelier IA sur
   await page.reload();
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   const advisor = page.locator('.advisor');
-  const button = advisor.getByRole('button', { name: 'Demander au sommelier IA' });
+  const button = advisor.getByRole('button', { name: 'Demander conseil à Charles' });
   // En fin de critères, inactif tant qu'aucun critère n'est donné ; « Réinitialiser » à côté dès le premier.
   await expect(button).toBeDisabled();
   await expect(advisor).toContainText('Donne-moi une envie, un type ou une intensité.');
@@ -181,7 +181,7 @@ test('un seul champ « Ton envie » : suggestions locales, puis sommelier IA sur
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   await wish.fill('un rhum');
   await expect(button).toBeDisabled();
-  await expect(advisor).toContainText('Le sommelier IA est en pause');
+  await expect(advisor).toContainText('Charles est en pause');
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });

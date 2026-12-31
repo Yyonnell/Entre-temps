@@ -112,6 +112,9 @@ Route::prefix('api/card')->middleware('no-store')->group(function () {
                 Route::post('sessions/fermeture', [GuestIdentityController::class, 'closeOthers']);
                 Route::delete('/', [GuestIdentityController::class, 'destroy']);
 
+                // Analyse du profil par l'IA (décision 0096) : le verrou des écritures n'est pris que pour l'enregistrer.
+                Route::post('carnet/profil/analyse', [NotebookController::class, 'analyseProfile'])->middleware('throttle:6,1,carnet-analyse');
+
                 // Mon carnet (lot 3c, décision 0021) : dégustations et favoris de l'invité.
                 Route::prefix('carnet')->middleware('serialize.writes')->group(function () {
                     Route::get('/', [NotebookController::class, 'index']);

@@ -216,8 +216,8 @@ class OfferTest extends TestCase
         }
     }
 
-    /** Photo du marchand (décision 0093) : fermée par défaut ; ouverte, une copie réduite, jamais l'adresse d'origine. */
-    public function test_a_merchant_picture_is_closed_by_default_private_and_never_exposes_its_address(): void
+    /** Photo du marchand (décision 0093) : acceptée par Lionel le 31.12 ; une copie réduite, jamais l'adresse d'origine. */
+    public function test_a_merchant_picture_is_private_can_be_closed_and_never_exposes_its_address(): void
     {
         Storage::fake('local');
         $img = imagecreatetruecolor(1200, 1600);
@@ -236,6 +236,7 @@ class OfferTest extends TestCase
             '*/photos/d.html' => Http::response('<script>', 200, ['Content-Type' => 'image/jpeg']),
         ]);
         $host = 'https://boutique.exemple-fictif.ch';
+        config(['entretemps.advice.merchant_images' => false]);
         $this->link("$host/une")->assertOk()->assertJsonPath('offer.image', null)->assertDontSee('photos');
         config(['entretemps.advice.merchant_images' => true]);
         $url = (string) $this->link("$host/une")->assertDontSee('photos')->json('offer.image');
@@ -250,9 +251,24 @@ class OfferTest extends TestCase
             $this->get((string) $this->link("$host/$bad")->json('offer.image'))->assertNotFound();
         }
         $this->get('/gestion/api/conseils/offre/image/'.str_repeat('a', 40))->assertNotFound();
-        $this->travel(25)->hours();
-        $this->get($url)->assertNotFound();
+        // Offre relue à la 22e heure : le jeton est prolongé, pas la copie, redemandée au marchand passé 24 heures.
+        $copies = fn () => count(Http::recorded(fn ($q) => str_ends_with($q->url(), 'a.jpg')));
+        $this->travel(22)->hours();
+        $this->assertSame($url, $this->link("$host/une")->json('offer.image'));
+        $this->get($url)->assertOk();
+        $this->assertSame(1, $copies());
+        $this->travel(3)->hours();
+        $file = Storage::disk('local')->files('offre-images')[0];
+        $this->get($url)->assertOk();
+        $this->assertSame(2, $copies(), 'une copie de plus de 24 heures n’est jamais servie');
+        touch(Storage::disk('local')->path($file), now()->getTimestamp());
+        // Purge horaire, avec une heure d'avance.
+        $this->travel(22)->hours();
+        $this->assertSame(0, MerchantImage::prune());
+        $this->travel(1)->hours();
         $this->assertSame(1, MerchantImage::prune());
+        $this->travel(2)->hours();
+        $this->get($url)->assertNotFound();
         $this->travelBack();
         Auth::guard('web')->logout();
         $this->flushSession();

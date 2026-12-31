@@ -13,4 +13,4 @@ Artisan::command('inspire', function () {
 // (CronProbeController), au plus une fois par 24 h.
 Schedule::command('audit:prune')->daily();
 Schedule::command('carnet:purge')->daily();
-Schedule::call(fn () => MerchantImage::prune())->name('offre-images')->daily();
+Schedule::call(fn () => MerchantImage::prune())->name('offre-images')->hourly();
