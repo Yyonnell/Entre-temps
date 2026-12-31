@@ -196,8 +196,9 @@ test('deux offres de suite et un lot : aucun prix, format ou profil ne passe d�
   expect(sent.at(-1)).toMatchObject({ price_chf: null, price_volume_cl: null });
   const saved = page.waitForResponse((r) => r.url().endsWith('/conseils/envies') && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Garder dans ma liste d’envies' }).click();
-  const idea = ((await (await saved).json()) as { idea: { id: string } }).idea;
-  expect(JSON.stringify(idea)).not.toContain('300');
+  // L'identifiant, tiré au hasard, peut contenir ces chiffres : il est écarté de la comparaison.
+  const { id: ideaId, ...idea } = ((await (await saved).json()) as { idea: { id: string } }).idea;
+  expect(JSON.stringify(idea).replaceAll(ideaId, '')).not.toContain('300');
   expect(sent.at(-1)).toMatchObject({ name: 'Lot de 6 Rhum Fictif Gamma', price_chf: null, price_volume_cl: null });
 
   // Lot lu sur une capture : même règle.

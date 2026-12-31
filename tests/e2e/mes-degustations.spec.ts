@@ -157,11 +157,20 @@ test('évaluation inachevée, réseau lent : fermer garde la saisie, « Annuler 
   await expect(waiting).toHaveCount(0);
 
   // Réseau coupé : ni la fermeture ni l'abandon ne passent sous silence.
-  await page.route('**/brouillon', (r) => (r.request().method() === 'GET' ? r.continue() : r.abort()));
+  // La lecture demandée à l'ouverture répond « aucun brouillon » après l'échec : elle ne vaut pas confirmation.
+  const late = new Promise<void>((r) => (release = r));
+  await page.route('**/brouillon', async (r) => {
+    if (r.request().method() !== 'GET') return r.abort();
+    await late;
+    await r.continue().catch(() => undefined);
+  });
   await open();
   await score.fill('65');
   await quick.getByRole('button', { name: 'Fermer' }).click();
   await expect(quick.getByRole('alert')).toContainText('n’a pas pu être gardée');
+  const read = page.waitForResponse((r) => r.url().endsWith('/brouillon') && r.request().method() === 'GET');
+  release();
+  await (await read).finished();
   await quick.getByRole('button', { name: 'Annuler' }).click();
   await expect(quick.getByRole('alert')).toContainText('n’a pas pu être confirmé');
   await expect(score).toHaveValue('65');
