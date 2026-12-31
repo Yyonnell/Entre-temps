@@ -26,21 +26,31 @@ function csrfToken(): string {
 
 /**
  * Réponse 423 : le serveur a refusé la demande avant de l'exécuter, faute de confirmation récente. L'espace qui sait la
- * demander se déclare ici ; il rend `null` si elle est donnée, sinon le motif à montrer.
+ * demander se déclare ici ; il rend `null` si elle est donnée, sinon le motif à montrer. `visit` change à chaque
+ * navigation : une demande partie d'une page quittée depuis n'ouvre aucune confirmation et ne repart jamais.
  */
 type AskConfirmation = (code: string | null, write: boolean) => Promise<string | null>;
-let askConfirmation: AskConfirmation | null = null;
-export function onConfirmationRequired(ask: AskConfirmation | null): void {
-  askConfirmation = ask;
+let confirmation: { ask: AskConfirmation; visit: () => number } | null = null;
+export function onConfirmationRequired(ask: AskConfirmation, visit: () => number): () => void {
+  const own = { ask, visit };
+  confirmation = own;
+  return () => {
+    if (confirmation === own) confirmation = null;
+  };
 }
+const LEFT = 'Page quittée avant la confirmation : rien n’a été fait. Relancez l’action.';
 
 /** Exécute une demande ; après une confirmation réussie, la même demande est rejouée une seule fois. */
 export async function confirmed<T>(run: () => Promise<T>, write = true): Promise<T> {
+  // Relevé avant l'envoi : la page peut changer pendant que la réponse est en route.
+  const asker = confirmation;
+  const from = asker?.visit();
+  const left = () => asker !== confirmation || asker?.visit() !== from;
   try {
     return await run();
   } catch (e) {
-    if (!askConfirmation || !(e instanceof HttpError) || e.status !== 423) throw e;
-    const refused = await askConfirmation(e.code, write);
+    if (!asker || !(e instanceof HttpError) || e.status !== 423) throw e;
+    const refused = left() ? LEFT : ((await asker.ask(e.code, write)) ?? (left() ? LEFT : null));
     if (refused !== null) throw new HttpError(423, 'confirmation_absente', { message: refused });
     return run();
   }

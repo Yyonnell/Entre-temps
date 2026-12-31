@@ -18,3 +18,8 @@ Une fiche ouverte depuis une autre page y ramène : la page reste en place, masq
 ## Doublons à l'ajout
 
 En plus de la référence identique, une saisie incomplète que rien ne contredit (contenance, édition, degré… non précisés) est signalée comme « peut-être déjà présente », avec ce qui manque. L'hôte confirme ou complète ; rien n'est fusionné ni supprimé. Une seule valeur contraire en fait une autre bouteille.
+
+## Après la revue de la PR 110
+
+- L'intention est liée à la page où elle est née, relevée avant l'envoi. Page quittée avant le refus du serveur, pendant la confirmation ou juste après : aucune fenêtre ne s'ouvre et rien ne repart.
+- Chaque confirmation est isolée et ne répond qu'une fois. Une preuve revenue après une annulation renouvelle seulement le jeton de la page, puisque la session a changé ; elle ne ferme ni n'accepte la confirmation suivante, qui attend sa fin avant d'envoyer la sienne.

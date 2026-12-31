@@ -89,3 +89,69 @@ test('une demande laissée trop longtemps expire', async ({ page }) => {
   await expect(page.getByText(/Confirmation expirée/)).toBeVisible();
   expect(seen.done).toBe(0);
 });
+
+test('page quittée avant le refus du serveur : aucune confirmation ne s’ouvre, rien ne repart', async ({ page }) => {
+  const seen = await guard(page);
+  let release = () => undefined as void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route('**/gestion/api/ia/reglages', async (r) => {
+    await held;
+    return r.fallback();
+  });
+  await page.goto('/gestion/parametres');
+  await page.getByRole('link', { name: /^IA et budget/ }).click();
+  await unfold(page);
+  const sent = page.waitForRequest('**/gestion/api/ia/reglages');
+  await save(page).click();
+  await sent;
+  await page.goBack();
+  await expect(page.getByRole('link', { name: /^IA et budget/ })).toBeVisible();
+  const refused = page.waitForResponse('**/gestion/api/ia/reglages');
+  release();
+  expect((await refused).status()).toBe(423);
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // La page suivante garde ses propres confirmations.
+  await page.getByRole('link', { name: /^IA et budget/ }).click();
+  await unfold(page);
+  await save(page).click();
+  await confirm(page, '123456');
+  await expect(page.getByText('Réponse réelle du serveur.')).toBeVisible();
+  expect([seen.asked, seen.done]).toEqual([2, 1]);
+});
+
+test('preuve revenue après une annulation : la confirmation suivante reste ouverte et reprend une seule fois', async ({ page }) => {
+  const seen = await guard(page);
+  const proofs: { token: string; answer: () => void }[] = [];
+  // Chaque preuve attend son tour ; la seconde seulement lève la protection.
+  await page.route('**/gestion/confirmer', async (r) => {
+    if (r.request().method() === 'GET') return r.fallback();
+    const rank = proofs.length + 1;
+    await new Promise<void>((answer) => proofs.push({ token: r.request().headers()['x-csrf-token'] ?? '', answer }));
+    return rank === 1 ? r.fulfill({ json: { csrf: 'jeton-tardif' } }) : r.fallback();
+  });
+  const dialog = page.getByRole('dialog', { name: 'Confirmez votre identité' });
+  await page.goto('/gestion/ia');
+  await unfold(page);
+  await save(page).click();
+  await confirm(page, '123456');
+  await expect.poll(() => proofs.length).toBe(1);
+  await dialog.getByRole('button', { name: 'Annuler' }).click();
+  await expect(page.getByText(/Confirmation annulée : rien n’a été fait/)).toBeVisible();
+
+  await save(page).click();
+  await confirm(page, '123456');
+  // La seconde preuve attend la fin de la première, dont elle reprend le jeton.
+  await page.waitForTimeout(300);
+  expect(proofs).toHaveLength(1);
+  proofs[0]!.answer();
+  await expect.poll(() => proofs.length).toBe(2);
+  expect(proofs[1]!.token).toBe('jeton-tardif');
+  await expect(dialog).toBeVisible();
+  expect(seen.done).toBe(0);
+  proofs[1]!.answer();
+  await expect(page.getByText('Réponse réelle du serveur.')).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(seen).toEqual({ asked: 2, done: 1, tokens: ['jeton-renouvele'] });
+});
