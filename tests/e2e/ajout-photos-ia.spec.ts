@@ -413,3 +413,40 @@ test('étiquette incomplète : le nom est demandé avant toute recherche, le typ
   const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("uuid", "${id}")->sole(); echo json_encode([$b->age_years, $b->volume_ml, App\\Models\\FieldProvenance::query()->where("bottle_id", $b->id)->whereIn("field", ["identity.category", "tasting.finish"])->orderBy("field")->pluck("certainty", "field")]); $b->delete();`);
   expect(String(out)).toContain('[19,500,{"identity.category":"sourced","tasting.finish":"sourced"}]');
 });
+
+test('réponses plus rapides que l’affichage : la seconde recherche garde ce que la première a rempli', async ({ page }) => {
+  // Les suites d'un affichage sont retardées, comme sur un appareil chargé : les réponses arrivent avant elles.
+  await page.addInitScript(() => {
+    const send = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (this: MessagePort, ...args: unknown[]) {
+      setTimeout(() => (send as (...a: unknown[]) => void).apply(this, args), 400);
+    } as typeof send;
+  });
+  await page.route('**/ia-directe/etiquettes', (r) => r.fulfill({ json: { ...READING, story: null, page: null } }));
+  const url = 'https://un-fictif.ch/whisky';
+  let searches = 0;
+  await page.route('**/ia-directe/recherche', async (r) => {
+    searches++;
+    const again = searches > 1;
+    // Chaque réponse tombe entre un affichage et ses suites.
+    await new Promise((done) => setTimeout(done, again ? 400 : 600));
+    if (again) return r.fulfill({ json: { fields: [], story: null, sites: [], sources: [], message: null } });
+    return r.fulfill({
+      json: {
+        fields: [{ field: 'nose', value: 'Fruits secs et cacao.', origin: 'page', confidence: 0.9, url, passage: 'dried fruit' }],
+        story: { title: 'Un chai en bord de mer', text: 'Le whisky repose dans un chai de pierre.', origin: 'page', url, passage: 'rests in a stone warehouse' },
+        sites: [{ site: 'un-fictif.ch', state: 'lu' }],
+        sources: [{ url, site: 'un-fictif.ch' }],
+        message: null,
+      },
+    });
+  });
+  const editor = await open(page, true, true);
+  await editor.locator('input[type="file"]').first().setInputFiles('tests/fixtures/gps-fictif.jpg');
+  await editor.getByTestId('lecture-photos').getByRole('button', { name: 'Identifier et compléter' }).click();
+  await expect(editor.getByTestId('bilan-recherche')).toBeVisible();
+  await expect.poll(() => searches).toBe(2);
+  await expect(editor.getByRole('button', { name: 'Enregistrer la bouteille' })).toBeVisible();
+  await expect(editor.getByTestId('editeur-histoire').getByLabel('Titre')).toHaveValue('Un chai en bord de mer');
+  await expect(editor.getByLabel('Nez')).toHaveValue('Fruits secs et cacao.');
+});
