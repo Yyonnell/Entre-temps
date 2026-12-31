@@ -146,7 +146,13 @@ class BottleReadingTest extends TestCase
         $r = $this->read(['lien' => 'http://127.0.0.1/a']);
         $this->assertStringContainsString('Lien non lu', $r['page_message']);
         $this->assertNotSame([], $r['fields']);
+        // Les mêmes photos relues dans l'heure reprennent la réponse, sans nouvel appel.
+        $calls = count($this->calls);
         $this->answer = ['readable' => false];
+        $this->assertNotSame([], $this->read(['lien' => 'http://127.0.0.1/a'])['fields']);
+        $this->assertCount($calls, $this->calls);
+        Cache::flush();
+        TrialScope::open($this->admin);
         $this->assertStringContainsString('illisible', $this->read()['message']);
     }
 

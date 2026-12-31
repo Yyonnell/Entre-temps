@@ -8,6 +8,7 @@ use App\Advice\PurchaseSuggestion;
 use App\Ai\AiBudget;
 use App\Ai\AiLedger;
 use App\Ai\AiSettings;
+use App\Ai\AiUsage;
 use App\Ai\Api\ApiReply;
 use App\Ai\DispatchRefused;
 use App\Ai\Gemini\GeminiClient;
@@ -773,6 +774,40 @@ class LiveAiTest extends TestCase
         $this->assertSame(['Rhum Fictif Rare', 'Rhum Fictif Ambré'], array_column($r['ideas'], 'name'));
         $this->assertNull($r['ideas'][1]['why']);
         $this->assertStringNotContainsString('Port Royal', $this->sent());
+    }
+
+    /** Revue de la PR 107 : une demande identique encore sans réponse n'est jamais envoyée ni réservée une seconde fois. */
+    public function test_an_identical_request_in_flight_is_never_paid_twice(): void
+    {
+        config(['entretemps.ai.in_flight_wait_seconds' => 0]);
+        $this->admin();
+        $engine = $this->app->make(LiveEngine::class);
+        $ask = fn (string $text) => $engine->ask(AiUsage::SUGGEST, 'Consigne', ['demande' => $text], ['type' => 'object'], repeatable: true);
+        $during = [];
+        $this->reply = function () use ($ask, &$during) {
+            if ($during === []) {
+                $during[] = null;
+                $during = [$ask('même'), $ask('autre')];
+            }
+
+            return ['ok' => true];
+        };
+        $first = $ask('même');
+        // Pendant le premier envoi : la même attend sans partir, une autre demande passe.
+        $this->assertNull($during[0]->data);
+        $this->assertStringContainsString('déjà en cours', $during[0]->why);
+        $this->assertSame(['ok' => true], $during[1]->data);
+        $this->assertCount(2, $this->calls);
+        // Réponse validée : reprise telle quelle, sans nouvel envoi.
+        $engine->remember($first);
+        $again = $ask('même');
+        $this->assertSame([['ok' => true], true], [$again->data, $again->repeated]);
+        $this->assertCount(2, $this->calls);
+        // Après un refus, la demande peut repartir.
+        $this->reply = fn () => throw new DispatchRefused('Refus fictif.', 429);
+        $this->assertNull($ask('refusée')->data);
+        $this->reply = fn () => ['ok' => true];
+        $this->assertSame(['ok' => true], $ask('refusée')->data);
     }
 
     public function test_only_the_same_edition_counts_as_owned(): void

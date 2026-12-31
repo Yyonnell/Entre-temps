@@ -82,7 +82,7 @@ class BottleRequest extends FormRequest
             'ai_proofs' => ['sometimes', 'array:'.$byAi],
             'ai_proofs.*' => ['string', 'max:1000'],
             // Classement : une preuve par valeur, avec son propre site.
-            'ai_choices' => ['sometimes', 'array:'.implode(',', [...BottleResearch::CLASSIFICATION, BottleResearch::DETAILS])],
+            'ai_choices' => ['sometimes', 'array:'.implode(',', [...BottleResearch::CLASSIFICATION, BottleResearch::DETAILS, BottleResearch::AXES])],
             'ai_choices.*' => ['array', 'list', 'max:40'],
             'ai_choices.*.*' => ['array:key,url,passage'],
             'ai_choices.*.*.key' => ['required', 'string', 'max:60'],
