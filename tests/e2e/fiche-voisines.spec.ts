@@ -88,7 +88,7 @@ test('« Me conseiller » affiché : une vérification périodique sans réponse
   const before = checks;
   hold = new Promise<void>((done) => (release = done));
   await page.clock.runFor(65_000);
-  expect(checks).toBeGreaterThan(before);
+  await expect.poll(() => checks).toBeGreaterThan(before);
   await expect(page.getByTestId('conseil-verification')).toBeVisible();
   await expect(item).toHaveCount(0);
   hold = null;
