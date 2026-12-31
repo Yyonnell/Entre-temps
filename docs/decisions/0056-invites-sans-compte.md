@@ -2,6 +2,8 @@
 
 Statut : proposée (mandat #26, commentaire 8134699621, option B ; avis anonymes avec limitation acceptés par Lionel le 28.12). Complète 0020, 0021 et 0025. Tout reste derrière `GUEST_NOTEBOOK`.
 
+> Depuis le 31.12.2026, la décision 0094 remplace, pour l'avenir seulement, l'envoi volontaire de chaque avis et le choix de montrer une évaluation.
+
 ## Sur l'appareil
 - Sans compte, dégustations (plusieurs par bouteille, avec leur date) et favoris sont gardés dans le `localStorage` du navigateur. Rien n'est envoyé. L'écran le dit : effacer les données du navigateur les supprime.
 - Écart assumé à la règle « rien sur l'appareil » : ce sont les souvenirs de l'invité, pas des données de la collection (identifiant public et nom de la bouteille seulement). Ils survivent à l'expiration de l'accès à la carte.

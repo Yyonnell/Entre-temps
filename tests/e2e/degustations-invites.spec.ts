@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
-import { ADMIN_STATE, artisan, carnetPage } from './support';
+import { ADMIN_STATE, artisan, carnetHome } from './support';
 
 /**
  * Lot 6e-2 : un invité identifié rejoint une dégustation à l'aveugle par son lien dédié, apprécie un
@@ -52,7 +52,7 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   let tab = await scan();
   await expect(tab.getByTestId('evenement').getByRole('heading', { name: title })).toBeVisible();
   await tab.getByRole('button', { name: '← Retour' }).click();
-  await expect(tab.getByRole('button', { name: /Mes dégustations organisées/ })).toBeVisible();
+  await expect(tab.getByRole('button', { name: /^Reprendre ma dégustation/ })).toBeVisible();
   await tab.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
   await tab.getByRole('button', { name: 'Mot de passe oublié ?' }).click();
   await tab.getByLabel('Ton adresse e-mail').fill(email);
@@ -105,13 +105,10 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   await event.getByRole('button', { name: 'Actualiser' }).click();
   await expect(tab.locator('.carnet-who')).toContainText('b•••@exemple.invalid');
   await expect(tab.getByTestId('evenement')).toHaveCount(0);
-  await carnetPage(tab, 'Mes dégustations organisées');
-  await expect(tab.getByTestId('degustations-organisees')).toBeVisible();
   // Seule reste la participation commencée sans compte sur cet appareil, jamais reliée à l'invité précédent.
-  const left = tab.getByTestId('degustations-organisees').getByRole('listitem').filter({ hasText: title });
+  const left = (await carnetHome(tab)).getByRole('button', { name: new RegExp(title) });
   await expect(left).toHaveCount(1);
-  await expect(left).toContainText('sur cet appareil, sans compte');
-  await left.getByRole('button', { name: title, exact: true }).click();
+  await left.click();
   await expect(event.getByTestId('sans-compte')).toBeVisible();
   await expect(glasses.first().getByLabel('Ton appréciation')).toHaveValue('');
   await expect(event).not.toContainText('Tourbé et doux');

@@ -2,6 +2,8 @@
 
 Statut : acceptée sur le fond par Lionel le 28.12.2026 (inscription sans confirmation ; profil partagé par défaut) ; mandat groupé #26, commentaire 8147683456, points 3 et 4. Remplace la partie « Inscription » de 0056 et le caractère facultatif de 0022.
 
+> Depuis le 31.12.2026, la décision 0094 remplace, pour l'avenir seulement, le partage au choix du profil gustatif.
+
 ## Inscription
 - Prénom, e-mail, mot de passe, confirmation : le carnet est créé et ouvert aussitôt. Une session de carte reste exigée.
 - Un e-mail de bienvenue, informatif, part après la réponse. L'adresse n'étant pas prouvée, il ne contient **aucun jeton** : ni accès à la carte, ni lien personnel. Son bouton mène à l'adresse du site, où la carte garde ses contrôles habituels. Son échec ne bloque rien.

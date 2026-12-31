@@ -83,7 +83,7 @@ function RegisterForm({ onIdentity }: { onIdentity: (i: Identity) => void }) {
         <input id={`${id}-confirmation`} type="password" autoComplete="new-password" required minLength={10} maxLength={200} value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
       </div>
       <p className="muted" data-testid="inscription-information">
-        Ton profil gustatif se construit avec tes avis. Il est visible de tes hôtes ; tu peux couper ce partage ou le profil dans Mon carnet.
+        Ton profil gustatif se construit avec tes avis. Actif, il est visible par les hôtes, jamais par les autres invités ; tu peux le désactiver dans Mon carnet.
       </p>
       <button className="btn btn-primary" type="submit" disabled={busy}>
         Créer mon carnet

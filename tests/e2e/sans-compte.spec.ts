@@ -44,7 +44,7 @@ const closeFiche = (page: Page) => page.getByRole('dialog').getByRole('button', 
 
 test.setTimeout(120_000);
 
-test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription, rattachement sans doublon, suppression', async ({ browser, baseURL }, testInfo) => {
+test('sans compte : plusieurs avis envoyés sans nom, réponse perdue rejouée, inscription, rattachement sans doublon, suppression', async ({ browser, baseURL }, testInfo) => {
   const tag = `${testInfo.project.name}-${Date.now()}`;
   const email = `sans-compte-${tag}@exemple.invalid`;
   const context = await browser.newContext({ baseURL });
@@ -55,17 +55,16 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
   await expect(page.locator('article.bottle').first()).toBeVisible();
   await expect(page.getByTestId('proposer-sauvegarde')).toHaveCount(0);
 
-  // 1. Deux avis datés sur la même bouteille et un favori : aucun écran d'identification, rien n'est envoyé.
+  // 1. Une évaluation gardée pour soi avant la décision 0094 : elle reste privée tant que l'invité ne l'envoie pas.
   await taste(page, 'Glen d’Or', 'Très apprécié', '2026-12-01');
+  await expect(page.getByTestId('partage-avis')).toContainText('Avis envoyé');
+  await page.getByRole('button', { name: 'Retirer l’envoi' }).click();
+  await expect(page.getByTestId('partage-avis')).toContainText('tes hôtes ne le voient pas');
   await closeFiche(page);
-  let zone = await taste(page, 'Glen d’Or', 'Peu apprécié', '2026-12-20', `Avis ${tag}`);
-  await expect(zone.locator('.notebook-mine li')).toHaveCount(2);
-  await zone.getByRole('button', { name: '♡ Ajouter aux favoris' }).click();
-  await expect(zone.getByRole('button', { name: '♥ Favori' })).toBeVisible();
-  await expect(zone.getByText('effacer ses données les supprime')).toBeVisible();
-  expect(sentToServer.filter((p) => p.includes('/moi'))).toEqual([]);
+  sentToServer.length = 0;
 
-  // 2. Envoi volontaire, première réponse perdue : nouvel essai sans doublon.
+  // 2. Nouvelle évaluation : annoncée visible, puis envoyée d'elle-même sans nom. Première réponse perdue : l'échec est dit,
+  // et le nouvel essai ne crée pas de doublon.
   let lost = false;
   await page.route('**/api/card/moi/avis-anonymes', async (route) => {
     if (lost) return route.continue();
@@ -73,9 +72,15 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
     await route.fetch();
     await route.abort('connectionreset');
   });
+  let zone = await taste(page, 'Glen d’Or', 'Peu apprécié', '2026-12-20', `Avis ${tag}`);
+  await expect(zone.locator('.notebook-mine li')).toHaveCount(2);
+  await zone.getByRole('button', { name: '♡ Ajouter aux favoris' }).click();
+  await expect(zone.getByRole('button', { name: '♥ Favori' })).toBeVisible();
+  await expect(zone.getByText('effacer ses données les supprime')).toBeVisible();
+  // Le favori n'est transmis à personne.
+  expect(sentToServer.filter((p) => p.includes('/moi'))).toEqual(['/api/card/moi/avis-anonymes']);
   const share = zone.getByTestId('partage-avis');
-  await expect(share).toContainText('tes hôtes ne le voient pas');
-  await share.getByRole('button', { name: 'Envoyer cet avis anonymement' }).click();
+  await expect(share).toContainText('Pas encore envoyé à tes hôtes');
   await share.getByRole('button', { name: 'Réessayer l’envoi' }).click();
   await expect(share).toContainText('Avis envoyé à tes hôtes, sans ton nom');
   await closeFiche(page);
@@ -96,7 +101,7 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
   await page.screenshot({ path: `storage/e2e-results/sans-compte-carnet-${testInfo.project.name}.png`, fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
-  // 4. En gestion : un seul avis, marqué anonyme ; celui qui n'a pas été partagé n'y est pas.
+  // 4. En gestion : un seul avis, marqué anonyme ; celui qui est resté privé n'y est pas.
   const admin = await browser.newContext({ baseURL, storageState: ADMIN_STATE });
   const desk = await admin.newPage();
   await desk.goto('/gestion/avis');
@@ -120,7 +125,7 @@ test('sans compte : plusieurs avis gardés, refus et envoi anonyme, inscription,
   await form.getByLabel('E-mail').fill(email);
   await form.getByLabel(/^Mot de passe/).fill('souvenirs-de-cave');
   await form.getByLabel('Confirmation').fill('souvenirs-de-cave');
-  await expect(form.getByTestId('inscription-information')).toContainText('visible de tes hôtes');
+  await expect(form.getByTestId('inscription-information')).toContainText('visible par les hôtes');
   await form.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `storage/e2e-results/inscription-${testInfo.project.name}.png`, fullPage: true });
   await form.getByRole('button', { name: 'Créer mon carnet' }).click();
@@ -191,7 +196,8 @@ test('sans compte : hors réseau tout reste sur l’appareil, un avis se retire,
   await page.route('**/api/card/**', (route) => route.abort('internetdisconnected'));
   const zone = await taste(page, 'Kumo', 'Coup de cœur', '2026-12-24');
   const share = zone.getByTestId('partage-avis');
-  await share.getByRole('button', { name: 'Envoyer cet avis anonymement' }).click();
+  await expect(zone.getByRole('status')).toContainText('L’envoi à tes hôtes n’a pas abouti');
+  await share.getByRole('button', { name: 'Réessayer l’envoi' }).click();
   await expect(share.getByRole('alert')).toBeVisible();
   await page.unroute('**/api/card/**');
   await share.getByRole('button', { name: 'Réessayer l’envoi' }).click();
@@ -211,6 +217,54 @@ test('sans compte : hors réseau tout reste sur l’appareil, un avis se retire,
   await other.getByRole('button', { name: 'Mon carnet' }).click();
   await expect(other.getByTestId('carnet-tasting')).toHaveCount(0);
   await context.close();
+});
+
+test('sans compte : envoi refusé pour l’instant (limite) puis inscription : l’avis reste ici, se réessaie, et n’existe qu’une fois', async ({ browser, baseURL }, testInfo) => {
+  const tag = `${testInfo.project.name}-${Date.now()}`;
+  const context = await browser.newContext({ baseURL });
+  const page = await context.newPage();
+  await page.goto(path(artisan('card:link', `E2E limite ${tag}`)));
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+  // Limite atteinte, d'abord ; ensuite, l'avis arrive mais la réponse se perd ; enfin, tout passe.
+  let state: 'limite' | 'perdue' | 'ouverte' = 'limite';
+  await context.route('**/api/card/moi/avis-anonymes**', async (route) => {
+    if (state === 'limite') return route.fulfill({ status: 429, json: { error: 'too_many_reviews' } });
+    if (state === 'ouverte') return route.continue();
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  const zone = await taste(page, 'Kumo', 'Agréable', '2026-12-23', `Limite ${tag}`);
+  await expect(zone.getByRole('status')).toContainText('L’envoi à tes hôtes n’a pas abouti');
+  await closeFiche(page);
+  await page.getByRole('button', { name: 'Mon carnet' }).click();
+  const form = page.getByRole('form', { name: 'Créer mon carnet' });
+  await form.getByLabel('Prénom').fill('Camille');
+  await form.getByLabel('E-mail').fill(`limite-${tag}@exemple.invalid`);
+  await form.getByLabel(/^Mot de passe/).fill('souvenirs-de-cave');
+  await form.getByLabel('Confirmation').fill('souvenirs-de-cave');
+  await form.getByRole('button', { name: 'Créer mon carnet' }).click();
+  await expect(page.locator('.carnet-who')).toContainText('Bonjour Camille');
+  // Rien n'est classé privé en silence : l'avis attend ici, avec sa preuve, et c'est dit.
+  const held = page.getByText('n’ont pas encore pu être envoyées à tes hôtes');
+  await expect(held).toBeVisible();
+  expect((await drafts(page)).tastings).toEqual([expect.objectContaining({ told: true, secret: expect.stringMatching(/^[\w-]{43}$/) })]);
+  await page.screenshot({ path: `storage/e2e-results/carnet-avis-en-attente-${testInfo.project.name}.png` });
+  state = 'perdue';
+  await page.getByRole('button', { name: 'Réessayer' }).click();
+  await expect(page.getByRole('button', { name: 'Réessayer' })).toBeVisible();
+  expect((await drafts(page)).tastings).toHaveLength(1);
+  state = 'ouverte';
+  await page.getByRole('button', { name: 'Réessayer' }).click();
+  await expect(held).toHaveCount(0);
+  await expect.poll(async () => (await drafts(page)).tastings.length).toBe(0);
+  await carnetPage(page, 'Mes dégustations');
+  await expect(page.getByTestId('carnet-tasting')).toHaveCount(1);
+  await expect(page.getByTestId('carnet-tasting')).toContainText('Avis envoyé anonymement');
+  const desk = await (await browser.newContext({ baseURL, storageState: ADMIN_STATE })).newPage();
+  await desk.goto('/gestion/avis');
+  await desk.getByRole('button', { name: /^Avis anonymes/ }).click();
+  await expect(desk.getByTestId('review-anonymous').filter({ hasText: `Limite ${tag}` })).toHaveCount(1);
+  await Promise.all([context.close(), desk.context().close()]);
 });
 
 test('adresse jamais confirmée : le lien ne l’ouvre que là où il l’est déjà ; sinon, un hôte rend tout le carnet', async ({ browser, baseURL }, testInfo) => {

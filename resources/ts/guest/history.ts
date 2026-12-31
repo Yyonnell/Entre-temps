@@ -1,3 +1,4 @@
+import type { EventSummary } from './events';
 import { isPending, type NotebookBottle, type Tasting } from './notebook';
 
 /** Bouteille dont on ouvre « Mes évaluations » : repère stable, jamais le nom ; deux éditions restent séparées. */
@@ -27,21 +28,26 @@ export function summarize(all: Tasting[]) {
 }
 
 export type Kind = 'all' | 'own' | 'organised';
-export type Entry = { type: 'one'; date: string; tasting: Tasting } | { type: 'event'; date: string; id: string; title: string; items: Tasting[]; all: Tasting[]; open: boolean };
+export type Entry = { type: 'one'; date: string; tasting: Tasting } | { type: 'event'; date: string; id: string; title: string; items: Tasting[]; all: Tasting[]; open: boolean; visits: EventSummary[] };
 
 /**
  * Liste chronologique : une carte par soirée, d'après son repère stable, une carte par dégustation individuelle. `keep` porte la
- * recherche et les états : une soirée reste si l'une de ses bouteilles y répond, et ne montre alors que celles-ci.
+ * recherche et les états : une soirée reste si l'une de ses bouteilles y répond, et ne montre alors que celles-ci. `visits` : ses
+ * participations terminées. Sans bouteille au carnet, la soirée garde sa carte et son bilan, si `keepTitle` l'accepte.
  */
-export function timeline(tastings: Tasting[], kind: Kind, keep: (t: Tasting) => boolean): Entry[] {
+export function timeline(tastings: Tasting[], kind: Kind, keep: (t: Tasting) => boolean, visits: EventSummary[] = [], keepTitle: (title: string) => boolean = () => true): Entry[] {
   const events = new Map<string, Tasting[]>();
   for (const t of tastings) if (t.eventId) events.set(t.eventId, [...(events.get(t.eventId) ?? []), t]);
   const out: Entry[] = [];
-  if (kind !== 'own')
+  if (kind !== 'own') {
     for (const [id, all] of events) {
       const items = all.filter(keep);
-      if (items.length > 0) out.push({ type: 'event', id, all, items, title: all[0]!.event ?? 'Dégustation', date: all.map((t) => t.tastedOn).sort().at(-1)!, open: all.some((t) => t.eventOpen) });
+      if (items.length > 0) out.push({ type: 'event', id, all, items, title: all[0]!.event ?? 'Dégustation', date: all.map((t) => t.tastedOn).sort().at(-1)!, open: all.some((t) => t.eventOpen), visits: visits.filter((v) => v.id === id) });
     }
+    for (const v of visits)
+      if (!events.has(v.id) && keepTitle(v.title) && !out.some((e) => e.type === 'event' && e.id === v.id))
+        out.push({ type: 'event', id: v.id, all: [], items: [], title: v.title, date: v.held_on ?? '', open: true, visits: visits.filter((x) => x.id === v.id) });
+  }
   // Soirée ancienne sans repère : montrée seule, comme organisée ; rien n'est réuni par ressemblance.
   for (const t of tastings) if (!t.eventId && (kind === 'all' || (kind === 'organised') === Boolean(t.event)) && keep(t)) out.push({ type: 'one', date: t.tastedOn, tasting: t });
   return out.sort((a, b) => b.date.localeCompare(a.date));

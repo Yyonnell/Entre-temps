@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { perceptionText } from '../shared/AromaScales';
 import { isPending, opinionLabel, type Tasting } from './notebook';
 import { formatDate, STATE_LABEL, type NotebookOps } from './notebookOps';
+import { visibility } from './reviews';
 import { TastingForm } from './TastingForm';
 import type { PublicBottle, RefItem } from './types';
 import { unfinished } from './unfinished';
@@ -72,15 +73,15 @@ export function TastingCard({
       {t.comment && <p className="carnet-comment">{t.comment}</p>}
       {t.reviewedOn && t.reviewedOn > t.tastedOn && <p className="muted small">Avis donné le {formatDate(t.reviewedOn)}</p>}
       {t.sharedAnonymously && <p className="muted">Avis envoyé anonymement : tes hôtes ne savent pas qu’il vient de toi.</p>}
-      {t.isPrivate && !t.sharedAnonymously && <p className="muted">Privé : tes hôtes ne le voient pas.</p>}
+      {t.isPrivate && !t.sharedAnonymously && !isPending(t) && <p className="muted">Privé : tes hôtes ne le voient pas.</p>}
       {footer}
       {editing ? (
         <TastingForm
           draftKey={draftKey(t.id)}
-          initial={{ tasted_on: t.tastedOn, rating: t.rating, comment: t.comment ?? '', flavors: t.flavors, perceptions: t.perceptions, private: t.isPrivate }}
+          initial={{ tasted_on: t.tastedOn, rating: t.rating, comment: t.comment ?? '', flavors: t.flavors, perceptions: t.perceptions }}
           families={[...families].map(([key, label]) => ({ key, label }))}
           axes={axes}
-          sharing={t.isPrivate !== undefined && !t.sharedAnonymously}
+          notice={visibility(t, t.device !== undefined)}
           submitLabel="Enregistrer"
           busy={busy}
           onCancel={() => onEdit(null)}

@@ -302,8 +302,8 @@ final class Participation
     /**
      * Souvenir d'un verre dans un carnet : un seul par verre et par invité, d'où qu'il vienne. « J'ai dégusté » du même
      * jour sur la même bouteille est cette même dégustation, sauf s'il vient d'une autre soirée. Un avis déjà écrit
-     * n'est jamais remplacé ; un souvenir encore sans avis reçoit celui de la soirée. Seul le geste de l'invité dans
-     * son carnet montre une entrée aux hôtes, jamais ce rattachement.
+     * n'est jamais remplacé ; un souvenir encore sans avis reçoit celui de la soirée. Seule une évaluation donnée
+     * par l'invité dans son carnet est montrée aux hôtes, jamais ce rattachement.
      */
     private function remember(Guest $guest, TastingEvent $event, TastingEventBottle $item, TastingEventRating|TastingEventDeviceRating|null $mine, ?Carbon $came = null, bool $tasted = true): GuestTasting
     {

@@ -108,6 +108,8 @@ export interface Tasting {
   sharedAnonymously?: boolean;
   /** Gardée sur l'appareil avant la connexion : les hôtes ne la voient pas. */
   isPrivate?: boolean;
+  /** Sans compte : évaluation envoyée, à envoyer, ou gardée pour soi avant la décision 0094. */
+  device?: 'sent' | 'told' | 'kept';
 }
 
 export interface NotebookFavorite {
@@ -129,8 +131,6 @@ export interface TastingInput {
   comment: string;
   flavors: string[];
   perceptions: Perceptions;
-  /** Montrer ou non aux hôtes une dégustation du carnet ; absent : inchangé. */
-  private?: boolean;
 }
 
 /** Dégusté sans aucun avis : à évaluer quand on veut, jamais obligatoire. */
@@ -186,21 +186,27 @@ export function isGuestChanged(e: unknown): boolean {
   return e instanceof HttpError && e.status === 409 && e.code === 'guest_changed';
 }
 
+/** Cette page dit, avant l'enregistrement, ce que les hôtes verront (décision 0094) ; une page plus ancienne ne l'envoie pas. */
+const INFORMED = { informed: true };
+/** Ces champs seulement : une saisie reprise d'une page plus ancienne peut porter un ancien choix de partage. */
+export const opinion = ({ tasted_on, rating, comment, flavors, perceptions }: TastingInput): TastingInput => ({ tasted_on, rating, comment, flavors, perceptions });
+
 export const notebookData = {
   load: (ref: string) => requestJson<NotebookData>('GET', carnet, undefined, scoped(ref)),
   /** `separate` : autre dégustation, même si une entrée du jour attend encore un avis. */
   add: (ref: string, bottle: string, input: TastingInput, clientKey: string, separate: boolean) =>
-    requestJson<{ tasting: Tasting }>('POST', `${carnet}/degustations`, { bottle, client_key: clientKey, separate, ...input }, scoped(ref)),
+    requestJson<{ tasting: Tasting }>('POST', `${carnet}/degustations`, { bottle, client_key: clientKey, separate, ...opinion(input), ...INFORMED }, scoped(ref)),
   attach: (ref: string, tastings: AttachedTasting[], favorites: { id: string; name: string }[]) =>
     requestJson<{ ok: true }>('POST', `${carnet}/rattachement`, { tastings, favorites }, scoped(ref)),
-  update: (ref: string, id: string, input: TastingInput) => requestJson<{ tasting: Tasting }>('PUT', `${carnet}/degustations/${id}`, input, scoped(ref)),
+  update: (ref: string, id: string, input: TastingInput) => requestJson<{ tasting: Tasting }>('PUT', `${carnet}/degustations/${id}`, { ...opinion(input), ...INFORMED }, scoped(ref)),
   remove: (ref: string, id: string) => requestJson('DELETE', `${carnet}/degustations/${id}`, undefined, scoped(ref)),
   favorite: (ref: string, bottle: string, on: boolean) => requestJson(on ? 'PUT' : 'DELETE', `${carnet}/favoris/${bottle}`, undefined, scoped(ref)),
   removeFavorite: (ref: string, id: string) => requestJson('DELETE', `${carnet}/favoris-enregistres/${id}`, undefined, scoped(ref)),
   /** `type` : ses avis sur ce seul type de spiritueux, à lire seulement. */
   profile: (ref: string, type = '') => requestJson<GuestProfile>('GET', `${carnet}/profil${type ? `?type=${encodeURIComponent(type)}` : ''}`, undefined, scoped(ref)),
-  saveProfile: (ref: string, enabled: boolean, shared: boolean, corrections: Record<string, Correction> = {}) =>
-    requestJson<GuestProfile>('PUT', `${carnet}/profil`, { enabled, shared, corrections }, scoped(ref)),
+  /** `validate` : un profil gardé privé jusque-là devient visible des hôtes, sur ce geste seulement. */
+  saveProfile: (ref: string, enabled: boolean, corrections: Record<string, Correction> = {}, validate = false) =>
+    requestJson<GuestProfile>('PUT', `${carnet}/profil`, { enabled, corrections, ...(validate ? { shared: true } : {}), ...INFORMED }, scoped(ref)),
   exportUrl: (ref: string) => `${carnet}/export?ref=${encodeURIComponent(ref)}`,
 };
 

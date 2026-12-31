@@ -3,6 +3,7 @@ import { plural } from '../shared/tasting';
 import { sameBottle, summarize, type HistoryOf } from './history';
 import { isPending, RATING_LABELS, type NotebookData, type TastingInput } from './notebook';
 import { useNotebookRun, type NotebookOps } from './notebookOps';
+import { visibility } from './reviews';
 import { TastingCard, Thumb } from './TastingCard';
 import { TastingForm } from './TastingForm';
 import type { PublicBottle, RefItem } from './types';
@@ -60,6 +61,7 @@ export function BottleHistory({
   live,
   data,
   ops,
+  device,
   families,
   axes,
   onClose,
@@ -70,6 +72,8 @@ export function BottleHistory({
   live: PublicBottle | undefined;
   data: NotebookData;
   ops: NotebookOps;
+  /** Sans compte. */
+  device: boolean;
   families: RefItem[];
   axes: RefItem[];
   onClose: () => void;
@@ -131,7 +135,7 @@ export function BottleHistory({
           </div>
           {live &&
             (adding ? (
-              <TastingForm families={families} axes={axes} submitLabel="Enregistrer" busy={busy} draftKey={formKey} onCancel={() => setAdding(false)} onSubmit={add} />
+              <TastingForm families={families} axes={axes} notice={visibility(null, device)} submitLabel="Enregistrer" busy={busy} draftKey={formKey} onCancel={() => setAdding(false)} onSubmit={add} />
             ) : (
               <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setAdding(true)}>
                 Ajouter une dégustation

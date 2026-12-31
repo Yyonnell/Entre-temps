@@ -28,6 +28,8 @@ interface Props {
     profileEpoch: number;
     /** « Me conseiller » affiché. */
     visible: boolean;
+    /** Change à chaque demande de conseil faite depuis le profil gustatif. */
+    adviseEpoch: number;
     onIdentity: (i: Identity) => void;
     onCarnet: () => void;
   };
@@ -337,6 +339,18 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
       void loadProfile('auto');
     });
   }, [visible, holder, using, declined, identityEpoch, profileEpoch, loadProfile]);
+  // « Me conseiller selon mes goûts » : le geste vaut choix du profil, même écarté plus tôt. L'IA n'est jamais lancée d'ici.
+  const advise = notebook?.adviseEpoch ?? 0;
+  const advised = useRef(0);
+  useEffect(() => {
+    if (!visible || advise === advised.current) return;
+    advised.current = advise;
+    void Promise.resolve().then(() => {
+      setDeclined(null);
+      setExplore(false);
+      void loadProfile('ask');
+    });
+  }, [visible, advise, loadProfile]);
   const mode: ProfileMode = active || use.status === 'loading' ? (explore ? 'explore' : 'profile') : 'none';
   const chooseMode = (next: ProfileMode) => {
     setExplore(next === 'explore');

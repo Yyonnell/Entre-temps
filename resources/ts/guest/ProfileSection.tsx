@@ -1,34 +1,38 @@
 import { useEffect, useState } from 'react';
 import { LEVEL_LABELS, type Level } from './advisor';
 import { Radar } from '../shared/Radar';
+import { tasteSummary } from './profile';
 import type { RefItem } from './types';
 import { isGuestChanged, notebookData, notebookError, profileCorrections, type Correction, type EnabledProfile, type GuestProfile } from './notebook';
 
-const CONFIDENCE: Record<string, string> = {
-  bonne: 'confiance bonne',
-  moyenne: 'confiance moyenne',
-  faible: 'confiance faible',
-};
+/** Ce que l'activation change, dit avant et rappelé ensuite (décision 0094). */
+const SEEN = 'Ton profil gustatif actif est visible par les hôtes, jamais par les autres invités.';
 
 /**
- * Profil gustatif (décision 0061) : actif par défaut, déduit des appréciations et présenté comme une suggestion, avec
- * les références qui la justifient. L'invité peut corriger chaque déduction sans que ses notes changent, couper le
- * partage avec les hôtes, ou le désactiver (les corrections sont oubliées).
+ * Profil gustatif (décisions 0061 et 0094) : actif par défaut, déduit des appréciations et présenté comme une suggestion.
+ * D'abord l'essentiel (synthèse, radar, échelles), puis les preuves et corrections, puis les réglages, repliés. L'invité
+ * peut corriger chaque déduction sans que ses notes changent, ou le désactiver (les corrections sont oubliées).
  */
 export function ProfileSection({
   ownerRef,
   revision,
   types,
+  axes,
   onStale,
   onChange,
+  onAdvise,
 }: {
   ownerRef: string;
   revision: unknown;
   /** Types de spiritueux de la carte. */
   types: RefItem[];
+  /** Tous les axes de la carte : ceux sans information restent dits inconnus. */
+  axes: RefItem[];
   onStale: () => void;
   /** Activation, désactivation ou correction : « Me conseiller » cesse d'utiliser le profil lu avant. */
   onChange: () => void;
+  /** Conseil avec ce profil, pour ce type (vide : tous). */
+  onAdvise: (type: string) => void;
 }) {
   const [profile, setProfile] = useState<{
     owner: string;
@@ -79,13 +83,13 @@ export function ProfileSection({
   }, [ownerRef, type, enabled, profile, revision, onStale]);
   const viewed = type !== '' && view?.key === viewKey && view.data.enabled ? view.data : null;
 
-  const save = async (enabled: boolean, shared: boolean, corrections: Record<string, Correction> = {}) => {
+  const save = async (enabled: boolean, corrections: Record<string, Correction> = {}, validate = false) => {
     setBusy(true);
     setMessage(null);
     try {
       // Le conseil cesse d'utiliser l'ancien profil dès l'envoi, puis relit le nouveau.
       onChange();
-      const data = await notebookData.saveProfile(ownerRef, enabled, shared, corrections);
+      const data = await notebookData.saveProfile(ownerRef, enabled, corrections, validate);
       setProfile({ owner: ownerRef, data });
       onChange();
     } catch (e) {
@@ -101,8 +105,11 @@ export function ProfileSection({
     const next = profileCorrections(current);
     if (value === '') delete next[key];
     else next[key] = value === 'ignore' ? 'ignore' : (Number(value) as Correction);
-    void save(true, current.shared, next);
+    void save(true, next);
   };
+
+  const corrected = Object.keys(profileCorrections(current ?? { enabled: false })).length > 0;
+  const viewing = type === '' ? (current?.enabled ? current : null) : viewed;
 
   return (
     <div className="carnet-profile">
@@ -110,27 +117,17 @@ export function ProfileSection({
         <p className="muted">{message ?? 'Chargement…'}</p>
       ) : !current.enabled ? (
         <>
-          <p className="muted">
-            Déduit de tes avis, il aide « Me conseiller » à te proposer des bouteilles proches de tes goûts. Une fois activé, il est visible de tes hôtes ;
-            tu peux ensuite couper ce partage.
-          </p>
-          <button className="btn" type="button" disabled={busy} onClick={() => void save(true, true)}>
+          <p className="muted">Déduit de tes avis, il aide « Me conseiller » à te proposer des bouteilles proches de tes goûts. {SEEN}</p>
+          <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void save(true)}>
             Activer mon profil gustatif
           </button>
         </>
       ) : (
         <>
-          <label className="profile-share">
-            <input type="checkbox" checked={current.shared} disabled={busy} onChange={(e) => void save(true, e.target.checked, profileCorrections(current))} />
-            <span>
-              Partager mon profil avec mes hôtes
-              <small className="muted">Sans tes souvenirs privés ni tes avis anonymes. Les autres invités ne le voient jamais.</small>
-            </span>
-          </label>
           <label className="field">
             <span>Type de spiritueux</span>
             <select value={type} onChange={(e) => (setMessage(null), setType(e.target.value))}>
-              <option value="">Tous</option>
+              <option value="">Tous les spiritueux</option>
               {[...types, ...current.types.filter((t) => !types.some((k) => k.key === t.key))].map((t) => (
                 <option key={t.key} value={t.key}>
                   {t.label}
@@ -138,21 +135,39 @@ export function ProfileSection({
               ))}
             </select>
           </label>
-          {type === '' ? (
-            <Tastes profile={current} busy={busy} correct={correct} />
-          ) : viewed ? (
-            <Tastes profile={viewed} busy={busy} />
-          ) : (
-            message === null && <p className="muted">Chargement…</p>
+          {!current.shared && (
+            <div className="notice" data-testid="profil-prive">
+              <p>Ce profil est resté privé. Le valider le rend visible par les hôtes, jamais par les autres invités.</p>
+              <button className="btn" type="button" disabled={busy} onClick={() => void save(true, profileCorrections(current), true)}>
+                Valider mon profil
+              </button>
+            </div>
           )}
-          {type === '' && Object.keys(profileCorrections(current)).length > 0 && (
-            <button className="btn" type="button" disabled={busy} onClick={() => void save(true, current.shared)}>
-              Réinitialiser mes corrections
+          {viewing ? <Tastes key={type} profile={viewing} axes={axes} /> : message === null && <p className="muted">Chargement…</p>}
+          {viewing && (
+            <>
+              <button className="btn btn-primary" type="button" onClick={() => onAdvise(types.some((t) => t.key === type) ? type : '')}>
+                Me conseiller selon mes goûts
+              </button>
+              <details className="profile-fold" data-testid="profil-ajuster">
+                <summary>Ajuster mes préférences</summary>
+                <Adjust key={type} profile={viewing} axes={axes} busy={busy} correct={type === '' ? correct : undefined} onAll={() => setType('')} />
+                {type === '' && corrected && (
+                  <button className="btn" type="button" disabled={busy} onClick={() => void save(true)}>
+                    Réinitialiser mes corrections
+                  </button>
+                )}
+              </details>
+            </>
+          )}
+          <details className="profile-fold" data-testid="profil-parametres">
+            <summary>Paramètres</summary>
+            <p className="muted small">Désactivé, ton profil n’est plus montré aux hôtes ni utilisé pour te conseiller. Tes corrections sont oubliées, tes avis restent.</p>
+            <button className="btn" type="button" disabled={busy} onClick={() => void save(false)}>
+              Désactiver mon profil gustatif
             </button>
-          )}
-          <button className="btn" type="button" disabled={busy} onClick={() => void save(false, current.shared)}>
-            Désactiver mon profil gustatif
-          </button>
+          </details>
+          {current.shared && <p className="muted small">{SEEN}</p>}
         </>
       )}
       {message && current !== null && (
@@ -164,101 +179,128 @@ export function ProfileSection({
   );
 }
 
-/** Ce qui se déduit des avis, tous types confondus ou pour un seul ; sans `correct`, à lire seulement. */
-function Tastes({ profile, busy, correct }: { profile: EnabledProfile; busy: boolean; correct?: (key: string, value: string) => void }) {
-  const rated = profile.basis.liked + profile.basis.disliked;
-  const few = profile.type !== undefined && rated < profile.type.min;
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
+const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} et ${words.at(-1)}`);
+
+/** L'essentiel d'un coup d'œil : synthèse étayée, radar, huit échelles, ce qui plaît et ce qui plaît moins. */
+function Tastes({ profile, axes }: { profile: EnabledProfile; axes: RefItem[] }) {
+  const s = tasteSummary(profile);
+  const known = new Map(profile.axes.map((a) => [a.key, a]));
+  const typed = profile.type ? ` en ${profile.type.label}` : '';
+  const sides = [
+    { title: 'Tu apprécies', aromas: profile.families.liked, bottles: profile.liked },
+    { title: 'Tu apprécies moins', aromas: profile.families.disliked, bottles: profile.disliked },
+  ].filter((x) => x.bottles.length > 0);
   return (
     <>
-      <p className="muted">
-        {profile.basis.tastings} dégustation{profile.basis.tastings > 1 ? 's' : ''}
-        {profile.type ? ` de type ${profile.type.label}` : ''}.
-        {!few && (
-          <>
-            {' '}
-            Une suggestion, pas une vérité : déduite de {profile.basis.liked} bouteille{profile.basis.liked > 1 ? 's' : ''} appréciée{profile.basis.liked > 1 ? 's' : ''} et{' '}
-            {profile.basis.disliked} moins appréciée{profile.basis.disliked > 1 ? 's' : ''}
-            {profile.basis.unrated
-              ? ` ; ${profile.basis.unrated} dégustée${profile.basis.unrated > 1 ? 's' : ''} sans avis, non prise${profile.basis.unrated > 1 ? 's' : ''} en compte`
-              : ''}{' '}
-            ({CONFIDENCE[profile.confidence] ?? profile.confidence}).
-          </>
-        )}
-      </p>
-      {few ? (
-        <p className="notice" role="status" data-testid="profile-few">
-          Pas encore assez d’avis pour un profil {profile.type!.label} : {rated} bouteille{rated > 1 ? 's' : ''} appréciée{rated > 1 ? 's' : ''} ou moins appréciée{rated > 1 ? 's' : ''}, il en faut {profile.type!.min}.
+      <div className="profile-summary" data-testid={s.building ? 'profile-few' : 'profil-synthese'}>
+        <strong>{s.building ? 'Profil en construction' : s.high.length > 0 ? `Tu vas vers ${list(s.high)}` : s.low.length > 0 ? `Tu préfères sans excès : ${list(s.low)} en retrait` : 'Des goûts équilibrés, sans dominante nette'}</strong>
+        <p>
+          {!s.building && s.high.length > 0 && s.low.length > 0 && `Plutôt en retrait : ${list(s.low)}. `}
+          {s.mixed.length > 0 && `Avis partagés sur ${list(s.mixed)}. `}
+          {s.judged === 0
+            ? `Aucun avis marqué${typed} pour l’instant : donne une appréciation à tes prochaines dégustations.`
+            : `${count(s.judged, 'avis ou favori pris', 'avis et favoris pris')} en compte${typed}${s.building && profile.type ? `, il en faut ${profile.type.min}` : ''}.`}
         </p>
-      ) : profile.axes.length === 0 ? (
-        <p className="muted" data-testid="profile-empty">
-          Pas encore assez d’appréciations notées : donne un avis à tes prochaines dégustations.
-        </p>
-      ) : (
+        {s.judged > 0 && !s.building && <p className="muted small">Confiance {profile.confidence} : une suggestion déduite de tes avis, pas une vérité.</p>}
+      </div>
+      {!s.hidden && (
         <>
           <Radar points={profile.axes.filter((a) => a.effective !== null).map((a) => ({ key: a.key, label: a.label, value: a.effective! }))} />
-          <ul className="profile-axes">
-            {profile.axes.map((a) => (
-              <li key={a.key} data-testid="profile-axis">
-                <label htmlFor={`profil-${a.key}`}>
-                  <strong>{a.label}</strong>{' '}
-                  <span className="muted">
-                    {a.suggested ? `déduit : ${LEVEL_LABELS[a.suggested as Level].toLowerCase()}` : 'pas de déduction'}
-                    {a.trend === 'up' ? ', plus marqué dans ce que tu apprécies' : a.trend === 'down' ? ', plus discret dans ce que tu apprécies' : ''} (
-                    {CONFIDENCE[a.confidence] ?? a.confidence})
-                  </span>
-                </label>
-                {a.effective !== null && (
-                  <span
-                    className="scale"
-                    role="meter"
-                    aria-valuemin={0}
-                    aria-valuemax={5}
-                    aria-valuenow={a.effective}
-                    aria-label={a.label}
-                    aria-valuetext={LEVEL_LABELS[a.effective as Level]}
-                  >
-                    {[1, 2, 3, 4, 5].map((i) => (
-                      <span key={i} className={i <= a.effective! ? 'on' : ''} />
-                    ))}
-                  </span>
-                )}
-                {correct ? (
-                  <select
-                    id={`profil-${a.key}`}
-                    value={a.correction === null ? '' : String(a.correction)}
-                    disabled={busy}
-                    onChange={(e) => correct(a.key, e.target.value)}
-                  >
-                    <option value="">{a.suggested ? 'Garder la déduction' : 'Sans préférence'}</option>
-                    {([1, 2, 3, 4, 5] as Level[]).map((l) => (
-                      <option key={l} value={l}>
-                        Corriger : {LEVEL_LABELS[l].toLowerCase()}
-                      </option>
-                    ))}
-                    <option value="ignore">Ne pas en tenir compte</option>
-                  </select>
-                ) : (
-                  a.correction !== null && (
-                    <p className="muted profile-why">{a.correction === 'ignore' ? 'Tu as choisi de ne pas en tenir compte' : 'Ta correction'}, pour tous les types.</p>
-                  )
-                )}
-                <p className="muted profile-why">
-                  {a.liked.length > 0 && <>Appréciées : {a.liked.join(', ')}. </>}
-                  {a.disliked.length > 0 && <>Moins appréciées : {a.disliked.join(', ')}.</>}
-                </p>
-              </li>
-            ))}
+          <ul className="profile-scales" aria-label="Mes goûts par axe">
+            {axes.map((axis) => {
+              const a = known.get(axis.key);
+              const level = a?.effective ?? null;
+              return (
+                <li key={axis.key} data-testid="profil-echelle">
+                  <span>{axis.label}</span>
+                  {level === null ? (
+                    <span className="scale unknown" aria-hidden="true" />
+                  ) : (
+                    <span className="scale" role="meter" aria-valuemin={0} aria-valuemax={5} aria-valuenow={level} aria-label={axis.label} aria-valuetext={LEVEL_LABELS[level as Level]}>
+                      {[1, 2, 3, 4, 5].map((i) => (
+                        <span key={i} className={i <= level ? 'on' : ''} />
+                      ))}
+                    </span>
+                  )}
+                  <span className="muted small">{level !== null ? `${level} / 5` : a?.correction === 'ignore' ? 'Ignoré' : 'Inconnu'}</span>
+                </li>
+              );
+            })}
           </ul>
+          {sides.length > 0 && (
+            <div className="profile-sides">
+              {sides.map((x) => (
+                <section key={x.title} aria-label={x.title}>
+                  <h2>{x.title}</h2>
+                  {x.aromas.length > 0 && <p>Arômes : {x.aromas.map((f) => f.label.toLowerCase()).join(', ')}</p>}
+                  <p className="muted small">
+                    {x.bottles.slice(0, 3).map((b) => b.name).join(', ')}
+                    {x.bottles.length > 3 && ` et ${count(x.bottles.length - 3, 'autre')}`}
+                  </p>
+                </section>
+              ))}
+            </div>
+          )}
         </>
       )}
-      {!few && profile.families.liked.length > 0 && (
-        <p>Arômes récurrents dans ce que tu apprécies : {profile.families.liked.map((f) => `${f.label} (${f.names.join(', ')})`).join(' ; ')}.</p>
+    </>
+  );
+}
+
+/** Corrections et preuves, axe par axe ; sans `correct`, à lire seulement : une correction vaut pour tous les types. */
+function Adjust({ profile, axes, busy, correct, onAll }: { profile: EnabledProfile; axes: RefItem[]; busy: boolean; correct?: (key: string, value: string) => void; onAll: () => void }) {
+  const missing = axes.filter((x) => !profile.axes.some((a) => a.key === x.key));
+  return (
+    <>
+      <p className="muted small">
+        {correct ? 'Une correction vaut pour tous les spiritueux et ne change aucun de tes avis.' : 'Les corrections valent pour tous les spiritueux.'}{' '}
+        {!correct && (
+          <button type="button" className="link" onClick={onAll}>
+            Corriger pour tous les spiritueux
+          </button>
+        )}
+      </p>
+      {profile.axes.length === 0 ? (
+        <p className="muted" data-testid="profile-empty">
+          Rien à ajuster pour l’instant : aucune appréciation marquée sur une bouteille décrite.
+        </p>
+      ) : (
+        <ul className="profile-axes">
+          {profile.axes.map((a) => (
+            <li key={a.key} data-testid="profile-axis">
+              <label htmlFor={`profil-${a.key}`}>
+                <strong>{a.label}</strong>{' '}
+                <span className="muted small">
+                  {a.suggested ? `déduit : ${LEVEL_LABELS[a.suggested as Level].toLowerCase()}, confiance ${a.confidence}` : 'pas de déduction'}
+                  {a.trend === 'up' ? ', plus marqué dans ce que tu apprécies' : a.trend === 'down' ? ', plus discret dans ce que tu apprécies' : ''}
+                </span>
+              </label>
+              {correct ? (
+                <select id={`profil-${a.key}`} value={a.correction === null ? '' : String(a.correction)} disabled={busy} onChange={(e) => correct(a.key, e.target.value)}>
+                  <option value="">{a.suggested ? 'Garder la déduction' : 'Sans préférence'}</option>
+                  {([1, 2, 3, 4, 5] as Level[]).map((l) => (
+                    <option key={l} value={l}>
+                      Corriger : {LEVEL_LABELS[l].toLowerCase()}
+                    </option>
+                  ))}
+                  <option value="ignore">Ne pas en tenir compte</option>
+                </select>
+              ) : (
+                a.correction !== null && <p className="muted profile-why">{a.correction === 'ignore' ? 'Tu as choisi de ne pas en tenir compte' : 'Ta correction'}, pour tous les types.</p>
+              )}
+              <p className="muted profile-why">
+                {a.liked.length > 0 && <>Appréciées : {a.liked.join(', ')}. </>}
+                {a.disliked.length > 0 && <>Moins appréciées : {a.disliked.join(', ')}.</>}
+              </p>
+            </li>
+          ))}
+        </ul>
       )}
-      {!few && profile.families.disliked.length > 0 && (
-        <p className="muted">Plutôt dans ce que tu apprécies moins : {profile.families.disliked.map((f) => f.label).join(', ')}.</p>
-      )}
+      {missing.length > 0 && profile.axes.length > 0 && <p className="muted small">Pas encore d’information : {missing.map((x) => x.label.toLowerCase()).join(', ')}.</p>}
+      {profile.basis.unrated > 0 && <p className="muted small">{count(profile.basis.unrated, 'bouteille dégustée sans note, non prise', 'bouteilles dégustées sans note, non prises')} en compte.</p>}
       {profile.perception.length > 0 && (
-        <p className="muted" data-testid="profile-perception">
+        <p className="muted small" data-testid="profile-perception">
           {(['up', 'down'] as const)
             .map((side) => ({ side, labels: profile.perception.filter((p) => p.side === side).map((p) => p.label.toLowerCase()) }))
             .filter((g) => g.labels.length > 0)
@@ -266,7 +308,7 @@ function Tastes({ profile, busy, correct }: { profile: EnabledProfile; busy: boo
             .join(' ')}
         </p>
       )}
-      {!profile.type && profile.categories.length > 1 && <p className="muted">Types appréciés : {profile.categories.map((c) => `${c.name} (${c.count})`).join(', ')}.</p>}
+      {!profile.type && profile.categories.length > 1 && <p className="muted small">Types appréciés : {profile.categories.map((c) => `${c.name} (${c.count})`).join(', ')}.</p>}
     </>
   );
 }

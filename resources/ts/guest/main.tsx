@@ -11,7 +11,8 @@ import { OrganisedTastings } from './OrganisedTastings';
 import { arbitrate } from './gate';
 import { Carnet } from './Carnet';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
-import { attachDrafts, useDrafts } from './drafts';
+import { attachDrafts, getDrafts, useDrafts } from './drafts';
+import { sendWaiting, unsent } from './reviews';
 import { NotebookZone } from './NotebookZone';
 import { AccountBanner, InstallBanner, ResumeAccess } from './Proposals';
 import { BottleHistory } from './BottleHistory';
@@ -235,6 +236,8 @@ function App() {
   const [advice, setAdvice] = useState<AdvisorPrefs>(EMPTY_PREFS);
   /** Monté à la première ouverture seulement (aucune image chargée tant qu'on reste sur la carte). */
   const [advisorMounted, setAdvisorMounted] = useState(false);
+  /** Change à chaque « Me conseiller selon mes goûts » : le profil est alors demandé explicitement. */
+  const [adviseEpoch, setAdviseEpoch] = useState(0);
   /** Comparaison ouverte ; `back` = fiche à rouvrir en la quittant (null : retour à la carte). */
   const [comparing, setComparing] = useState<{ back: string | null } | null>(null);
   const [ficheFromCompare, setFicheFromCompare] = useState(false);
@@ -379,9 +382,15 @@ function App() {
       if (attaching.current) return;
       attaching.current = true;
       setAttachFailed(false);
-      attachDrafts(ref)
-        .then(async (n) => {
-          if (n > 0) setNotice('Tes dégustations gardées sur cet appareil sont dans ton carnet.');
+      // Une évaluation annoncée aux hôtes part d'abord, sans nom ; tant que l'envoi n'est pas confirmé, elle reste ici.
+      sendWaiting()
+        .then(async (never) => ({ never, n: await attachDrafts(ref, (t) => unsent(t) && !never.has(t.key)) }))
+        .then(async ({ never, n }) => {
+          const held = getDrafts().tastings.some(unsent);
+          if (held) setAttachFailed(true);
+          if (never.size > 0) setNotice(`${never.size > 1 ? 'Des évaluations n’ont' : 'Une évaluation n’a'} pas pu être transmise${never.size > 1 ? 's' : ''} à tes hôtes : ${never.size > 1 ? 'elles sont gardées privées' : 'elle est gardée privée'} dans ton carnet.`);
+          else if (held) setNotice('L’envoi d’une évaluation à tes hôtes n’a pas abouti : elle reste sur cet appareil, à réessayer.');
+          else if (n > 0) setNotice('Tes dégustations gardées sur cet appareil sont dans ton carnet.');
           setCarnetState({ owner: ref, data: await notebookData.load(ref) });
         })
         .catch(() => {
@@ -803,6 +812,7 @@ function App() {
                           identityEpoch: carnetEpoch,
                           profileEpoch,
                           visible: tab === 'conseil',
+                          adviseEpoch,
                           onIdentity: setIdentity,
                           onCarnet: () => {
                             openCarnet();
@@ -822,6 +832,11 @@ function App() {
                   onNotice={setNotice}
                   onStale={refreshIdentity}
                   onProfileChange={bumpProfile}
+                  onAdvise={(type) => {
+                    setAdvice({ ...EMPTY_PREFS, category: type || null });
+                    setAdviseEpoch((n) => n + 1);
+                    go('conseil');
+                  }}
                   identity={identity}
                   onIdentity={setIdentity}
                   data={carnetData}
@@ -964,6 +979,7 @@ function App() {
           live={evaluating.id ? byId.get(evaluating.id) : undefined}
           data={identity?.identified ? carnetData! : draftsAsNotebook(drafts, bottles)}
           ops={identity?.identified ? remoteOps(identity.ref, setCarnet) : localOps}
+          device={!identity?.identified}
           families={state.catalog.families}
           axes={state.catalog.axes}
           onClose={closeHistory}

@@ -6,12 +6,13 @@ import { CarnetSettings, LocalSettings } from './CarnetSettings';
 import { Tastings } from './CarnetTastings';
 import type { CarnetNavigation, CarnetView } from './carnetView';
 import { draftsAsNotebook, useDrafts } from './drafts';
-import { eventsApi, openEvent } from './events';
+import { activeEvents, eventsApi, openEvent, visitKey, type EventSummary } from './events';
 import type { HistoryOf } from './history';
 import { JoinTasting } from './JoinTasting';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
 import { localOps, remoteOps } from './notebookOps';
 import { OrganisedTastings } from './OrganisedTastings';
+import { unsent } from './reviews';
 import { PasswordChoice } from './PasswordLogin';
 import { ProfileSection } from './ProfileSection';
 import { AccountAccess, type AccessMode } from './SaveDrafts';
@@ -83,6 +84,7 @@ export function Carnet({
   onStale,
   onNotice,
   onProfileChange,
+  onAdvise,
   joinToken = null,
   onScanned,
   onJoined,
@@ -110,6 +112,8 @@ export function Carnet({
   /** Confirmation discrète, visible où que l'on soit dans la page. */
   onNotice: (text: string) => void;
   onProfileChange: () => void;
+  /** « Me conseiller » avec son profil, pour ce type de spiritueux (vide : tous). */
+  onAdvise: (type: string) => void;
   identity: Identity | null;
   onIdentity: (i: Identity) => void;
   data: NotebookData | null;
@@ -144,20 +148,23 @@ export function Carnet({
   const [completing, setCompleting] = useState(false);
   if (completing && view !== 'degustations' && view !== 'organisees') setCompleting(false);
 
-  // Participations : compteur de l'accueil, relu à chaque retour ; absent s'il n'a pas pu être lu.
-  const [events, setEvents] = useState<{ owner: string | null; count: number } | null>(null);
-  const atHome = view === 'accueil';
+  // Participations : à reprendre depuis l'accueil, ou à retrouver parmi les dégustations ; relues à chaque retour.
+  const [events, setEvents] = useState<{ owner: string | null; list: EventSummary[] } | null>(null);
+  const wanted = view === 'accueil' || view === 'degustations';
   useEffect(() => {
-    if (!known || !atHome) return;
+    if (!known || !wanted) return;
     let alive = true;
     (ref === null ? eventsApi.device : eventsApi.account(ref))
       .list()
-      .then((r) => alive && setEvents({ owner: ref, count: r.events.length }))
+      .then((r) => alive && setEvents({ owner: ref, list: r.events }))
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [known, ref, atHome]);
+  }, [known, ref, wanted, view]);
+  const mine = events?.owner === ref ? events.list : [];
+  const running = activeEvents(mine);
+  const finished = mine.filter((e) => e.status === 'terminee');
 
   if (identity === null) {
     return (
@@ -188,14 +195,27 @@ export function Carnet({
     />
   );
   const shared = { bottles, onStale, onNotice };
-  const openEvening = (id: string) => {
-    openEvent.set(id);
+  const openEvening = (visit: string) => {
+    openEvent.set(visit);
     open('organisees');
   };
   const gear = (
     <button type="button" className="round carnet-gear" aria-label="Réglages" onClick={() => open('reglages')}>
       <Icon name="gear" className="tabbar-icon" />
     </button>
+  );
+  /** Rejoindre par le QR, ou reprendre ce qui est en cours sans perdre l'accès à une nouvelle dégustation. */
+  const evenings = (
+    <div className="carnet-evenings" data-testid="carnet-rejoindre">
+      {running.length > 1 && <p className="muted small">Reprendre ma dégustation :</p>}
+      {running.map((e) => (
+        <button key={visitKey(e)} type="button" className="btn btn-primary" onClick={() => openEvening(visitKey(e))}>
+          {(e.invited || running.length === 1) && <span>{e.invited ? 'Ouvrir mon invitation' : 'Reprendre ma dégustation'}</span>}
+          <span className="small">{e.title}</span>
+        </button>
+      ))}
+      <JoinTasting onScanned={onScanned} label={running.length > 0 ? 'Rejoindre une autre dégustation' : undefined} />
+    </div>
   );
   const heading = (
     <div className="hero carnet-hero">
@@ -206,9 +226,11 @@ export function Carnet({
     </div>
   );
 
+  /** Sans bouteille au carnet, une soirée terminée est annoncée à sa place, jamais ajoutée au compte. */
+  const tastingsHint = (n: number) => (n === 0 && finished.length > 0 ? count(finished.length, 'soirée') : count(n, 'dégustation'));
+
   if (!identity.identified) {
     const local = draftsAsNotebook(drafts, bottles);
-    const joinedHere = events?.owner === null ? events.count : 0;
     if (LOCAL_VIEWS.includes(view) && view !== 'accueil') {
       return (
         <Page key={view} view={view} onBack={home}>
@@ -225,6 +247,8 @@ export function Carnet({
                 <Tastings
                   ops={localOps}
                   data={local}
+                  visits={finished}
+                  onEvent={openEvening}
                   families={families} axes={axes}
                   onHistory={onHistory}
                   onOpen={onOpen}
@@ -244,15 +268,10 @@ export function Carnet({
       <section className="carnet" aria-labelledby="carnet-titre">
         {heading}
         <ul className="tiles tiles-main" aria-label="Mon carnet">
-          {hasDrafts && (
-            <>
-              <Tile icon="glass" label="Mes dégustations" hint={count(drafts.tastings.length, 'dégustation')} onClick={() => open('degustations')} />
-              <Tile icon="heart" label="Mes favoris" hint={count(drafts.favorites.length, 'favori')} onClick={() => open('favoris')} />
-            </>
-          )}
-          {/* Toujours là : c'est ici qu'on scanne le QR d'une dégustation. */}
-          <Tile icon="event" label="Mes dégustations organisées" hint={joinedHere > 0 ? count(joinedHere, 'participation') : 'Rejoindre avec un QR'} onClick={() => open('organisees')} />
+          {(hasDrafts || finished.length > 0) && <Tile icon="glass" label="Mes dégustations" hint={tastingsHint(drafts.tastings.length)} onClick={() => open('degustations')} />}
+          {hasDrafts && <Tile icon="heart" label="Mes favoris" hint={count(drafts.favorites.length, 'favori')} onClick={() => open('favoris')} />}
         </ul>
+        {evenings}
         <h2 id="carnet-sauvegarder">{hasDrafts ? 'Sauvegarder mes dégustations' : 'Créer ou retrouver mon carnet'}</h2>
         <p>Retrouve tes dégustations sur tous tes appareils. C’est facultatif.</p>
         <AccountAccess key={access.at} initial={access.mode} idPrefix="carnet" onIdentity={onIdentity} />
@@ -265,7 +284,7 @@ export function Carnet({
     return (
       <Page key={view} view={view} onBack={home}>
         {view === 'reglages' && <CarnetSettings identity={identity} onIdentity={onIdentity} onStale={onStale} onNotice={onNotice} />}
-        {view === 'profil' && <ProfileSection ownerRef={identity.ref} types={types} revision={data} onStale={onStale} onChange={onProfileChange} />}
+        {view === 'profil' && <ProfileSection ownerRef={identity.ref} types={types} axes={axes} revision={data} onAdvise={onAdvise} onStale={onStale} onChange={onProfileChange} />}
         {view === 'organisees' && organised(identity.ref)}
         {(view === 'degustations' || view === 'favoris') &&
           (data === null ? (
@@ -275,7 +294,7 @@ export function Carnet({
           ) : view === 'favoris' ? (
             <Favorites ops={remoteOps(identity.ref, onData)} data={data} onOpen={onOpen} {...shared} />
           ) : (
-            <Tastings ops={remoteOps(identity.ref, onData)} data={data} families={families} axes={axes} pendingFirst={completing} onEvent={openEvening} onHistory={onHistory} onOpen={onOpen} {...shared} />
+            <Tastings ops={remoteOps(identity.ref, onData)} data={data} families={families} axes={axes} pendingFirst={completing} visits={finished} onEvent={openEvening} onHistory={onHistory} onOpen={onOpen} {...shared} />
           ))}
       </Page>
     );
@@ -289,7 +308,9 @@ export function Carnet({
       </p>
       {hasDrafts && attachFailed && (
         <p className="notice" role="status">
-          Des souvenirs de cet appareil attendent encore de rejoindre ton carnet.{' '}
+          {drafts.tastings.some(unsent)
+            ? 'Des évaluations de cet appareil n’ont pas encore pu être envoyées à tes hôtes, sans ton nom. Elles rejoindront ensuite ton carnet.'
+            : 'Des souvenirs de cet appareil attendent encore de rejoindre ton carnet.'}{' '}
           <button type="button" className="link" onClick={onAttach}>
             Réessayer
           </button>
@@ -303,16 +324,11 @@ export function Carnet({
         </div>
       )}
       <ul className="tiles tiles-main" aria-label="Mon carnet">
-        <Tile icon="glass" label="Mes dégustations" hint={data ? count(data.tastings.length, 'dégustation') : undefined} onClick={() => open('degustations')} />
+        <Tile icon="glass" label="Mes dégustations" hint={data ? tastingsHint(data.tastings.length) : undefined} onClick={() => open('degustations')} />
         <Tile icon="heart" label="Mes favoris" hint={data ? count(data.favorites.length, 'favori') : undefined} onClick={() => open('favoris')} />
         <Tile icon="radar" label="Mon profil gustatif" hint="Goûts et arômes" onClick={() => open('profil')} />
-        <Tile
-          icon="event"
-          label="Mes dégustations organisées"
-          hint={events?.owner === identity.ref ? count(events.count, 'participation') : undefined}
-          onClick={() => open('organisees')}
-        />
       </ul>
+      {evenings}
     </section>
   );
 }

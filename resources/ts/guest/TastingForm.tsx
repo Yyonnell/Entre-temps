@@ -10,7 +10,7 @@ export function TastingForm({
   initial,
   families,
   axes,
-  sharing = false,
+  notice,
   submitLabel,
   busy,
   onSubmit,
@@ -21,8 +21,8 @@ export function TastingForm({
   initial?: Partial<TastingInput>;
   families: RefItem[];
   axes: RefItem[];
-  /** Dégustation du carnet : l'invité peut la montrer ou non à ses hôtes. */
-  sharing?: boolean;
+  /** Qui verra cette évaluation, dit avant de l'enregistrer. */
+  notice: string;
   submitLabel: string;
   busy: boolean;
   onSubmit: (input: TastingInput) => void;
@@ -35,7 +35,6 @@ export function TastingForm({
     comment: initial?.comment ?? '',
     flavors: initial?.flavors ?? [],
     perceptions: initial?.perceptions ?? {},
-    ...(sharing ? { private: initial?.private ?? false } : {}),
   }));
   const [input, setInput] = useState<TastingInput>(() => unfinished.get<TastingInput>(draftKey) ?? start);
   const { tasted_on: date, rating, comment, flavors, perceptions } = input;
@@ -87,12 +86,9 @@ export function TastingForm({
         <label htmlFor={`${id}-comment`}>Commentaire (facultatif)</label>
         <textarea id={`${id}-comment`} rows={3} maxLength={2000} value={comment} onChange={(e) => patch({ comment: e.target.value })} />
       </div>
-      {sharing && (
-        <label className="tasting-share">
-          <input type="checkbox" checked={!input.private} onChange={(e) => patch({ private: !e.target.checked })} />
-          <span>Montrer à mes hôtes</span>
-        </label>
-      )}
+      <p className="muted small" data-testid="visibilite-avis">
+        {notice}
+      </p>
       <div className="tasting-buttons">
         <button className="btn btn-primary" type="submit" disabled={busy}>
           {submitLabel}
