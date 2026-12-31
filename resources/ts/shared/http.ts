@@ -24,8 +24,34 @@ function csrfToken(): string {
   return document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
 }
 
+/**
+ * Réponse 423 : le serveur a refusé la demande avant de l'exécuter, faute de confirmation récente. L'espace qui sait la
+ * demander se déclare ici ; il rend `null` si elle est donnée, sinon le motif à montrer.
+ */
+type AskConfirmation = (code: string | null, write: boolean) => Promise<string | null>;
+let askConfirmation: AskConfirmation | null = null;
+export function onConfirmationRequired(ask: AskConfirmation | null): void {
+  askConfirmation = ask;
+}
+
+/** Exécute une demande ; après une confirmation réussie, la même demande est rejouée une seule fois. */
+export async function confirmed<T>(run: () => Promise<T>, write = true): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (!askConfirmation || !(e instanceof HttpError) || e.status !== 423) throw e;
+    const refused = await askConfirmation(e.code, write);
+    if (refused !== null) throw new HttpError(423, 'confirmation_absente', { message: refused });
+    return run();
+  }
+}
+
 /** Requête JSON vers le même domaine : cookies de session et jeton CSRF inclus. */
-export async function requestJson<T>(method: string, url: string, body?: unknown, extraHeaders: Record<string, string> = {}, keepalive = false): Promise<T> {
+export function requestJson<T>(method: string, url: string, body?: unknown, extraHeaders: Record<string, string> = {}, keepalive = false): Promise<T> {
+  return confirmed(() => send<T>(method, url, body, extraHeaders, keepalive), method !== 'GET');
+}
+
+async function send<T>(method: string, url: string, body: unknown, extraHeaders: Record<string, string>, keepalive: boolean): Promise<T> {
   const response = await fetch(url, {
     // Écriture courte qui doit aboutir même si la page se ferme.
     ...(keepalive ? { keepalive } : {}),

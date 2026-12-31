@@ -20,7 +20,7 @@ use Illuminate\Support\Collection;
  */
 final class PurchaseAnalysis
 {
-    public const VERDICTS = ['Très pertinent', 'À envisager', 'À découvrir avant de décider', 'Peu d’intérêt pour ta collection', 'Informations insuffisantes'];
+    public const VERDICTS = ['Très pertinent', 'À envisager', 'À découvrir avant de décider', 'Peu d’intérêt pour votre collection', 'Informations insuffisantes'];
 
     /** Similarité (0 à 1) à partir de laquelle deux profils sont « très semblables ». */
     private const CLOSE = 0.85;
@@ -183,13 +183,13 @@ final class PurchaseAnalysis
         $verdict = match (true) {
             ! $candidate['axes'] && ! $candidate['families'] => $inCategory->count() >= self::MIN_SHARED ? 'À découvrir avant de décider' : 'Informations insuffisantes',
             ! $typed => 'À découvrir avant de décider',
-            $sameName !== [] && $redundant->isNotEmpty() && $wantedAgain->isEmpty() => 'Peu d’intérêt pour ta collection',
+            $sameName !== [] && $redundant->isNotEmpty() && $wantedAgain->isEmpty() => 'Peu d’intérêt pour votre collection',
             $wantedAgain->isNotEmpty() && $nearDisliked->isEmpty() => 'À envisager',
             $nearDisliked->isNotEmpty() => 'À découvrir avant de décider',
-            $redundant->isNotEmpty() => 'Peu d’intérêt pour ta collection',
+            $redundant->isNotEmpty() => 'Peu d’intérêt pour votre collection',
             // Verdict fort seulement sur des preuves locales concordantes, pas sur la seule confiance du profil.
             $affinity['level'] === 'favorable' && $affinity['support'] >= 2 && $affinity['against'] === [] && $comparable && $profile['confidence'] !== 'faible' && ! $estimated => 'Très pertinent',
-            $affinity['level'] === 'défavorable' => 'Peu d’intérêt pour ta collection',
+            $affinity['level'] === 'défavorable' => 'Peu d’intérêt pour votre collection',
             $affinity['level'] === 'inconnue' => 'À découvrir avant de décider',
             default => 'À envisager',
         };

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Support\RecentAuth;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -27,8 +28,13 @@ class RecentAuthController extends Controller
     /** Pages de l'administration vers lesquelles revenir après confirmation. */
     private const RETURN_PAGES = ['acces', 'securite'];
 
-    public function show(Request $request): View
+    public function show(Request $request): View|JsonResponse
     {
+        // Fenêtre de confirmation de la gestion (décision 0091) : la page d'origine reste ouverte.
+        if ($request->expectsJson()) {
+            return response()->json(['passkey' => $request->user() instanceof User && $request->user()->hasPasskeysEnabled()]);
+        }
+
         // Retour vers l'écran d'origine après confirmation : nom de page connu ou chemin interne /gestion/… seulement.
         $retour = (string) $request->query('retour', '');
         if (in_array($retour, self::RETURN_PAGES, true)) {
@@ -46,7 +52,7 @@ class RecentAuthController extends Controller
         ]);
     }
 
-    public function store(Request $request, TwoFactorAuthenticationProvider $provider): RedirectResponse
+    public function store(Request $request, TwoFactorAuthenticationProvider $provider): RedirectResponse|JsonResponse
     {
         $request->validate([
             'password' => ['required', 'string'],
@@ -71,6 +77,7 @@ class RecentAuthController extends Controller
         $request->session()->regenerate();
         AuditLog::record('auth.confirmed', $user, ['method' => 'password_totp']);
 
-        return redirect()->intended('/gestion/acces');
+        // Le jeton CSRF change avec la session : la page restée ouverte en a besoin pour reprendre l'action.
+        return $request->expectsJson() ? response()->json(['csrf' => $request->session()->token()]) : redirect()->intended('/gestion/acces');
     }
 }

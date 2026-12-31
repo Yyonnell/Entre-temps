@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useOnReturn } from '../router';
 import { HttpError, requestJson } from '../../shared/http';
 import { chf } from '../../shared/money';
 import { type Analysis, AnalysisDetails } from './AnalysisView';
@@ -56,6 +57,7 @@ export function Wishlist({ version, categories }: { version: number; categories:
       .catch(() => setMessage('Liste indisponible.'));
   }, []);
   useEffect(load, [load, version]);
+  useOnReturn(load);
 
   const [busy, setBusy] = useState(false);
   const act = async (fn: () => Promise<unknown>, done: string) => {

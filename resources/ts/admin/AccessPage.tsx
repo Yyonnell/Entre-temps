@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { HttpError, requestJson } from '../shared/http';
+import { confirmed, HttpError, requestJson } from '../shared/http';
 import { BarQr } from './BarQr';
 import { ActionMenu } from './collection/ActionMenu';
+import { explain } from './collection/api';
 import { count } from './ListTools';
 
 interface CardLink {
@@ -55,12 +56,8 @@ export function AccessPage() {
     try {
       await fn();
     } catch (e) {
-      // 423 : confirmation récente (mot de passe + code) requise pour cette action.
-      if (e instanceof HttpError && e.status === 423) {
-        window.location.assign('/gestion/confirmer?retour=acces');
-        return;
-      }
-      setError('L’action a échoué. Rechargez la page et réessayez.');
+      // La confirmation d'identité se fait sur place (ConfirmIdentity), puis l'action reprend d'elle-même.
+      setError(explain(e));
     } finally {
       setBusy(false);
     }
@@ -96,8 +93,10 @@ export function AccessPage() {
   const showQr = (link: CardLink) =>
     act(async () => {
       // Vérifie d'abord la confirmation récente : une image refusée ne dirait pas quoi faire.
-      const r = await fetch(`/gestion/api/card-links/${link.id}/qr.svg`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-      if (!r.ok) throw new HttpError(r.status, 'qr');
+      await confirmed(async () => {
+        const r = await fetch(`/gestion/api/card-links/${link.id}/qr.svg`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+        if (!r.ok) throw new HttpError(r.status, 'qr');
+      });
       setChosen(link.id);
       window.scrollTo({ top: 0 });
     });

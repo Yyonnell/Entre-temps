@@ -391,7 +391,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     if (!of || !of.name.trim()) return;
     try {
       const d = await api.duplicates({ ...of, except: id ?? undefined });
-      setDuplicates(d.same.length || d.similar.length ? d : null);
+      setDuplicates(d.same.length || d.possible.length || d.similar.length ? d : null);
     } catch {
       // Contrôle indicatif : la vérification définitive a lieu à l'enregistrement.
     }
@@ -743,7 +743,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           </div>
           {ageConflict && (
             <p className="warning small" role="status" data-testid="age-incoherent">
-              L’âge ({form.age_years} ans) et la mention « {form.age_statement} » ne concordent pas : vérifie l’un des deux.
+              L’âge ({form.age_years} ans) et la mention « {form.age_statement} » ne concordent pas : vérifiez l’un des deux.
             </p>
           )}
         </details>
@@ -755,6 +755,11 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
                 <strong>Référence identique déjà présente :</strong> {duplicates.same.map((d) => d.name).join(', ')}
               </p>
             )}
+            {duplicates.possible.map((d) => (
+              <p key={d.id}>
+                <strong>Peut-être déjà présente :</strong> {d.name}. Votre saisie ne précise pas {d.unsaid.join(', ')}.
+              </p>
+            ))}
             {duplicates.similar.length > 0 && (
               <p>
                 Références voisines (autre édition, âge, millésime, lot, degré ou contenance) : {duplicates.similar.map((d) => d.name).join(', ')}

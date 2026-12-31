@@ -172,6 +172,25 @@ class AdminSecurityTest extends TestCase
         $this->actingAs($admin)->postJson('/gestion/api/card-links', ['label' => 'Y'])->assertStatus(423);
     }
 
+    /** Décision 0091 : la page restée ouverte confirme en JSON et reçoit le jeton CSRF de la session renouvelée. */
+    public function test_confirmation_in_place_answers_in_json_with_the_renewed_csrf_token(): void
+    {
+        $admin = $this->makeAdmin();
+        $this->getJson('/gestion/confirmer')->assertUnauthorized();
+        $this->actingAs($admin)->getJson('/gestion/confirmer')->assertOk()->assertExactJson(['passkey' => false]);
+
+        $this->postJson('/gestion/confirmer', ['password' => self::ADMIN_PASSWORD, 'code' => '000000'])
+            ->assertUnprocessable()->assertJsonMissingPath('csrf');
+        $this->postJson('/gestion/api/card-links', ['label' => 'X'])->assertStatus(423);
+        $this->assertDatabaseMissing('card_access_links', ['label' => 'X']);
+
+        $before = session()->token();
+        $r = $this->postJson('/gestion/confirmer', ['password' => self::ADMIN_PASSWORD, 'code' => $this->totp()])->assertOk();
+        $this->assertSame(['csrf' => session()->token()], $r->json());
+        $this->assertNotSame($before, $r->json('csrf'));
+        $this->postJson('/gestion/api/card-links', ['label' => 'X'])->assertCreated();
+    }
+
     public function test_confirmation_is_throttled(): void
     {
         $admin = $this->makeAdmin();

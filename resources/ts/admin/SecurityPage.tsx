@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { HttpError, requestJson } from '../shared/http';
+import { confirmationMessage } from './collection/api';
 import { browserErrorMessage, credentialToJSON, creationOptionsFromJSON, passkeysSupported, type CreationOptionsJSON } from './webauthn';
 
 interface PasskeyItem {
@@ -56,13 +57,8 @@ export function SecurityPage() {
     try {
       setNotice(await fn());
     } catch (e) {
-      if (e instanceof HttpError && e.status === 423) {
-        // Inscription : mot de passe + code exigés ; autres actions : clé d'accès acceptée.
-        const strong = e.code === 'strong_confirmation_required' ? '&fort=1' : '';
-        window.location.assign(`/gestion/confirmer?retour=securite${strong}`);
-        return;
-      }
-      if (e instanceof HttpError && e.status === 429) setError('Trop de tentatives. Patientez une minute.');
+      if (e instanceof HttpError && e.status === 423) setError(confirmationMessage(e));
+      else if (e instanceof HttpError && e.status === 429) setError('Trop de tentatives. Patientez une minute.');
       else if (e instanceof HttpError) setError('L’opération a été refusée. Rechargez la page et réessayez.');
       else setError(browserErrorMessage(e));
     } finally {

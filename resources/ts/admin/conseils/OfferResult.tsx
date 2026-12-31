@@ -158,7 +158,7 @@ function PriceBlock({ price, volume, otherPrice, market, busy, onStandardFormat 
 export function OfferResult({ analysis: a, opinion, notice, facts, children, ...price }: Props) {
   const d = a.dimensions;
   const [all, setAll] = useState(false);
-  const against = ['Peu d’intérêt pour ta collection', 'À découvrir avant de décider'].includes(a.verdict);
+  const against = ['Peu d’intérêt pour ta collection', 'Peu d’intérêt pour votre collection', 'À découvrir avant de décider'].includes(a.verdict);
   const [reason] = against ? [...a.counter, ...a.reasons] : [...a.reasons, ...a.counter];
   const value = (label: string) => facts.find((f) => f.label === label)?.value;
   const identity = [[value('Type'), value('Origine')], [value('Âge'), value('Degré')]].map((l) => l.filter(Boolean).join(' · ')).filter(Boolean);

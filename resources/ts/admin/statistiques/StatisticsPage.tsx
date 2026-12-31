@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useOnReturn } from '../router';
 import { requestJson } from '../../shared/http';
 import { chf } from '../../shared/money';
 import { Radar } from '../../shared/Radar';
@@ -136,6 +137,7 @@ export function StatisticsPage() {
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [load]);
+  useOnReturn(load);
 
   const choose = (t: Tab) => {
     setTab(t);

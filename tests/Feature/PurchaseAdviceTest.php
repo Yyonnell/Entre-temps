@@ -82,7 +82,7 @@ class PurchaseAdviceTest extends TestCase
     public function test_redundancy_with_an_active_bottle_is_flagged(): void
     {
         $a = $this->analyse(['name' => 'Autre single malt', 'category' => 'whisky', 'axes' => self::GLEN, 'families' => ['fruite', 'boise', 'gourmand']]);
-        $this->assertSame('Peu d’intérêt pour ta collection', $a['verdict']);
+        $this->assertSame('Peu d’intérêt pour votre collection', $a['verdict']);
         $this->assertStringContainsString('Alerte de redondance', implode(' ', $a['counter']));
         $this->assertSame('risque de doublon', $a['dimensions']['complementarite']);
         $this->assertSame('Glen d’Or 18 ans', $a['similar'][0]['name']);

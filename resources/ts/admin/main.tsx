@@ -1,6 +1,7 @@
 import { StrictMode, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import logo from '../../images/marque/logo-horizontal-C.svg';
+import { ConfirmIdentity } from './ConfirmIdentity';
 import { AccessPage } from './AccessPage';
 import { SecurityPage } from './SecurityPage';
 import { CollectionPage } from './collection/CollectionPage';
@@ -22,7 +23,7 @@ import { Icon, type IconName } from '../shared/Icon';
 import { MyTastingsPage } from './mes-degustations/MyTastingsPage';
 import { captureInstallPrompt } from '../shared/install';
 import { forgetLegacyRecent } from './recent';
-import { navigate, usePath } from './router';
+import { navigate, openFicheLink, originOf, usePath } from './router';
 import { backLink, isHome, SECTIONS, sectionOf } from './sections';
 
 const UUID = /^\/gestion\/imports\/([0-9a-f-]{36})$/i;
@@ -40,21 +41,17 @@ const TABS: { key: string; label: string; to: string; icon: IconName }[] = [
   { key: 'parametres', label: 'Plus', to: '/gestion/parametres', icon: 'more' },
 ];
 
-/** Navigation en quatre rubriques (mandat du 26.12, lot 6b) : voir sections.ts. */
-function App({ logoutUrl }: { logoutUrl: string }) {
-  const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
-  const path = usePath();
-  const section = sectionOf(path);
-  const go = (to: string) => (e: MouseEvent) => {
-    e.preventDefault();
-    navigate(to);
-  };
-  const at = (p: string) => path === p || path.startsWith(`${p}/`);
+const csrfToken = () => document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+const within = (path: string, p: string) => path === p || path.startsWith(`${p}/`);
+// Accueil en tuiles (mandat du 27.12, lot 7b) : « /gestion », écran d'arrivée après connexion.
+// Les anciens liens « /gestion?fiche=<id> » ouvrent toujours la fiche dans la collection.
+const isHomePage = (path: string) =>
+  ((path === '/gestion' || path === '/gestion/') && !new URLSearchParams(location.search).has('fiche')) || within(path, '/gestion/accueil');
 
-  // Accueil en tuiles (mandat du 27.12, lot 7b) : « /gestion », écran d'arrivée après connexion.
-  // Les anciens liens « /gestion?fiche=<id> » ouvrent toujours la fiche dans la collection.
-  const home = ((path === '/gestion' || path === '/gestion/') && !new URLSearchParams(location.search).has('fiche')) || at('/gestion/accueil');
-  const page = home ? (
+function pageFor(path: string, logoutUrl: string) {
+  const at = (p: string) => within(path, p);
+  const home = isHomePage(path);
+  return home ? (
     <HomePage />
   ) : at('/gestion/mes-degustations') ? (
     <MyTastingsPage />
@@ -87,10 +84,25 @@ function App({ logoutUrl }: { logoutUrl: string }) {
   ) : at('/gestion/degustations') ? (
     <DegustationsPage />
   ) : at('/gestion/parametres') || at('/gestion/plus') ? (
-    <PlusPage logoutUrl={logoutUrl} csrf={csrf} />
+    <PlusPage logoutUrl={logoutUrl} csrf={csrfToken()} />
   ) : (
     <CollectionPage />
   );
+}
+
+/** Navigation en quatre rubriques (mandat du 26.12, lot 6b) : voir sections.ts. */
+function App({ logoutUrl }: { logoutUrl: string }) {
+  const csrf = csrfToken();
+  const path = usePath();
+  const section = sectionOf(path);
+  const go = (to: string) => (e: MouseEvent) => {
+    e.preventDefault();
+    navigate(to);
+  };
+  const home = isHomePage(path);
+  const at = (p: string) => within(path, p);
+  // Fiche ouverte depuis une autre page : celle-ci reste en place, masquée, et on la retrouve telle quelle.
+  const origin = originOf(path);
 
   const back = backLink(path);
 
@@ -124,7 +136,7 @@ function App({ logoutUrl }: { logoutUrl: string }) {
           );
         })}
       </nav>
-      <main className="admin-wrap">
+      <main className="admin-wrap" onClick={openFicheLink}>
         {!isHome(path) && !home && !at('/gestion/collection') && !at('/gestion/imports') && (
           <p>
             <a href={back.to} onClick={go(back.to)}>
@@ -132,8 +144,14 @@ function App({ logoutUrl }: { logoutUrl: string }) {
             </a>
           </p>
         )}
-        {page}
+        {[...(origin ? [origin.path] : []), path].map((p) => (
+          // Une clé par rubrique : la page masquée garde son état, et une sous-page ne la recrée pas.
+          <div key={p.split('/')[2] ?? 'accueil'} hidden={p !== path}>
+            {pageFor(p, logoutUrl)}
+          </div>
+        ))}
       </main>
+      <ConfirmIdentity />
     </>
   );
 }

@@ -16,6 +16,9 @@ use Illuminate\Support\Str;
  */
 final class DuplicateFinder
 {
+    /** Libellés des éléments de `key()`, dans le même ordre ; la catégorie et le nom ne sont jamais « non précisés ». */
+    private const PARTS = [null, 'la marque', null, 'l’expression', 'l’âge', 'le millésime', 'l’édition', 'le lot', 'la contenance', 'le degré'];
+
     public static function normalize(mixed $value): string
     {
         return trim((string) preg_replace('/[^a-z0-9]+/', ' ', Str::lower(Str::ascii((string) ($value ?? '')))));
@@ -36,6 +39,31 @@ final class DuplicateFinder
             $a['volume_ml'] ?? null,
             isset($a['abv']) && $a['abv'] !== null ? number_format((float) $a['abv'], 1, '.', '') : null,
         ]));
+    }
+
+    /**
+     * Ce que la saisie laisse vide alors que la fiche existante le précise, sans aucune contradiction : la même bouteille
+     * est alors possible (décision 0091). Liste vide dès qu'une valeur diffère ou que la saisie en dit plus.
+     *
+     * @param  array<string, mixed>  $a
+     * @return list<string>
+     */
+    public static function unsaid(array $a, Bottle $b): array
+    {
+        $own = explode('|', self::key($a));
+        $other = explode('|', self::key($b->getAttributes()));
+        $unsaid = [];
+        foreach (self::PARTS as $i => $label) {
+            if ($own[$i] === $other[$i]) {
+                continue;
+            }
+            if ($own[$i] !== '' || $label === null) {
+                return [];
+            }
+            $unsaid[] = $label;
+        }
+
+        return $unsaid;
     }
 
     /**
