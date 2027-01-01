@@ -50,7 +50,7 @@ export function WishDetail({ idea: i, type, categories, busy, act, onRemove, onA
     const r = await enrich({ name: i.name, category: i.criteria.category, link: i.referenceUrl, abv: i.criteria.abv ?? null }, Boolean(live.state?.web), 2);
     live.refresh();
     if ('done' in r) await act(() => requestJson('PUT', `${base}/${i.id}/enrichissement`, body(r.done)), `« ${r.done.name} » enrichie.`);
-    else setProblem('failed' in r ? r.failed : `Plusieurs bouteilles possibles (${r.choose.join(' ; ')}) : ajoutez l’envie avec son nom exact.`);
+    else setProblem('failed' in r ? r.failed : `Plusieurs bouteilles possibles (${r.choose.map((c) => c.name).join(' ; ')}) : ajoutez l’envie avec son nom exact.`);
     setAsking(false);
   };
   const convert = async (check: boolean) => {

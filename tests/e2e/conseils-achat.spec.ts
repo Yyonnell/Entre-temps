@@ -775,6 +775,69 @@ test('prix suisses relevés, datés et sourcés, recherche simulée sans prix in
   await dropWish(page, name);
 });
 
+test('liste d’envies : un choix après « sans IA » reste sans IA ; deux demandes au plus, choix compris (décision 0098)', async ({ page }) => {
+  const stamp = `${test.info().project.name} ${Date.now()}`;
+  const [a, b, x, y] = ['Alpha', 'Beta', 'XO', 'VSOP'].map((n) => `Envie ${n} ${stamp}`) as [string, string, string, string];
+  const ai: string[] = [];
+  page.on('request', (r) => r.method() === 'POST' && /\/ia(-directe)?\//.test(r.url()) && ai.push(new URL(r.url()).pathname.split('/').pop()!));
+  await page.route('**/gestion/api/ia-directe', (r) => r.fulfill({ json: { active: true, web: true, status: 'disponible', message: 'Prêt.', remaining_chf: 4.5 } }));
+  await page.route('**/gestion/api/ia-directe/offre', (r) => r.fulfill({ json: { fields: [], story: null, classification: null, offer: null, conflicts: [], sources: [], sites: [], message: 'Aucun site lisible ne parle de cette bouteille.' } }));
+  const c = (name: string) => ({ name, category: { slug: 'rhum', name: 'Rhum' }, country: 'Martinique', abv: 46, families: ['fruite'], axes: { fruite: 4 }, confidence: 'moyenne', about: null, qualities: [], cautions: [] });
+  await page.route('**/gestion/api/ia-directe/identification', (r) => r.fulfill({ json: { source: 'Estimé par IA de mémoire, sans source', message: null, candidates: [c(x), c(y)] } }));
+  const item = (name: string, price: number) => ({ name, bottle: name, price_chf: price, volume_cl: 70, abv: null, bundle: false });
+  await page.route('**/gestion/api/conseils/offre/lien', (r) => r.fulfill({ json: { offer: { sure: true, items: [item(a, 59.9), item(b, 75)] } } }));
+  const open = async (value: string) => {
+    await page.goto('/gestion/sommelier/envies');
+    await page.getByRole('button', { name: '+ Ajouter une envie' }).click();
+    await page.getByLabel(OFFER).fill(value);
+  };
+
+  // Lien à plusieurs bouteilles, « sans IA » : le choix enregistre, avec le prix de la page, sans aucun appel.
+  await open('https://boutique.exemple.invalid/lot');
+  await page.getByRole('button', { name: 'Ajouter sans IA' }).click();
+  const saved = page.waitForRequest((r) => r.url().endsWith('/conseils/envies') && r.method() === 'POST');
+  await page.getByTestId('envie-choix').getByRole('button', { name: a }).click();
+  expect((await saved).postDataJSON()).toMatchObject({ name: a, price_chf: 59.9 });
+  await expect(page.getByText(`« ${a} » ajoutée à votre liste.`)).toBeVisible();
+  expect(ai).toEqual([]);
+
+  // Recherche vaine puis reconnaissance douteuse : deux demandes ; le choix garde ce qui est déjà décrit, sans troisième.
+  await open(`Envie douteuse ${stamp}`);
+  await page.getByRole('button', { name: 'Ajouter avec Charles' }).click();
+  await expect(page.getByTestId('envie-choix')).toBeVisible();
+  expect(ai).toEqual(['offre', 'identification']);
+  // Insister, même en corrigeant le nom, ne réarme pas le compteur.
+  await page.getByLabel(OFFER).fill(`Envie corrigée ${stamp}`);
+  await page.getByRole('button', { name: 'Ajouter avec Charles' }).click();
+  await expect(page.getByRole('alert')).toContainText('deux demandes de cette envie sont utilisées');
+  expect(ai).toHaveLength(2);
+
+  // Autre envie : le choix s'enregistre enrichi, toujours en deux demandes.
+  await open(`Envie douteuse ${stamp}`);
+  await page.getByRole('button', { name: 'Ajouter avec Charles' }).click();
+  const enriched = page.waitForRequest((r) => r.url().endsWith('/conseils/envies') && r.method() === 'POST');
+  await page.getByTestId('envie-choix').getByRole('button', { name: x }).click();
+  expect((await enriched).postDataJSON()).toMatchObject({ name: x, category: 'rhum', axes: { fruite: 4 } });
+  await expect(page.getByText(`« ${x} » ajoutée à votre liste.`)).toBeVisible();
+  expect(ai).toHaveLength(4);
+
+  // Photo : la lecture compte aussi. Étiquette douteuse, choix, recherche vaine : deux demandes, puis plus rien.
+  await page.route('**/gestion/api/ia-directe/etiquettes', (r) => r.fulfill({ json: { fields: [], candidates: [x, y], category: 'rhum', unsure: true, story: null, page: null } }));
+  await open('');
+  await page.getByLabel('Prendre ou choisir une photo').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('fictif') });
+  await expect(page.getByTestId('envie-photo')).toContainText('Photo ajoutée, entière');
+  await page.getByRole('button', { name: 'Ajouter avec Charles' }).click();
+  await page.getByTestId('envie-choix').getByRole('button', { name: y }).click();
+  await expect(page.getByRole('alert')).toContainText('vous pouvez l’ajouter sans IA');
+  await page.getByRole('button', { name: 'Ajouter avec Charles' }).click();
+  await expect(page.getByRole('alert')).toContainText('deux demandes de cette envie sont utilisées');
+  expect(ai.slice(4)).toEqual(['etiquettes', 'offre']);
+  for (const name of [x, a]) {
+    await page.goto('/gestion/sommelier/envies');
+    await dropWish(page, name);
+  }
+});
+
 test('liste d’envies : ajout direct avec un seul nom, doublon dit, sans IA ni fiche (décision 0087)', async ({ page }) => {
   const name = `Envie directe ${test.info().project.name} ${Date.now()}`;
   const posted: string[] = [];

@@ -76,7 +76,8 @@ export interface Enriched {
   families: string[];
   enrichment: Omit<Enrichment, 'advice'>;
 }
-export type Outcome = { done: Enriched } | { choose: string[]; why: string | null } | { failed: string };
+/** `choose` : bouteilles plausibles, déjà décrites par la réponse. En retenir une ne demande aucun nouvel appel. `left` : appels encore permis. */
+export type Outcome = { left: number } & ({ done: Enriched } | { choose: Enriched[]; why: string | null } | { failed: string });
 
 /** Lecture d'étiquettes : le nom certain, ou ceux entre lesquels l'hôte choisit. */
 export function fromLabel(r: Reading): { name: string | null; choose: string[]; category: string | null; abv: number | null; label: Kept['fields'] } {
@@ -102,7 +103,7 @@ export async function enrich(asked: Asked, web: boolean, calls: number): Promise
       const r = await requestJson<WebOffer>('POST', '/gestion/api/ia-directe/offre', { name: asked.name, category: asked.category, abv: asked.abv ?? null, lien: asked.link?.startsWith('https:') ? asked.link : null });
       if (foundSomething(r)) {
         const { opinion, values } = fromPages(asked.name, r);
-        return { done: { name: asked.name, category: asked.category ?? values.category ?? null, abv: asked.abv ?? values.abv ?? null, axes: values.axes, families: values.families, enrichment: toKeep(own(opinion)) } };
+        return { left: calls - 1, done: { name: asked.name, category: asked.category ?? values.category ?? null, abv: asked.abv ?? values.abv ?? null, axes: values.axes, families: values.families, enrichment: toKeep(own(opinion)) } };
       }
       why = r.message;
       if (r.billed !== false) calls--;
@@ -111,27 +112,27 @@ export async function enrich(asked: Asked, web: boolean, calls: number): Promise
       calls--;
     }
   }
-  if (calls <= 0) return { failed: why ?? 'Aucune information trouvée sur cette bouteille.' };
+  if (calls <= 0) return { left: 0, failed: why ?? 'Aucune information trouvée sur cette bouteille.' };
+  calls--;
   try {
     const r = await requestJson<{ source: string; candidates: Candidate[]; message: string | null }>('POST', '/gestion/api/ia-directe/identification', { name: asked.name });
     const c = evident(asked.name, r.candidates);
-    if (!c) return r.candidates.length > 0 ? { choose: r.candidates.map((x) => x.name), why } : { failed: r.message ?? why ?? 'Bouteille non reconnue.' };
     const point = (text: string) => ({ text });
-    return {
-      done: {
-        // Le nom donné reste s'il est déjà complet ; sinon, le nom exact.
-        name: compatible(c.name, asked.name) ? asked.name : c.name,
-        category: asked.category ?? c.category?.slug ?? null,
-        abv: asked.abv ?? c.abv,
-        axes: c.axes,
-        families: c.families,
-        enrichment: toKeep(
-          own({ name: c.name, read: false, auto: true, source: `${r.source} · certitude ${c.confidence}`, about: c.about ?? null, qualities: (c.qualities ?? []).map(point), cautions: (c.cautions ?? []).map(point), facts: c.country ? [{ label: 'Origine', value: c.country }] : [], sources: [], passages: [] }),
-        ),
-      },
-    };
+    const described = (c: Candidate, name: string): Enriched => ({
+      name,
+      category: asked.category ?? c.category?.slug ?? null,
+      abv: asked.abv ?? c.abv,
+      axes: c.axes,
+      families: c.families,
+      enrichment: toKeep(
+        own({ name: c.name, read: false, auto: true, source: `${r.source} · certitude ${c.confidence}`, about: c.about ?? null, qualities: (c.qualities ?? []).map(point), cautions: (c.cautions ?? []).map(point), facts: c.country ? [{ label: 'Origine', value: c.country }] : [], sources: [], passages: [] }),
+      ),
+    });
+    if (!c) return r.candidates.length > 0 ? { left: calls, choose: r.candidates.map((x) => described(x, x.name)), why } : { left: calls, failed: r.message ?? why ?? 'Bouteille non reconnue.' };
+    // Le nom donné reste s'il est déjà complet ; sinon, le nom exact.
+    return { left: calls, done: described(c, compatible(c.name, asked.name) ? asked.name : c.name) };
   } catch (e) {
-    return { failed: httpMessage(e, why ?? 'L’IA n’a pas pu reconnaître la bouteille.') };
+    return { left: calls, failed: httpMessage(e, why ?? 'L’IA n’a pas pu reconnaître la bouteille.') };
   }
 }
 /** Corps de l'enregistrement d'une envie enrichie. */

@@ -229,7 +229,8 @@ final class TasteProfile
             $correction === 'ignore' => null,
             $correction >= 4 => 'plutôt marqué',
             $correction <= 2 => 'plutôt discret',
-            default => null,
+            // Préférence moyenne, choisie : distincte d'« ignorer ».
+            default => 'équilibré',
         };
     }
 

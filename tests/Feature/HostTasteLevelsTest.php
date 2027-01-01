@@ -7,6 +7,7 @@ use App\Advice\SommelierReading;
 use App\Advice\TasteInsight;
 use App\Advice\TasteProfile;
 use App\Hosts\CurrentHost;
+use App\Models\Category;
 use App\Models\Host;
 use App\Models\OwnerRating;
 use App\Models\User;
@@ -93,6 +94,56 @@ class HostTasteLevelsTest extends TestCase
         $this->levels(['fume' => 1], 'calvados')->assertOk();
         $this->assertSame(1, $this->axis(TasteProfile::forAdvice('calvados')['profile'], 'fume')['correction']);
         $this->assertSame(1, $this->axis(TasteProfile::forAdvice('calvados')['profile'], 'boise')['correction']);
+    }
+
+    /** Revue ChatGPT 1/2 de la PR 116 : 3/5 est une préférence moyenne, distincte d'« ignorer ». */
+    public function test_middle_level_counts_as_a_preference_unlike_ignore(): void
+    {
+        $fume = function (int|string $level, int $bottle): array {
+            $this->levels(['fume' => $level])->assertOk();
+            $a = PurchaseAnalysis::analyse(['name' => 'Essai fictif', 'category' => 'calvados', 'axes' => ['fume' => $bottle]]);
+
+            return [$a['dimensions']['affinite']['level'], implode(' ', [...$a['reasons'], ...$a['counter']])];
+        };
+        foreach ([1, 2, 3, 4, 5] as $level) {
+            [$match, $text] = $fume($level, $level);
+            $this->assertSame('favorable', $match, "niveau {$level}");
+            $this->assertStringContainsString("Fumé {$level}/5, proche du niveau que vous avez fixé ({$level}/5)", $text);
+        }
+        [$match, $text] = $fume(3, 5);
+        $this->assertSame('défavorable', $match);
+        $this->assertStringContainsString('loin du niveau que vous avez fixé (3/5)', $text);
+        $said = collect(SommelierReading::forTypes([])['conclusions'])->firstWhere('key', 'axe:fume:moyen');
+        $this->assertSame(['moyen', 'Fumé moyen', 3], [$said['side'], $said['statement'], $said['level']]);
+        $seek = $this->actingAs($this->admin)->postJson('/gestion/api/conseils/suggestion', [])->assertOk()->json('suggestion.seek');
+        $this->assertContains('Fumé moyen (votre réglage : 3/5)', $seek);
+
+        [$match, $text] = $fume('ignore', 5);
+        $this->assertStringNotContainsString('Fumé', $text);
+        $this->assertStringNotContainsString('axe:fume', json_encode(SommelierReading::forTypes([])));
+    }
+
+    public function test_type_setting_wins_over_the_global_one_and_stays_personal(): void
+    {
+        $calvados = Category::query()->where('slug', 'calvados')->firstOrFail();
+        $keys = fn () => array_values(array_filter(array_column(SommelierReading::forTypes([$calvados])['conclusions'], 'key'), fn ($k) => str_starts_with($k, 'axe:fume')));
+        $this->levels(['fume' => 5])->assertOk();
+        $this->assertSame(['axe:fume:liked'], $keys());
+        $this->levels(['fume' => 3], 'calvados')->assertOk();
+        $this->assertSame(['axe:fume:moyen'], $keys());
+        $this->levels(['fume' => 'ignore'], 'calvados')->assertOk();
+        $this->assertSame([], $keys());
+
+        config(['entretemps.hosts.second_enabled' => true]);
+        $second = User::query()->create(['name' => 'Hôte', 'email' => 'second@test.invalid', 'password' => self::ADMIN_PASSWORD]);
+        $second->forceFill(['two_factor_secret' => encrypt('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'), 'two_factor_confirmed_at' => now()])->save();
+        Host::query()->create(['user_id' => $second->id, 'display_name' => 'Hôte fictif B', 'is_owner' => false]);
+        $this->levels(['fume' => 3])->assertOk();
+        $this->app['auth']->forgetGuards();
+        app()->forgetInstance(CurrentHost::class);
+        $this->actingAs($second)->getJson('/gestion/api/conseils/profil')->assertOk();
+        $this->assertSame([], $keys());
+        $this->assertStringNotContainsString('que vous avez fixé', json_encode(PurchaseAnalysis::analyse(['name' => 'Essai fictif', 'category' => 'calvados', 'axes' => ['fume' => 3]]), JSON_UNESCAPED_UNICODE));
     }
 
     public function test_levels_are_validated_and_admin_only(): void

@@ -22,6 +22,14 @@ interface Shot {
   state: 'encours' | 'fait' | 'sans';
 }
 
+/** Bouteille proposée au choix : celles d'une page (avec leur prix) ou d'une réponse de l'IA, alors déjà décrite (`found`). */
+interface Choice {
+  name: string;
+  price?: number | null;
+  volume?: number | null;
+  found?: Enriched;
+}
+
 /**
  * Ajout d'une envie (décision 0098) : photo, nom ou lien marchand. « Ajouter avec Charles » cherche la bouteille comme dans
  * « Conseils d'achat » ; « Ajouter sans IA » ne demande que le nom. Une recherche sans résultat garde toute la saisie.
@@ -34,8 +42,13 @@ export function WishForm({ categories, onAdded }: { categories: { slug: string; 
   const [step, setStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [duplicate, setDuplicate] = useState<{ text: string; retry: () => void } | null>(null);
-  const [choices, setChoices] = useState<string[] | null>(null);
+  const [choices, setChoices] = useState<Choice[] | null>(null);
+  /** Demandes encore permises pour cette envie : jamais réarmé par un choix, un échec ou un nom corrigé. */
   const calls = useRef(CALLS);
+  /** Dernier geste de l'hôte : un choix le prolonge, il ne change jamais « sans IA » en « avec ». */
+  const withAi = useRef(false);
+  /** Recherche aboutie dont l'enregistrement a échoué : reprise telle quelle. */
+  const kept = useRef<{ of: string; found: Enriched } | null>(null);
   /** Étiquette déjà lue pour ces photos. */
   const label = useRef<Pick<Asked, 'label' | 'abv' | 'category'> | null>(null);
   const alive = useRef(true);
@@ -57,7 +70,13 @@ export function WishForm({ categories, onAdded }: { categories: { slug: string; 
   const restart = () => {
     calls.current = CALLS;
     label.current = null;
+    kept.current = null;
     setChoices(null);
+  };
+  /** Champ vidé, ou passage à un autre lien : une autre envie commence. Un nom corrigé reste la même. */
+  const rename = (next: string) => {
+    if (next.trim() === '' || offerUrl(next) !== url) restart();
+    set({ name: next, bottle: '' });
   };
 
   const choose = (file: File) => {
@@ -139,7 +158,7 @@ export function WishForm({ categories, onAdded }: { categories: { slug: string; 
     const r = await requestJson<{ offer: { sure?: boolean; items: Item[] } | null; message?: string; guess?: string | null }>('POST', '/gestion/api/conseils/offre/lien', { url: address }).catch(() => ({ offer: null, guess: null }));
     const only = r.offer?.items.length === 1 ? r.offer.items[0]! : null;
     if (r.offer && !only) {
-      setChoices(r.offer.items.map((i) => i.bottle ?? i.name));
+      setChoices(r.offer.items.map((i) => ({ name: i.bottle ?? i.name, price: bottlePrice(i), volume: i.volume_cl })));
       throw new Error('Cette page présente plusieurs bouteilles : choisissez la vôtre.');
     }
     const title = only ? (only.bottle ?? only.name) : null;
@@ -149,17 +168,24 @@ export function WishForm({ categories, onAdded }: { categories: { slug: string; 
   };
   const read = async () => (url && !name ? readLink(url) : { name: name || null, price: null, volume: null });
 
-  const simple = () =>
+  const simple = (picked?: Choice) =>
     run(async () => {
+      withAi.current = false;
       price();
-      const known = await read();
+      const known = picked ? { name: picked.name, price: picked.price ?? null, volume: picked.volume ?? null } : await read();
       if (!known.name) throw new Error('Sans IA, indiquez le nom de la bouteille.');
       await save(null, { ...known, name: known.name }, true);
     });
-  const withCharles = (picked?: string) =>
+  const withCharles = (picked?: Choice) =>
     run(async () => {
+      withAi.current = true;
       price();
-      const known = picked ? { name: picked, price: null, volume: null } : await read();
+      const known = picked ? { name: picked.name, price: picked.price ?? null, volume: picked.volume ?? null } : await read();
+      if (picked?.found) {
+        kept.current = { of: picked.name, found: picked.found };
+        await save(picked.found, { ...known, name: picked.name }, true);
+        return;
+      }
       let of = known.name;
       if (shot && !label.current && calls.current > 0) {
         setStep('Lecture de l’étiquette…');
@@ -167,25 +193,31 @@ export function WishForm({ categories, onAdded }: { categories: { slug: string; 
         const seen = fromLabel(await readLabels(shot.file, back, ''));
         label.current = { label: seen.label, abv: seen.abv, category: seen.category };
         if (!of && seen.choose.length > 0) {
-          setChoices(seen.choose);
+          setChoices(seen.choose.map((c) => ({ name: c })));
           throw new Error('Plusieurs bouteilles possibles : choisissez la vôtre.');
         }
         of ??= seen.name;
       }
       if (!of) throw new Error('Étiquette illisible : indiquez le nom de la bouteille, ou reprenez la photo de plus près.');
+      if (kept.current?.of === of) {
+        await save(kept.current.found, { ...known, name: kept.current.found.name }, true);
+        return;
+      }
+      if (calls.current <= 0) throw new Error('Les deux demandes de cette envie sont utilisées. Votre saisie est gardée : vous pouvez l’ajouter sans IA.');
       setStep('Recherche de la bouteille, de son goût et de son histoire…');
       const before = calls.current;
       calls.current = 0;
       const r = await enrich({ name: of, category: f.category || label.current?.category || null, link: url, abv: label.current?.abv, label: label.current?.label }, Boolean(live.state?.web), before);
+      calls.current = r.left;
       if ('failed' in r) {
         if (!name) setF((v) => (offerUrl(v.name) ? { ...v, bottle: of } : { ...v, name: of }));
         throw new Error(`${r.failed} Votre saisie est gardée : vous pouvez l’ajouter sans IA.`);
       }
       if ('choose' in r) {
-        calls.current = 1;
-        setChoices(r.choose);
+        setChoices(r.choose.map((found) => ({ name: found.name, found })));
         throw new Error('Plusieurs bouteilles possibles : choisissez la vôtre.');
       }
+      kept.current = { of, found: r.done };
       await save(r.done, { ...known, name: r.done.name }, true);
     });
 
@@ -201,12 +233,12 @@ export function WishForm({ categories, onAdded }: { categories: { slug: string; 
     >
       <label className="field">
         <span>Nom de la bouteille ou lien marchand</span>
-        <input value={f.name} maxLength={500} placeholder="Nom ou adresse du site" autoCapitalize="none" autoComplete="off" onChange={(e) => (restart(), set({ name: e.target.value, bottle: '' }))} />
+        <input value={f.name} maxLength={500} placeholder="Nom ou adresse du site" autoCapitalize="none" autoComplete="off" onChange={(e) => rename(e.target.value)} />
       </label>
       {url && (f.bottle !== '' || error) && (
         <label className="field">
           <span>Nom de la bouteille</span>
-          <input value={f.bottle} maxLength={200} onChange={(e) => (restart(), set({ bottle: e.target.value }))} />
+          <input value={f.bottle} maxLength={200} onChange={(e) => set({ bottle: e.target.value })} />
         </label>
       )}
       {shot ? (
@@ -224,13 +256,13 @@ export function WishForm({ categories, onAdded }: { categories: { slug: string; 
                 Remplacer
                 <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={(e) => files(e, choose)} />
               </label>
-              <button type="button" className="link-button muted" disabled={busy} onClick={() => (restart(), setShot(null), setBack(null))}>
+              <button type="button" className="link-button muted" disabled={busy} onClick={() => ((label.current = null), setChoices(null), setShot(null), setBack(null))}>
                 Retirer
               </button>
             </p>
             <label className="link-button">
               {back ? 'Contre-étiquette ajoutée · remplacer' : '+ Contre-étiquette (facultatif)'}
-              <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={(e) => files(e, (file) => (restart(), setBack(file)))} />
+              <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={(e) => files(e, (file) => ((label.current = null), setChoices(null), setBack(file)))} />
             </label>
           </div>
         </div>
@@ -267,7 +299,7 @@ export function WishForm({ categories, onAdded }: { categories: { slug: string; 
           <p>Laquelle est-ce ?</p>
           <ul className="plain-list">
             {choices.map((c) => (
-              <li key={c}>
+              <li key={c.name}>
                 <button
                   type="button"
                   className="btn"
@@ -275,11 +307,11 @@ export function WishForm({ categories, onAdded }: { categories: { slug: string; 
                   onClick={() => {
                     setChoices(null);
                     setError(null);
-                    setF((v) => (offerUrl(v.name) ? { ...v, bottle: c } : { ...v, name: c }));
-                    if (live.active) void withCharles(c);
+                    setF((v) => (offerUrl(v.name) ? { ...v, bottle: c.name } : { ...v, name: c.name }));
+                    void (withAi.current && live.active ? withCharles(c) : simple(c));
                   }}
                 >
-                  {c}
+                  {c.name}
                 </button>
               </li>
             ))}
