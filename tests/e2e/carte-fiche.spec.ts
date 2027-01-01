@@ -43,29 +43,32 @@ test('recherche locale : accents, fautes et négation (R2)', async ({ page }) =>
   await expect(page.locator('article.bottle')).toHaveCount(8);
 });
 
-test('catégories présentes, « Affiner » et affichage en liste mémorisé', async ({ page }) => {
+test('catégories présentes, « Filtres » et affichage en liste mémorisé', async ({ page }) => {
   await openCard(page, 'E2E filtres');
-  const options = await page.getByRole('combobox', { name: 'Catégorie' }).locator('option').allTextContents();
-  expect(options).toEqual(['Toutes catégories', 'Whisky', 'Rhum', 'Gin', 'Cognac', 'Tequila', 'Mezcal']);
+  const options = await page.getByRole('combobox', { name: 'Type d’alcool' }).locator('option').allTextContents();
+  expect(options).toEqual(['Tous les types d’alcool', 'Whisky', 'Rhum', 'Gin', 'Cognac', 'Tequila', 'Mezcal']);
 
-  await page.getByRole('combobox', { name: 'Catégorie' }).selectOption('whisky');
+  await page.getByRole('combobox', { name: 'Type d’alcool' }).selectOption('whisky');
   await expect(page.locator('article.bottle')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Affiner' }).click();
+  await page.getByRole('button', { name: 'Filtres' }).click();
   await page.getByRole('button', { name: 'Japon', exact: true }).click();
   await expect(page.locator('article.bottle')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: /Affiner\s*1/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Filtres\s*1/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Fermer les filtres' }).click();
   const japon = page.getByRole('button', { name: 'Retirer le critère Japon' });
   await expect(japon).toBeVisible();
   await shot(page, 'carte-affiner');
 
   // Recette 22.12 : un critère absent de la nouvelle catégorie ne reste pas actif en silence.
-  await page.getByRole('combobox', { name: 'Catégorie' }).selectOption('gin');
+  await page.getByRole('combobox', { name: 'Type d’alcool' }).selectOption('gin');
   await expect(japon).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Affiner', exact: true })).toBeVisible();
-  await page.getByRole('combobox', { name: 'Catégorie' }).selectOption('whisky');
+  await expect(page.getByRole('button', { name: 'Filtres', exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Type d’alcool' }).selectOption('whisky');
   await expect(page.locator('article.bottle')).toHaveCount(2);
 
+  await page.getByRole('button', { name: 'Filtres' }).click();
   await page.getByRole('button', { name: 'Japon', exact: true }).click();
+  await page.getByRole('button', { name: 'Fermer les filtres' }).click();
   await expect(page.locator('article.bottle')).toHaveCount(1);
   await japon.click();
   await expect(page.locator('article.bottle')).toHaveCount(2);
@@ -100,7 +103,7 @@ test('fiche : ordre des sections, navigation sans boucle, retour sans perte (R5,
 
   // Aucun bouton inactif ou factice : « Comparer » existe depuis 1b-C et fonctionne (comparateur.spec.ts) ;
   // le favori de Mon carnet (lot 3c) fonctionne aussi (carnet-degustations.spec.ts).
-  await expect(fiche.getByRole('button', { name: '⇄ Comparer' })).toBeEnabled();
+  await expect(fiche.getByRole('button', { name: 'Comparer', exact: true })).toBeEnabled();
   for (const name of ['Partager', 'M’aider à choisir']) {
     await expect(page.getByRole('button', { name })).toHaveCount(0);
   }
@@ -156,7 +159,7 @@ test('une référence archivée pendant la session disparaît au retour au premi
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByText('Cette référence n’est plus à la carte.')).toBeVisible();
     await expect(page.locator('article.bottle')).toHaveCount(7);
-    await expect(page.getByRole('combobox', { name: 'Catégorie' }).locator('option', { hasText: 'Gin' })).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: 'Type d’alcool' }).locator('option', { hasText: 'Gin' })).toHaveCount(0);
   } finally {
     setStatus('Sylve Botanique', 'available');
   }

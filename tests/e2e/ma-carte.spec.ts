@@ -32,14 +32,14 @@ test('ma carte : filtres, fiche complète, comparaison, vue retrouvée', async (
   const fiche = page.getByRole('dialog').first();
   await expect(fiche.getByRole('heading', { name: 'Glen d’Or 18 ans', level: 2 })).toBeVisible();
   for (const id of ['fiche-evaluations', 'fiche-avis-invites', 'fiche-accord', 'fiche-voisines', 'private-panel']) await expect(fiche.getByTestId(id)).toBeVisible();
-  // Mes évaluations remplacent « L'avis des hôtes », sans doublon ; les détails techniques sont repliés.
+  // Mes évaluations remplacent « L'avis des hôtes », sans doublon ; les détails techniques sont visibles.
   await expect(fiche.getByRole('heading', { name: 'L’avis des hôtes' })).toHaveCount(0);
-  await expect(fiche.locator('details[data-section="details"]')).not.toHaveAttribute('open', '');
+  await expect(fiche.getByRole('heading', { name: 'Détails techniques' })).toBeVisible();
   await fiche.getByTestId('fiche-evaluations').scrollIntoViewIfNeeded();
   await shot('fiche');
 
   // Comparer depuis la fiche, puis retour à cette fiche.
-  await fiche.getByRole('button', { name: '⇄ Comparer' }).click();
+  await fiche.getByRole('button', { name: 'Comparer', exact: true }).click();
   await page.getByRole('button', { name: /Retour à la fiche/ }).click();
   await expect(page.getByRole('heading', { name: 'Glen d’Or 18 ans', level: 2 })).toBeVisible();
   // Une bouteille similaire s'ouvre dans la même fiche.

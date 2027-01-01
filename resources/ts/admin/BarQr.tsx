@@ -19,24 +19,16 @@ async function qrPng(src: string): Promise<Blob> {
 }
 
 /**
- * Accès mis en avant : son QR s'affiche en grand, d'un geste (décision 0090). Celui du bar s'affiche sans confirmation récente (décision de Lionel du
- * 28.12, écart 0055) ; tout autre QR la demande. Télécharger ou partager reste un geste volontaire ; l'adresse en clair garde sa confirmation.
+ * QR code du bar, masqué à l'ouverture de la page : il ne s'affiche que d'un geste (direction artistique du 01.01), sans confirmation
+ * récente (décision de Lionel du 28.12, écart 0055). L'adresse en clair garde sa confirmation.
  */
-export function BarQr({ id, label, meta, menu, initial, onCopy, onClose, children }: {
-  id: string;
-  label: string;
-  meta: ReactNode;
-  menu: ReactNode;
-  /** Déjà demandé d'un geste, sous confirmation récente : affiché aussitôt. */
-  initial: boolean;
+export function BarQr({ onCopy, children }: {
   /** Absent pendant une action en cours. */
   onCopy?: () => void;
-  /** Autre accès que celui du bar : retour à celui du bar. */
-  onClose?: () => void;
   children?: ReactNode;
 }) {
-  const [open, setOpen] = useState(initial);
-  const src = `/gestion/api/card-links/${id}/qr.svg`;
+  const [open, setOpen] = useState(false);
+  const src = '/gestion/api/card-links/bar/qr.svg';
   const [message, setMessage] = useState<string | null>(null);
   const canShare = typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
 
@@ -55,36 +47,27 @@ export function BarQr({ id, label, meta, menu, initial, onCopy, onClose, childre
 
   return (
     <section className="bar-qr" aria-labelledby="bar-qr-titre" data-testid="qr-bar">
-      <div className="list-card-head">
-        <div className="grow">
-          <h2 id="bar-qr-titre">{label}</h2>
-          {meta}
-        </div>
-        {menu}
-      </div>
-      <button type="button" className="btn btn-primary bar-qr-show" aria-expanded={open} onClick={() => (open && onClose ? onClose() : setOpen(!open))}>
-        {open ? 'Masquer le QR code' : 'Afficher le QR code'}
-      </button>
-      {open && (
-        <>
-          <img src={src} alt={`QR de la carte : ${label}`} onError={() => setMessage('QR indisponible : rechargez la page.')} />
-          <p className="muted small">À scanner pour ouvrir la carte. Toute personne qui voit ce QR peut y accéder.</p>
-        </>
-      )}
+      <h2 id="bar-qr-titre">QR code du bar</h2>
+      <p className="access-state">Actif</p>
+      {open && <img src={src} alt="QR code du bar" onError={() => setMessage('QR indisponible : rechargez la page.')} />}
+      <p className="muted">Toute personne disposant de ce QR ou du lien peut consulter la carte.</p>
       {children}
-      <div className="link-actions">
-        <button className="btn" type="button" disabled={!onCopy} onClick={onCopy}>
-          Copier le lien
-        </button>
+      <button className="btn btn-primary" type="button" disabled={!onCopy} onClick={onCopy}>
+        Copier le lien
+      </button>
+      <div className="bar-qr-pair">
+        {canShare && (
+          <button className="btn" type="button" onClick={() => void share()}>
+            Partager le QR
+          </button>
+        )}
         <a className="btn" href={src} download>
           Télécharger
         </a>
-        {canShare && (
-          <button className="btn" type="button" onClick={() => void share()}>
-            Partager
-          </button>
-        )}
       </div>
+      <button type="button" className="btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Masquer le QR code' : 'Afficher le QR code'}
+      </button>
       {message && <p role="status">{message}</p>}
     </section>
   );

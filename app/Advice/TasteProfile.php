@@ -6,9 +6,11 @@ use App\Hosts\CurrentHost;
 use App\Models\Axis;
 use App\Models\Bottle;
 use App\Models\Category;
+use App\Models\Host;
 use App\Models\OwnerRating;
 use App\Support\CategoryFields;
 use App\Support\Perceptions;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Profil gustatif explicable de Lionel (lot 4, CDC §4.4) : calculé localement à partir de ses
@@ -67,11 +69,14 @@ final class TasteProfile
             }
         }
 
+        $scope = $category ? $category->slug.($subcategory ? '/'.$subcategory->slug : '') : 'global';
+        $manual = self::corrections($host, $scope);
         $axisRows = [];
         foreach ($axes as $axis) {
             $l = self::axisValues($bottles, $liked, $axis->id);
             $d = self::axisValues($bottles, $disliked, $axis->id);
-            if (! $l && ! $d) {
+            $correction = $manual[$axis->key] ?? null;
+            if (! $l && ! $d && $correction === null) {
                 continue;
             }
             $ml = $l ? array_sum(array_column($l, 'value')) / count($l) : null;
@@ -84,7 +89,9 @@ final class TasteProfile
                 'key' => $axis->key, 'label' => $axis->label,
                 'liked_mean' => $ml === null ? null : round($ml, 1), 'disliked_mean' => $md === null ? null : round($md, 1),
                 'trend' => $trend, 'confidence' => self::confidence(min(count($l), max(1, count($d)))),
-                'liked' => $l, 'disliked' => $d,
+                'liked' => $l, 'disliked' => $d, 'correction' => $correction,
+                // Ce que les conseils retiennent : le réglage de l'hôte d'abord, sinon la tendance de ses avis.
+                'stance' => $correction === null ? $trend : self::stance($correction),
             ];
         }
 
@@ -138,12 +145,16 @@ final class TasteProfile
             'confidence' => self::confidence(count($liked) + count($disliked)),
         ];
         // Analyse gardée de cet hôte (décision 0096), encore justifiée par ses avis et ses corrections d'aujourd'hui.
-        $scope = $category ? $category->slug.($subcategory ? '/'.$subcategory->slug : '') : 'global';
         $insight = TasteInsight::current($host, $scope, TasteInsight::hostFacts($result, TasteInsight::verdicts($host, $scope)), fn () => self::proofs($result));
         $precise = TasteInsight::levels($insight);
         foreach ($result['axes'] as &$a) {
             // Niveau visé par les conseils : précisé par l'analyse, sinon moyenne des références appréciées.
-            $a['refined'] = isset($precise[$a['key']]) ? GuestAiAdvisor::LEVELS[$precise[$a['key']]] : null;
+            $a['refined'] = $a['correction'] === null && isset($precise[$a['key']]) ? GuestAiAdvisor::LEVELS[$precise[$a['key']]] : null;
+            $a['target'] = match (true) {
+                $a['correction'] === 'ignore' => null,
+                $a['correction'] !== null => GuestAiAdvisor::LEVELS[$a['correction']],
+                default => $a['refined'] ?? $a['liked_mean'],
+            };
         }
 
         return $result + ['insight' => $insight];
@@ -190,11 +201,49 @@ final class TasteProfile
                 return ['profile' => $own, 'scope' => $cat->name, 'note' => "Fondé sur vos évaluations de la catégorie {$cat->name} ({$own['basis']})."];
             }
 
-            return ['profile' => self::build(), 'scope' => 'global',
+            return ['profile' => self::withOwnSettings(self::build(), $own), 'scope' => 'global',
                 'note' => "Profil global : trop peu d’évaluations en {$cat->name} ({$own['basis']}, il en faut ".self::CATEGORY_BASIS_MIN.').'];
         }
 
         return ['profile' => self::build(), 'scope' => 'global', 'note' => 'Profil global : catégorie non précisée.'];
+    }
+
+    /**
+     * Niveaux fixés à la main par cet hôte pour ce profil (décision 0098) : 1 à 5, ou « ignore ».
+     *
+     * @return array<string, int|string> par axe
+     */
+    private static function corrections(Host $host, string $scope): array
+    {
+        $out = [];
+        foreach (DB::table('taste_feedback')->where('host_id', $host->id)->where('scope', $scope)->whereIn('verdict', ['niveau', 'ignore'])->get(['conclusion', 'verdict', 'level']) as $r) {
+            $out[explode(':', $r->conclusion)[1]] = $r->verdict === 'ignore' ? 'ignore' : (int) $r->level;
+        }
+
+        return $out;
+    }
+
+    private static function stance(int|string $correction): ?string
+    {
+        return match (true) {
+            $correction === 'ignore' => null,
+            $correction >= 4 => 'plutôt marqué',
+            $correction <= 2 => 'plutôt discret',
+            // Préférence moyenne, choisie : distincte d'« ignorer ».
+            default => 'équilibré',
+        };
+    }
+
+    /** Type trop peu évalué : le profil global sert d'indication, mais les réglages faits pour ce type priment. */
+    private static function withOwnSettings(array $global, array $own): array
+    {
+        $set = array_column(array_filter($own['axes'], fn ($a) => $a['correction'] !== null), null, 'key');
+        $rows = array_column($global['axes'], null, 'key');
+        foreach ($set as $key => $a) {
+            $rows[$key] = array_intersect_key($a, array_flip(['correction', 'stance', 'target', 'refined'])) + ($rows[$key] ?? $a);
+        }
+
+        return ['axes' => array_values($rows)] + $global;
     }
 
     /**

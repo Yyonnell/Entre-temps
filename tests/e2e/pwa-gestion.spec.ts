@@ -5,7 +5,7 @@ import { ADMIN_STATE } from './support';
 test.use({ storageState: ADMIN_STATE });
 
 test('installer la gestion depuis Paramètres, sans bandeau ni cache hors ligne', async ({ page, request }) => {
-  await page.goto('/gestion/parametres');
+  await page.goto('/gestion/parametres/application');
   const block = page.getByTestId('installer-gestion');
   await expect(block).toBeVisible();
   await expect(block).toContainText('Rien n’est conservé hors ligne');

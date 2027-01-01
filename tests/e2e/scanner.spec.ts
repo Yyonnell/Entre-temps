@@ -61,8 +61,8 @@ test('rejoindre une dégustation avec la caméra : mauvais QR signalé, bon QR s
   await expect(page.locator('.carnet-who')).toContainText('Bonjour Camille');
 
   // Accueil du carnet : une seule action pour rejoindre, aucune tuile en double (décision 0094).
-  await expect(page.locator('.tile')).toHaveCount(3);
-  await page.getByRole('button', { name: 'Rejoindre une dégustation' }).click();
+  await expect(page.locator('.carnet .entry')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Scanner le QR d’une dégustation' }).click();
   const scanner = page.getByRole('dialog', { name: 'Rejoindre une dégustation' });
   await expect(scanner.getByRole('status')).toHaveText('Ce QR code n’est pas celui d’une dégustation.');
   await page.screenshot({ path: `storage/e2e-results/scanner-${testInfo.project.name}.png` });
@@ -74,8 +74,8 @@ test('rejoindre une dégustation avec la caméra : mauvais QR signalé, bon QR s
 
   // En cours : reprise d'un geste, et toujours possible d'en rejoindre une autre.
   const home = await carnetHome(page);
-  await expect(home.getByRole('button', { name: 'Rejoindre une autre dégustation' })).toBeVisible();
-  await home.getByRole('button', { name: /^Reprendre ma dégustation/ }).click();
+  await expect(home.getByRole('button', { name: 'Scanner le QR d’une dégustation' })).toBeVisible();
+  await page.locator('.carnet-now').getByRole('button', { name: 'Reprendre ma dégustation' }).click();
   await expect(page.getByTestId('evenement').getByRole('heading', { name: title })).toBeVisible();
   await context.close();
   // Fin de la dégustation : ses références redeviennent proposées aux autres essais de « Me conseiller ».
@@ -88,7 +88,7 @@ test('caméra refusée ou absente : explication et autre solution, sans blocage'
   });
   await page.goto(path(artisan('card:link', `E2E caméra refusée ${test.info().project.name}`)));
   await page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'Mon carnet' }).click();
-  await page.getByRole('button', { name: 'Rejoindre une dégustation' }).click();
+  await page.getByRole('button', { name: 'Scanner le QR d’une dégustation' }).click();
   const scanner = page.getByRole('dialog');
   await expect(scanner.getByRole('alert')).toContainText('La caméra n’est pas autorisée.');
   await expect(scanner.getByRole('alert')).toContainText('appareil photo de ton téléphone');
@@ -97,7 +97,7 @@ test('caméra refusée ou absente : explication et autre solution, sans blocage'
   await expect(scanner).toHaveCount(0);
 
   await page.evaluate(() => Object.defineProperty(navigator, 'mediaDevices', { value: undefined }));
-  await page.getByRole('button', { name: 'Rejoindre une dégustation' }).click();
+  await page.getByRole('button', { name: 'Scanner le QR d’une dégustation' }).click();
   await expect(scanner.getByRole('alert')).toContainText('La caméra n’est pas disponible ici.');
 });
 
@@ -112,7 +112,7 @@ for (const cas of ['lecteur non chargé', 'fermeture'] as const) {
     if (cas === 'lecteur non chargé') await page.route(/jsqr/i, (r) => r.abort());
     await page.goto(path(artisan('card:link', `E2E caméra tardive ${test.info().project.name}`)));
     await page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'Mon carnet' }).click();
-      await page.getByRole('button', { name: 'Rejoindre une dégustation' }).click();
+      await page.getByRole('button', { name: 'Scanner le QR d’une dégustation' }).click();
     const scanner = page.getByRole('dialog');
     if (cas === 'fermeture') {
       await expect(scanner).toBeVisible();

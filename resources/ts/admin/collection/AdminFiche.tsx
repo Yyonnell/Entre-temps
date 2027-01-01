@@ -28,7 +28,7 @@ interface Props {
   tastes: HostTastes | null;
 }
 
-const snapshot = (b: AdminBottle) => ({ id: b.id, name: b.card.name, repurchaseIntent: b.private.repurchaseIntent });
+const snapshot = (b: AdminBottle) => ({ id: b.id, name: b.card.name, repurchaseIntent: b.private.repurchaseIntent, thumb: b.card.photo.thumb, detail: [b.card.category, b.card.country].filter(Boolean).join(' · ') });
 
 /** La fiche de l'invité, enrichie en bas des données privées de Lionel. */
 export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchived, onChanged, onClose, compare, onCompare, pool, tastes }: Props) {
@@ -36,7 +36,7 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
   const [error, setError] = useState<string | null>(null);
   // Évaluation rapide (lot 7b) : panneau dédié ; « focus: rating » l'ouvre dès l'arrivée.
   // L'évaluation reste attachée à la bouteille d'origine, même si la fiche change derrière (revue ChatGPT de la PR 62).
-  const [rating, setRating] = useState<{ edit: Rating | null; bottle?: { id: string; name: string; repurchaseIntent: string | null } } | null>(
+  const [rating, setRating] = useState<{ edit: Rating | null; bottle?: ReturnType<typeof snapshot> } | null>(
     focus === 'rating' ? { edit: null } : null,
   );
 
@@ -94,7 +94,7 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
       families={meta.families}
       onNavigate={onNavigate}
       onClose={onClose}
-      compare={compare ?? { label: '⇄ Comparer', onClick: () => onCompare(bottle.card) }}
+      compare={compare ?? { label: 'Comparer', onClick: () => onCompare(bottle.card) }}
       suspended={!!rating}
       titleAction={
         <button
@@ -111,6 +111,10 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
       }
       identityActions={
         <div className="fiche-actions" data-testid="fiche-actions">
+          <p className="fiche-states" data-testid="fiche-etat">
+            <span className={bottle.status === 'available' ? 'state on' : 'state'}>{bottle.status === 'available' ? 'Disponible' : 'Terminée'}</span>
+            <span className={bottle.onCard ? 'state on' : 'state'}>{bottle.onCard ? 'Visible sur la carte' : 'Absente de la carte'}</span>
+          </p>
           <div className="fiche-actions-row">
             <button className="btn btn-primary" type="button" onClick={() => setRating({ edit: null, bottle: snapshot(bottle) })}>
               ★ Évaluer
@@ -135,10 +139,17 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
           )}
         </div>
       }
+      afterProfile={
+        <>
+          {targets && <AffinitySection affinity={affinity(bottle.card, targets.axes, meta.axes)} voice="vous" basis={`${targets.basis} Calcul de l’application, sans IA.`} />}
+          <SimilarSection list={similar(bottle.card, pool, meta.families)} onOpen={onNavigate} />
+        </>
+      }
       opinions={
         <>
           <HostRatings
             bottle={bottle}
+            onNew={() => setRating({ edit: null, bottle: snapshot(bottle) })}
             onRate={(r) => setRating({ edit: r, bottle: snapshot(bottle) })}
             axes={meta.axes}
             signalLabels={Object.fromEntries([...meta.signals.positive, ...meta.signals.negative].map((s) => [s.key, s.label]))}
@@ -148,8 +159,6 @@ export function AdminFiche({ id, ids, meta, focus, onNavigate, onEdit, onArchive
             }}
           />
           <GuestOpinions id={bottle.id} families={meta.families} />
-          {targets && <AffinitySection affinity={affinity(bottle.card, targets.axes, meta.axes)} voice="vous" basis={`${targets.basis} Calcul de l’application, sans IA.`} />}
-          <SimilarSection list={similar(bottle.card, pool, meta.families)} onOpen={onNavigate} />
         </>
       }
       extra={

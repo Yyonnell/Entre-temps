@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { perceptionText, type Perceptions } from '../../shared/AromaScales';
 import { requestJson } from '../../shared/http';
-import { plural } from '../../shared/tasting';
 
 interface Opinion {
   id: string;
@@ -61,21 +60,29 @@ export function GuestOpinions({ id, families }: { id: string; families: { key: s
         <p className="muted">Aucun avis pour l’instant.</p>
       ) : (
         <>
-          <p>
-            {[
-              `${plural(all.length, 'dégustation')}`,
-              ...[...counts].sort((a, b) => b[1].rating - a[1].rating).map(([label, { n }]) => `${label} : ${n}`),
-              unrated > 0 && `sans appréciation : ${unrated}`,
-              r.favorites.length > 0 && `en favori chez ${plural(r.favorites.length, 'invité')}`,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
-          <ul className="plain-list">{all.slice(0, FIRST).map(item)}</ul>
+          <div className="opinion-sum" data-testid="avis-invites-synthese">
+            <p className="opinion-figures">
+              <span>
+                <strong>{all.length}</strong> {all.length > 1 ? 'dégustations' : 'dégustation'}
+              </span>
+              <span>
+                <strong>{r.favorites.length}</strong> {r.favorites.length > 1 ? 'favoris' : 'favori'}
+              </span>
+            </p>
+            <dl className="technical technical-rows">
+              {[...[...counts].sort((a, b) => b[1].rating - a[1].rating).map(([label, { n }]) => [label, n] as const), ...(unrated > 0 ? [['Sans appréciation', unrated] as const] : [])].map(([label, n]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{n}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <ul className="plain-list rating-cards">{all.slice(0, FIRST).map(item)}</ul>
           {all.length > FIRST && (
-            <details>
+            <details className="notebook-older">
               <summary>Avis plus anciens ({all.length - FIRST})</summary>
-              <ul className="plain-list">{all.slice(FIRST).map(item)}</ul>
+              <ul className="plain-list rating-cards">{all.slice(FIRST).map(item)}</ul>
             </details>
           )}
         </>

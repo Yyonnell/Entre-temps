@@ -39,10 +39,11 @@ class PriceSearch
 
     /**
      * @param  bool  $again  une seconde recherche, autrement formulée, si la première est vaine
+     * @param  ?int  $volume  format attesté, en cl : il précise la seconde recherche ; inconnu, aucun format n'est supposé
      * @param  ?string  $except  page de l'offre analysée : son prix est celui à juger, pas un comparable
      * @return array{offers: list<array<string, mixed>>, sites: list<array{site: string, state: string}>, message: ?string, searched: bool}
      */
-    public function find(string $name, ?string $type = null, ?float $abv = null, ?string $except = null, int $reads = self::READS, int $seconds = self::SECONDS, bool $again = false): array
+    public function find(string $name, ?string $type = null, ?float $abv = null, ?string $except = null, int $reads = self::READS, int $seconds = self::SECONDS, bool $again = false, ?int $volume = null): array
     {
         $abv ??= OfferText::abv($name);
         $own = $except === null ? null : self::site($except);
@@ -69,14 +70,15 @@ class PriceSearch
         // Seconde recherche si aucun prix d'un AUTRE marchand n'est comparable. Plusieurs degrés sous ce nom : elle n'y changerait
         // rien, c'est à l'hôte de préciser le sien. Gardée à part : le marchand mis de côté dépend de l'offre analysée.
         if ($again && $doubt === null && ! $compared($offers)) {
-            $more = Cache::get($key.':2');
+            $second = $key.':2:'.$volume;
+            $more = Cache::get($second);
             if (! is_array($more)) {
                 // Beaucoup de boutiques suisses écrivent en allemand ; les sites déjà lus ne sont pas redemandés.
                 try {
                     $seen = array_column($found['sites'], 'site');
-                    $links = array_filter($this->search->links($name.$degree.' 70cl kaufen Schweiz Shop', $type, true), fn (string $u) => ! in_array(self::site($u), $seen, true));
+                    $links = array_filter($this->search->links($name.$degree.($volume === null ? '' : " {$volume}cl").' kaufen Schweiz Shop', $type, true), fn (string $u) => ! in_array(self::site($u), $seen, true));
                     $more = $this->read(self::ranked(array_values($links), $name), $name, $abv, self::MORE_READS, self::MORE_SECONDS);
-                    $keep($key.':2', $more);
+                    $keep($second, $more);
                 } catch (OfferUnreadable) {
                     // La première recherche reste le résultat.
                     $more = ['offers' => [], 'sites' => []];

@@ -21,9 +21,9 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Actions qualité (lot 6g, décision 0037) : compléter, vérifier, améliorer, pour une fiche ou un
- * groupe. Deux temps : l'estimation (lecture seule, aucun appel), puis la préparation des demandes,
- * acceptée seulement pour l'estimation que Lionel a vue. L'envoi reste « Lancer l'envoi » (Plus ›
- * IA), où le moteur verrouillé et les plafonds s'appliquent comme pour toute demande.
+ * groupe. L'estimation est une lecture seule, sans appel. « Lancer l'analyse » prépare puis envoie, d'un seul geste, les
+ * demandes de cette estimation précise et elles seules (décision 0101) : la préparation rend leurs identifiants, l'envoi les
+ * nomme. Moteur verrouillé, limites et plafonds s'appliquent à l'envoi comme pour toute demande.
  */
 class QualityActionController extends Controller
 {
@@ -41,22 +41,24 @@ class QualityActionController extends Controller
     public function prepare(Request $request): JsonResponse
     {
         [$action, $bottles] = $this->input($request);
-        $request->validate(['estimate_chf' => ['required', 'numeric', 'min:0']]);
+        $request->validate(['estimate_chf' => ['required', 'numeric', 'min:0'], 'eligible' => ['sometimes', 'array', 'max:'.self::MAX_BOTTLES], 'eligible.*' => ['uuid']]);
         $estimation = $this->estimation($action, $bottles);
         if (! $estimation['enabled']) {
             throw ValidationException::withMessages(['action' => 'La saisie assistée est désactivée (Paramètres › IA).']);
         }
-        // Le coût a pu changer (moteur, fiches) depuis l'affichage : nouvelle estimation à valider.
-        if (abs((float) $request->input('estimate_chf') - $estimation['total_chf']) > 0.004) {
+        // Le coût ou les fiches concernées ont pu changer depuis l'affichage : nouvelle estimation à valider.
+        $now = collect($estimation['items'])->where('eligible', true)->pluck('id')->sort()->values()->all();
+        $seen = $request->has('eligible') ? collect($request->input('eligible'))->unique()->sort()->values()->all() : $now;
+        if (abs((float) $request->input('estimate_chf') - $estimation['total_chf']) > 0.004 || $seen !== $now) {
             return response()->json(['message' => 'L’estimation a changé : vérifiez-la avant de valider.', 'estimation' => $estimation], 409);
         }
         $eligible = collect($estimation['items'])->where('eligible', true)->pluck('id');
         $created = DB::transaction(fn () => $bottles->whereIn('uuid', $eligible)
             ->map(fn (Bottle $b) => $this->dispatcher->request($b, $action))
-            ->filter(fn (AiJob $j) => $j->wasRecentlyCreated)->count());
-        AuditLog::record('ai.quality_prepared', null, ['action' => $action, 'jobs' => $created, 'estimate_chf' => $estimation['total_chf']]);
+            ->filter(fn (AiJob $j) => $j->wasRecentlyCreated)->pluck('uuid')->values()->all());
+        AuditLog::record('ai.quality_prepared', null, ['action' => $action, 'jobs' => count($created), 'estimate_chf' => $estimation['total_chf']]);
 
-        return response()->json(['prepared' => $created, 'skipped' => count($estimation['items']) - $eligible->count(), 'estimate_chf' => $estimation['total_chf']], 201);
+        return response()->json(['prepared' => count($created), 'jobs' => $created, 'skipped' => count($estimation['items']) - $eligible->count(), 'estimate_chf' => $estimation['total_chf']], 201);
     }
 
     /** @return array{0: string, 1: Collection<int, Bottle>} */
@@ -107,7 +109,7 @@ class QualityActionController extends Controller
         $usageLeft = $cap === null ? null : round(max(0, $cap - AiLedger::monthCommitted($usage)), 2);
         $warnings = [];
         if ($reason = $provider->unavailableReason()) {
-            $warnings[] = $reason.' Les demandes attendront en file.';
+            $warnings[] = $reason;
         }
         if ($provider->billable()) {
             $max = (float) $eligible->max('estimate_chf');
@@ -115,11 +117,11 @@ class QualityActionController extends Controller
                 $warnings[] = sprintf('Coût maximal d’une demande (%.2f CHF) supérieur au plafond par demande (%.2f CHF) : elle sera refusée à l’envoi.', $max, $s['job_cap_chf']);
             }
             if ($total > min($monthLeft, $usageLeft ?? INF)) {
-                $warnings[] = 'L’ensemble dépasse le budget restant : l’envoi s’arrêtera au plafond, le reste attendra en file.';
+                $warnings[] = 'L’ensemble dépasse le budget restant : l’envoi s’arrêtera au plafond, le reste ne sera pas lancé.';
             }
         }
         if ($eligible->count() > $s['daily_jobs']) {
-            $warnings[] = sprintf('Plus de demandes que la limite du jour (%d) : l’envoi se fera sur plusieurs jours.', $s['daily_jobs']);
+            $warnings[] = sprintf('Plus de demandes que la limite du jour (%d) : les suivantes ne seront pas lancées aujourd’hui.', $s['daily_jobs']);
         }
 
         return [
@@ -128,6 +130,8 @@ class QualityActionController extends Controller
             'enabled' => (bool) $s['enabled'],
             'provider' => $provider->name(),
             'billable' => $provider->billable(),
+            'unavailable' => $provider->unavailableReason(),
+            'today_left' => max(0, $s['daily_jobs'] - AiBudget::jobsToday()),
             'count' => $eligible->count(),
             'total_chf' => $total,
             'month_left_chf' => $monthLeft,

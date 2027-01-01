@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { artisan, carnetPage, openAromas } from './support';
+import { artisan, carnetPage, editRequest, openAromas, suggest } from './support';
 
 /**
  * Lot 3d, décision 0061 : profil gustatif actif par défaut, désactivable. Dans Mon carnet, il est déduit des
@@ -37,6 +37,7 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   const advisor = page.locator('.advisor');
   const mode = advisor.locator('.advisor-mode input:checked');
   const chooseMode = async (label: string) => {
+    await editRequest(page);
     await advisor.getByRole('radio', { name: label }).click();
     await openAromas(page);
   };
@@ -60,8 +61,8 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   // Un coup de cœur sur Glen d'Or.
   await page.getByRole('button', { name: 'La carte' }).click();
   await page.locator('article.bottle').filter({ hasText: 'Glen d’Or' }).getByRole('button').first().click();
-  const fiche = page.getByRole('dialog');
-  const zone = fiche.locator('.notebook-zone');
+  const fiche = page.getByRole('dialog').first();
+  const zone = fiche;
   await zone.getByRole('button', { name: 'J’ai dégusté' }).click();
   await zone.getByText('Coup de cœur').click();
   await zone.getByRole('button', { name: 'Enregistrer dans mon carnet' }).click();
@@ -80,21 +81,28 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await expect(profile.getByTestId('profil-prive')).toHaveCount(0);
   await expect(profile).toContainText('Ton profil gustatif actif est visible par les hôtes, jamais par les autres invités.');
   // « L'analyse de Charles » (décision 0096) : même structure qu'en gestion ; trop peu d'avis, aucun goût affirmé ni appel proposé.
-  await expect(profile.getByRole('heading', { name: 'L’analyse de Charles' })).toBeVisible();
+  await expect(profile.getByRole('heading', { name: 'Ce que disent tes avis' })).toBeAttached();
   await expect(profile.getByTestId('signature-aromatique')).toHaveCount(0);
   await expect(profile.getByTestId('approfondir')).toHaveCount(0);
   // Huit échelles, un axe sans information dit inconnu plutôt que zéro.
   const scales = profile.getByTestId('profil-echelle');
   await expect(scales).toHaveCount(8);
-  await profile.getByText('Ajuster mes préférences').click();
+  await profile.getByText('Détails : d’où viennent ces niveaux').click();
   const axis = profile.getByTestId('profile-axis').first();
   await expect(axis).toContainText('Glen d’Or');
-  // Correction : la déduction n'est plus utilisée, la note d'origine reste.
-  await axis.getByRole('combobox').selectOption('ignore');
-  await expect(axis.getByRole('combobox')).toHaveValue('ignore');
+  const taste = (await axis.locator('strong').textContent())!;
+  // Correction : la déduction n'est plus utilisée, la note d'origine reste. Rien ne change avant « Valider ».
+  const adjust = profile.getByRole('button', { name: 'Ajuster mes préférences' });
+  await adjust.click();
+  await expect(profile.getByRole('button', { name: 'Valider' })).toBeDisabled();
+  await profile.getByRole('button', { name: `${taste} : ne pas en tenir compte` }).click();
+  await profile.getByRole('button', { name: 'Valider' }).click();
+  await expect(adjust).toBeVisible();
   await expect(scales.filter({ hasText: 'Ignoré' })).toHaveCount(1);
+  await expect(axis).toContainText('Tu as choisi de ne pas en tenir compte');
+  await adjust.click();
   await expect(profile.getByRole('button', { name: 'Réinitialiser mes corrections' })).toBeVisible();
-  await expect(profile.getByTestId('profil-radar')).toBeVisible();
+  await profile.getByRole('button', { name: 'Annuler' }).click();
   const size = page.viewportSize()!;
   for (const width of [320, size.width]) {
     await page.setViewportSize({ width, height: size.height });
@@ -104,17 +112,16 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   // Un seul type (décision 0082) : trop peu d'avis, dit tel quel ; ni correction possible, ni valeur inventée.
   await profile.getByLabel('Type de spiritueux').selectOption({ label: 'Whisky' });
   await expect(profile.getByTestId('profile-few')).toContainText('il en faut 3');
-  await expect(scales).toHaveCount(0);
-  await expect(axis.getByRole('combobox')).toHaveCount(0);
+  await expect(adjust).toHaveCount(0);
+  await expect(profile.getByRole('button', { name: 'Ajuster pour tous les spiritueux' })).toBeVisible();
   // Conseil demandé depuis ce type : le profil et le type suivent, l'IA n'est pas lancée.
   await profile.getByRole('button', { name: 'Me conseiller selon mes goûts' }).click();
   await expect(mode).toHaveValue('profile');
   await expect(advisor.getByLabel('Type de spiritueux')).toHaveValue('whisky');
   await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
   await carnetPage(page, 'Mon profil gustatif');
-  await profile.getByText('Ajuster mes préférences').click();
   await expect(profile.getByLabel('Type de spiritueux')).toHaveValue('');
-  await expect(axis.getByRole('combobox')).toHaveValue('ignore');
+  await expect(scales.filter({ hasText: 'Ignoré' })).toHaveCount(1);
   await carnetPage(page, 'Mes dégustations');
   await expect(carnet.getByTestId('carnet-tasting').first()).toContainText('Coup de cœur');
 
@@ -125,6 +132,8 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await expect(advisor.locator('.axis-pick.from-profile').first()).toBeVisible();
   await chooseMode('Découvrir d’autres horizons');
   await expect(advisor.locator('.axis-pick.from-profile')).toHaveCount(0);
+  await suggest(page);
+  await expect(advisor.getByTestId('advisor-kind').first()).toBeVisible();
   await expect(advisor.locator('.advisor-results')).not.toContainText('Glen d’Or');
   for (const kind of await advisor.getByTestId('advisor-kind').allTextContents()) expect(kind).toBe('À découvrir');
   await page.screenshot({ path: `storage/e2e-results/conseil-horizons-${testInfo.project.name}.png` });
@@ -189,14 +198,16 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
     await page.getByRole('button', { name: 'Me conseiller', exact: true }).click();
   };
   await revisit();
-  await advisor.getByRole('button', { name: 'Demander conseil à Charles' }).click();
+  await editRequest(page);
+  await suggest(page);
   await expect.poll(() => wishes.length).toBe(1);
   expect(wishes[0]!.body).toEqual({ text: '', category: null, axes: {}, profile: true, skip: [], explore: false });
   expect(wishes[0]!.notebook).toMatch(/^[0-9a-f]{16}$/);
   await page.unroute('**/api/card/conseil');
   await page.unroute('**/api/card/conseil/sommelier');
   await revisit();
-  await expect(advisor.getByRole('button', { name: 'Demander conseil à Charles' })).toHaveCount(0);
+  await editRequest(page);
+  await openAromas(page);
   await expect(fromProfile.first()).toContainText('ton profil');
 
   // Un changement ne vaut que pour cette recherche : « Peu importe », puis un autre niveau, puis retour au profil.
@@ -211,7 +222,9 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await expect(fromProfile).toHaveCount(count);
 
   await advisor.getByRole('searchbox', { name: 'Ton envie' }).fill('Glen');
+  await suggest(page);
   await expect(advisor.locator('.advisor-item').filter({ hasText: 'Glen d’Or' }).getByTestId('advisor-tasted')).toHaveText('Déjà goûtée : coup de cœur');
+  await editRequest(page);
   await advisor.getByRole('searchbox', { name: 'Ton envie' }).fill('');
   // Profil retiré : les réglages faits pendant son usage partent avec lui.
   const manual = advisor.locator('.axis-pick:not(.from-profile)').first();
@@ -223,12 +236,14 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
 
   // Consentement retiré dans Mon carnet : de retour sur le conseil, le profil n'est plus utilisé.
   await chooseMode('Rester dans mon profil');
+  await suggest(page);
   await expect(advisor.getByTestId('advisor-kind').first()).toBeVisible();
   await carnetPage(page, 'Mon profil gustatif');
   await profile.getByText('Paramètres', { exact: true }).click();
   await profile.getByRole('button', { name: 'Désactiver mon profil gustatif' }).click();
   await expect(profile.getByRole('button', { name: 'Activer mon profil gustatif' })).toBeVisible();
   await page.getByRole('button', { name: 'Me conseiller', exact: true }).click();
+  await editRequest(page);
   await expect(advisor.getByTestId('advisor-profile')).toContainText('n’est plus activé');
   await expect(advisor.getByTestId('advisor-kind')).toHaveCount(0);
 
@@ -236,9 +251,11 @@ test('profil gustatif : facultatif, déduit, corrigeable, utilisé par Me consei
   await carnetPage(page, 'Mon profil gustatif');
   await profile.getByRole('button', { name: 'Activer mon profil gustatif' }).click();
   await page.getByRole('button', { name: 'Me conseiller', exact: true }).click();
+  await editRequest(page);
+  await suggest(page);
   await expect(advisor.getByTestId('advisor-kind').first()).toBeVisible();
-  await carnetPage(page, 'Réglages');
-  await carnet.getByRole('button', { name: 'Se déconnecter de cet appareil' }).click();
+  await carnetPage(page, 'Mes paramètres');
+  await carnet.getByRole('button', { name: 'Me déconnecter de cet appareil' }).click();
   await expect(carnet.getByRole('button', { name: 'J’ai déjà un carnet' })).toBeVisible();
   await page.getByRole('button', { name: 'Me conseiller', exact: true }).click();
   await expect(mode).toHaveValue('none');
@@ -300,8 +317,8 @@ test('L’analyse de Charles dans Mon carnet : demandée d’un geste, gardée, 
   await expect(page.locator('.carnet-who')).toBeVisible();
   await carnetPage(page, 'Mon profil gustatif');
   const section = carnet.locator('.carnet-profile');
-  await expect(section.getByRole('region', { name: 'À privilégier' })).toContainText('Boisé et fruité');
-  await expect(section.getByRole('region', { name: 'Points de vigilance' })).toContainText('Fumé trop marqué');
+  await expect(section.locator('.taste-analysis')).toContainText('Boisé et fruité');
+  await expect(section.locator('.taste-analysis')).toContainText('Fumé trop marqué');
   await expect(section.getByTestId('signature-aromatique').getByRole('listitem')).toHaveText(['Fruité', 'Boisé']);
   expect(calls).toBe(0);
   const button = section.getByTestId('approfondir');

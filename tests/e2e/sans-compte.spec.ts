@@ -24,7 +24,7 @@ async function mailTo(email: string, pattern: RegExp): Promise<string> {
 async function openBottle(page: Page, name: string) {
   await page.getByRole('button', { name: 'La carte' }).click();
   await page.locator('article.bottle').filter({ hasText: name }).getByRole('button').first().click();
-  const zone = page.getByRole('dialog').locator('.notebook-zone');
+  const zone = page.getByRole('dialog').first();
   await expect(zone).toBeVisible();
   return zone;
 }
@@ -73,13 +73,13 @@ test('sans compte : plusieurs avis envoyés sans nom, réponse perdue rejouée, 
     await route.abort('connectionreset');
   });
   let zone = await taste(page, 'Glen d’Or', 'Peu apprécié', '2026-12-20', `Avis ${tag}`);
-  await expect(zone.locator('.notebook-mine li')).toHaveCount(2);
-  await zone.getByRole('button', { name: '♡ Ajouter aux favoris' }).click();
-  await expect(zone.getByRole('button', { name: '♥ Favori' })).toBeVisible();
+  await expect(zone.getByTestId('carnet-tasting')).toHaveCount(2);
+  await zone.getByRole('button', { name: 'Favori' }).click();
+  await expect(zone.getByRole('button', { name: 'Favori' })).toHaveAttribute('aria-pressed', 'true');
   await expect(zone.getByText('effacer ses données les supprime')).toBeVisible();
   // Le favori n'est transmis à personne.
   expect(sentToServer.filter((p) => p.includes('/moi'))).toEqual(['/api/card/moi/avis-anonymes']);
-  const share = zone.getByTestId('partage-avis');
+  const share = zone.getByTestId('partage-avis').first(); // la plus récente en tête
   await expect(share).toContainText('Pas encore envoyé à tes hôtes');
   await share.getByRole('button', { name: 'Réessayer l’envoi' }).click();
   await expect(share).toContainText('Avis envoyé à tes hôtes, sans ton nom');
@@ -136,7 +136,7 @@ test('sans compte : plusieurs avis envoyés sans nom, réponse perdue rejouée, 
   expect((await drafts(page)).tastings).toHaveLength(2);
   await page.getByRole('button', { name: 'Réessayer' }).click();
   await carnetPage(page, 'Mes favoris');
-  await expect(page.getByTestId('carnet-favorite')).toHaveCount(1);
+  await expect(page.locator('article.bottle')).toHaveCount(1);
   await page.screenshot({ path: `storage/e2e-results/carnet-favoris-${testInfo.project.name}.png` });
   await carnetPage(page, 'Mes dégustations');
   await expect(page.getByTestId('carnet-tasting')).toHaveCount(2);
@@ -167,9 +167,9 @@ test('sans compte : plusieurs avis envoyés sans nom, réponse perdue rejouée, 
   await expect(anonymous).toHaveCount(0);
 
   // 8. Déconnexion, nouvelle dégustation sans compte, connexion par mot de passe : elle rejoint le carnet.
-  await carnetPage(page, 'Réglages');
+  await carnetPage(page, 'Mes paramètres');
   await page.screenshot({ path: `storage/e2e-results/carnet-reglages-${testInfo.project.name}.png`, fullPage: true });
-  await page.getByRole('button', { name: 'Se déconnecter de cet appareil' }).click();
+  await page.getByRole('button', { name: 'Me déconnecter de cet appareil' }).click();
   await expect(page.getByTestId('carnet-tasting')).toHaveCount(0);
   zone = await taste(page, 'Kumo', 'Agréable', '2026-12-22');
   await zone.getByRole('button', { name: 'Sauvegarder mes dégustations' }).click();
@@ -178,7 +178,7 @@ test('sans compte : plusieurs avis envoyés sans nom, réponse perdue rejouée, 
   await page.getByLabel('Mot de passe', { exact: true }).fill('souvenirs-de-cave');
   await page.getByRole('button', { name: 'Me connecter' }).click();
   await expect(page.locator('.carnet-who')).toContainText('Bonjour Camille');
-  await expect(page.locator('.tile').first()).toContainText('2 dégustations');
+  await expect(page.locator('.entry').first()).toContainText('2 dégustations');
   await page.screenshot({ path: `storage/e2e-results/carnet-accueil-${testInfo.project.name}.png` });
   await carnetPage(page, 'Mes dégustations');
   await expect(page.getByTestId('carnet-tasting')).toHaveCount(2);
@@ -195,7 +195,7 @@ test('sans compte : hors réseau tout reste sur l’appareil, un avis se retire,
 
   await page.route('**/api/card/**', (route) => route.abort('internetdisconnected'));
   const zone = await taste(page, 'Kumo', 'Coup de cœur', '2026-12-24');
-  const share = zone.getByTestId('partage-avis');
+  const share = zone.getByTestId('partage-avis').first(); // la plus récente en tête
   await expect(zone.getByRole('status')).toContainText('L’envoi à tes hôtes n’a pas abouti');
   await share.getByRole('button', { name: 'Réessayer l’envoi' }).click();
   await expect(share.getByRole('alert')).toBeVisible();
@@ -282,7 +282,7 @@ test('adresse jamais confirmée : le lien ne l’ouvre que là où il l’est d�
     await form.getByLabel(/^Mot de passe/).fill('souvenirs-de-cave');
     await form.getByLabel('Confirmation').fill('souvenirs-de-cave');
     await form.getByRole('button', { name: 'Créer mon carnet' }).click();
-    await expect(page.locator('.tile').first()).toContainText('1 dégustation');
+    await expect(page.locator('.entry').first()).toContainText('1 dégustation');
     return page;
   };
   const link = async (email: string) => `/${(await mailTo(email, /#carnet=/)).match(/#carnet=[A-Za-z0-9_-]{43}/)![0]}`;
@@ -310,7 +310,7 @@ test('adresse jamais confirmée : le lien ne l’ouvre que là où il l’est d�
   const elsewhere = await forgot(kept);
   await openLink(page, await link(kept));
   await expect(page.locator('.carnet-who')).toContainText('Bonjour Camille');
-  await expect(page.locator('.tile').first()).toContainText('1 dégustation');
+  await expect(page.locator('.entry').first()).toContainText('1 dégustation');
 
   // 2. Ailleurs, par « Mot de passe oublié ? » : rien n'est ouvert ni effacé, l'invité est renvoyé vers ses hôtes.
   const taken = `ailleurs-${testInfo.project.name}-${Date.now()}@exemple.invalid`;
@@ -321,7 +321,7 @@ test('adresse jamais confirmée : le lien ne l’ouvre que là où il l’est d�
   await mine.screenshot({ path: `storage/e2e-results/carnet-lien-hote-${testInfo.project.name}.png` });
   await old.reload();
   await old.getByRole('button', { name: 'Mon carnet' }).click();
-  await expect(old.locator('.tile').first()).toContainText('1 dégustation');
+  await expect(old.locator('.entry').first()).toContainText('1 dégustation');
 
   // 3. L'hôte corrige l'adresse et envoie un lien (décision 0064) : carnet entier retrouvé sur un appareil inconnu.
   const wrong = `faute-${testInfo.project.name}-${Date.now()}@exemple.invalid`;
@@ -330,7 +330,8 @@ test('adresse jamais confirmée : le lien ne l’ouvre que là où il l’est d�
   const desk = await (await browser.newContext({ baseURL, storageState: ADMIN_STATE })).newPage();
   await desk.goto('/gestion/invites');
   const row = desk.getByTestId('guest').filter({ hasText: wrong });
-  await row.getByRole('button', { name: 'Corriger l’adresse ou envoyer un lien' }).click();
+  await row.getByRole('button', { name: 'Déplier le compte de Camille' }).click();
+  await row.getByRole('button', { name: 'Corriger l’adresse ou le mot de passe' }).click();
   await row.getByLabel('Adresse e-mail (corrigez-la au besoin)').fill(right);
   await row.scrollIntoViewIfNeeded();
   await desk.screenshot({ path: `storage/e2e-results/gestion-lien-invite-${testInfo.project.name}.png` });
@@ -342,7 +343,7 @@ test('adresse jamais confirmée : le lien ne l’ouvre que là où il l’est d�
   await expect(fresh.locator('article.bottle').first()).toBeVisible();
   await openLink(fresh, await link(right));
   await expect(fresh.locator('.carnet-who')).toContainText('Bonjour Camille');
-  await expect(fresh.locator('.tile').first()).toContainText('1 dégustation');
+  await expect(fresh.locator('.entry').first()).toContainText('1 dégustation');
   await expect(fresh.getByRole('heading', { name: 'Choisis ton mot de passe' })).toBeVisible();
   await lost.reload();
   await lost.getByRole('button', { name: 'Mon carnet' }).click();

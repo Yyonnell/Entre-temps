@@ -6,11 +6,15 @@ use App\Backup\ExportFormat;
 use App\Models\Acquisition;
 use App\Models\AuditLog;
 use App\Models\Bottle;
+use App\Models\Media;
 use App\Models\OwnerRating;
 use App\Models\PurchaseIdea;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -187,5 +191,80 @@ class PurchaseIdeaTest extends TestCase
         $this->assertStringNotContainsString('client=42', $body);
         $this->assertStringContainsString('https://exemple.ch/fiche-producteur', $body);
         $this->assertStringNotContainsString('liste d’envies', $body);
+    }
+
+    /** @return array<string, mixed> */
+    private function enrichment(array $extra = []): array
+    {
+        return $extra + ['source' => 'D’après 2 sites lus aujourd’hui', 'read' => true, 'about' => 'Un <b>whisky</b> fictif.',
+            'qualities' => [['text' => 'Fruité', 'url' => 'https://a.exemple.test/glen', 'site' => 'a.exemple.test']],
+            'sources' => [['url' => 'https://a.exemple.test/glen', 'site' => 'a.exemple.test']],
+            'fields' => ['country' => ['value' => 'Écosse', 'origin' => 'page', 'url' => 'https://a.exemple.test/glen', 'passage' => 'Distillé en Écosse'], 'abv' => ['value' => 46, 'origin' => 'page', 'url' => 'https://a.exemple.test/glen', 'passage' => '46 % vol']],
+            'profile' => [['kind' => 'axes', 'key' => 'fruite', 'url' => 'https://a.exemple.test/glen', 'passage' => 'très fruité']]];
+    }
+
+    public function test_an_enrichment_is_a_closed_list_kept_with_the_wish(): void
+    {
+        $this->actingAs($this->makeAdmin());
+        $r = $this->postJson(self::BASE, $this->idea(['enrichment' => $this->enrichment()]))->assertCreated()->json('idea');
+        $this->assertSame('Un whisky fictif.', $r['enrichment']['about']);
+        $this->assertNotNull($r['enrichedAt']);
+        foreach ([['image' => 'https://vendeur.exemple.test/p.jpg'], ['fields' => ['name' => ['value' => 'Autre', 'origin' => 'page']]], ['fields' => ['abv' => ['value' => 'fort', 'origin' => 'page']]], ['sources' => [['url' => 'http://a.test', 'site' => 'a']]]] as $bad) {
+            $this->postJson(self::BASE, $this->idea(['enrichment' => $this->enrichment($bad)]))->assertUnprocessable();
+        }
+        // Enrichie plus tard : prix vu, note et relevés restent.
+        $id = $this->postJson(self::BASE, ['name' => 'Ajout simple', 'price_chf' => 90, 'note' => 'À garder'])->assertCreated()->assertJsonPath('idea.enrichment', null)->json('idea.id');
+        $this->putJson(self::BASE."/{$id}/enrichissement", ['name' => 'Ajout simple 12 ans', 'category' => 'whisky', 'axes' => ['fruite' => 4], 'enrichment' => $this->enrichment()])->assertOk()
+            ->assertJsonPath('idea.name', 'Ajout simple 12 ans')->assertJsonPath('idea.criteria.price_chf', 90)->assertJsonPath('idea.note', 'À garder');
+        $this->putJson(self::BASE."/{$id}/enrichissement", ['name' => 'Ajout simple'])->assertUnprocessable();
+    }
+
+    public function test_the_photo_stays_private_and_follows_the_wish(): void
+    {
+        Storage::fake('local');
+        $admin = $this->makeAdmin();
+        $cards = Media::query()->count();
+        $id = $this->actingAs($admin)->postJson(self::BASE, $this->idea())->json('idea.id');
+        $url = self::BASE."/{$id}/photo";
+        $this->get($url)->assertNotFound();
+        $mask = imagecreatetruecolor(600, 800);
+        imagefilledrectangle($mask, 200, 100, 400, 700, imagecolorallocate($mask, 255, 255, 255));
+        ob_start();
+        imagepng($mask);
+        $png = UploadedFile::fake()->createWithContent('masque.png', (string) ob_get_clean());
+        $this->post($url, ['photo' => UploadedFile::fake()->image('b.jpg', 600, 800), 'masque' => $png], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('idea.photo', fn ($p) => str_starts_with($p, $url));
+        $first = Storage::disk('local')->allFiles('media/envies');
+        $this->assertCount(2, $first);
+        $this->get($url)->assertOk()->assertHeader('Cache-Control', 'max-age=0, no-store, private');
+        $this->assertSame($cards, Media::query()->count(), 'jamais dans les médias de la carte');
+        // Remplacée : les anciens fichiers disparaissent ; un fichier qui n'est pas une image est refusé sans rien perdre.
+        $this->post($url, ['photo' => UploadedFile::fake()->image('c.jpg', 600, 800)], ['Accept' => 'application/json'])->assertOk();
+        $this->assertCount(1, $now = Storage::disk('local')->allFiles('media/envies'));
+        $this->assertSame([], array_intersect($first, $now));
+        $this->post($url, ['photo' => UploadedFile::fake()->createWithContent('x.jpg', 'pas une image')], ['Accept' => 'application/json'])->assertUnprocessable();
+        $this->assertSame($now, Storage::disk('local')->allFiles('media/envies'));
+        $this->deleteJson(self::BASE."/{$id}")->assertOk();
+        $this->assertSame([], Storage::disk('local')->allFiles('media/envies'));
+        auth()->logout();
+        $this->getJson($url)->assertUnauthorized();
+    }
+
+    public function test_an_enriched_wish_becomes_an_unpublished_sourced_bottle_with_its_photo(): void
+    {
+        Storage::fake('local');
+        $this->actingAs($this->makeAdmin());
+        $id = $this->postJson(self::BASE, $this->idea(['enrichment' => $this->enrichment()]))->json('idea.id');
+        $this->post(self::BASE."/{$id}/photo", ['photo' => UploadedFile::fake()->image('b.jpg', 600, 800)], ['Accept' => 'application/json'])->assertOk();
+        $uuid = $this->postJson(self::BASE."/{$id}/fiche", ['verifier' => true])->assertCreated()->json('bottle.id');
+        $b = Bottle::query()->where('uuid', $uuid)->firstOrFail();
+        $this->assertSame(['Écosse', 46.0, null], [$b->country, (float) $b->abv, $b->published_at]);
+        $this->assertSame('sourced', DB::table('field_provenance')->where('bottle_id', $b->id)->where('field', 'identity.country')->value('certainty'));
+        $this->assertSame('estimated', DB::table('bottle_axis_values')->where('bottle_id', $b->id)->value('certainty'));
+        $this->assertTrue($b->media()->where('kind', 'original')->where('guest_visible', false)->exists());
+        $this->assertSame(0, Acquisition::query()->where('bottle_id', $b->id)->count(), 'prix vu n’est pas prix payé');
+        // Même bouteille, autre envie : dit avant de créer une seconde fiche.
+        $other = $this->postJson(self::BASE, $this->idea())->json('idea.id');
+        $this->postJson(self::BASE."/{$other}/fiche", ['verifier' => true])->assertStatus(409)->assertJsonPath('error', 'duplicate');
+        $this->postJson(self::BASE."/{$other}/fiche")->assertCreated();
     }
 }

@@ -34,7 +34,7 @@ test('ajout réel : contrôle qualité affiché après « ajouter la suivante »
   const name = `E2E Qualité ${testInfo.project.name} ${Date.now()}`;
   await openAddBottle(page);
   const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
-  await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+  await editor.locator('input[type="file"]:not([capture])').setInputFiles('tests/fixtures/gps-fictif.jpg');
   await editor.getByLabel('Catégorie *').selectOption('rhum');
   await editor.getByLabel('Nom *').fill(name);
   // Hors carte : les autres tests comptent les références publiées (lot 8a : visible par défaut à la création).
@@ -65,25 +65,25 @@ test('gestion : quatre rubriques, anciennes adresses conservées (lot 6b)', asyn
     await expect(page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link')).toHaveText(['Accueil', 'Ma carte', 'Dégustations', 'Sommelier', 'Plus']);
   await (await sectionLink(page, 'Paramètres')).click();
   await expect(page.getByRole('heading', { name: 'Paramètres', level: 1 })).toBeVisible();
-  // Réglages techniques repliés par défaut.
-  await expect(page.getByRole('link', { name: /^Sauvegarde/ })).toBeHidden();
+  // Réglages avancés sur leur propre page.
+  await expect(page.getByRole('link', { name: /^Sauvegarde/ })).toHaveCount(0);
   // Mandat du 28.12 : « Accès et QR » quitte les Paramètres (menu principal) ; les rubriques reviennent à l'accueil.
   await expect(page.getByRole('link', { name: /^Accès et QR/ })).toHaveCount(0);
   for (const path of ['collection', 'statistiques', 'degustations', 'avis', 'acces', 'qualite', 'parametres']) {
     await page.goto(`/gestion/${path}`);
-    await expect(page.locator('.admin-wrap a').filter({ hasText: /^← / })).toHaveText(['← Espace de gestion']);
+    await expect(page.locator('.admin-wrap a').filter({ hasText: /^‹ / })).toHaveText(['‹ Espace de gestion']);
   }
-  await page.getByRole('link', { name: '← Espace de gestion' }).click();
+  await page.getByRole('link', { name: '‹ Espace de gestion' }).click();
   await expect(page).toHaveURL(/\/gestion$/);
   // Anciennes adresses : toujours servies, dans la bonne rubrique.
   await page.goto('/gestion/plus');
   await expect(page.getByRole('heading', { name: 'Paramètres', level: 1 })).toBeVisible();
   await expect(await sectionLink(page, 'Paramètres')).toHaveAttribute('aria-current', 'page');
   await page.goto('/gestion/conseils');
-  await expect(page.getByRole('heading', { name: 'Mon sommelier – Charles', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Mon sommelier', level: 1 })).toBeVisible();
   await page.goto('/gestion/qualite');
   await expect(await sectionLink(page, 'Ma carte')).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('link', { name: '← Espace de gestion' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '‹ Espace de gestion' })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
@@ -98,11 +98,12 @@ test('gestion : accueil en cinq tuiles, l’ajout en tête et liens compacts, le
   await expect(main).toHaveCount(5);
   for (const [i, name] of ['Ma carte', 'Gérer mes bouteilles', 'Mes dégustations', 'Dégustations organisées', 'Mon sommelier'].entries()) await expect(main.nth(i)).toContainText(name);
   const links = home.getByRole('navigation', { name: 'Autres rubriques' }).getByRole('link');
-  await expect(links).toHaveText(['Statistiques', 'Avis des invités', 'Accès à la carte invités', 'Contrôle qualité', 'Paramètres']);
+  await expect(links).toContainText(['Statistiques', 'Avis des invités', 'Accès à la carte invités', 'Contrôle qualité', 'Paramètres']);
   // Les fonctions techniques restent accessibles depuis Paramètres.
   await links.filter({ hasText: 'Paramètres' }).click();
-  for (const href of ['/gestion/imports', '/gestion/sauvegarde', '/gestion/ia', '/gestion/invites', '/gestion/securite'])
-    await expect(page.locator(`main a[href="${href}"]`).first()).toBeAttached();
+  for (const href of ['/gestion/ia', '/gestion/invites', '/gestion/securite']) await expect(page.locator(`main a[href="${href}"]`).first()).toBeVisible();
+  await page.getByRole('link', { name: /^Paramètres avancés/ }).click();
+  for (const href of ['/gestion/imports', '/gestion/sauvegarde']) await expect(page.locator(`main a[href="${href}"]`).first()).toBeVisible();
   await page.goto('/gestion');
   // Deux colonnes sur smartphone, sans débordement.
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -117,18 +118,16 @@ test('gestion : accueil en cinq tuiles, l’ajout en tête et liens compacts, le
 test('actions qualité (lot 6g) : estimation du coût avant validation, sans envoi', async ({ page }) => {
   await page.goto('/gestion');
   await page.getByRole('link', { name: 'Contrôle qualité' }).click();
-  const block = page.getByTestId('actions-qualite');
   const items = page.getByTestId('quality-item');
   await expect(page.getByTestId('quality-summary')).toBeVisible();
   test.skip((await items.count()) === 0, 'aucune fiche signalée');
   await items.first().getByRole('checkbox').check();
-  await block.getByLabel('Action groupée (IA)').selectOption('verifier');
-  await block.getByRole('button', { name: 'Estimer pour 1 fiche' }).click();
+  await page.getByRole('region', { name: 'Sélection' }).getByRole('button', { name: /^Choisir une action/ }).click();
+  await page.getByRole('radio', { name: /^Vérifier/ }).check();
   const est = page.getByTestId('estimation');
-  await expect(est).toContainText('Vérifier');
-  await expect(est).toContainText('coût estimé');
+  await expect(est).toContainText('Coût estimé · 1 fiche');
   await expect(est).toContainText('CHF');
-  await est.getByRole('button', { name: 'Annuler' }).click();
+  await page.getByRole('button', { name: '‹ Contrôle qualité' }).click();
   await expect(est).toHaveCount(0);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);

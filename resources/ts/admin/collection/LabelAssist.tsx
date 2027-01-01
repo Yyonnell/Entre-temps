@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CHARLES } from '../../shared/charles';
+import { Icon } from '../../shared/Icon';
 import { httpMessage } from '../../shared/http';
 import type { LiveState } from '../ia/live';
 import type { BottleForm } from './api';
@@ -36,12 +38,53 @@ const joined = (before: Research | null, r: Research): Research =>
         conflicts: [...(before.conflicts ?? []).filter((c) => !(r.conflicts ?? []).some((n) => n.field === c.field && n.detail === c.detail)), ...(r.conflicts ?? [])],
       };
 
+/** Une photo de la saisie : prise ou importée, montrée entière, remplacée ou retirée. */
+export function ShotCard({ title, url, alt, label, hint, testId, onPick, onRemove, removeLabel }: { title: string; url: string | null; alt: string; label: string; hint?: string; testId?: string; onPick: (file: File) => void; onRemove?: () => void; removeLabel: string }) {
+  const input = (camera: boolean) => (
+    <input
+      className="sr-only"
+      type="file"
+      accept="image/jpeg,image/png,image/webp"
+      capture={camera ? 'environment' : undefined}
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        // Même photo choisie de nouveau, ou choix abandonné : rien à perdre.
+        e.target.value = '';
+        if (file) onPick(file);
+      }}
+    />
+  );
+  return (
+    <div className="shot-card">
+      <b>{title}</b>
+      <span className="shot-frame">{url ? <img src={url} alt={alt} data-testid={testId} /> : <span className="muted small"><i aria-hidden="true">+</i>{hint ?? 'Étiquette de face'}</span>}</span>
+      {!url && (
+        <label className="btn">
+          Prendre la photo
+          {input(true)}
+        </label>
+      )}
+      <label className={url ? 'link-button' : 'btn'}>
+        {label}
+        {input(false)}
+      </label>
+      {onRemove && (
+        <button className="link-button" type="button" onClick={onRemove}>
+          {removeLabel}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * Ajout guidé en trois étapes (décisions 0078, 0079, 0084 et 0088) : photos, recherche, fiche prête. Un seul geste lit les photos,
  * cherche la bouteille, puis cherche une seconde fois ce qui manque encore. Le même bilan sert à compléter une fiche existante.
  * Rien n'est enregistré ici ; sans IA, la saisie manuelle reste complète.
  */
 export function LabelAssist({
+  shot,
+  cutout,
   live,
   refresh,
   stage,
@@ -60,6 +103,9 @@ export function LabelAssist({
   onName,
   onManual,
 }: {
+  /** Photo de face et réglage du détourage, tenus par le formulaire. */
+  shot?: ReactNode;
+  cutout?: ReactNode;
   live: LiveState | null;
   refresh: () => void;
   stage: Stage;
@@ -241,6 +287,12 @@ export function LabelAssist({
     ['Détourage de la photo', photoStep],
   ];
   const progress = (
+    <div className="assist-charles assist-progress">
+      <Icon name="bow" className="charles-bow" />
+      <div>
+        <h3>{busy ? `${CHARLES} recherche…` : 'À confirmer'}</h3>
+        {busy && <p className="muted small">Ce qui est trouvé au fur et à mesure est gardé.</p>}
+      </div>
     <ul className="assist-steps" data-testid="recherche-etapes" aria-live="polite">
       {lines
         .filter(([, s]) => s !== 'off')
@@ -250,6 +302,7 @@ export function LabelAssist({
           </li>
         ))}
     </ul>
+    </div>
   );
   const alert = error && (
     <p className="error" role="alert">
@@ -258,7 +311,7 @@ export function LabelAssist({
   );
   const stopButton = (
     <button className="btn" type="button" onClick={stop}>
-      Arrêter
+      Arrêter la recherche
     </button>
   );
 
@@ -272,28 +325,39 @@ export function LabelAssist({
             Photo changée : les suggestions de l’analyse précédente sont retirées, votre saisie est gardée.
           </p>
         )}
+        <h3 className="assist-title">Photographier la bouteille</h3>
+        <div className="assist-shots">
+          {shot}
+          {active && (
+              <ShotCard
+                title="Contre-étiquette"
+                url={backUrl}
+                alt="Aperçu de la contre-étiquette"
+                label={back ? 'Remplacer la contre-étiquette' : 'Ajouter la contre-étiquette'}
+                hint="Facultative"
+                onPick={(file) => (setBack(file), onStale())}
+                onRemove={back ? () => (setBack(null), onStale()) : undefined}
+                removeLabel="Retirer la contre-étiquette"
+              />
+          )}
+        </div>
+        {cutout}
+        <p className="muted small">L’original reste privé. Photo entière, sans rognage.</p>
         {active && (
           <>
-            <div className="assist-back">
-              {backUrl && <img src={backUrl} alt="Aperçu de la contre-étiquette" />}
-              <label className="btn">
-                {back ? 'Remplacer la contre-étiquette' : 'Ajouter la contre-étiquette (facultatif)'}
-                <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => (setBack(e.target.files?.[0] ?? null), onStale())} />
-              </label>
-              {back && (
-                <button className="btn" type="button" onClick={() => (setBack(null), onStale())}>
-                  Retirer la contre-étiquette
-                </button>
-              )}
+            <div className="assist-charles">
+              <Icon name="bow" className="charles-bow" />
+              <div>
+                <h3>Compléter avec {CHARLES}</h3>
+                <p>Identifier la bouteille, rechercher les informations et préparer sa fiche.</p>
+                <p className="muted small">{live?.web ? 'Recherche sur Internet comprise' : 'Lecture des photos seulement'}</p>
+              </div>
             </div>
             <button className="btn btn-primary" type="button" disabled={busy || !face} onClick={() => void analyse()}>
               Identifier et compléter
             </button>
           </>
         )}
-        <button className="btn" type="button" onClick={onManual}>
-          Saisir à la main
-        </button>
         {active && (
           <>
             <p className="muted small">
@@ -302,8 +366,8 @@ export function LabelAssist({
                 ? `${searching ? 'Trois appels d’IA au plus. ' : 'Un seul appel d’IA. '}Vos photos servent à reconnaître la bouteille ; seuls son nom et ses repères d’édition partent au moteur de recherche. La contre-étiquette n’est ni enregistrée, ni publiée.`
                 : `Un seul appel. L’IA lit vos photos et la page collée ; elle ne cherche pas sur Internet. ${live?.web_message ?? ''}`}
             </p>
-            <details className="small" data-testid="lecture-options">
-              <summary>Options</summary>
+            <details className="offer-card advice-more" data-testid="lecture-options">
+              <summary>Options de recherche</summary>
               <div className="field">
                 <label htmlFor="f-lien-page">Page du producteur ou d’un marchand (facultatif)</label>
                 <input id="f-lien-page" type="url" inputMode="url" placeholder="https://…" maxLength={500} value={link} onChange={(e) => setLink(e.target.value)} />
@@ -317,6 +381,9 @@ export function LabelAssist({
             </details>
           </>
         )}
+        <button className="btn" type="button" onClick={onManual}>
+          Saisir à la main
+        </button>
       </div>
     );
 
@@ -359,7 +426,10 @@ export function LabelAssist({
             </div>
           </div>
         ) : (
-          stopButton
+          <>
+            {stopButton}
+            <p className="muted small">Les informations déjà obtenues sont conservées. Vous pourrez les vérifier et compléter la fiche à la main.</p>
+          </>
         )}
       </div>
     );
@@ -377,12 +447,16 @@ export function LabelAssist({
       {stopped && !busy && <p className="muted small">Recherche arrêtée : ce qui a été trouvé avant reste dans la fiche.</p>}
       {(result || found || lastFound) && !busy && (
         <div className="assist-report" role="status" data-testid="lecture-resultat">
+          <div className="assist-report-head">
+            <Icon name="bow" className="charles-bow" />
+            <h3>La recherche de {CHARLES}</h3>
+          </div>
           {result?.reading.message && <p>{result.reading.message}</p>}
           {result?.reading.page_message && <p className="muted small">{result.reading.page_message}</p>}
           {lastFound && !found && !lastFound.message && <p className="small">La bouteille a changé depuis la recherche : ce qu’Internet avait apporté est retiré, votre saisie est gardée.</p>}
           {lastFound?.message && <p className="small">{lastFound.message}</p>}
           <div data-testid="bilan-recherche">
-            {(conflicts.length > 0 || (found && missing.length > 0) || deduced.length > 0 || story || (!typed && !existing)) && <h3>À vérifier</h3>}
+            {(conflicts.length > 0 || (found && missing.length > 0) || deduced.length > 0 || story || (!typed && !existing)) && <h4>À vérifier avant enregistrement</h4>}
             {conflicts.map((c) => (
               <p key={c.field + (c.detail ?? '')} className="small">
                 <strong>{c.label ?? names([c.field])} : les sites se contredisent.</strong> {c.values.map((v) => `${v.value} (${v.site})`).join(' ; ')}. À trancher sur la bouteille.
@@ -409,7 +483,7 @@ export function LabelAssist({
             {result && result.kept.length > 0 && <p className="muted small">Votre saisie est gardée : {names(result.kept)}.</p>}
             {found && missing.length > 0 && live?.web && (
               <button type="button" className="btn" onClick={() => void complete(missing)}>
-                Chercher ce qui manque (un appel)
+                Compléter les infos manquantes
               </button>
             )}
           </div>

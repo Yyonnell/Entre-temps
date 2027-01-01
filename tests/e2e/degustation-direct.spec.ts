@@ -39,17 +39,21 @@ test('en direct : étape synchronisée, avis en cours préservé, révélation, 
   await expect(step.getByRole('heading', { name: 'Glen d’Or 18 ans' })).toBeVisible();
 
   // Sans rien toucher, l'écran de l'invité s'ouvre sur le verre 1, sans identité.
-  const glass = (n: number) => event.getByTestId('verre').nth(n - 1);
-  await expect(glass(1).getByLabel('Ton appréciation')).toBeVisible({ timeout: 15_000 });
-  await expect(glass(1).getByTestId('verre-masque')).toBeVisible();
+  // Un seul verre à l'écran ; la barre des verres dit où l'on en est.
+  const shown = event.getByTestId('verre');
+  const nav = (n: number, within = event) => within.getByRole('navigation', { name: 'Verres' }).getByRole('button').nth(n - 1);
+  const join = (n: number) => event.getByRole('button', { name: `Rejoindre le verre ${n} en cours` });
+  await expect(shown.getByText('Verre 1', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(shown.getByLabel('Ton appréciation')).toBeVisible({ timeout: 15_000 });
+  await expect(shown.getByTestId('verre-masque')).toBeVisible();
   await shot(page, 'aveugle');
 
   // Avis commencé : l'hôte avance, la saisie reste, l'invité rejoint quand il veut.
-  await glass(1).getByLabel('Commentaire').fill('Miel et');
+  await shown.getByLabel('Commentaire').fill('Miel et');
   await step.getByRole('button', { name: 'Verre suivant' }).click();
   await expect(step.getByRole('heading', { name: 'Kumo Harmony' })).toBeVisible();
-  await expect(event.getByText('En ce moment : verre 2')).toBeVisible({ timeout: 15_000 });
-  await expect(glass(1).getByLabel('Commentaire')).toHaveValue('Miel et');
+  await expect(join(2)).toBeVisible({ timeout: 15_000 });
+  await expect(shown.getByLabel('Commentaire')).toHaveValue('Miel et');
   await noOverflow(page);
   await shot(page, 'avance');
   // L'ordre change pendant la saisie : l'avis commencé reste ouvert, sur le même verre.
@@ -60,25 +64,26 @@ test('en direct : étape synchronisée, avis en cours préservé, révélation, 
         ` $p = $i->pluck('position', 'id')->all(); $i->each(fn ($x) => $x->forceFill(['position' => 90 + $p[$x->id]])->save()); $i->each(fn ($x) => $x->forceFill(['position' => 3 - $p[$x->id]])->save());`,
     );
   swap();
-  await expect(event.getByText('En ce moment : verre 1')).toBeVisible({ timeout: 15_000 });
-  await expect(glass(2).getByLabel('Commentaire')).toHaveValue('Miel et');
+  await expect(join(1)).toBeVisible({ timeout: 15_000 });
+  await expect(shown.getByLabel('Commentaire')).toHaveValue('Miel et');
   swap();
-  await expect(event.getByText('En ce moment : verre 2')).toBeVisible({ timeout: 15_000 });
-  await glass(1).getByLabel('Commentaire').fill('Miel et fumée');
-  await glass(1).getByLabel('Ton appréciation').selectOption('5');
-  await glass(1).getByRole('button', { name: 'Enregistrer' }).click();
-  await event.getByRole('button', { name: 'Y aller' }).click();
-  await expect(glass(2).getByLabel('Ton appréciation')).toBeVisible();
-  await expect(glass(1)).toContainText('Évalué');
+  await expect(join(2)).toBeVisible({ timeout: 15_000 });
+  await shown.getByLabel('Commentaire').fill('Miel et fumée');
+  await shown.getByLabel('Ton appréciation').selectOption('5');
+  await shown.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(shown.getByTestId('mon-avis')).toContainText('Miel et fumée');
+  await join(2).click();
+  await expect(shown.getByLabel('Ton appréciation')).toHaveValue('');
+  await expect(nav(1)).toHaveAccessibleName(/évalué$/);
 
   // « Plus tard » ne bloque rien ; l'étape suivante s'ouvre d'elle-même.
-  await glass(2).getByRole('button', { name: 'Plus tard' }).click();
-  await expect(glass(2).getByLabel('Ton appréciation')).toHaveCount(0);
-  await expect(glass(2)).toContainText('À évaluer');
+  await shown.getByRole('button', { name: 'Plus tard' }).click();
+  await expect(nav(2)).toHaveAccessibleName(/à évaluer$/);
   // L'ordre a été changé hors de cet écran : l'hôte avance à partir de l'ordre qu'il voit, une fois relu.
   await expect(step).toContainText('Verre 2 sur 3', { timeout: 15_000 });
   await step.getByRole('button', { name: 'Verre suivant' }).click();
-  await expect(glass(3).getByLabel('Ton appréciation')).toBeVisible({ timeout: 15_000 });
+  await expect(nav(3)).toHaveAttribute('aria-current', 'true', { timeout: 15_000 });
+  await expect(shown.getByLabel('Ton appréciation')).toBeVisible();
 
   // Rien n'a fui avant la révélation : ni page, ni réponses, ni stockage.
   const before = bodies.join('') + (await page.content()) + (await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage })));
@@ -86,13 +91,13 @@ test('en direct : étape synchronisée, avis en cours préservé, révélation, 
   revealed = true;
   await expect(step).toContainText('Masquée pour les invités');
   await step.getByRole('button', { name: 'Dévoiler cette bouteille' }).click();
-  await expect(glass(3).getByTestId('bouteille-en-cours').getByRole('heading', { name: 'Port Royal Réserve' })).toBeVisible({ timeout: 15_000 });
-  const photo = glass(3).getByTestId('bouteille-en-cours').locator('img');
+  await expect(shown.getByTestId('bouteille-en-cours').getByRole('heading', { name: 'Port Royal Réserve' })).toBeVisible({ timeout: 15_000 });
+  const photo = shown.getByTestId('bouteille-en-cours').locator('img').first();
   await expect.poll(() => photo.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0); // vue sans accès à la carte
   await expect(event).not.toContainText('Kumo');
   await noOverflow(page);
   await shot(page, 'devoilee');
-  await expect(step).toContainText('avis sur 1 participant');
+  await expect(step).toContainText('/ 1 avis');
   await noOverflow(desk);
   await shot(desk, 'pilotage');
 
@@ -101,8 +106,9 @@ test('en direct : étape synchronisée, avis en cours préservé, révélation, 
   const back = await phone.newPage();
   await back.goto('/');
   const again = back.getByTestId('evenement');
-  await expect(again.getByTestId('verre').nth(2).getByLabel('Ton appréciation')).toBeVisible();
-  await expect(again.getByTestId('verre').first()).toContainText('Évalué');
+  await expect(again.getByTestId('verre').getByLabel('Ton appréciation')).toBeVisible();
+  await expect(nav(3, again)).toHaveAttribute('aria-current', 'true');
+  await expect(nav(1, again)).toHaveAccessibleName(/évalué$/);
 
   // Fin : bilan, résultats retirés puis rendus par l'hôte.
   await board.getByRole('button', { name: 'Terminer' }).click();
@@ -111,7 +117,7 @@ test('en direct : étape synchronisée, avis en cours préservé, révélation, 
   await expect(recap).toContainText('1 avis sur 3 verres', { timeout: 15_000 });
   // Une seule note : aucun classement, il dirait l'avis d'une personne.
   await expect(recap.getByTestId('bilan-groupe')).toContainText('Trop peu de notes pour un classement');
-  await expect(recap).toContainText('Coup de cœur : Glen d’Or 18 ans');
+  await expect(recap).toContainText('Ton coup de cœur : Glen d’Or 18 ans');
   await expect(recap.getByTestId('bilan-groupe').getByRole('listitem')).toHaveCount(0);
   await noOverflow(back);
   await shot(back, 'bilan');

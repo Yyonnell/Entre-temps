@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import { AROMA_ICONS } from '../../guest/aromas';
 import { httpMessage, requestJson } from '../../shared/http';
-import { type CategoryProfile, type Profile, ProfileView, keyOf } from './ProfileView';
-import { CHARLES } from '../../shared/charles';
+import { type CategoryProfile, type Profile, ProfileView, keyOf, titleOf } from './ProfileView';
 import { type Insight, Signature, TasteFrames } from '../../shared/TasteAnalysis';
 import { CharlesPanel } from './CharlesPanel';
-import { TasteScales } from './TasteScales';
+import { TasteGauges } from '../../shared/TasteGauges';
 
 interface Feedback {
   scope: string;
@@ -20,6 +19,7 @@ interface State {
   subcategory_min: number;
   thresholds: { liked_min: number; disliked_max: number };
   feedback: Feedback[];
+  axes: { key: string; label: string }[];
 }
 interface Conclusion {
   key: string;
@@ -35,6 +35,12 @@ interface Conclusion {
 export function conclusionsOf(p: Profile): Conclusion[] {
   const out: Conclusion[] = [];
   for (const a of p.axes) {
+    // Un réglage de l'hôte remplace la conclusion tirée de ses avis (décision 0098).
+    if (a.correction != null) {
+      if (typeof a.correction === 'number' && a.correction >= 4) out.push({ key: `axe:${a.key}:liked`, side: 'liked', statement: `${a.label} présent` });
+      if (typeof a.correction === 'number' && a.correction <= 2) out.push({ key: `axe:${a.key}:disliked`, side: 'disliked', statement: `${a.label} marqué` });
+      continue;
+    }
     if (a.trend === 'plutôt marqué') out.push({ key: `axe:${a.key}:liked`, side: 'liked', statement: `${a.label} présent` });
     if (a.trend === 'plutôt discret') out.push({ key: `axe:${a.key}:disliked`, side: 'disliked', statement: `${a.label} marqué` });
   }
@@ -64,7 +70,8 @@ const scopeOf = (p: Profile) => keyOf(p).replace(/\/$/, '');
 
 /**
  * Mon sommelier › Mes goûts (mandat ergonomie du 27.12) : synthèse lisible (apprécié / moins apprécié) du profil
- * global ou d'une catégorie, retour « juste » ou « à corriger » enregistré pour l'hôte connecté, détail en second plan.
+ * global ou d'une catégorie, jauges ajustables sur place, retour « juste » ou « à corriger » sur les familles et impressions, pour
+ * l'hôte connecté seulement ; détail en second plan.
  * Les retours ne modifient aucune évaluation ; le futur moteur les lira avec prudence.
  */
 export function TastesPage() {
@@ -99,6 +106,20 @@ export function TastesPage() {
     }
   };
 
+  const saveLevels = async (scope: string, levels: Record<string, number | 'ignore'>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      setState(await requestJson<State>('PUT', '/gestion/api/conseils/niveaux', { scope, levels }));
+      return true;
+    } catch (e) {
+      setError(httpMessage(e, 'Réglage non enregistré. Réessayez.'));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const summary = (p: Profile) => {
     const scope = scopeOf(p);
     const list = conclusionsOf(p);
@@ -111,7 +132,7 @@ export function TastesPage() {
             {c.family && AROMA_ICONS[c.family] && <img src={AROMA_ICONS[c.family]} alt="" width={28} height={28} />}
             <span>{c.statement}</span>
           </span>
-          <span className="taste-actions" role="group" aria-label={`Votre avis : ${c.statement}`}>
+          {!c.key.startsWith('axe:') && <span className="taste-actions" role="group" aria-label={`Votre avis : ${c.statement}`}>
             <button className="btn btn-pill" type="button" aria-pressed={f?.verdict === 'right'} disabled={busy} onClick={() => void send(scope, c, f?.verdict === 'right' ? null : 'right')}>
               Juste
             </button>
@@ -125,7 +146,7 @@ export function TastesPage() {
             >
               À corriger
             </button>
-          </span>
+          </span>}
           {f?.verdict === 'wrong' && f.comment && !open && (
             <span className="muted small taste-comment">Votre correction : {f.comment}{' '}
               <button type="button" className="btn-link" disabled={busy} onClick={() => setEditing({ scope, key: c.key, comment: f.comment ?? '' })}>
@@ -158,7 +179,12 @@ export function TastesPage() {
     };
     const liked = list.filter((c) => c.side === 'liked');
     const disliked = list.filter((c) => c.side === 'disliked');
-    const scales = p.axes.map((a) => ({ key: a.key, label: a.label, host: a.liked_mean }));
+    const known = new Map(p.axes.map((a) => [a.key, a]));
+    const gauges = state.axes.map((x) => {
+      const a = known.get(x.key);
+      return { key: x.key, label: x.label, deduced: a?.refined ?? a?.liked_mean ?? null, refined: a?.refined != null, setting: a?.correction ?? null };
+    });
+    const where = p.scope.category ? `Valable pour ${titleOf(p)} seulement` : 'Valable pour tous les spiritueux, sauf réglage propre à un type';
     const kept = list.filter((c) => feedback.find((f) => f.scope === scope && f.conclusion === c.key)?.verdict !== 'wrong');
     const sentence = synthesis(kept);
     const keep = (insight: Insight | null) =>
@@ -169,14 +195,17 @@ export function TastesPage() {
       });
     return (
       <div className="taste-summary" data-testid="gouts-synthese">
-        {scales.some((s) => s.host !== null) && (
-          <div className="offer-card taste-wide" data-testid="gouts-echelles">
-            <h4>Intensités que vous appréciez</h4>
-            <TasteScales scales={scales} hostLabel="Vos goûts, moyenne sur 5" />
-          </div>
-        )}
+        <TasteGauges
+          gauges={gauges}
+          caption={`${p.owned.rated} ${p.owned.rated > 1 ? 'évaluées' : 'évaluée'} · ${p.basis} avis nets · fiabilité ${p.confidence}. Moyennes sur 5 de ce que vous appréciez.`}
+          scope={`${where}, pour vous seul. Vos évaluations et vos moyennes ne changent pas.`}
+          busy={busy}
+          onSave={(levels) => saveLevels(scope, levels)}
+        />
         <section className="taste-analysis" aria-labelledby="analyse-titre">
-          <h3 id="analyse-titre">L’analyse de {CHARLES}</h3>
+          <h3 id="analyse-titre" className="sr-only">
+            Ce que disent vos avis
+          </h3>
           <Signature families={kept.flatMap((c) => (c.side === 'liked' && c.family ? [{ key: c.family, label: c.statement.replace(/^Famille /, '').replace(/^./, (l) => l.toUpperCase()) }] : []))} />
           {list.length === 0 ? (
             <p className="muted">Pas encore de tendance nette : évaluez quelques bouteilles de plus pour que l’analyse apparaisse.</p>
@@ -200,7 +229,7 @@ export function TastesPage() {
 
   return (
     <section className="plus advice" aria-labelledby="gouts-titre">
-      <h1 id="gouts-titre">Mes goûts</h1>
+      <h1 id="gouts-titre" className="card-title">Mes <span>goûts</span></h1>
       <p className="muted">Les chiffres détaillés (notes, catégories, achats) sont dans Statistiques.</p>
       <ProfileView global={state.profile} byCategory={state.by_category} thresholds={state.thresholds} subcategoryMin={state.subcategory_min} summary={summary} />
     </section>

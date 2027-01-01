@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { AROMA_ICONS } from '../guest/aromas';
 import { CHARLES } from './charles';
+import { Icon } from './Icon';
 
 /** Analyse gardée dans le profil (décision 0096), telle que le serveur la relit face aux avis d'aujourd'hui. */
 export interface Insight {
@@ -30,8 +31,8 @@ export function Signature({ families }: { families: { key: string; label: string
   );
 }
 
-/** « À privilégier » et « Points de vigilance » : ce que les avis établissent, ou l'aveu qu'ils n'établissent rien. */
-export function TasteFrames({ seek, watch }: { seek: ReactNode[]; watch: ReactNode[] }) {
+/** « Ce que tu apprécies » et « Tu apprécies moins » : ce que les avis établissent, ou l'aveu qu'ils n'établissent rien. */
+export function TasteFrames({ seek, watch, tu = false }: { seek: ReactNode[]; watch: ReactNode[]; tu?: boolean }) {
   const frame = (kind: 'seek' | 'watch', title: string, items: ReactNode[]) => (
     <section className={`taste-frame taste-frame-${kind}`} aria-label={title}>
       <h4>{title}</h4>
@@ -40,8 +41,8 @@ export function TasteFrames({ seek, watch }: { seek: ReactNode[]; watch: ReactNo
   );
   return (
     <div className="taste-frames">
-      {frame('seek', 'À privilégier', seek)}
-      {frame('watch', 'Points de vigilance', watch)}
+      {frame('seek', tu ? 'Ce que tu apprécies' : 'Ce que vous appréciez', seek)}
+      {frame('watch', tu ? 'Tu apprécies moins' : 'Vous appréciez moins', watch)}
     </div>
   );
 }
@@ -57,9 +58,13 @@ export function InsightView({ insight: i, tu = false }: { insight: Insight; tu?:
         ? `Des avis qui la fondaient ont changé : seul ce qu’ils confirment encore est gardé${i.tastes.length === 0 ? ', donc plus rien ici' : ''}.`
         : null;
   return (
-    <section className="taste-insight" data-testid="analyse-ia" data-state={i.state} aria-label={`Analyse approfondie par ${CHARLES}`}>
-      <p className="muted small">
-        {CHARLES}, sommelier virtuel (IA Gemini), le {new Date(i.at).toLocaleDateString('fr-CH')}. Une lecture, pas une vérité.
+    <section className="taste-insight amber-card" data-testid="analyse-ia" data-state={i.state} aria-label={`Analyse approfondie par ${CHARLES}`}>
+      <p className="taste-insight-head">
+        <Icon name="bow" className="charles-bow" />
+        <span>
+          <strong>Profil affiné avec {CHARLES}</strong>
+          <span className="muted small">Sommelier virtuel (IA Gemini), le {new Date(i.at).toLocaleDateString('fr-CH')}. Une lecture, pas une vérité.</span>
+        </span>
       </p>
       {stale && (
         <p className="notice small" data-testid="analyse-a-actualiser">
@@ -67,6 +72,9 @@ export function InsightView({ insight: i, tu = false }: { insight: Insight; tu?:
         </p>
       )}
       {i.summary && <p>{i.summary}</p>}
+      {(i.tastes.some((t) => t.nuance) || i.contradictions.length > 0 || i.leads.length > 0) && (
+      <details>
+        <summary>Voir les précisions et pistes</summary>
       {i.tastes.some((t) => t.nuance) && (
         <ul className="plain-list">
           {i.tastes
@@ -82,6 +90,8 @@ export function InsightView({ insight: i, tu = false }: { insight: Insight; tu?:
       )}
       {i.contradictions.length > 0 && <p>À nuancer : {i.contradictions.join(' ')}</p>}
       {i.leads.length > 0 && <p>Pistes à découvrir, à vérifier au verre : {i.leads.join(' ; ')}</p>}
+      </details>
+      )}
     </section>
   );
 }

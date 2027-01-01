@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { CHARLES } from '../../shared/charles';
 import { httpMessage, requestJson } from '../../shared/http';
 import { chf } from '../../shared/money';
+import { Icon } from '../../shared/Icon';
 import { LiveAiNote, useLiveAi } from '../ia/live';
 import { navigate } from '../router';
 import { number } from './offerForm';
@@ -10,9 +11,9 @@ import type { PricedOffer } from './offerResult';
 
 type Approach = 'gouts' | 'decouvrir' | 'completer';
 const APPROACHES: { key: Approach; label: string; help: string }[] = [
-  { key: 'gouts', label: 'Selon mes goûts', help: 'Au plus près de ce que vous appréciez dans vos évaluations.' },
-  { key: 'decouvrir', label: 'Découvrir autre chose', help: 'Des styles peu présents chez vous, sans aller vers ce que vous appréciez moins.' },
-  { key: 'completer', label: 'Compléter ma collection', help: 'Ce qui manque à votre collection : styles, familles et origines sous-représentés.' },
+  { key: 'gouts', label: 'Selon mes goûts', help: 'Des bouteilles qui vous correspondent' },
+  { key: 'decouvrir', label: 'Découvrir autre chose', help: 'De nouveaux styles' },
+  { key: 'completer', label: 'Compléter ma collection', help: 'Des styles ou origines peu présents' },
 ];
 
 interface Suggestion {
@@ -69,7 +70,8 @@ export function SuggestionPanel({ categories, type = '', onAnalyse }: { categori
 
   const [ideas, setIdeas] = useState<Ideas | null>(null);
   const [check, setCheck] = useState<Budget | 'loading' | null>(null);
-  const [showOver, setShowOver] = useState(false);
+  /** Réponse affichée : la demande se résume, et se rouvre sans rien relancer. */
+  const [folded, setFolded] = useState(false);
   const live = useLiveAi();
   const turn = useRef(0);
   /** Idées déjà montrées pour ces critères : redemander en propose d'autres. */
@@ -135,11 +137,13 @@ export function SuggestionPanel({ categories, type = '', onAnalyse }: { categori
     setResult(null);
     setIdeas(null);
     setCheck(null);
-    setShowOver(false);
     const mine = ++turn.current;
     await Promise.all([askLocal(mine), live.active ? askAi(mine) : undefined]);
     setBusy(false);
+    if (mine === turn.current) setFolded(true);
   };
+  const limit = number(budget);
+  const usable = ideas !== null && ideas.ideas.length > 0 && (limit === null || check === 'loading' || (check !== null && check.within.length > 0));
   const known = (name: string): Suggested => ideas?.ideas.find((x) => x.name === name) ?? { name, why: null, check: null };
   const card = (name: string, offer: PricedOffer | null = null, reason?: string) => {
     const i = known(name);
@@ -155,28 +159,47 @@ export function SuggestionPanel({ categories, type = '', onAnalyse }: { categori
 
   return (
     <div className="plus-block" data-testid="suggestion">
-      <h2>Les suggestions de {CHARLES}</h2>
+      {folded && (
+        <div className="offer-card offer-asked" data-testid="suggestion-resume">
+          <p>
+            <strong>{[APPROACHES.find((a) => a.key === approach)!.label, categories.find((c) => c.slug === category)?.name].filter(Boolean).join(' · ')}</strong>
+            <span className="muted small">{[request.trim() && `« ${request.trim()} »`, limit !== null && `budget ${chf(limit)}`].filter(Boolean).join(' · ') || 'Sans autre précision'}</span>
+          </p>
+          <button type="button" className="link-button" onClick={() => setFolded(false)}>
+            Modifier ma demande
+          </button>
+        </div>
+      )}
+      <h2 className="with-bow">
+        <Icon name="bow" className="charles-bow" />
+        Les suggestions de {CHARLES}
+      </h2>
       <form
+        hidden={folded}
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
       >
-        <div className="advice-paths advice-approaches" role="group" aria-label="Approche">
+        <fieldset className="advisor-modes approach-modes">
+          <legend>Votre objectif</legend>
           {APPROACHES.map((a) => (
-            <button key={a.key} className="btn btn-pill" type="button" aria-pressed={approach === a.key} onClick={() => change(() => setApproach(a.key))}>
-              {a.label}
-            </button>
+            <label key={a.key} className={`advisor-mode${approach === a.key ? ' on' : ''}`}>
+              <input type="radio" name="approche" value={a.key} checked={approach === a.key} onChange={() => change(() => setApproach(a.key))} />
+              <span>
+                <span className="advisor-mode-name">{a.label}</span>
+                <span className="muted small">{a.help}</span>
+              </span>
+            </label>
           ))}
-        </div>
-        <p className="muted small">{APPROACHES.find((a) => a.key === approach)!.help}</p>
+        </fieldset>
         <label className="field">
           <span>Ce que vous cherchez (facultatif)</span>
           <textarea rows={2} maxLength={500} value={request} onChange={(e) => change(() => setRequest(e.target.value))} placeholder="Un cadeau, un rhum pour l’apéritif…" />
         </label>
         <div className="idea-criteria">
         <label className="field">
-          <span>Type</span>
+          <span>Type de spiritueux</span>
           <select value={category} onChange={(e) => change(() => setCategory(e.target.value))}>
             <option value="">Tous</option>
             {categories.map((c) => (
@@ -191,10 +214,10 @@ export function SuggestionPanel({ categories, type = '', onAnalyse }: { categori
           <input inputMode="decimal" value={budget} onChange={(e) => change(() => setBudget(e.target.value))} />
         </label>
         </div>
-        {budget.trim() !== '' && <p className="muted small">Un plafond : seules les bouteilles dont un prix trouvé chez un marchand le respecte sont proposées.</p>}
         <button className="btn btn-primary" type="submit" disabled={busy}>
           {ideas?.ideas.length ? 'Proposer d’autres bouteilles' : 'Trouver des bouteilles'}
         </button>
+        <p className="muted small">Le budget est un plafond : seuls les prix trouvés et compatibles sont retenus.</p>
         {live.active && <p className="muted small">Un appel d’IA au plus. Vos bouteilles ne lui sont pas transmises : celles que vous avez déjà sont écartées ici.</p>}
         <LiveAiNote state={live.state} />
       </form>
@@ -202,7 +225,6 @@ export function SuggestionPanel({ categories, type = '', onAnalyse }: { categori
       {busy && ideas === null && <p className="muted" role="status">{live.active ? 'Recherche de bouteilles…' : 'Un instant…'}</p>}
       {ideas && (
         <div className="advice-result" role="status" data-testid="idees-ia">
-          <h3>Bouteilles à rechercher</h3>
           {ideas.message ? (
             <p className="muted">{ideas.message}</p>
           ) : (
@@ -244,16 +266,10 @@ export function SuggestionPanel({ categories, type = '', onAnalyse }: { categori
                       {check.within.map((w) => card(w.name, w.offer))}
                     </ul>
                   )}
-                  {check.over.length + check.unverified.length > 0 && (
-                    <button type="button" className="btn" aria-expanded={showOver} onClick={() => setShowOver(!showOver)}>
-                      {showOver ? 'Masquer les références écartées' : 'Voir les références écartées'}
-                    </button>
-                  )}
-                  {showOver && (
-                    <ul className="idea-cards" data-testid="idees-ecartees">
-                      {check.over.map((w) => card(w.name, w.offer, 'Au-dessus de votre budget'))}
-                      {check.unverified.map((u) => card(u.name, null, `Prix non vérifié : ${u.why}`))}
-                    </ul>
+                  {check.within.length === 0 && (
+                    <p>
+                      Aucune bouteille trouvée avec un prix vérifié dans ce budget. Changez le budget, le type ou l’objectif.
+                    </p>
                   )}
                 </>
               )}
@@ -261,13 +277,19 @@ export function SuggestionPanel({ categories, type = '', onAnalyse }: { categori
           )}
         </div>
       )}
-      {result && (
-        <details className="advice-result offer-card advice-more" open={!ideas?.ideas.length} key={ideas?.ideas.length ? 'repli' : 'ouvert'} data-testid="pistes">
-          <summary>Pistes tirées de votre profil</summary>
+      {folded && usable && check !== 'loading' && (
+        <button type="button" className="btn fiche-wide" disabled={busy} onClick={() => void submit()}>
+          Proposer d’autres bouteilles
+        </button>
+      )}
+      {/* Repli seulement : sans IA, sans bouteille proposée, ou sans prix compatible (décision 0097). */}
+      {result && !busy && !usable && (
+        <section className="advice-result offer-card" aria-labelledby="pistes-titre" data-testid="pistes">
+          <h3 id="pistes-titre">Pistes de votre profil, sans IA</h3>
           <p className="muted small">
             {result.basis_note} Fiabilité : {result.confidence}.
           </p>
-          <h3>{TITLES[result.approach]}</h3>
+          <h4>{TITLES[result.approach]}</h4>
           {result.seek.length ? (
             <ul>
               {result.seek.map((x) => (
@@ -279,7 +301,7 @@ export function SuggestionPanel({ categories, type = '', onAnalyse }: { categori
           )}
           {result.avoid.length > 0 && (
             <>
-              <h3>Plutôt à éviter</h3>
+              <h4>Plutôt à éviter</h4>
               <ul>
                 {result.avoid.map((x) => (
                   <li key={x}>{x}</li>
@@ -298,7 +320,7 @@ export function SuggestionPanel({ categories, type = '', onAnalyse }: { categori
               ))}
             </p>
           )}
-          <h3>Déjà dans votre liste d’envies</h3>
+          <h4>Déjà dans votre liste d’envies</h4>
           {result.wishes.length ? (
             <ul>
               {result.wishes.map((w) => (
@@ -314,7 +336,7 @@ export function SuggestionPanel({ categories, type = '', onAnalyse }: { categori
           )}
           <p className="muted small">{result.limits}</p>
           <p className="muted small">{link('/gestion/sommelier/envies', 'Voir ma liste d’envies')}</p>
-        </details>
+        </section>
       )}
     </div>
   );

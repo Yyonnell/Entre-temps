@@ -6,11 +6,16 @@ import { InstallSetting } from './Proposals';
 
 function PrivacyNote() {
   return (
-    <p className="muted" data-testid="carnet-visible-hotes">
-      Les hôtes voient ton prénom, ton adresse e-mail, tes évaluations, tes favoris et ton profil gustatif tant qu’il est actif. Les autres invités ne
-      voient rien de ton carnet, et ce que tu consultes sur la carte n’est pas suivi. Une bouteille gardée sans avis n’est pas montrée. Une évaluation
-      privée jusqu’ici le reste, un avis envoyé sans ton nom aussi, et ceux donnés pendant une dégustation organisée ne portent pas ton nom.
-    </p>
+    <div className="privacy-note" data-testid="carnet-visible-hotes">
+      <h3>Tes hôtes</h3>
+      <p>Ils voient ton prénom, ton adresse e-mail, tes évaluations, tes favoris et ton profil gustatif tant qu’il est actif.</p>
+      <h3>Ce qui reste privé</h3>
+      <p>
+        Les autres invités ne voient rien de ton carnet, et ce que tu consultes sur la carte n’est pas suivi. Une évaluation privée jusqu’ici le reste, un avis
+        envoyé sans ton nom aussi.
+      </p>
+      <p className="muted small">Les avis donnés pendant une dégustation organisée ne portent pas ton nom. Une bouteille gardée sans avis n’est pas montrée.</p>
+    </div>
   );
 }
 
@@ -49,14 +54,21 @@ function Action({ icon, label, disabled, onClick }: { icon: IconName; label: str
   );
 }
 
-/** Réglages sans compte : installation seulement. */
-export function LocalSettings() {
+/** Réglages sans compte : où sont les souvenirs, et l'installation. */
+export function LocalSettings({ device = false }: { device?: boolean }) {
   return (
+    <>
+    {device && (
+      <Group title="Sur cet appareil">
+        <p className="settings-body">Sans compte, tes dégustations et tes favoris restent dans ce navigateur : effacer ses données les supprime.</p>
+      </Group>
+    )}
     <Group title="Application">
       <Fold icon="home" label="Ajouter à l’écran d’accueil">
         <InstallSetting />
       </Fold>
     </Group>
+    </>
   );
 }
 
@@ -93,15 +105,15 @@ export function CarnetSettings({
 
   return (
     <>
-      <Group title="Mon compte">
+      <section className="amber-card settings-identity" aria-label="Mon compte">
         <p className="settings-who">
-          <Icon name="guests" className="settings-icon" />
+          <Icon name="user" className="settings-icon" />
           <span>
             {identity.firstName && <strong>{identity.firstName}</strong>}
             <span className="muted small">{identity.email}</span>
           </span>
         </p>
-      </Group>
+      </section>
 
       <Group title="Sécurité">
         <Fold icon="lock" label={identity.hasPassword ? 'Modifier mon mot de passe' : 'Choisir mon mot de passe'}>
@@ -130,7 +142,7 @@ export function CarnetSettings({
           <PrivacyNote />
         </Fold>
         <a className="settings-row settings-action" href={notebookData.exportUrl(identity.ref)} download>
-          <Icon name="import" className="settings-icon" />
+          <Icon name="download" className="settings-icon" />
           <span>
             Télécharger mon carnet <span className="muted small">(JSON)</span>
           </span>
@@ -141,8 +153,8 @@ export function CarnetSettings({
 
       <Group title="Session">
         <Action
-          icon="notebook"
-          label="Se déconnecter de cet appareil"
+          icon="logout"
+          label="Me déconnecter de cet appareil"
           disabled={busy}
           onClick={() =>
             void run(async () => {
@@ -166,7 +178,8 @@ export function CarnetSettings({
           });
         }}
       >
-        Effacer mon carnet et mon adresse
+        <strong>Effacer mon carnet et mon adresse</strong>
+        <span className="small">Suppression définitive, à confirmer.</span>
       </button>
       {error && (
         <p className="carnet-error" role="alert">

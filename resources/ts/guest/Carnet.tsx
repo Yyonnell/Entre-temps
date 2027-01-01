@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { HttpError } from '../shared/http';
+import { CHARLES } from '../shared/charles';
 import { Icon, type IconName } from '../shared/Icon';
-import { Favorites } from './CarnetFavorites';
 import { CarnetSettings, LocalSettings } from './CarnetSettings';
 import { Tastings } from './CarnetTastings';
 import type { CarnetNavigation, CarnetView } from './carnetView';
 import { draftsAsNotebook, useDrafts } from './drafts';
 import { activeEvents, eventsApi, openEvent, visitKey, type EventSummary } from './events';
-import type { HistoryOf } from './history';
 import { JoinTasting } from './JoinTasting';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
 import { localOps, remoteOps } from './notebookOps';
@@ -21,22 +20,26 @@ import type { PublicBottle, RefItem } from './types';
 
 const TITLES: Record<Exclude<CarnetView, 'accueil'>, [string, string]> = {
   degustations: ['Mes', 'dégustations'],
-  favoris: ['Mes', 'favoris'],
   profil: ['Mon profil', 'gustatif'],
   organisees: ['Dégustations', 'organisées'],
-  reglages: ['', 'Réglages'],
+  reglages: ['Mes', 'paramètres'],
 };
 
 /** Pages accessibles sans compte : les souvenirs de l'appareil, les dégustations qu'il a rejointes et l'installation. */
-const LOCAL_VIEWS: CarnetView[] = ['degustations', 'favoris', 'organisees', 'reglages'];
+const LOCAL_VIEWS: CarnetView[] = ['degustations', 'organisees', 'reglages'];
 
-function Tile({ icon, label, hint, onClick }: { icon: IconName; label: string; hint?: string; onClick: () => void }) {
+function Entry({ icon, label, hint, onClick }: { icon: IconName; label: string; hint?: string; onClick: () => void }) {
   return (
     <li>
-      <button type="button" className="tile" onClick={onClick}>
+      <button type="button" className="entry" onClick={onClick}>
         <Icon name={icon} />
-        <span className="tile-label">{label}</span>
-        {hint && <span className="tile-hint">{hint}</span>}
+        <span className="entry-text">
+          <strong>{label}</strong>
+          {hint && <span className="muted">{hint}</span>}
+        </span>
+        <span className="chevron" aria-hidden="true">
+          ›
+        </span>
       </button>
     </li>
   );
@@ -55,7 +58,7 @@ function Page({ view, onBack, children }: { view: Exclude<CarnetView, 'accueil'>
   return (
     <section className="carnet carnet-page" aria-labelledby="carnet-titre" data-testid={`carnet-page-${view}`}>
       <button type="button" className="link carnet-back" onClick={onBack}>
-        ← Retour
+        ‹ Mon carnet
       </button>
       <h1 id="carnet-titre" className="card-title" ref={title} tabIndex={-1}>
         {before} <span>{gold}</span>
@@ -93,8 +96,12 @@ export function Carnet({
   onAttach,
   attachFailed,
   onHistory,
+  onFavorites,
 }: {
-  onHistory: (of: HistoryOf) => void;
+  /** Fiche d'une bouteille, sur ses évaluations. */
+  onHistory: (bottle: string) => void;
+  /** La carte, réduite à ses favoris. */
+  onFavorites: () => void;
   nav: CarnetNavigation;
   /** Formulaire demandé depuis la carte (inscription ou connexion) ; `at` change à chaque demande. */
   access: { mode: AccessMode; at: number };
@@ -200,21 +207,27 @@ export function Carnet({
     open('organisees');
   };
   const gear = (
-    <button type="button" className="round carnet-gear" aria-label="Réglages" onClick={() => open('reglages')}>
+    <button type="button" className="round carnet-gear" aria-label="Mes paramètres" onClick={() => open('reglages')}>
       <Icon name="gear" className="tabbar-icon" />
     </button>
   );
-  /** Rejoindre par le QR, ou reprendre ce qui est en cours sans perdre l'accès à une nouvelle dégustation. */
-  const evenings = (
-    <div className="carnet-evenings" data-testid="carnet-rejoindre">
-      {running.length > 1 && <p className="muted small">Reprendre ma dégustation :</p>}
+  /** Ce qui est en cours passe avant tout le reste. */
+  const current = running.length > 0 && (
+    <ul className="carnet-now" aria-label="En cours">
       {running.map((e) => (
-        <button key={visitKey(e)} type="button" className="btn btn-primary" onClick={() => openEvening(visitKey(e))}>
-          {(e.invited || running.length === 1) && <span>{e.invited ? 'Ouvrir mon invitation' : 'Reprendre ma dégustation'}</span>}
-          <span className="small">{e.title}</span>
-        </button>
+        <li key={visitKey(e)} className="amber-card">
+          <span className="kicker">{e.invited ? 'Invitation' : 'Dégustation en cours'}</span>
+          <strong>{e.title}</strong>
+          <button type="button" className="btn btn-primary" onClick={() => openEvening(visitKey(e))}>
+            {e.invited ? 'Ouvrir mon invitation' : 'Reprendre ma dégustation'}
+          </button>
+        </li>
       ))}
-      <JoinTasting onScanned={onScanned} label={running.length > 0 ? 'Rejoindre une autre dégustation' : undefined} />
+    </ul>
+  );
+  const scan = (
+    <div className="carnet-evenings" data-testid="carnet-rejoindre">
+      <JoinTasting onScanned={onScanned} label="Scanner le QR d’une dégustation" />
     </div>
   );
   const heading = (
@@ -235,16 +248,13 @@ export function Carnet({
       return (
         <Page key={view} view={view} onBack={home}>
           {view === 'reglages' ? (
-            <LocalSettings />
+            <LocalSettings device />
           ) : view === 'organisees' ? (
             organised(null)
           ) : (
             <div data-testid="carnet-local">
               <p className="muted">Gardé dans ce navigateur seulement : effacer ses données supprime ces souvenirs.</p>
-              {view === 'favoris' ? (
-                <Favorites ops={localOps} data={local} onOpen={onOpen} {...shared} />
-              ) : (
-                <Tastings
+              <Tastings
                   ops={localOps}
                   data={local}
                   visits={finished}
@@ -258,7 +268,6 @@ export function Carnet({
                     return draft && <ShareReview draft={draft} />;
                   }}
                 />
-              )}
             </div>
           )}
         </Page>
@@ -267,15 +276,22 @@ export function Carnet({
     return (
       <section className="carnet" aria-labelledby="carnet-titre">
         {heading}
-        <ul className="tiles tiles-main" aria-label="Mon carnet">
-          {(hasDrafts || finished.length > 0) && <Tile icon="glass" label="Mes dégustations" hint={tastingsHint(drafts.tastings.length)} onClick={() => open('degustations')} />}
-          {hasDrafts && <Tile icon="heart" label="Mes favoris" hint={count(drafts.favorites.length, 'favori')} onClick={() => open('favoris')} />}
-        </ul>
-        {evenings}
-        <h2 id="carnet-sauvegarder">{hasDrafts ? 'Sauvegarder mes dégustations' : 'Créer ou retrouver mon carnet'}</h2>
-        <p>Retrouve tes dégustations sur tous tes appareils. C’est facultatif.</p>
-        <AccountAccess key={access.at} initial={access.mode} idPrefix="carnet" onIdentity={onIdentity} />
-        <p className="muted carnet-note">Ton adresse sert uniquement à retrouver ton carnet. Elle n’est ni transmise ni utilisée pour de la publicité.</p>
+        {current}
+        {(hasDrafts || finished.length > 0) && (
+          <>
+            <p className="muted carnet-device">Sur cet appareil</p>
+            <ul className="entry-list" aria-label="Mon carnet">
+              <Entry icon="glass" label="Mes dégustations" hint={tastingsHint(drafts.tastings.length)} onClick={() => open('degustations')} />
+              {hasDrafts && <Entry icon="heart" label="Mes favoris" hint={count(drafts.favorites.length, 'favori')} onClick={onFavorites} />}
+            </ul>
+          </>
+        )}
+        <div className="card-block">
+          <h2 id="carnet-sauvegarder">{hasDrafts ? 'Sauvegarder mes dégustations' : 'Créer ou retrouver mon carnet'}</h2>
+          <p className="muted">Avec ton carnet, enrichis ton profil gustatif pour recevoir des conseils personnalisés de {CHARLES} et retrouve à tout moment tes dégustations et tes favoris.</p>
+          <AccountAccess key={access.at} initial={access.mode} idPrefix="carnet" onIdentity={onIdentity} />
+        </div>
+        {scan}
       </section>
     );
   }
@@ -286,13 +302,11 @@ export function Carnet({
         {view === 'reglages' && <CarnetSettings identity={identity} onIdentity={onIdentity} onStale={onStale} onNotice={onNotice} />}
         {view === 'profil' && <ProfileSection ownerRef={identity.ref} types={types} axes={axes} revision={data} onAdvise={onAdvise} onStale={onStale} onChange={onProfileChange} />}
         {view === 'organisees' && organised(identity.ref)}
-        {(view === 'degustations' || view === 'favoris') &&
+        {view === 'degustations' &&
           (data === null ? (
             <p className="muted" role="status">
               Chargement de ton carnet…
             </p>
-          ) : view === 'favoris' ? (
-            <Favorites ops={remoteOps(identity.ref, onData)} data={data} onOpen={onOpen} {...shared} />
           ) : (
             <Tastings ops={remoteOps(identity.ref, onData)} data={data} families={families} axes={axes} pendingFirst={completing} visits={finished} onEvent={openEvening} onHistory={onHistory} onOpen={onOpen} {...shared} />
           ))}
@@ -306,6 +320,7 @@ export function Carnet({
       <p role="status" className="carnet-who">
         {identity.firstName ? `Bonjour ${identity.firstName}` : `Carnet de ${identity.email}`}
       </p>
+      {current}
       {hasDrafts && attachFailed && (
         <p className="notice" role="status">
           {drafts.tastings.some(unsent)
@@ -323,12 +338,12 @@ export function Carnet({
           <PasswordChoice identity={identity} onIdentity={onIdentity} onStale={onStale} onSaved={onNotice} />
         </div>
       )}
-      <ul className="tiles tiles-main" aria-label="Mon carnet">
-        <Tile icon="glass" label="Mes dégustations" hint={data ? tastingsHint(data.tastings.length) : undefined} onClick={() => open('degustations')} />
-        <Tile icon="heart" label="Mes favoris" hint={data ? count(data.favorites.length, 'favori') : undefined} onClick={() => open('favoris')} />
-        <Tile icon="radar" label="Mon profil gustatif" hint="Goûts et arômes" onClick={() => open('profil')} />
+      <ul className="entry-list" aria-label="Mon carnet">
+        <Entry icon="glass" label="Mes dégustations" hint={data ? tastingsHint(data.tastings.length) : undefined} onClick={() => open('degustations')} />
+        <Entry icon="heart" label="Mes favoris" hint={data ? count(data.favorites.length, 'favori') : undefined} onClick={onFavorites} />
+        <Entry icon="radar" label="Mon profil gustatif" hint="Goûts et arômes" onClick={() => open('profil')} />
       </ul>
-      {evenings}
+      {scan}
     </section>
   );
 }

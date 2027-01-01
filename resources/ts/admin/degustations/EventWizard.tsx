@@ -5,6 +5,7 @@ import { Sortable } from './Sortable';
 import { base, eventDate, fold, infosOf, LEVEL_LABELS, MODE_LABELS, updateEvent, type EventsState, type HostedEvent, type Infos, type Run } from './types';
 
 export const STEPS = ['La dégustation', 'Les invités', 'Les bouteilles', 'Récapitulatif'];
+const SHORT = ['Infos', 'Invités', 'Bouteilles', 'Récapitulatif'];
 export const [INFOS, GUESTS, BOTTLES, RECAP] = [0, 1, 2, 3];
 
 /**
@@ -65,7 +66,7 @@ export function EventWizard({ event, list, initial, busy, error, run, onDone }: 
         {STEPS.map((label, i) => (
           <li key={label} aria-current={i === step ? 'step' : undefined} className={i < step ? 'done' : undefined}>
             <button type="button" disabled={busy || (event === null && i > INFOS)} onClick={() => void go(i)}>
-              <span aria-hidden="true">{i + 1}</span> <span className="wizard-label">{label}</span>
+              <span aria-hidden="true" className="wizard-dot">{i < step ? '✓' : i + 1}</span> <span className="wizard-label">{SHORT[i]}</span>
             </button>
           </li>
         ))}
@@ -85,16 +86,16 @@ export function EventWizard({ event, list, initial, busy, error, run, onDone }: 
       <div className="wizard-bar">
         {step > INFOS && (
           <button type="button" className="btn" disabled={busy} onClick={() => void go(step - 1)}>
-            Précédent
+            ‹ Retour
           </button>
         )}
-        {step > INFOS && step < RECAP && (
+        {step === GUESTS && (
           <button type="button" className="btn" disabled={busy} onClick={() => void go(RECAP)}>
             Récapitulatif
           </button>
         )}
         <button type="submit" className="btn btn-primary" disabled={busy || infos.title.trim() === ''}>
-          {step === RECAP ? 'Enregistrer' : 'Suivant'}
+          {step === RECAP ? 'Enregistrer' : step === BOTTLES ? 'Récapitulatif ›' : 'Suivant ›'}
         </button>
       </div>
     </form>
@@ -213,16 +214,15 @@ function BottlesStep({ event, list, busy, run }: { event: HostedEvent; list: Eve
       {event.items.length > 0 && (
         <>
           <p className="muted">
-            {event.items.length} sur {list.max_bottles} · glissez pour changer l’ordre
+            {event.items.length} sur {list.max_bottles}. Glissez les bouteilles pour définir leur ordre de présentation.
           </p>
           <Sortable items={event.items} disabled={busy} onOrder={(order) => void run(() => requestJson('PUT', `${url}/ordre`, { order }))}>
             {(i, index) => (
               <>
+                <span className="event-rank">{index + 1}<span className="sr-only">.</span></span>
                 <Thumb src={i.thumb} />
                 <span className="event-name-cell">
-                  <span>
-                    {index + 1}. <strong>{i.name}</strong>
-                  </span>
+                  <strong>{i.name}</strong>
                   {i.category && <small className="muted">{i.category}</small>}
                 </span>
                 <button type="button" className="sort-remove" aria-label={`Retirer ${i.name}`} disabled={busy} onClick={() => void run(() => requestJson('DELETE', `${url}/bouteilles/${i.item}`))}>
@@ -233,17 +233,6 @@ function BottlesStep({ event, list, busy, run }: { event: HostedEvent; list: Eve
           </Sortable>
         </>
       )}
-      <details className="wizard-more">
-        <summary>Composition assistée</summary>
-        <RouteProposal
-          url={url}
-          event={event.id}
-          guests={event.people.filter((p) => p.account && p.open).length}
-          categories={list.categories}
-          empty={event.items.length === 0}
-          onApplied={(ev) => void run(async () => ({ event: ev as HostedEvent }))}
-        />
-      </details>
       <label className="field">
         <span>Ajouter une bouteille</span>
         <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nom ou catégorie" autoComplete="off" onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} />
@@ -269,6 +258,18 @@ function BottlesStep({ event, list, busy, run }: { event: HostedEvent; list: Eve
         </ul>
       )}
       {!full && choices.length === 0 && <p className="muted">Aucune bouteille disponible ne correspond.</p>}
+      <details className="wizard-more wizard-assist">
+        <summary>Composition assistée</summary>
+        <p className="muted small">Préparer un parcours selon le type de spiritueux et les profils disponibles.</p>
+        <RouteProposal
+          url={url}
+          event={event.id}
+          guests={event.people.filter((p) => p.account && p.open).length}
+          categories={list.categories}
+          empty={event.items.length === 0}
+          onApplied={(ev) => void run(async () => ({ event: ev as HostedEvent }))}
+        />
+      </details>
     </>
   );
 }

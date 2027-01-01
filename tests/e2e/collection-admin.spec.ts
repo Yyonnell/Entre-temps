@@ -40,7 +40,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
     // Saisie manuelle : photo d'abord, essentiel, informations avancées repliées.
     await openAddBottle(page);
     const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
-    await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+    await editor.locator('input[type="file"]:not([capture])').setInputFiles('tests/fixtures/gps-fictif.jpg');
     await editor.getByLabel('Catégorie *').selectOption('rhum');
     await editor.getByLabel('Nom *').fill(NAME);
     await editor.getByLabel('Marque').fill('Anse fictive');
@@ -52,7 +52,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await shot(page, 'admin-saisie');
     await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     // Avec une photo, l'enregistrement comprend le détourage calculé sur l'appareil.
-    await expect(page.getByRole('status')).toContainText(`« ${NAME} » est enregistrée`, { timeout: 30_000 });
+    await expect(page.locator('.toast')).toContainText(`« ${NAME} » est enregistrée`, { timeout: 30_000 });
     await expect(rows).toHaveCount(before + 1);
 
     // Même référence : refusée sauf confirmation explicite.
@@ -88,7 +88,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await page.keyboard.press('Escape');
 
     // Aperçu invité : la référence est là, l'évaluation privée non (réglages masqués par défaut).
-    await page.getByRole('link', { name: 'Paramètres' }).click();
+    await page.goto('/gestion/parametres/visibilite');
     await page.getByRole('button', { name: 'Aperçu de la carte invité' }).click();
     const preview = page.getByRole('dialog', { name: 'Aperçu de la carte' });
     await expect(preview.locator('article.bottle').filter({ hasText: NAME })).toHaveCount(1);
@@ -98,13 +98,13 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await shot(page, 'admin-plus');
 
     // Terminer, annuler dans les 10 secondes, puis terminer pour de bon.
-    await page.getByRole('link', { name: /^Gérer mes bouteilles/ }).click();
+    await page.goto('/gestion/collection');
     const row = rows.filter({ hasText: NAME });
     await row.getByLabel(`Actions pour ${NAME}`).click();
     await row.getByRole('button', { name: 'Marquer terminée' }).click();
-    await expect(page.getByRole('status')).toContainText('retirée de la carte');
+    await expect(page.getByRole('status').filter({ hasText: 'retirée de la carte' })).toBeVisible();
     await expect(rows.filter({ hasText: NAME })).toHaveCount(0);
-    await page.getByRole('status').getByRole('button', { name: 'Annuler' }).click();
+    await page.getByRole('status').filter({ hasText: 'retirée de la carte' }).getByRole('button', { name: 'Annuler' }).click();
     await expect(rows.filter({ hasText: NAME })).toHaveCount(1);
     await row.getByLabel(`Actions pour ${NAME}`).click();
     await row.getByRole('button', { name: 'Marquer terminée' }).click();
@@ -147,7 +147,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
 
     await openAddBottle(page);
     const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
-    await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+    await editor.locator('input[type="file"]:not([capture])').setInputFiles('tests/fixtures/gps-fictif.jpg');
     await editor.getByLabel('Catégorie *').selectOption('gin');
     await editor.getByLabel('Nom *').fill(name);
     await editor.getByLabel(/Visible sur la carte/).check();
@@ -158,7 +158,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
 
     // Nouvelle tentative : la même fiche est complétée, puis publiée.
     await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`, { timeout: 30_000 });
+    await expect(page.locator('.toast')).toContainText(`« ${name} » est enregistrée`, { timeout: 30_000 });
     await expect(rows.filter({ hasText: name })).toHaveCount(1);
     const onCard = (await guestCatalog(browser, baseURL!)).find((b) => b.name === name);
     expect(onCard?.photo.thumb).toBeTruthy();
@@ -178,7 +178,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
     const add = async () => {
       await openAddBottle(page);
       const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
-      await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+      await editor.locator('input[type="file"]:not([capture])').setInputFiles('tests/fixtures/gps-fictif.jpg');
       await editor.getByLabel('Catégorie *').selectOption('gin');
       await editor.getByLabel('Nom *').fill(name);
       await editor.getByLabel(/Visible sur la carte/).check();
@@ -213,12 +213,12 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
 
     await openAddBottle(page);
     const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
-    await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+    await editor.locator('input[type="file"]:not([capture])').setInputFiles('tests/fixtures/gps-fictif.jpg');
     await editor.getByLabel('Catégorie *').selectOption('gin');
     await editor.getByLabel('Nom *').fill(name);
     await editor.getByLabel(/Visible sur la carte/).check();
     await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`, { timeout: 30_000 });
+    await expect(page.locator('.toast')).toContainText(`« ${name} » est enregistrée`, { timeout: 30_000 });
     const before = (await guestCatalog(browser, baseURL!)).find((b) => b.name === name);
     expect(before?.photo.thumb).toBeTruthy();
 
@@ -227,7 +227,7 @@ test.describe('Échec d’envoi de la photo (recette 22.12)', () => {
     await row.getByLabel(`Actions pour ${name}`).click();
     await row.getByRole('button', { name: 'Modifier' }).click();
     const edit = page.getByRole('dialog', { name: /Modifier/ });
-    await edit.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+    await edit.locator('input[type="file"]:not([capture])').setInputFiles('tests/fixtures/gps-fictif.jpg');
     await edit.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await expect(edit).toContainText('toujours sur la carte, avec son ancienne photo');
     const after = (await guestCatalog(browser, baseURL!)).find((b) => b.name === name);
@@ -259,13 +259,13 @@ test.describe('Collection de Lionel sur téléphone (1b-B)', () => {
     // Ajout : photo, catégorie, nom suffisent.
     await openAddBottle(page);
     const editor = page.getByRole('dialog', { name: 'Ajouter une bouteille' });
-    await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+    await editor.locator('input[type="file"]:not([capture])').setInputFiles('tests/fixtures/gps-fictif.jpg');
     await editor.getByLabel('Catégorie *').selectOption('gin');
     await editor.getByLabel('Nom *').fill(name);
     await noOverflow();
     await shot(page, `mobile-${testInfo.project.name}-saisie`, false);
     await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`, { timeout: 30_000 });
+    await expect(page.locator('.toast')).toContainText(`« ${name} » est enregistrée`, { timeout: 30_000 });
     const row = rows.filter({ hasText: name });
     await expect(row).toHaveCount(1);
     // Lot 8a (accord de Lionel du 27.12) : une nouvelle bouteille est visible sur la carte dès l'enregistrement réussi.
@@ -277,7 +277,7 @@ test.describe('Collection de Lionel sur téléphone (1b-B)', () => {
     const edit = page.getByRole('dialog', { name: /Modifier/ });
     await edit.getByLabel('Degré (% vol.)').fill('43');
     await edit.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+    await expect(page.locator('.toast')).toContainText(`« ${name} » est enregistrée`);
 
     // Évaluation depuis la fiche.
     await row.getByRole('button', { name: new RegExp(`^(?!Évaluer |Modifier ).*${name}`) }).click();

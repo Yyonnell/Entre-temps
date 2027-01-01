@@ -6,11 +6,12 @@ test('mes évaluations : synthèse, courbe, ajout, retour à la fiche', async ({
   await page.goto(artisan('card:link', `E2E evaluations ${testInfo.project.name}`).replace(/^https?:\/\/[^/]+/, ''));
   await page.locator('article.bottle').filter({ hasText: 'Glen d’Or' }).getByRole('button').first().click();
   const fiche = page.getByRole('dialog', { name: /Glen d’Or/ });
-  const zone = fiche.locator('.notebook-zone');
-  await zone.getByRole('button', { name: 'J’ai dégusté' }).click();
-  await zone.getByText('Coup de cœur').click();
-  await zone.getByRole('button', { name: /^Enregistrer/ }).click();
-  await zone.getByRole('button', { name: 'Mes évaluations (1)' }).click();
+  const form = page.getByRole('dialog', { name: 'Ma dégustation' });
+  await fiche.getByRole('button', { name: 'J’ai dégusté' }).click();
+  await form.getByText('Coup de cœur').click();
+  await form.getByRole('button', { name: /^Enregistrer/ }).click();
+  await expect(form).toHaveCount(0);
+  await fiche.getByRole('button', { name: 'Mes évaluations (1)' }).click();
 
   const mine = page.getByTestId('mes-evaluations');
   const sum = mine.getByTestId('evaluations-synthese');
@@ -20,9 +21,9 @@ test('mes évaluations : synthèse, courbe, ajout, retour à la fiche', async ({
 
   // Une seconde dégustation, plus ancienne : moyenne des seules notes, courbe, liste de la plus récente à la plus ancienne.
   await mine.getByRole('button', { name: 'Ajouter une dégustation' }).click();
-  await mine.getByLabel('Date').fill('2025-11-15');
-  await mine.getByText('Très apprécié').first().click();
-  await mine.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await form.getByLabel('Date de la dégustation').fill('2025-11-15');
+  await form.getByText('Très apprécié').click();
+  await form.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(sum).toContainText('2 dégustations · 2 avis · 2 notes');
   await expect(sum).toContainText('moyenne de 2 notes');
   await expect(mine.getByRole('img', { name: /Tes notes dans le temps/ })).toBeVisible();
@@ -30,14 +31,12 @@ test('mes évaluations : synthèse, courbe, ajout, retour à la fiche', async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: `storage/e2e-results/mes-evaluations-${testInfo.project.name}.png` });
 
-  // Retour du navigateur, puis Échap : la fiche est toujours là, puis la carte.
-  await page.goBack();
-  await expect(mine).toHaveCount(0);
-  await expect(zone.getByRole('button', { name: 'Mes évaluations (2)' })).toBeVisible();
-  await zone.getByRole('button', { name: 'Mes évaluations (2)' }).click();
+  // Échap ferme la saisie seule, puis la fiche, sans rien enregistrer de plus.
+  await mine.getByRole('button', { name: 'Ajouter une dégustation' }).click();
+  await expect(form).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(mine).toHaveCount(0);
-  await expect(fiche).toBeVisible();
+  await expect(form).toHaveCount(0);
+  await expect(fiche.getByRole('button', { name: 'Mes évaluations (2)' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(fiche).toHaveCount(0);
 });
@@ -51,24 +50,24 @@ test('mes évaluations ouvert pendant l’envoi aux hôtes : l’évaluation enr
   });
   await page.goto(artisan('card:link', `E2E envoi lent ${testInfo.project.name}`).replace(/^https?:\/\/[^/]+/, ''));
   await page.locator('article.bottle').filter({ hasText: 'Glen d’Or' }).getByRole('button').first().click();
-  const zone = page.getByRole('dialog', { name: /Glen d’Or/ }).locator('.notebook-zone');
-  await zone.getByRole('button', { name: 'J’ai dégusté' }).click();
-  await zone.getByText('Coup de cœur').click();
-  await zone.getByRole('button', { name: /^Enregistrer/ }).click();
-  await zone.getByRole('button', { name: 'Mes évaluations (1)' }).click();
+  const fiche = page.getByRole('dialog', { name: /Glen d’Or/ });
+  const form = page.getByRole('dialog', { name: 'Ma dégustation' });
+  await fiche.getByRole('button', { name: 'J’ai dégusté' }).click();
+  await form.getByText('Coup de cœur').click();
+  await form.getByRole('button', { name: /^Enregistrer/ }).click();
+  await expect(fiche.getByRole('button', { name: 'Mes évaluations (1)' })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(form).toHaveCount(0);
 
   const mine = page.getByTestId('mes-evaluations');
-  await expect(mine.getByRole('button', { name: 'Ajouter une dégustation' })).toBeVisible();
-  await expect(mine.getByLabel('Date')).toHaveCount(0);
+  const add = mine.getByRole('button', { name: 'Ajouter une dégustation' });
+  await expect(add).toBeVisible();
+  await expect(mine.getByTestId('evaluations-synthese')).toContainText('1 dégustation');
 
-  // Même cas depuis « Mes évaluations » : quitté pendant l'envoi, puis rouvert.
-  await mine.getByRole('button', { name: 'Ajouter une dégustation' }).click();
-  await mine.getByText('Très apprécié').first().click();
-  await mine.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-  await expect(mine.getByTestId('evaluations-synthese')).toContainText('2 dégustations');
-  await page.keyboard.press('Escape');
-  await zone.getByRole('button', { name: 'Mes évaluations (2)' }).click();
-  await expect(mine.getByRole('button', { name: 'Ajouter une dégustation' })).toBeVisible();
+  // Une fois l'envoi fini : une saisie neuve, jamais celle qui vient d'être gardée.
   release();
-  await expect(mine.getByTestId('evaluations-synthese')).toContainText('2 dégustations');
+  await add.click();
+  await expect(form.getByRole('radio', { checked: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(mine.getByTestId('evaluations-synthese')).toContainText('1 dégustation');
 });

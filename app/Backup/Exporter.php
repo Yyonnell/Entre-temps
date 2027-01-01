@@ -192,7 +192,8 @@ class Exporter
      */
     protected function files(): array
     {
-        $paths = $this->db->table('media')->orderBy('path')->distinct()->pluck('path')
+        $ideas = $this->db->table('purchase_ideas')->get(['photo_path', 'cutout_path'])->flatMap(fn (object $i) => [$i->photo_path, $i->cutout_path]);
+        $paths = $this->db->table('media')->orderBy('path')->distinct()->pluck('path')->concat($ideas)
             ->map(fn ($p) => ltrim((string) $p, '/'))
             ->filter(fn (string $p) => $p !== '' && ! str_contains($p, '..'))
             ->all();

@@ -48,17 +48,13 @@ export function AdvicePage() {
 
   return (
     <section className="plus advice" aria-labelledby="conseils-titre">
-      <h1 id="conseils-titre">Conseils d’achat</h1>
-      <p className="muted">
-        Pour éclairer une décision, pas pour pousser à l’achat. L’analyse part de vos évaluations ; ce qui est lu, estimé ou inconnu est toujours dit, et aucun prix
-        n’est inventé.
-      </p>
+      <h1 id="conseils-titre" className="card-title">Conseils <span>d’achat</span></h1>
       <div className="advice-paths" role="group" aria-label="Parcours">
         <button className="btn btn-pill" type="button" aria-pressed={path === 'analyse'} onClick={() => path !== 'analyse' && (setPrefill(null), setPath('analyse'))}>
           Analyser une offre
         </button>
         <button className="btn btn-pill" type="button" aria-pressed={path === 'suggestion'} onClick={() => (setAsked(true), setPath('suggestion'))}>
-          Demander une suggestion
+          Une suggestion
         </button>
       </div>
 

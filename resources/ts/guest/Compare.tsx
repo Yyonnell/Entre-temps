@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { INTENSITY } from '../shared/AromaScales';
+import { Icon } from '../shared/Icon';
 import { axisRows, hostLines, MAX_COMPARE, sameTags, sameValues, suggestions, summary } from './compare';
 import { longestWord } from './names';
 import { normalize } from './search';
@@ -52,7 +53,7 @@ function Meter({ value, label, estimated }: { value: number | null; label: strin
   );
 }
 
-/** Comparaison côte à côte de 2 à 4 références : lisible sur téléphone, défilement horizontal au-delà de deux. */
+/** Comparaison côte à côte de 2 à 4 références : une colonne par bouteille du début à la fin, sans défilement horizontal. */
 export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRemove, onOpenFiche, onClose, pending }: Props) {
   const [picking, setPicking] = useState<Picking>(null);
   const [diffOnly, setDiffOnly] = useState(false);
@@ -74,6 +75,16 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
     return () => window.removeEventListener('keydown', onKey);
   }, [picking, tooFew, onClose]);
 
+  // Les grandes cartes défilent ; dès qu'elles sortent de l'écran, une barre compacte rappelle quelle colonne est à qui.
+  const [cards, setCards] = useState<HTMLDivElement | null>(null);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    if (!cards) return;
+    const watch = new IntersectionObserver(([e]) => setScrolled(!e!.isIntersecting), { root: cards.closest('.compare-scroll') });
+    watch.observe(cards);
+    return () => watch.disconnect();
+  }, [cards]);
+
   const rows = useMemo(() => axisRows(bottles, axes), [bottles, axes]);
   const sum = useMemo(() => summary(bottles, rows), [bottles, rows]);
   const near = useMemo(() => (bottles.length < MAX_COMPARE ? suggestions(bottles, pool, axes) : []), [bottles, pool, axes]);
@@ -90,8 +101,8 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
     !rows.some((r) => r.differs) &&
     sameTags(bottles.map((b) => b.tags)) &&
     [bottles.map((b) => b.nose), bottles.map((b) => b.palate), bottles.map((b) => b.finish)].every(sameValues);
-  const line = (label: string, cells: ReactNode[], key = label) => (
-    <section className="compare-line" key={key}>
+  const line = (label: string, cells: ReactNode[], key = label, marked = false) => (
+    <section className={marked ? 'compare-line marked' : 'compare-line'} key={key}>
       <h4>{label}</h4>
       <div className="compare-row">
         {cells.map((c, i) => (
@@ -107,24 +118,26 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
     { label: 'Origine', values: bottles.map((b) => [b.country, b.region].filter(Boolean).join(' · ') || null) },
     { label: 'Degré', values: bottles.map((b) => (b.abv === null ? null : `${String(b.abv).replace('.', ',')} %`)) },
     { label: 'Âge', values: bottles.map((b) => b.age) },
-    { label: 'Catégorie', values: bottles.map((b) => [b.category, b.subcategory].filter(Boolean).join(' · ') || null) },
+    { label: 'Type d’alcool', values: bottles.map((b) => [b.category, b.subcategory].filter(Boolean).join(' · ') || null) },
   ];
   // Lot 8b-2 : une ligne par hôte qui publie, sans moyenne.
+  const hosts = hostLines(bottles);
 
   return (
     <div className="fiche-backdrop">
       <div className="fiche compare" role="dialog" aria-modal="true" aria-labelledby="compare-title" tabIndex={-1} ref={dialog}>
         <div className="fiche-bar">
-          <span className="fiche-kicker" id="compare-title">
-            {showPicker ? (picking?.mode === 'replace' ? 'Remplacer une référence' : 'Choisir une référence à comparer') : `Comparaison · ${bottles.length} références`}
-          </span>
-          <button type="button" className="btn btn-pill" onClick={() => (picking && !tooFew ? setPicking(null) : onClose())}>
-            {picking && !tooFew ? 'Retour à la comparaison' : backLabel}
+          <button type="button" className="link back-link" onClick={() => (picking && !tooFew ? setPicking(null) : onClose())}>
+            ‹ {picking && !tooFew ? 'Retour à la comparaison' : backLabel}
           </button>
+          <span className="muted small">
+            {bottles.length} / {MAX_COMPARE} références
+          </span>
         </div>
 
         {showPicker ? (
           <Picker
+            title={picking?.mode === 'replace' ? 'Remplacer une référence' : bottles.length > 0 ? 'Ajouter une référence' : 'Choisir une référence à comparer'}
             anchor={bottles}
             pool={pool.filter((b) => !bottles.some((s) => s.id === b.id))}
             near={near}
@@ -132,6 +145,9 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
           />
         ) : (
           <div className="compare-scroll" style={style} data-cols={bottles.length}>
+            <h2 className="card-title" id="compare-title">
+              Comparer des <span>bouteilles</span>
+            </h2>
             {pending && (
               <div className="compare-pending" role="alert">
                 <p>
@@ -150,8 +166,16 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
               </div>
             )}
             <div className="compare-table">
-              <div className="compare-row compare-head">
+              <div className={scrolled ? 'compare-row compare-mini on' : 'compare-row compare-mini'} aria-hidden="true">
                 {bottles.map((b) => (
+                  <div key={b.id}>
+                    <Thumb bottle={b} />
+                    <span className="compare-mini-name">{b.name}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="compare-row compare-head" ref={setCards}>
+                {bottles.map((b, i) => (
                   <div className="compare-card" key={b.id}>
                     <button type="button" className="compare-open" onClick={() => onOpenFiche(b.id)} aria-label={`Voir la fiche de ${b.name}`}>
                       <Thumb bottle={b} />
@@ -159,20 +183,16 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
                         {b.name}
                       </strong>
                       <span className="compare-meta">{[b.category, b.country].filter(Boolean).join(' · ')}</span>
+                      {bottles.length === 2 && <span className="compare-see">Voir la fiche ›</span>}
                     </button>
-                  </div>
-                ))}
-              </div>
-
-              <div className="compare-row">
-                {bottles.map((b, i) => (
-                  <div className="compare-actions" key={b.id}>
-                    <button type="button" className="chip-action" onClick={() => setPicking({ mode: 'replace', index: i })} aria-label={`Remplacer ${b.name}`}>
-                      Remplacer
-                    </button>
-                    <button type="button" className="chip-action" onClick={() => onRemove(b.id)} aria-label={`Retirer ${b.name}`}>
-                      Retirer
-                    </button>
+                    <div className="compare-actions">
+                      <button type="button" onClick={() => setPicking({ mode: 'replace', index: i })} aria-label={`Remplacer ${b.name}`}>
+                        {bottles.length === 2 ? 'Remplacer' : <Icon name="replace" />}
+                      </button>
+                      <button type="button" onClick={() => onRemove(b.id)} aria-label={`Retirer ${b.name}`}>
+                        {bottles.length === 2 ? 'Retirer' : <span aria-hidden="true">×</span>}
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -180,7 +200,7 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
               <div className="compare-tools">
                 {bottles.length < MAX_COMPARE && (
                   <button type="button" className="btn btn-primary" onClick={() => setPicking({ mode: 'add' })}>
-                    ＋ Ajouter une référence
+                    + Ajouter une référence
                   </button>
                 )}
                 <label className="check">
@@ -191,6 +211,7 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
 
               <section className="compare-summary" aria-labelledby="coup-doeil">
                 <h3 id="coup-doeil">En un coup d’œil</h3>
+                {sum.differences.length > 0 && <p className="compare-strong">Les différences les plus marquées</p>}
                 {sum.differences.length ? (
                   <ul className="glance">
                     {sum.differences.map((d) => (
@@ -221,9 +242,11 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
               {rows.some((r) => !diffOnly || r.differs) && (
                 <section aria-labelledby="cmp-profil">
                   <h3 id="cmp-profil">Profil gustatif</h3>
+                  <div className="compare-profile">
                   {rows
                     .filter((r) => !diffOnly || r.differs)
-                    .map((r) => line(r.label, r.values.map((v, i) => <Meter key={i} value={v} estimated={r.estimated[i]} label={`${r.label} : ${bottles[i].name}`} />), r.key))}
+                    .map((r) => line(r.label, r.values.map((v, i) => <Meter key={i} value={v} estimated={r.estimated[i]} label={`${r.label} : ${bottles[i].name}`} />), r.key, r.spread >= 2))}
+                  </div>
                   <p className="footnote">
                     Intensités perçues, pas une note de qualité. « Non renseigné » n’est pas « absent ».
                     {anyEstimated && ' * Estimation non confirmée par une source.'}
@@ -260,13 +283,19 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
               <section aria-labelledby="cmp-details">
                 <h3 id="cmp-details">Détails</h3>
                 {details.filter((d) => keep(d.values)).map((d) => line(d.label, d.values.map(text)))}
-                {hostLines(bottles).map(({ key, label, scores, comments }) => (
+              </section>
+
+              {hosts.length > 0 && (
+              <section aria-labelledby="cmp-hotes">
+                <h3 id="cmp-hotes">Avis des hôtes</h3>
+                {hosts.map(({ key, label, scores, comments }) => (
                   <Fragment key={key}>
                     {keep(scores.map((v) => (v === null ? null : String(v)))) && line(`Note de ${label}`, scores.map((v) => (v === null ? text(null) : `${v}/100`)))}
                     {keep(comments) && line(`Commentaire de ${label}`, comments.map(text))}
                   </Fragment>
                 ))}
               </section>
+              )}
 
               {near.length > 0 && (
                 <section aria-labelledby="cmp-proches">
@@ -275,9 +304,12 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
                     {near.map((b) => (
                       <li key={b.id}>
                         <Thumb bottle={b} />
-                        <span>{b.name}</span>
-                        <button type="button" className="btn" onClick={() => onAdd(b.id)} aria-label={`Ajouter ${b.name} à la comparaison`}>
-                          ＋
+                        <span>
+                          <strong>{b.name}</strong>
+                          <span className="muted small">{[b.category, b.country].filter(Boolean).join(' · ')}</span>
+                        </span>
+                        <button type="button" className="compare-add" onClick={() => onAdd(b.id)} aria-label={`Ajouter ${b.name} à la comparaison`}>
+                          +
                         </button>
                       </li>
                     ))}
@@ -292,7 +324,7 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
   );
 }
 
-function Picker({ anchor, pool, near, onChoose }: { anchor: PublicBottle[]; pool: PublicBottle[]; near: PublicBottle[]; onChoose: (id: string) => void }) {
+function Picker({ title, anchor, pool, near, onChoose }: { title: string; anchor: PublicBottle[]; pool: PublicBottle[]; near: PublicBottle[]; onChoose: (id: string) => void }) {
   const [q, setQ] = useState('');
   const [category, setCategory] = useState('');
   const categories = useMemo(() => [...new Set(pool.map((b) => b.category).filter((c): c is string => !!c))].sort((a, b) => a.localeCompare(b, 'fr')), [pool]);
@@ -307,26 +339,32 @@ function Picker({ anchor, pool, near, onChoose }: { anchor: PublicBottle[]; pool
 
   return (
     <div className="fiche-scroll compare-picker">
+      <h2 id="compare-title">{title}</h2>
       {anchor.length > 0 && (
-        <p className="muted">
-          Comparer avec : <strong>{anchor.map((b) => b.name).join(', ')}</strong>
-        </p>
+        <div className="tasting-bottle">
+          {anchor.map((b) => b.photo.thumb && <img key={b.id} src={b.photo.thumb} alt="" />)}
+          <p>
+            <span className="muted small">Comparer avec</span> <b>{anchor.map((b) => b.name).join(' · ')}</b>
+          </p>
+        </div>
       )}
       <div className="picker-search">
         <label className="search">
           <span className="sr-only">Rechercher une référence</span>
+          <Icon name="search" className="search-glyph" />
           <input type="search" placeholder="Nom, arôme, pays…" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         <label className="select">
-          <span className="sr-only">Catégorie</span>
+          <span className="sr-only">Type d’alcool</span>
           <select value={category} onChange={(e) => setCategory(e.target.value)}>
-            <option value="">Toutes les catégories</option>
+            <option value="">Type d’alcool : Tous</option>
             {categories.map((c) => (
               <option key={c}>{c}</option>
             ))}
           </select>
         </label>
       </div>
+      <h3>Références disponibles</h3>
       <ul className="plain-list compare-choices" aria-label="Références disponibles">
         {ordered.map((b) => (
           <li key={b.id}>
@@ -336,11 +374,11 @@ function Picker({ anchor, pool, near, onChoose }: { anchor: PublicBottle[]; pool
                 <strong>{b.name}</strong>
                 <span className="muted small">
                   {[b.category, b.country].filter(Boolean).join(' · ')}
-                  {nearIds.has(b.id) && !q && !category && ' · profil proche'}
                 </span>
+                {nearIds.has(b.id) && !q && !category && <span className="compare-see">Profil proche</span>}
               </span>
               <span className="compare-add" aria-hidden="true">
-                ＋
+                +
               </span>
             </button>
           </li>

@@ -114,6 +114,23 @@ class QualityActionsTest extends TestCase
         $this->assertSame(3, AiJob::query()->count());
     }
 
+    public function test_direct_launch_only_concerns_the_jobs_just_created_and_the_bottles_seen(): void
+    {
+        $ids = $this->uuids(3);
+        AiSettings::put(['enabled' => true]);
+        $url = '/gestion/api/ia/qualite/demandes';
+        // Une demande antérieure, jamais lancée par cet écran.
+        $this->actingAs($this->admin)->postJson($url, ['action' => 'completer', 'bottles' => [$ids[0]], 'estimate_chf' => 0])->assertCreated();
+        $old = AiJob::query()->value('uuid');
+        // Les fiches éligibles vues à l'écran ne sont plus celles d'aujourd'hui : rien n'est créé, même au même prix.
+        $this->postJson($url, ['action' => 'completer', 'bottles' => $ids, 'estimate_chf' => 0, 'eligible' => $ids])->assertStatus(409);
+        $this->assertSame(1, AiJob::query()->count());
+        $r = $this->postJson($url, ['action' => 'completer', 'bottles' => $ids, 'estimate_chf' => 0, 'eligible' => [$ids[1], $ids[2]]])->assertCreated();
+        $this->assertCount(2, $r->json('jobs'));
+        $this->assertNotContains($old, $r->json('jobs'));
+        $this->assertEqualsCanonicalizing(AiJob::query()->where('uuid', '<>', $old)->pluck('uuid')->all(), $r->json('jobs'));
+    }
+
     public function test_disabled_ai_archived_bottles_and_access_are_guarded(): void
     {
         $ids = $this->uuids(2);

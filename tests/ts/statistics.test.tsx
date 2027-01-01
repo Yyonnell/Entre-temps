@@ -74,7 +74,7 @@ describe('Statistiques (lot 8c)', () => {
   it('montre « Non renseigné » avec ses références même quand rien d’autre n’est connu', async () => {
     requestJson.mockResolvedValue(stats());
     render(<StatisticsPage />);
-    const figure = await screen.findByRole('figure', { name: 'Par origine (disponibles)' });
+    const figure = await screen.findByRole('figure', { name: 'Origines' });
     expect(figure.textContent).toContain('Aucune origine renseignée.');
     fireEvent.click(figure.querySelector('button')!);
     expect(screen.getByTestId('stats-selection').textContent).toContain('Référence fictive');
@@ -84,7 +84,7 @@ describe('Statistiques (lot 8c)', () => {
     requestJson.mockResolvedValue(stats());
     window.history.replaceState(null, '', '/gestion/statistiques?onglet=gouts');
     render(<StatisticsPage />);
-    const figure = await screen.findByRole('figure', { name: 'Catégories préférées (note moyenne)' });
+    const figure = await screen.findByRole('figure', { name: 'Catégories les mieux notées' });
     expect(figure.textContent).toContain('0/100');
     expect(figure.textContent).not.toContain('Aucune note');
 
@@ -98,8 +98,8 @@ describe('Statistiques (lot 8c)', () => {
     window.history.replaceState(null, '', '/gestion/statistiques?onglet=achats');
     render(<StatisticsPage />);
     const hint = await screen.findByTestId('stats-active-total-hint');
-    expect(hint.textContent).toContain('somme partielle : 1 achat(s) sans prix');
-    expect(screen.getByText(/partiel : 1 achat\(s\) sans prix/)).toBeTruthy();
+    expect(hint.textContent).toContain('Somme partielle · 1 achat sans prix');
+    expect(screen.getByText('1 sans prix')).toBeTruthy();
   });
 
   it('une réponse obsolète n’écrase jamais la vue demandée, et le détail de l’ancien périmètre se ferme', async () => {
@@ -134,7 +134,7 @@ describe('Statistiques (lot 8c)', () => {
     window.history.replaceState(null, '', '/gestion/statistiques?onglet=gouts');
     render(<StatisticsPage />);
     await act(async () => all.resolve(stats({ mean: 81 })));
-    expect(screen.getByRole('figure', { name: 'Catégories préférées (note moyenne)' })).toBeTruthy();
+    expect(screen.getByRole('figure', { name: 'Catégories les mieux notées' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Références évaluées/ }));
 
     const pick = screen.getByRole('combobox', { name: 'Type de spiritueux' });
@@ -148,6 +148,6 @@ describe('Statistiques (lot 8c)', () => {
     expect(requestJson.mock.calls.map((c) => c[1]).slice(1)).toEqual(['/gestion/api/statistiques?type=rhum', '/gestion/api/statistiques?type=whisky']);
     expect(screen.getByText('90')).toBeTruthy();
     expect(screen.queryByText('55')).toBeNull();
-    expect(screen.queryByRole('figure', { name: 'Catégories préférées (note moyenne)' })).toBeNull();
+    expect(screen.queryByRole('figure', { name: 'Catégories les mieux notées' })).toBeNull();
   });
 });

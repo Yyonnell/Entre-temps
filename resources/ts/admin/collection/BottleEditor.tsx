@@ -5,8 +5,10 @@ import { PhotoBatch } from '../ia/PhotoBatch';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { ClassificationPanel } from './ClassificationPanel';
-import { LabelAssist, type Stage } from './LabelAssist';
-import { asked as askedFor, choices, complete, extras, origins, prefill, proofs, sameBottle, searchPages, sources, withdraw, withdrawWeb, type Asked, type Filled, type Reading, type SearchOptions } from './labels';
+import { NotionProposal } from './NotionProposal';
+import { CHARLES } from '../../shared/charles';
+import { LabelAssist, ShotCard, type Stage } from './LabelAssist';
+import { asked as askedFor, choices, complete, extras, origins, prefill, type Origin, type Proposal, proofs, sameBottle, searchPages, sources, withdraw, withdrawWeb, type Asked, type Filled, type Reading, type SearchOptions } from './labels';
 import { ageConflicts, EXPLICIT, type Identity, type Provenance, withAge, withCode, withCountry, withStatement } from './identity';
 import type { Preview } from '../detourage/preview';
 import { api, explain, uploadCutout, uploadPhoto, type AdminBottle, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
@@ -74,6 +76,8 @@ export function emptyForm(category = 'whisky'): BottleForm {
 interface Props {
   id: string | null;
   meta: Meta;
+  /** Référentiel complété depuis le formulaire (notion proposée par Charles, validée par l'hôte). */
+  onMeta: (meta: Meta) => void;
   onClose: (changed: boolean) => void;
   onSaved: (name: string, id: string, note?: string, detoured?: boolean) => void;
   /** Détourage local terminé par la Collection une fois la photo enregistrée ; `direct` : appliqué sans validation (ajout). */
@@ -99,8 +103,11 @@ class PhotoFailed extends Error {
   }
 }
 
+/** Provenance d'une valeur, dite en deux mots dans le résumé d'identité. */
+const READ_FROM: Record<Origin, string> = { etiquette: 'Étiquette', page: 'Source lue', deduit: 'Estimé' };
+
 /** Saisie manuelle complète, sans IA : photo d'abord, essentiel visible, le reste replié. */
-export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
+export function BottleEditor({ id, meta, onMeta, onClose, onSaved, onCutout }: Props) {
   // Contrôle qualité de la bouteille tout juste enregistrée par « ajouter la suivante » (lot 5d).
   const [previous, setPrevious] = useState<{ id: string; name: string; at: number } | null>(null);
   // Mandat ergonomie du 27.12 : deux parcours simples, une bouteille ou une série (même formulaire).
@@ -117,6 +124,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   const ready = steps && stage === 'fiche';
   const [form, setForm] = useState<BottleForm | null>(id ? null : emptyForm(meta.categories[0]?.key));
   const [photo, setPhoto] = useState<File | null>(null);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
   // Aperçu local de la photo choisie (rien n'est envoyé avant l'enregistrement).
   const photoUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   useEffect(() => () => void (photoUrl && URL.revokeObjectURL(photoUrl)), [photoUrl]);
@@ -282,6 +290,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     setTypeRead(false);
     setSearched(null);
     setPage(null);
+    setProposal(null);
     setPriorCategory(null);
     setDuplicates(null);
   };
@@ -299,6 +308,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     setFilled(r.filled);
     setSearched(null);
     setPage(reading.page?.url ?? null);
+    setProposal(now.chosen.category ? null : (reading.proposal ?? null));
     setPriorCategory((c) => c ?? now.form?.category ?? null);
     void checkDuplicates(r.form);
     return r.kept;
@@ -459,6 +469,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
       if (next) {
         setAdded((n) => n + 1);
         setPrevious({ id: bottle.id, name: bottle.card.name, at: Date.now() });
+        setProposal(null);
         const fresh = emptyForm(form.category);
         setForm(fresh);
         setBaseline(snap(fresh, ''));
@@ -542,7 +553,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     );
 
   return (
-    <div className="editor-backdrop" role="dialog" aria-modal="true" aria-labelledby="editor-title">
+    <div className="editor-backdrop" role="dialog" aria-modal="true" aria-label={id ? `Modifier « ${form.name} »` : 'Ajouter une bouteille'}>
       <form
         className="editor"
         // Un champ à corriger peut être dans une rubrique repliée.
@@ -553,24 +564,53 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         }}
       >
         <div className="editor-head">
-          <h2 id="editor-title">{id ? `Modifier « ${form.name} »` : 'Ajouter une bouteille'}</h2>
+          <h2 className="card-title">
+            {id ? (
+              <>
+                Modifier <span>{form.name}</span>
+              </>
+            ) : stage === 'recherche' && steps ? (
+              <>
+                Recherche avec <span>{CHARLES}</span>
+              </>
+            ) : ready ? (
+              <>
+                Vérifier la <span>fiche</span>
+              </>
+            ) : series ? (
+              <>
+                Ajouter en <span>série</span>
+              </>
+            ) : manual ? (
+              <>
+                Saisir à la <span>main</span>
+              </>
+            ) : (
+              <>
+                Ajouter une <span>bouteille</span>
+              </>
+            )}
+          </h2>
           <button className="round" type="button" aria-label="Fermer" onClick={requestClose}>
             ×
           </button>
         </div>
 
         {!id && (
-          <div className="editor-mode" role="group" aria-label="Type d’ajout">
-            <button className={`btn btn-pill`} type="button" aria-pressed={!series} onClick={() => setSeries(false)}>
+          <div className="editor-mode">
+            <div className="stats-scope" role="group" aria-label="Type d’ajout">
+            <button type="button" aria-pressed={!series} onClick={() => setSeries(false)}>
               Une bouteille
             </button>
-            <button className={`btn btn-pill`} type="button" aria-pressed={series} onClick={() => setSeries(true)}>
+            <button type="button" aria-pressed={series} onClick={() => setSeries(true)}>
               En série
             </button>
+            </div>
             {series && (
-              <span className="muted small" data-testid="serie-compteur">
-                {added === 0 ? 'La catégorie est gardée d’une bouteille à l’autre.' : `${added} ajoutée${added > 1 ? 's' : ''} dans cette série`}
-              </span>
+              <p className="editor-series" data-testid="serie-compteur">
+                {added > 0 && <strong>{`${added} ajoutée${added > 1 ? 's' : ''} dans cette série`}</strong>}
+                <span className="muted small">La catégorie est gardée d’une bouteille à l’autre.</span>
+              </p>
             )}
           </div>
         )}
@@ -591,7 +631,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           <ol className="editor-steps" aria-label="Étapes">
             {(['photo', 'recherche', 'fiche'] as const).map((k, i) => (
               <li key={k} aria-current={stage === k ? 'step' : undefined}>
-                <span>{i + 1}</span> {{ photo: 'Photo', recherche: 'Recherche', fiche: 'Fiche' }[k]}
+                <span>{i < ['photo', 'recherche', 'fiche'].indexOf(stage) ? '✓' : i + 1}</span> {{ photo: 'Photo', recherche: 'Recherche', fiche: 'Fiche' }[k]}
               </li>
             ))}
           </ol>
@@ -614,13 +654,13 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
               )}
               {ready && (
                 <button type="button" className="btn-link" onClick={() => setStage('photo')}>
-                  Changer la photo ou relancer
+                  Changer la photo ou relancer ›
                 </button>
               )}
             </div>
           </div>
         )}
-        {(!steps || stage === 'photo') && (
+        {!steps && (
         <fieldset className="editor-block">
           <legend>Photo</legend>
           {preview?.url ? (
@@ -677,6 +717,37 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         {(id || steps) && (
           <LabelAssist
             key={added}
+            shot={
+              <ShotCard
+                title="Face"
+                url={preview?.url ?? photoUrl}
+                alt={preview?.url ? 'Bouteille détourée' : 'Aperçu de la photo choisie'}
+                testId={preview?.url ? 'apercu-detourage' : undefined}
+                label={photo ? 'Remplacer la photo…' : 'Choisir une photo…'}
+                onPick={(file) => {
+                  setPhoto(file);
+                  forgetReading();
+                }}
+                onRemove={photo ? () => (setPhoto(null), forgetReading()) : undefined}
+                removeLabel="Retirer"
+              />
+            }
+            cutout={
+              photo && (
+                <div className="assist-cutout">
+                  <label className="check">
+                    <input type="checkbox" checked={autoCutout} onChange={(e) => chooseAutoCutout(e.target.checked)} />
+                    <span>
+                      <b>Détourer automatiquement</b>
+                      <small className="muted">Sur cet appareil · gratuit</small>
+                    </span>
+                  </label>
+                  <p className="muted small" aria-live="polite" data-testid="etat-photo">
+                    {photoState}
+                  </p>
+                </div>
+              )
+            }
             live={live.state}
             refresh={live.refresh}
             stage={stage}
@@ -705,8 +776,41 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
 
         {sheet && (
         <>
+        {ready && (
+          <dl className="editor-identity" data-testid="identite-lue">
+            {(
+              [
+                ['Nom', form.name.trim() || null, filled.name?.origin],
+                ['Type', meta.categories.find((c) => c.key === form.category)?.label ?? null, filled.category?.origin],
+                ['Degré', form.abv === null ? null : `${String(form.abv).replace('.', ',')} %`, filled.abv?.origin],
+                ['Âge', form.age_statement ?? (form.age_years === null ? null : `${form.age_years} ans`), filled.age_statement?.origin ?? filled.age_years?.origin],
+                ['Pays', form.country, filled.country?.origin],
+              ] as const
+            ).map(([label, value, origin]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value ?? <span className="muted">à compléter</span>}</dd>
+                <dd className="small">{value && origin ? READ_FROM[origin] : ''}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {proposal && !id && (
+          <NotionProposal
+            proposal={proposal}
+            parent={meta.categories.find((c) => c.key === proposal.parent)?.label ?? null}
+            busy={busy}
+            onIgnore={() => setProposal(null)}
+            onCreated={(next, key) => {
+              onMeta(next);
+              setChosen((c) => ({ ...c, category: true }));
+              setForm((f) => (f ? (proposal.kind === 'category' ? { ...f, category: key, subcategory: null, type_details: {} } : { ...f, category: proposal.parent ?? f.category, subcategory: key }) : f));
+              setProposal(null);
+            }}
+          />
+        )}
         <details className="editor-block editor-fold" open={!ready || form.name.trim() === ''} key={ready ? 'identite-prete' : 'identite'}>
-          <summary>Identité{ready && filledIn(['name', 'brand', 'distillery', 'expression', 'country', 'region', 'abv', 'age_statement'])}</summary>
+          <summary>{ready ? 'Modifier l’identité' : 'Identité'}{ready && filledIn(['name', 'brand', 'distillery', 'expression', 'country', 'region', 'abv', 'age_statement'])}</summary>
           <div className="form-grid">
             {text('name', 'Nom', { max: 200, required: true })}
             <div className="field">
@@ -786,8 +890,8 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
           </div>
         )}
 
-        <details className="editor-block editor-fold" open={!ready} key={ready ? 'histoire-prete' : 'histoire'}>
-          <summary>Description et histoire{ready && filledIn(['description', 'character', 'story_text'])}</summary>
+        <details className="editor-block editor-fold" key={ready ? 'histoire-prete' : 'histoire'}>
+          <summary>Description et histoire{form.story_text && !form.story_validated ? <span className="small fold-count">À valider</span> : ready && filledIn(['description', 'character', 'story_text'])}</summary>
           {text('description', 'Description courte', { max: 2000, area: true })}
           {text('character', 'Caractère en quelques mots', { max: 200 })}
           <div data-testid="editeur-histoire">
@@ -813,7 +917,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         </details>
 
         <details className="editor-block editor-fold">
-          <summary>Profil aromatique{ready && filledIn(['families', 'nose', 'palate', 'finish'])}</summary>
+          <summary>Profil aromatique{ready && (Object.values(form.axes).some((a) => a && a.value !== null && a.certainty === 'estimated') ? <span className="small fold-count">Estimations</span> : filledIn(['families', 'nose', 'palate', 'finish']))}</summary>
           {text('nose', 'Nez', { max: 1000, area: true })}
           {text('palate', 'Bouche', { max: 1000, area: true })}
           {text('finish', 'Finale', { max: 1000, area: true })}
@@ -951,7 +1055,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
         </details>
 
         <details className="editor-block editor-fold" data-testid="editeur-classement">
-          <summary>Classement et mots-clés{ready && filledIn([...(subcategories.length > 0 ? (['subcategory'] as const) : []), 'tags'])}</summary>
+          <summary>Classement, mots-clés et sources{ready && filledIn([...(subcategories.length > 0 ? (['subcategory'] as const) : []), 'tags'])}</summary>
             {subcategories.length > 0 && (
               <div className="field">
                 <label htmlFor="f-subcategory">Sous-catégorie</label>
@@ -1005,11 +1109,12 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
             </button>
         </details>
 
-          <label className="check">
+          <label className="check editor-visible">
             <input type="checkbox" checked={form.published} onChange={(e) => set('published', e.target.checked)} />
-            {id
-              ? 'Visible sur la carte des invités'
-              : 'Visible sur la carte des invités dès l’enregistrement réussi (photo comprise) ; modifiable ensuite'}
+            <span>
+              <b>Visible sur la carte des invités</b>
+              {!id && <small className="muted">Après enregistrement réussi, photo comprise</small>}
+            </span>
           </label>
         </>
         )}

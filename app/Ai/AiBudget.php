@@ -45,7 +45,7 @@ final class AiBudget
         return null;
     }
 
-    /** @return array{month_spent_chf: float, month_estimated_chf: float, monthly_cap_chf: float, alert: bool, reached: bool, month_measured_chf: float, remaining_chf: float, jobs_today: int, daily_jobs: int, history: list<array{month: string, reserved_chf: float, measured_chf: float, calls: int}>, usages: list<array{key: string, label: string, cap_chf: ?float, spent_chf: float, calls: int, measured_chf: float}>} */
+    /** @return array{month_spent_chf: float, month_estimated_chf: float, monthly_cap_chf: float, alert: bool, reached: bool, month_measured_chf: float, remaining_chf: float, jobs_today: int, daily_jobs: int, history: list<array<string, mixed>>, first_month: ?string, usages: list<array{key: string, label: string, cap_chf: ?float, spent_chf: float, calls: int, measured_chf: float}>} */
     public static function summary(): array
     {
         $s = AiSettings::all();
@@ -68,6 +68,7 @@ final class AiBudget
             'daily_jobs' => $s['daily_jobs'],
             // Décision 0077 : six derniers mois, celui-ci compris, pour le tableau de bord.
             'history' => AiLedger::history(6),
+            'first_month' => AiLedger::firstMonth(),
             'usages' => array_map(fn (string $key) => [
                 'key' => $key, 'label' => AiUsage::LABELS[$key],
                 'cap_chf' => $s[AiUsage::settingKey($key)], 'spent_chf' => round(AiLedger::monthCommitted($key), 2),

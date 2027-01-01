@@ -37,7 +37,7 @@ const TABS: { key: string; label: string; to: string; icon: IconName }[] = [
   { key: 'accueil', label: 'Accueil', to: '/gestion', icon: 'home' },
   { key: 'carte', label: 'Ma carte', to: '/gestion/carte', icon: 'bottle' },
   { key: 'degustations', label: 'Dégustations', to: '/gestion/degustations', icon: 'glass' },
-  { key: 'sommelier', label: 'Sommelier', to: '/gestion/sommelier', icon: 'idea' },
+  { key: 'sommelier', label: 'Sommelier', to: '/gestion/sommelier', icon: 'bow' },
   { key: 'parametres', label: 'Plus', to: '/gestion/parametres', icon: 'more' },
 ];
 
@@ -140,9 +140,9 @@ function App({ logoutUrl }: { logoutUrl: string }) {
       </nav>
       <main className="admin-wrap" onClick={openFicheLink}>
         {!isHome(path) && !home && !at('/gestion/imports') && (
-          <p>
+          <p className="back-link">
             <a href={back.to} onClick={go(back.to)}>
-              ← {back.label}
+              ‹ {back.label}
             </a>
           </p>
         )}

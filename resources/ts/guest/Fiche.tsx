@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject, type TouchEvent } from 'react';
 import { INTENSITY } from '../shared/AromaScales';
+import { Icon } from '../shared/Icon';
 import { AROMA_ICONS } from './aromas';
 import { position, swipeDirection } from './navigation';
 import { photoLoaded } from './photo';
@@ -45,13 +46,55 @@ function Section({ title, children, id }: { title: string; children: ReactNode; 
   );
 }
 
-function Foldable({ title, children, id, fold }: { title: string; children: ReactNode; id: string; fold: boolean }) {
-  if (!fold) return <Section title={title} id={id}>{children}</Section>;
+const PARTS = [
+  ['fiche', 'Fiche'],
+  ['evaluations', 'Évaluations'],
+  ['gestion', 'Gestion'],
+] as const;
+
+/** Gestion : raccourcis vers les trois parties d'une même fiche défilante ; celle qu'on lit est mise en avant. */
+function FicheTabs({ scroller }: { scroller: RefObject<HTMLDivElement | null> }) {
+  const [part, setPart] = useState<string>('fiche');
+  const nav = useRef<HTMLElement>(null);
+  const edge = () => (nav.current?.offsetHeight ?? 0) + 24;
+  const startOf = (key: string) => scroller.current?.querySelector<HTMLElement>(`[data-part="${key}"]`);
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    const read = () => {
+      const top = box.getBoundingClientRect().top + edge() + 8;
+      let now = 'fiche';
+      for (const [key] of PARTS) {
+        const el = startOf(key);
+        if (el && el.getBoundingClientRect().top <= top) now = key;
+      }
+      setPart(now);
+    };
+    box.addEventListener('scroll', read, { passive: true });
+    return () => box.removeEventListener('scroll', read);
+  });
   return (
-    <details className="fiche-section fiche-more" data-section={id}>
-      <summary>{title}</summary>
-      {children}
-    </details>
+    <>
+      <span data-part="fiche" />
+      <nav className="fiche-tabs" aria-label="Parties de la fiche" ref={nav}>
+        {PARTS.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-current={part === key ? 'true' : undefined}
+            onClick={() => {
+              const el = startOf(key);
+              const box = scroller.current;
+              if (!el || !box) return;
+              box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - edge() + 16 });
+              setPart(key);
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+    </>
   );
 }
 
@@ -64,19 +107,23 @@ interface Props {
   onClose: () => void;
   /** Sections ajoutées en bas de la fiche : données privées de Lionel (gestion) ou zone Mon carnet de l'invité (carte). */
   extra?: ReactNode;
-  /** Gestion : évaluations, avis des invités, accord avec les goûts et bouteilles voisines, avant les détails techniques. */
+  /** Gestion : évaluations des hôtes et avis des invités ; les avis externes les suivent. Affiche aussi les raccourcis. */
   opinions?: ReactNode;
   /** À côté du nom (gestion : favori). Jamais fourni côté invité. */
   titleAction?: ReactNode;
   /** Sous l'identification et le descriptif (gestion : Évaluer, Modifier, statut ; mandat du 27.12). Jamais côté invité. */
   identityActions?: ReactNode;
+  /** Côté invité : emplacement de « J'ai dégusté » et « Favori », posés par le carnet à côté de « Comparer ». */
+  actionsSlot?: (el: HTMLDivElement | null) => void;
+  /** Accord avec les goûts, juste après le profil. */
+  afterProfile?: ReactNode;
   /** Un panneau est ouvert par-dessus (gestion, évaluation rapide) : clavier et balayage de la fiche suspendus. */
   suspended?: boolean;
   /** Comparateur (1b-C) : « Comparer » ou « Retour à la comparaison ». */
   compare?: { label: string; onClick: () => void };
 }
 
-export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, extra, opinions, compare, titleAction, identityActions, suspended = false }: Props) {
+export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, extra, opinions, compare, titleAction, identityActions, actionsSlot, afterProfile, suspended = false }: Props) {
   const [zoom, setZoom] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -194,6 +241,9 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
             {b.photo.detail || b.photo.thumb ? (
               <button key={b.id} type="button" className={`fiche-photo loading-photo${b.photo.transparent ? ' cutout' : ''}`} onClick={() => setZoom(true)} aria-label={`Agrandir la photo de ${b.name}`}>
                 <img src={b.photo.detail ?? b.photo.thumb ?? ''} alt="" decoding="async" onLoad={photoLoaded} onError={photoLoaded} />
+                <span className="fiche-zoom" aria-hidden="true">
+                  <Icon name="expand" />
+                </span>
               </button>
             ) : (
               <div className="fiche-photo empty" aria-hidden="true">
@@ -220,19 +270,26 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
                   ))}
                 </dl>
               )}
-              {b.description && (
-                <p className="fiche-description">
-                  {b.description} <Estimated certainty={b.certainty.description} />
-                </p>
-              )}
+            </div>
+          </div>
+          {b.description && (
+            <p className="fiche-description">
+              {b.description} <Estimated certainty={b.certainty.description} />
+            </p>
+          )}
+          {identityActions}
+          {(actionsSlot || compare) && (
+            <div className="quick-actions">
+              {actionsSlot && <div className="quick-slot" ref={actionsSlot} />}
               {compare && (
-                <button type="button" className="btn btn-pill fiche-compare" onClick={compare.onClick}>
+                <button type="button" className="btn" onClick={compare.onClick}>
+                  <Icon name="compare" />
                   {compare.label}
                 </button>
               )}
             </div>
-          </div>
-          {identityActions}
+          )}
+          {opinions !== undefined && <FicheTabs key={b.id} scroller={scroller} />}
 
           {/* 2. Signature aromatique */}
           {b.signature.length > 0 && (
@@ -262,10 +319,10 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
                 ).map(([label, text, field]) =>
                   text ? (
                     <div key={field}>
-                      <dt>{label} :</dt>
-                      <dd>
-                        {text} <Estimated certainty={b.certainty[field]} />
-                      </dd>
+                      <dt>
+                        {label} <Estimated certainty={b.certainty[field]} />
+                      </dt>
+                      <dd>{text}</dd>
                     </div>
                   ) : null,
                 )}
@@ -308,13 +365,12 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
             </Section>
           )}
 
-          {opinions}
+          {afterProfile}
 
-          {/* 6. Détails techniques visibles d'emblée côté invité (mandat du 27.12), repliés dans la fiche plus longue des hôtes ; les
-              sources restent repliées. */}
+          {/* 6. Détails techniques visibles d'emblée, les sources repliées. */}
           {technical.length > 0 && (
-            <Foldable title="Détails techniques" id="details" fold={opinions !== undefined}>
-              <dl className="technical technical-compact">
+            <Section title="Détails techniques" id="details">
+              <dl className="technical technical-rows">
                 {technical.map((t) => (
                   <div key={t.label}>
                     <dt>{t.label}</dt>
@@ -322,7 +378,7 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
                   </div>
                 ))}
               </dl>
-            </Foldable>
+            </Section>
           )}
           {b.sources.length > 0 && (
             <details className="fiche-section fiche-more" data-section="sources">
@@ -346,9 +402,11 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
             </details>
           )}
 
-          {/* 7. Avis externes sourcés, distincts des faits */}
+          {opinions}
+
+          {/* 7. Avis externes sourcés, distincts des faits ; chez les hôtes, dernière partie des évaluations */}
           {b.externalRatings.length > 0 && (
-            <Foldable title="Avis externes" id="avis" fold={opinions !== undefined}>
+            <Section title="Avis externes" id="avis">
               <ul className="ratings">
                 {b.externalRatings.map((r, i) => (
                   <li key={i}>
@@ -362,7 +420,7 @@ export function Fiche({ bottle: b, ids, axes, families, onNavigate, onClose, ext
                 ))}
               </ul>
               <p className="footnote">Opinions de tiers, citées avec leur source.</p>
-            </Foldable>
+            </Section>
           )}
 
           {/* 8. L'avis des hôtes (lot 8b-2) : chacun sous son nom affiché, selon ses propres réglages, sans moyenne */}

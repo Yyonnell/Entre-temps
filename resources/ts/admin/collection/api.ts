@@ -168,7 +168,7 @@ export interface AdminBottle {
     notes: string | null;
     marketPriceChf: number | null;
     /** Lot 8b : avis de l'autre hôte, en lecture seule (ses notes libres restent à lui). */
-    otherHosts?: { name: string; ratings: Rating[]; favorite: boolean; repurchaseIntent: 'yes' | 'maybe' | 'no' | null }[];
+    otherHosts?: { name: string; displayName?: string | null; ratings: Rating[]; favorite: boolean; repurchaseIntent: 'yes' | 'maybe' | 'no' | null }[];
   };
   fromRevertedImport: boolean;
   importQuality: { warnings?: string[]; notes_for_lionel?: string } | null;
@@ -250,7 +250,8 @@ export const api = {
   settings: () => requestJson<{ settings: Record<string, boolean> }>('GET', `${base}/settings`),
   saveSettings: (body: Record<string, boolean>) => requestJson<{ settings: Record<string, boolean> }>('PUT', `${base}/settings`, body),
   preview: () => requestJson<Catalog>('GET', `${base}/preview`),
-  addCategory: (label: string, parent: string | null) => requestJson<Meta>('POST', `${base}/categories`, { label, parent }),
+  addCategory: (label: string, parent: string | null, justification?: string) =>
+    requestJson<Meta & { created: string }>('POST', `${base}/categories`, { label, parent, justification }),
   renameCategory: (key: string, label: string) => requestJson<Meta>('PUT', `${base}/categories/${key}`, { label }),
   deleteCategory: (key: string) => requestJson<Meta>('DELETE', `${base}/categories/${key}`),
   updateTag: (id: number, body: unknown) => requestJson<Meta>('PUT', `${base}/tags/${id}`, body),

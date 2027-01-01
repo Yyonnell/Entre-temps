@@ -28,8 +28,8 @@ async function guard(page: Page) {
   });
   return seen;
 }
-const save = (page: Page) => page.locator('#ia-reglages').getByRole('button', { name: 'Enregistrer', exact: true });
-const unfold = (page: Page) => page.locator('#ia-reglages > summary').click();
+const save = (page: Page) => page.getByRole('button', { name: 'Enregistrer les réglages' });
+const unfold = (page: Page) => page.getByRole('tab', { name: 'Réglages' }).click();
 const confirm = async (page: Page, code: string) => {
   const dialog = page.getByRole('dialog', { name: 'Confirmez votre identité' });
   await dialog.getByLabel('Mot de passe').fill('fictif');
@@ -50,14 +50,14 @@ test('réglages IA : la demande reprend une seule fois, avec le jeton renouvelé
   await expect(page.getByText('Réponse réelle du serveur.')).toBeVisible();
   expect(seen).toEqual({ asked: 1, done: 1, tokens: ['jeton-renouvele'] });
   // Rien ne traîne dans l'adresse ni dans le navigateur.
-  expect(new URL(page.url()).search).toBe('');
-  expect(await page.evaluate(() => JSON.stringify({ ...sessionStorage, ...localStorage }))).not.toMatch(/reglages|fictif|123456/);
+  expect(new URL(page.url()).search).toBe('?onglet=reglages');
+  expect(await page.evaluate(() => JSON.stringify({ ...sessionStorage, ...localStorage }))).not.toMatch(/ia.reglages|fictif|123456/);
 });
 
 test('annuler, actualiser ou revenir en arrière n’exécute rien', async ({ page }) => {
   const seen = await guard(page);
   await page.goto('/gestion/parametres');
-  await page.getByRole('link', { name: /^IA et budget/ }).click();
+  await page.getByRole('link', { name: /^Charles · IA et budget/ }).click();
   await unfold(page);
   await save(page).click();
   await expect(page.getByRole('dialog')).toBeVisible();
@@ -99,13 +99,13 @@ test('page quittée avant le refus du serveur : aucune confirmation ne s’ouvre
     return r.fallback();
   });
   await page.goto('/gestion/parametres');
-  await page.getByRole('link', { name: /^IA et budget/ }).click();
+  await page.getByRole('link', { name: /^Charles · IA et budget/ }).click();
   await unfold(page);
   const sent = page.waitForRequest('**/gestion/api/ia/reglages');
   await save(page).click();
   await sent;
   await page.goBack();
-  await expect(page.getByRole('link', { name: /^IA et budget/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Charles · IA et budget/ })).toBeVisible();
   const refused = page.waitForResponse('**/gestion/api/ia/reglages');
   release();
   expect((await refused).status()).toBe(423);
@@ -113,7 +113,7 @@ test('page quittée avant le refus du serveur : aucune confirmation ne s’ouvre
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // La page suivante garde ses propres confirmations.
-  await page.getByRole('link', { name: /^IA et budget/ }).click();
+  await page.getByRole('link', { name: /^Charles · IA et budget/ }).click();
   await unfold(page);
   await save(page).click();
   await confirm(page, '123456');

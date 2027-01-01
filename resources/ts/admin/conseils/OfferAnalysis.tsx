@@ -2,6 +2,7 @@ import { CHARLES } from '../../shared/charles';
 import { useRef, useState } from 'react';
 import { HttpError, httpMessage, requestJson } from '../../shared/http';
 import { chf } from '../../shared/money';
+import { Icon } from '../../shared/Icon';
 import { LiveAiNote, useLiveAi } from '../ia/live';
 import { navigate } from '../router';
 import type { Analysis } from './AnalysisView';
@@ -9,7 +10,7 @@ import type { Prefill } from './IdeaCard';
 import { OfferResult } from './OfferResult';
 import { offerUrl } from './offer';
 import { EMPTY, type Field, type Form, type Origin, type Pack, bottlePrice, fill, guess, hasOwn, number, otherBottle, readItem, sameBottle, takeBack, withoutEstimate } from './offerForm';
-import { type Market, type Opinion, type WebOffer, billed, evident, exploitable, foundSomething, fromPages, otherPrice } from './offerResult';
+import { type Market, type Opinion, type WebOffer, billed, compatible, evident, exploitable, foundSomething, fromPages, otherPrice, toKeep } from './offerResult';
 
 interface Ref {
   key: string;
@@ -147,6 +148,14 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
   const spent = useRef(0);
   const CALLS = 2;
   const live = useLiveAi();
+  /** Résultat affiché : le formulaire n'est plus qu'un résumé, rouvert à la demande avec toutes ses valeurs. */
+  const [editing, setEditing] = useState(false);
+  const folded = analysis !== null && !editing;
+  const top = useRef<HTMLDivElement>(null);
+  const modify = () => {
+    setEditing(true);
+    top.current?.scrollIntoView({ block: 'start' });
+  };
 
   const url = offerUrl(form.offer);
   const name = (url ? form.name : form.offer).trim();
@@ -229,6 +238,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
     const r = await requestJson<{ analysis: Analysis }>('POST', `${base}/analyse`, criteria);
     if (!mine()) return;
     setAnalysis({ criteria, result: r.analysis });
+    setEditing(false);
     setLink(address ?? '');
     // Les prix des marchands arrivent ensuite, sans IA et sans retenir l'avis.
     setMarket('loading');
@@ -338,16 +348,20 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
       live.refresh();
       if (!mine()) return;
       setNotice(why);
-      const only = evident(label, r.candidates);
-      if (only) return adopt(only, r.source, true, full, mine);
-      setCandidates({ source: r.source, list: r.candidates, message: r.message });
+      // L'offre nomme déjà sa bouteille : une autre édition de la même maison n'est ni adoptée, ni proposée (décision 0097).
+      const list = named ? r.candidates.filter((c) => compatible(label, c.name)) : r.candidates;
+      const only = evident(label, list);
+      if (only) return adopt(only, r.source, true, full, mine, named);
+      setCandidates(named && list.length === 0 ? null : { source: r.source, list, message: r.message });
       // Plusieurs bouteilles possibles : l'hôte choisit avant l'avis. L'offre nomme déjà la sienne : l'avis n'attend pas.
-      if (r.candidates.length > 0 && !named) return;
+      if (list.length > 0 && !named) return;
     }
     await analyse(full, mine);
   };
   /** Bouteille reconnue : son prix reste, une estimation précédente non. Son nom exact est cherché s'il ne l'a pas encore été. */
-  const adopt = async (c: Candidate, source: string, auto: boolean, f: Form, mine: () => boolean) => {
+  const adopt = async (found: Candidate, source: string, auto: boolean, f: Form, mine: () => boolean, keep = false) => {
+    // Nom attesté par l'offre : il reste, la reconnaissance n'apporte que le reste.
+    const c = keep ? { ...found, name: labelOf(f) } : found;
     const named = { ...withoutEstimate(f), ...(offerUrl(f.offer) ? { name: c.name } : { offer: c.name }) };
     const next = fill(named, { category: c.category?.slug, abv: c.abv, axes: c.axes, families: c.families }, 'estime');
     setCandidates(null);
@@ -462,7 +476,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
     setBusy(true);
     setError(null);
     try {
-      const r = await requestJson<{ idea: { name: string; analysis: Analysis } }>('POST', `${base}/envies`, { ...analysis.criteria, note: note.trim() || null, reference_url: link.trim() || null });
+      const r = await requestJson<{ idea: { name: string; analysis: Analysis } }>('POST', `${base}/envies`, { ...analysis.criteria, note: note.trim() || null, reference_url: link.trim() || null, ...(opinion?.name === analysis.criteria.name ? { enrichment: toKeep(opinion) } : {}) });
       if (mine === seq.current) {
         setAnalysis({ criteria: analysis.criteria, result: r.idea.analysis });
         setSaved(r.idea.name);
@@ -514,23 +528,107 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
     (prefill?.name === shown ? prefill.offer?.image : null) ??
     (market && market !== 'loading' ? market.observations.find((o) => o.comparable && o.image)?.image : null) ??
     null;
+  const advanced = (
+        <details className="advice-more" data-testid="offre-avancee" hidden={folded}>
+          <summary>Préciser la bouteille (facultatif)</summary>
+          <label className="field">
+            <span>Catégorie</span>
+            <select value={form.category} onChange={(e) => typed('category', { category: e.target.value }, e.target.value === '')}>
+              <option value="">Non précisée</option>
+              {categories.map((c) => (
+                <option key={c.slug} value={c.slug}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            {origin('category')}
+          </label>
+          <label className="field">
+            <span>Degré (% vol., facultatif)</span>
+            <input inputMode="decimal" value={form.abv} onChange={(e) => typed('abv', { abv: e.target.value }, e.target.value === '')} />
+            {origin('abv')}
+          </label>
+          <label className="field">
+            <span>Format de ce prix (cl, facultatif)</span>
+            <input inputMode="numeric" value={form.volume} onChange={(e) => typed('volume', { volume: e.target.value }, e.target.value === '')} />
+            {origin('volume')}
+          </label>
+          <fieldset className="advice-profile">
+            <legend>Profil gustatif connu (facultatif, 0 = absent)</legend>
+            {origin('profile')}
+            {axes.map((a) => (
+              <label key={a.key} className="field">
+                <span>{a.label}</span>
+                <select
+                  value={form.axes[a.key] ?? ''}
+                  onChange={(e) => {
+                    const next = { ...form.axes };
+                    if (e.target.value === '') delete next[a.key];
+                    else next[a.key] = Number(e.target.value);
+                    typed('profile', { axes: next }, Object.keys(next).length === 0 && form.families.length === 0);
+                  }}
+                >
+                  <option value="">Inconnu</option>
+                  {[0, 1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </fieldset>
+          <fieldset>
+            <legend>Familles aromatiques (facultatif)</legend>
+            <div className="advice-families">
+              {families.map((f) => (
+                <label key={f.key}>
+                  <input
+                    type="checkbox"
+                    checked={form.families.includes(f.key)}
+                    onChange={() => {
+                      const next = form.families.includes(f.key) ? form.families.filter((x) => x !== f.key) : [...form.families, f.key];
+                      typed('profile', { families: next }, next.length === 0 && Object.keys(form.axes).length === 0);
+                    }}
+                  />{' '}
+                  {f.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </details>
+  );
   const others = identity?.references.filter((r) => !r.same) ?? [];
 
   return (
-    <div className="plus-block">
-      <h2>Analyser une offre avec {CHARLES}</h2>
+    <div className="offer-flow" ref={top}>
+      {folded ? (
+        <div className="offer-card offer-asked" data-testid="offre-resume">
+          <p>
+            <strong>Offre analysée</strong>
+            <span className="muted small">
+              {[url ? new URL(url).hostname.replace(/^www\./, '') : (captured?.seller ?? null), analysis.criteria.price_chf !== null && chf(analysis.criteria.price_chf), new Date().toLocaleDateString('fr-CH')].filter(Boolean).join(' · ')}
+            </span>
+          </p>
+          <button type="button" className="link-button" onClick={modify}>
+            Modifier
+          </button>
+        </div>
+      ) : (
+        <h2 className="with-bow">
+          <Icon name="bow" className="charles-bow" />
+          Analyser une offre avec {CHARLES}
+        </h2>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
       >
-        <label className="field">
-          <span>Nom de la bouteille ou adresse du site marchand</span>
+        <label className="field" hidden={folded}>
+          <span>Nom de la bouteille ou lien marchand</span>
           <input value={form.offer} onChange={(e) => rename({ offer: e.target.value, name: '' })} required maxLength={500} autoCapitalize="none" autoComplete="off" />
-          <small>
-            Le nom suffit, ou le lien public d’un marchand. Prix et précisions sont facultatifs.{live.active && (live.state?.web ? ' « Analyser » cherche la bouteille sur Internet et compare les prix, avec deux appels d’IA au plus.' : ' L’IA est demandée une fois au plus, quand vous touchez « Analyser ».')}
-          </small>
         </label>
         {linkProblem && (
           <div className="advice-url" data-testid="offre-adresse">
@@ -584,7 +682,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
           </p>
         )}
         {url && (linkProblem || offer || prefill) && (
-          <label className="field">
+          <label className="field" hidden={folded}>
             <span>Nom de la bouteille</span>
             <input value={form.name} onChange={(e) => rename({ name: e.target.value })} required maxLength={200} />
           </label>
@@ -608,10 +706,10 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
             </button>
           </p>
         )}
-        {capture}
-        <label className="field">
+        {!folded && capture}
+        <label className="field" hidden={folded}>
           <span>Prix proposé (CHF, facultatif)</span>
-          <input inputMode="decimal" value={form.price} onChange={(e) => typed('price', { price: e.target.value }, e.target.value === '')} />
+          <input inputMode="decimal" placeholder="Automatique si disponible" value={form.price} onChange={(e) => typed('price', { price: e.target.value }, e.target.value === '')} />
           {origin('price')}
         </label>
         {form.lot && (
@@ -632,10 +730,12 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
             )}
           </p>
         )}
-        <div className="offer-actions">
+        {advanced}
+        <div className="offer-actions" hidden={folded}>
           <button className="btn btn-primary" type="submit" disabled={busy || (name === '' && !(url && !linkProblem && !offer))}>
             Analyser
           </button>
+          {live.active && <p className="muted small">{live.state?.web ? 'Un seul geste : recherche de la bouteille, avis et prix. Deux appels d’IA au plus.' : 'L’IA est demandée une fois au plus, à ce geste.'}</p>}
         </div>
 
         {identity && (
@@ -707,74 +807,6 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
           </div>
         )}
 
-        <details className="advice-more" data-testid="offre-avancee">
-          <summary>Préciser la bouteille</summary>
-          <label className="field">
-            <span>Catégorie</span>
-            <select value={form.category} onChange={(e) => typed('category', { category: e.target.value }, e.target.value === '')}>
-              <option value="">Non précisée</option>
-              {categories.map((c) => (
-                <option key={c.slug} value={c.slug}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            {origin('category')}
-          </label>
-          <label className="field">
-            <span>Degré (% vol., facultatif)</span>
-            <input inputMode="decimal" value={form.abv} onChange={(e) => typed('abv', { abv: e.target.value }, e.target.value === '')} />
-            {origin('abv')}
-          </label>
-          <label className="field">
-            <span>Format de ce prix (cl, facultatif)</span>
-            <input inputMode="numeric" value={form.volume} onChange={(e) => typed('volume', { volume: e.target.value }, e.target.value === '')} />
-            {origin('volume')}
-          </label>
-          <fieldset className="advice-profile">
-            <legend>Profil gustatif connu (facultatif, 0 = absent)</legend>
-            {origin('profile')}
-            {axes.map((a) => (
-              <label key={a.key} className="field">
-                <span>{a.label}</span>
-                <select
-                  value={form.axes[a.key] ?? ''}
-                  onChange={(e) => {
-                    const next = { ...form.axes };
-                    if (e.target.value === '') delete next[a.key];
-                    else next[a.key] = Number(e.target.value);
-                    typed('profile', { axes: next }, Object.keys(next).length === 0 && form.families.length === 0);
-                  }}
-                >
-                  <option value="">Inconnu</option>
-                  {[0, 1, 2, 3, 4, 5].map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-          </fieldset>
-          <fieldset>
-            <legend>Familles aromatiques (facultatif)</legend>
-            <div className="advice-families">
-              {families.map((f) => (
-                <label key={f.key}>
-                  <input
-                    type="checkbox"
-                    checked={form.families.includes(f.key)}
-                    onChange={() => {
-                      const next = form.families.includes(f.key) ? form.families.filter((x) => x !== f.key) : [...form.families, f.key];
-                      typed('profile', { families: next }, next.length === 0 && Object.keys(form.axes).length === 0);
-                    }}
-                  />{' '}
-                  {f.label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        </details>
       </form>
       {busy && (
         <p className="muted small" role="status" data-testid="offre-etape">
@@ -794,13 +826,15 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
           otherPrice={otherPrice(analysis.criteria.price_chf, form.origin.price, readPrice)}
           market={market}
           busy={busy}
+          onEdit={modify}
           onStandardFormat={() => {
             const next: Form = { ...form, volume: '70', origin: { ...form.origin, volume: 'saisi' } };
             setForm(next);
             void run((mine) => analyse(next, mine), 'Analyse impossible.');
           }}
         >
-          <div className="advice-keep">
+          <details className="offer-card advice-more">
+            <summary>Note et lien de référence</summary>
             <label className="field">
               <span>Note pour la liste d’envies (facultatif)</span>
               <input value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
@@ -809,7 +843,9 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
               <span>Lien de référence (facultatif)</span>
               <input type="url" inputMode="url" value={link} maxLength={500} placeholder="https://" onChange={(e) => setLink(e.target.value)} />
             </label>
-            <button type="button" className="btn" disabled={busy || saved !== null} onClick={() => void keep()}>
+          </details>
+          <div className="advice-keep">
+            <button type="button" className="btn btn-primary fiche-wide" disabled={busy || saved !== null} onClick={() => void keep()}>
               {saved !== null ? 'Gardée dans ma liste d’envies' : 'Garder dans ma liste d’envies'}
             </button>
           </div>

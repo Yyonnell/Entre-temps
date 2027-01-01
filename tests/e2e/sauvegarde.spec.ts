@@ -58,9 +58,11 @@ test('restaurer une sauvegarde puis revenir en arrière', async ({ page, isMobil
   rename('Canne des Îles', 'Canne modifiée après export');
   try {
     const restore = page.locator('section.restore');
-    await expect(restore.getByRole('heading', { name: 'Restaurer une sauvegarde' })).toBeVisible();
+    await page.getByRole('button', { name: 'Restaurer', exact: true }).click();
+    await expect(restore.getByRole('heading', { name: 'Restaurer toute la collection' })).toBeVisible();
     await expect(restore.getByRole('link', { name: /Imports \(ETIF\)/ })).toBeVisible();
     // Décision 0031 : état du dernier essai de restauration à blanc (aucun dans l'environnement e2e).
+    await restore.getByText(/^Dernier essai à blanc/).click();
     await expect(restore.locator('.restore-drill')).toContainText(/essai de restauration à blanc/);
     await restore.getByLabel('Export présent sur l’hébergement').selectOption({ index: 1 });
     await restore.getByLabel('Mot de passe de la sauvegarde').fill('mauvais-mot-de-passe');
@@ -70,7 +72,7 @@ test('restaurer une sauvegarde puis revenir en arrière', async ({ page, isMobil
     await restore.getByLabel('Mot de passe de la sauvegarde').fill(password);
     await restore.getByRole('button', { name: 'Contrôler la sauvegarde' }).click();
     const preview = restore.getByTestId('restore-preview');
-    await expect(preview).toContainText('Intégrité vérifiée', { timeout: 30_000 });
+    await expect(restore).toContainText('Intégrité vérifiée', { timeout: 30_000 });
     await expect(preview.getByRole('row', { name: /Bouteilles/ })).toBeVisible();
     const go = preview.getByRole('button', { name: 'Remplacer la collection par cette sauvegarde' });
     await expect(go).toBeDisabled();
@@ -95,19 +97,20 @@ test('restaurer une sauvegarde puis revenir en arrière', async ({ page, isMobil
     if (isMobile) return; // Parcours complet vérifié une fois, sur ordinateur.
 
     await go.click();
-    await expect(restore.getByRole('status').first()).toContainText('restaurée et contrôlée', { timeout: 60_000 });
+    await expect(restore.locator('.success')).toContainText('restaurée et contrôlée', { timeout: 60_000 });
     await page.goto('/gestion/collection');
     await expect(page.getByTestId('collection-row').filter({ hasText: 'Canne des Îles' })).toHaveCount(1);
 
     // Retour arrière : la sauvegarde préalable remet l'état d'avant la restauration.
-    await page.goto('/gestion/sauvegarde');
+    await page.goto('/gestion/sauvegarde?onglet=restaurer');
+    await restore.getByText('Dernière restauration et retour arrière').click();
     await restore.getByRole('button', { name: /Revenir à l’état d’avant/ }).click();
     await restore.getByLabel('Mot de passe de la sauvegarde').fill(password);
     await restore.getByRole('button', { name: 'Contrôler la sauvegarde' }).click();
-    await expect(preview).toContainText('Intégrité vérifiée', { timeout: 30_000 });
+    await expect(restore).toContainText('Intégrité vérifiée', { timeout: 30_000 });
     await preview.getByLabel(/Pour confirmer/).fill('RESTAURER');
     await preview.getByRole('button', { name: 'Remplacer la collection par cette sauvegarde' }).click();
-    await expect(restore.getByRole('status').first()).toContainText('restaurée et contrôlée', { timeout: 60_000 });
+    await expect(restore.locator('.success')).toContainText('restaurée et contrôlée', { timeout: 60_000 });
     await page.goto('/gestion/collection');
     await expect(page.getByTestId('collection-row').filter({ hasText: 'Canne modifiée après export' })).toHaveCount(1);
   } finally {

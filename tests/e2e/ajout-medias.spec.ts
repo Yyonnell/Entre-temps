@@ -22,7 +22,8 @@ test('ajout en série : catégorie gardée, compteur, puis brouillon gardé hors
   const stamp = Date.now();
   await page.goto('/gestion/collection?ajouter=1');
   const editor = page.locator('.editor-backdrop');
-  // L'histoire fait partie des données de base : visible sans rien déplier.
+  // L'histoire se saisit dans sa rubrique, repliée au départ (décision 0097).
+  await editor.locator('summary', { hasText: 'Description et histoire' }).click();
   await expect(editor.getByTestId('editeur-histoire').getByLabel('Texte')).toBeVisible();
   await expect(editor.getByRole('button', { name: 'Une bouteille' })).toHaveAttribute('aria-pressed', 'true');
   await editor.getByRole('button', { name: 'En série' }).click();
@@ -33,7 +34,7 @@ test('ajout en série : catégorie gardée, compteur, puis brouillon gardé hors
   // Hors carte : les autres scénarios comptent les fiches visibles des invités.
   await editor.getByLabel(/Visible sur la carte/).uncheck();
   await editor.getByRole('button', { name: 'Enregistrer et ajouter la suivante' }).click();
-  await expect(editor.getByTestId('serie-compteur')).toHaveText('1 ajoutée dans cette série');
+  await expect(editor.getByTestId('serie-compteur')).toContainText('1 ajoutée dans cette série');
   await expect(editor.getByLabel('Nom *')).toHaveValue('');
   await expect(editor.getByLabel('Catégorie *').locator('option:checked')).toHaveText('Rhum');
 

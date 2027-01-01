@@ -10,7 +10,7 @@ test('mes dégustations : rechercher, évaluer en quelques gestes, retrouver l�
   await expect(page.getByRole('heading', { name: 'Mes dégustations', level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Évaluer une bouteille' }).click();
   await page.getByLabel('Bouteille de la collection').fill('kumo');
-  await page.getByTestId('recherche-evaluation').getByRole('button', { name: '★ Évaluer' }).first().click();
+  await page.getByTestId('recherche-evaluation').getByRole('button').first().click();
 
   const quick = page.getByTestId('evaluation-rapide');
   await expect(quick).toContainText('Kumo Harmony');
@@ -20,7 +20,8 @@ test('mes dégustations : rechercher, évaluer en quelques gestes, retrouver l�
   await minus.click();
   await expect(minus).toHaveAttribute('aria-pressed', 'true');
   await quick.getByLabel('Qualité-prix sur 10 (facultatif)').fill('8');
-  await quick.getByText('Intensité perçue').click();
+  const levels = quick.getByTestId('echelles').locator('summary');
+  if (await levels.isVisible()) await levels.click();
   await quick.getByRole('radiogroup', { name: 'Fumé' }).getByRole('radio', { name: 'Léger', exact: true }).check();
   await page.screenshot({ path: `storage/e2e-results/evaluation-rapide-${test.info().project.name}.png`, fullPage: true });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -76,7 +77,7 @@ test('évaluation inachevée : gardée sans être enregistrée, reprise après r
   const start = async () => {
     await page.getByRole('button', { name: 'Évaluer une bouteille' }).click();
   await page.getByLabel('Bouteille de la collection').fill('sylve');
-    await page.getByTestId('recherche-evaluation').getByRole('button', { name: '★ Évaluer' }).first().click();
+    await page.getByTestId('recherche-evaluation').getByRole('button').first().click();
   };
   await page.goto('/gestion/mes-degustations');
   const history = page.getByTestId('historique-evaluations');
@@ -130,7 +131,7 @@ test('évaluation inachevée, réseau lent : fermer garde la saisie, « Annuler 
     const asked = page.waitForRequest((r) => r.url().endsWith('/brouillon') && r.method() === 'GET');
     await page.getByRole('button', { name: 'Évaluer une bouteille' }).click();
   await page.getByLabel('Bouteille de la collection').fill('sylve');
-    await page.getByTestId('recherche-evaluation').getByRole('button', { name: '★ Évaluer' }).first().click();
+    await page.getByTestId('recherche-evaluation').getByRole('button').first().click();
     await asked;
   };
   await page.goto('/gestion/mes-degustations');

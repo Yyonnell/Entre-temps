@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { confirmed, HttpError, requestJson } from '../shared/http';
+import { requestJson } from '../shared/http';
 import { BarQr } from './BarQr';
-import { ActionMenu } from './collection/ActionMenu';
 import { explain } from './collection/api';
 import { count } from './ListTools';
 
@@ -15,23 +14,20 @@ interface CardLink {
   sessions: number;
 }
 
-const dateFormat = new Intl.DateTimeFormat('fr-CH', { dateStyle: 'medium', timeStyle: 'short' });
-const fmt = (iso: string | null) => (iso ? dateFormat.format(new Date(iso)) : '—');
+const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('fr-CH') : '—');
 
+/**
+ * Accès à la carte (direction artistique du 01.01, décision 0103) : un seul QR, celui du bar, et son lien. Aucun autre accès ne se
+ * crée ici ; ceux qui existent encore continuent de fonctionner, sont signalés, et ne s'arrêtent que sur un geste confirmé.
+ */
 export function AccessPage() {
-  const [links, setLinks] = useState<CardLink[]>([]);
-  const [label, setLabel] = useState('QR du bar');
-  const [creating, setCreating] = useState(false);
+  const [links, setLinks] = useState<CardLink[] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
   const [reloadKey, setReloadKey] = useState(0);
-  // Autre QR demandé explicitement (confirmation récente) ; sinon seul le QR du bar désigné s'affiche.
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [asBar, setAsBar] = useState(true);
-  // URL complètes révélées après confirmation récente (jamais présentes dans la liste).
-  const [urls, setUrls] = useState<Record<string, string>>({});
+  // Adresse révélée après confirmation récente, seulement si la copie est refusée par le navigateur (jamais dans la liste).
+  const [url, setUrl] = useState<{ id: string; url: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -40,21 +36,20 @@ export function AccessPage() {
         if (!cancelled) setLinks(data.links);
       })
       .catch(() => {
-        if (!cancelled) setError('Impossible de charger les liens.');
+        if (!cancelled) setError('Impossible de charger l’accès à la carte.');
       });
     return () => {
       cancelled = true;
     };
   }, [reloadKey]);
 
-  const barLink = links.find((l) => l.active && l.bar);
-
-  const act = async (fn: () => Promise<unknown>) => {
+  const act = async (fn: () => Promise<unknown>, done: string | null = null) => {
     setError(null);
     setNotice(null);
     setBusy(true);
     try {
       await fn();
+      if (done) setNotice(done);
     } catch (e) {
       // La confirmation d'identité se fait sur place (ConfirmIdentity), puis l'action reprend d'elle-même.
       setError(explain(e));
@@ -64,191 +59,122 @@ export function AccessPage() {
     setReloadKey((k) => k + 1);
   };
 
-  /** Adresse révélée sous confirmation récente, puis copiée ; si le navigateur refuse la copie, elle reste affichée. */
+  const bar = links?.find((l) => l.active && l.bar);
+  const others = links?.filter((l) => l.active && !l.bar) ?? [];
+  const revoked = links?.filter((l) => !l.active) ?? [];
+
   const copy = (link: CardLink) =>
     act(async () => {
-      const url = urls[link.id] ?? (await requestJson<{ url: string }>('GET', `/gestion/api/card-links/${link.id}/url`)).url;
+      const found = url?.id === link.id ? url.url : (await requestJson<{ url: string }>('GET', `/gestion/api/card-links/${link.id}/url`)).url;
       try {
-        await navigator.clipboard.writeText(url);
-        setNotice(`Lien de « ${link.label} » copié.`);
+        await navigator.clipboard.writeText(found);
+        setNotice('Lien de la carte copié.');
       } catch {
-        setUrls((current) => ({ ...current, [link.id]: url }));
+        setUrl({ id: link.id, url: found });
         setNotice('Copie impossible ici : sélectionnez l’adresse affichée.');
       }
     });
-  const reveal = (link: CardLink) =>
-    act(async () => {
-      const data = await requestJson<{ url: string }>('GET', `/gestion/api/card-links/${link.id}/url`);
-      setUrls((current) => ({ ...current, [link.id]: data.url }));
-    });
-
-  const create = () =>
-    act(async () => {
-      await requestJson('POST', '/gestion/api/card-links', { label, bar: asBar });
-      setCreating(false);
-      setNotice(`Accès « ${label} » créé.`);
-    });
-  const designate = (link: CardLink) => act(() => requestJson('POST', `/gestion/api/card-links/${link.id}/bar`));
-
-  const showQr = (link: CardLink) =>
-    act(async () => {
-      // Vérifie d'abord la confirmation récente : une image refusée ne dirait pas quoi faire.
-      await confirmed(async () => {
-        const r = await fetch(`/gestion/api/card-links/${link.id}/qr.svg`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-        if (!r.ok) throw new HttpError(r.status, 'qr');
-      });
-      setChosen(link.id);
-      window.scrollTo({ top: 0 });
-    });
-
+  const renew = (link: CardLink) => {
+    if (!window.confirm('Renouveler le lien et le QR ? L’ancien lien et le QR imprimé cesseront de fonctionner : il faudra réimprimer et repartager le nouveau.')) return;
+    void act(() => requestJson('POST', `/gestion/api/card-links/${link.id}/renew`), 'Accès renouvelé : imprimez le nouveau QR et partagez le nouveau lien.');
+  };
   const revoke = (link: CardLink) => {
     if (!window.confirm(`Révoquer « ${link.label} » ? Toutes les personnes qui l’utilisent perdront l’accès immédiatement.`)) return;
-    void act(() => requestJson('POST', `/gestion/api/card-links/${link.id}/revoke`));
+    void act(() => requestJson('POST', `/gestion/api/card-links/${link.id}/revoke`), `« ${link.label} » est révoqué.`);
   };
-
-  const renew = (link: CardLink) => {
-    if (!window.confirm(`Renouveler « ${link.label} » ? L’ancien lien et l’ancien QR cesseront de fonctionner : il faudra réimprimer ou repartager le nouveau.`)) return;
-    void act(() => requestJson('POST', `/gestion/api/card-links/${link.id}/renew`));
-  };
-
-  const other = links.find((l) => l.active && l.id === chosen && !l.bar);
-  const shown = other ?? barLink;
-  const active = links.filter((l) => l.active && l.id !== shown?.id);
-  const revoked = links.filter((l) => !l.active);
-  const menu = (link: CardLink) => (
-    <ActionMenu
-      label={`Autres actions : ${link.label}`}
-      actions={[
-        { label: 'Afficher l’adresse', disabled: busy, onClick: () => void reveal(link) },
-        ...(link.bar ? [] : [{ label: 'Choisir comme QR du bar', disabled: busy, onClick: () => void designate(link) }]),
-        { label: 'Renouveler', disabled: busy, onClick: () => renew(link) },
-        { label: 'Révoquer', disabled: busy, onClick: () => revoke(link) },
-      ]}
-    />
-  );
-  const address = (link: CardLink) =>
-    link.active &&
-    urls[link.id] && (
-      <p className="url" data-testid="card-link-url">
-        {urls[link.id]}
-      </p>
-    );
 
   return (
-    <section aria-labelledby="acces-titre" className="access">
-      <h1 id="acces-titre">Accès à la carte invités</h1>
-      {shown ? (
-        <BarQr
-          key={shown.id}
-          id={shown.bar ? 'bar' : shown.id}
-          label={shown.label}
-          initial={!shown.bar}
-          meta={
-            <p className="muted small">
-              <span className="badge">Actif</span> {shown.bar ? 'Accès principal' : 'Autre accès'} · {count(shown.sessions, 'session')} · créé le {fmt(shown.createdAt)}
-            </p>
-          }
-          menu={menu(shown)}
-          onCopy={busy ? undefined : () => void copy(shown)}
-          onClose={shown.bar ? undefined : () => setChosen(null)}
-        >
-          {address(shown)}
-        </BarQr>
-      ) : (
-        links.length > 0 && (
-          <p className="notice" data-testid="qr-bar-a-designer">
-            {active.length > 0 ? 'Aucun QR du bar désigné : choisissez-le dans le menu « … » d’un accès actif.' : 'Aucun accès actif : créez-en un pour ouvrir la carte.'}
-          </p>
-        )
+    <section aria-labelledby="acces-titre" className="access settings">
+      <h1 id="acces-titre" className="card-title">
+        Accès à la <span>carte</span>
+      </h1>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
       )}
-      <p className="warning">Renouveler ou révoquer un accès coupe aussitôt toutes les personnes qui l’utilisent. Un QR renouvelé doit être réimprimé.</p>
-
-      {error && <p className="error" role="alert">{error}</p>}
-      {notice && <p className="notice" role="status">{notice}</p>}
-
-      <button
-        type="button"
-        className="btn"
-        aria-expanded={creating}
-        onClick={() => {
-          setCreating(!creating);
-          setAsBar(!barLink);
-          setLabel(barLink ? '' : 'QR du bar');
-        }}
-      >
-        + Créer un nouvel accès
-      </button>
-      {creating && (
-        <form
-          className="list-card"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void create();
-          }}
-        >
-          <div className="field">
-            <label htmlFor="label">Nom du nouvel accès</label>
-            <input id="label" value={label} maxLength={120} required onChange={(e) => setLabel(e.target.value)} />
-          </div>
-          <label className="check">
-            <input type="checkbox" checked={asBar} onChange={(e) => setAsBar(e.target.checked)} />
-            <span>
-              En faire le QR du bar <span className="muted small">(affiché ici sans nouvelle confirmation{barLink && ', à la place de l’actuel, qui reste actif'})</span>
-            </span>
-          </label>
-          <div>
-            <button className="btn btn-primary" type="submit" disabled={busy}>
-              Créer l’accès
+      {notice && (
+        <p className="notice" role="status">
+          {notice}
+        </p>
+      )}
+      {links === null && !error && <p>Chargement…</p>}
+      {bar && (
+        <>
+          <BarQr key={bar.id} onCopy={busy ? undefined : () => void copy(bar)}>
+            {url?.id === bar.id && (
+              <p className="url" data-testid="card-link-url">
+                {url.url}
+              </p>
+            )}
+          </BarQr>
+          <section className="offer-card" aria-labelledby="renouveler-titre">
+            <h2 id="renouveler-titre">Renouveler l’accès</h2>
+            <p className="muted">L’ancien lien et le QR imprimé ne fonctionneront plus : il faudra les remplacer. Une confirmation de sécurité est nécessaire.</p>
+            <button className="btn ia-wide" type="button" disabled={busy} onClick={() => renew(bar)}>
+              Renouveler le lien et le QR
             </button>
-          </div>
-        </form>
+            <details>
+              <summary>Lien ou QR compromis ?</summary>
+              <p className="muted">Renouveler suffit le plus souvent. Révoquer ferme la carte à tout le monde, sans la remplacer, jusqu’à la création d’un nouvel accès.</p>
+              <button className="link-button danger-link" type="button" disabled={busy} onClick={() => revoke(bar)}>
+                Révoquer l’accès sans le remplacer
+              </button>
+            </details>
+          </section>
+        </>
       )}
-
-      {active.length > 0 && <h2>Autres accès actifs</h2>}
-      <ul className="card-list">
-        {active.map((link) => (
-          <li key={link.id} className="list-card" data-testid="card-link">
-            <div className="list-card-head">
-              <p className="grow">
+      {links !== null && !bar && (
+        <section className="offer-card" data-testid="qr-bar-a-designer">
+          <h2>QR code du bar</h2>
+          <p className="muted">
+            {others.length > 0 ? 'Aucun QR du bar n’est désigné : choisissez-le parmi vos accès existants, ci-dessous.' : 'Aucun accès actif : la carte est fermée aux invités.'}
+          </p>
+          {others.length === 0 && (
+            <button className="btn btn-primary ia-wide" type="button" disabled={busy} onClick={() => void act(() => requestJson('POST', '/gestion/api/card-links', { label: 'QR du bar', bar: true }), 'Accès créé.')}>
+              Créer l’accès à la carte
+            </button>
+          )}
+        </section>
+      )}
+      {others.length > 0 && (
+        <details className="offer-card advice-more" open={!bar} data-testid="autres-acces">
+          <summary>
+            {count(others.length, 'autre accès encore actif', 'autres accès encore actifs')}
+          </summary>
+          <p className="muted">Créés auparavant, ces liens fonctionnent toujours. Rien n’est coupé automatiquement : gardez-les, ou révoquez ceux qui ne servent plus.</p>
+          <ul className="card-list">
+            {others.map((link) => (
+              <li key={link.id} data-testid="card-link">
                 <strong>{link.label}</strong>
                 <span className="muted small">
-                  Actif{link.bar && ' · QR du bar'} · {count(link.sessions, 'session')} · créé le {fmt(link.createdAt)}
+                  {count(link.sessions, 'session')} · créé le {fmt(link.createdAt)}
                 </span>
-              </p>
-              {menu(link)}
-            </div>
-            {address(link)}
-            <div className="link-actions">
-              <button
-                className="btn"
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  if (!link.bar) return void showQr(link);
-                  setChosen(null);
-                  window.scrollTo({ top: 0 });
-                }}
-              >
-                Afficher le QR
-              </button>
-              <button className="btn" type="button" disabled={busy} onClick={() => void copy(link)}>
-                Copier le lien
-              </button>
-            </div>
-          </li>
-        ))}
-      </ul>
-
+                <div className="reference-actions">
+                  {!bar && (
+                    <button className="btn" type="button" disabled={busy} onClick={() => void act(() => requestJson('POST', `/gestion/api/card-links/${link.id}/bar`), `« ${link.label} » est le QR du bar.`)}>
+                      Choisir comme QR du bar
+                    </button>
+                  )}
+                  <button className="link-button danger-link" type="button" disabled={busy} aria-label={`Révoquer ${link.label}`} onClick={() => revoke(link)}>
+                    Révoquer
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {revoked.length > 0 && (
-        <details className="list-filters" data-testid="acces-revoques">
+        <details className="offer-card advice-more" data-testid="acces-revoques">
           <summary>Accès révoqués ({revoked.length})</summary>
           <ul className="card-list">
             {revoked.map((link) => (
               <li key={link.id} data-testid="card-link">
                 <strong>{link.label}</strong>
-                <p className="muted small">
+                <span className="muted small">
                   Révoqué le {fmt(link.revokedAt)} · créé le {fmt(link.createdAt)}
-                </p>
+                </span>
               </li>
             ))}
           </ul>

@@ -22,6 +22,7 @@ use GuzzleHttp\Psr7\Request as GuzzleRequest;
 use GuzzleHttp\Psr7\Response as GuzzleResponse;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Auth;
@@ -273,6 +274,45 @@ class OfferTest extends TestCase
         Auth::guard('web')->logout();
         $this->flushSession();
         $this->getJson($url)->assertUnauthorized();
+    }
+
+    /** Recette « Distillerie Atlas – Récolte » (décision 0097) : tout est fictif. */
+    private function atlas(array $variants, array $over = []): array
+    {
+        return $over + ['id' => 77, 'name' => 'Distillerie Atlas – Récolte', 'title' => 'Un whisky de montagne', 'currency' => 'CHF', 'status' => 'live',
+            'products' => [['id' => 1, 'name' => 'Distillerie Atlas – Récolte', 'variants' => array_map(fn (int $n) => ['id' => $n, 'name' => $n === 1 ? '1 bouteille' : "{$n} bouteilles", 'price' => 90 * $n], $variants)]]];
+    }
+
+    public function test_the_public_page_completes_a_short_offer_name_without_replacing_what_was_read(): void
+    {
+        $ld = json_encode(['@type' => 'Product', 'name' => 'Distillerie Atlas Récolte 15 ans 100 cl', 'image' => 'https://www.qoqa.ch/photo-fictive.jpg',
+            'description' => 'Whisky de la région fictive des Monts. Degré alcoolique : 46 vol. Fûts de sherry.', 'offers' => ['price' => 999, 'priceCurrency' => 'CHF']]);
+        $page = fn (string $ld) => fn () => Http::response("<html><head><script type=\"application/ld+json\">{$ld}</script></head><body></body></html>", 200, ['Content-Type' => 'text/html']);
+        $read = function (array $offer, \Closure $body): array {
+            Cache::flush();
+            Http::swap(new Factory);
+            Http::preventStrayRequests();
+            Http::fake(['api.qoqa.ch/*' => Http::response($offer), '*/robots.txt' => Http::response('', 404), 'www.qoqa.ch/*' => $body]);
+
+            return $this->link('https://www.qoqa.ch/fr/offers/77')->assertOk()->json('offer');
+        };
+        foreach ([[1], [1, 2, 3]] as $variants) {
+            $o = $read($this->atlas($variants), $page($ld));
+            $this->assertCount(1, $o['items'], 'les quantités d’une même bouteille ne sont pas un choix');
+            $i = $o['items'][0];
+            $this->assertSame(['Distillerie Atlas – Récolte 15 ans', 90, 46, 100], [$i['bottle'], $i['price_chf'], $i['abv'], $i['volume_cl']], 'le prix de l’interface reste');
+            $this->assertStringContainsString('Monts', $o['about']);
+        }
+        // Une autre bouteille de la maison, un autre âge ou un refus : l'offre reste telle que l'interface la donne.
+        $other = fn (string $name) => $page((string) json_encode(['@type' => 'Product', 'name' => $name, 'description' => 'Degré alcoolique : 50 vol.']));
+        foreach ([$other('Atlas Port'), fn () => Http::response('', 403)] as $body) {
+            $i = $read($this->atlas([1]), $body)['items'][0];
+            $this->assertSame(['Distillerie Atlas – Récolte', null, null], [$i['bottle'], $i['abv'], $i['volume_cl']]);
+        }
+        $aged = $this->atlas([1]);
+        $aged['products'][0]['name'] = 'Distillerie Atlas – Récolte 12 ans';
+        $this->assertNull($read($aged, $page($ld))['items'][0]['abv'], 'un autre âge est une autre bouteille');
+        $this->assertSame([46.0, null, null], [OfferText::abv('Degré alcoolique : 46 vol'), OfferText::abv('46 voltigeurs'), OfferText::age('12 ou 15 ans, 18 years')]);
     }
 
     public function test_several_bottles_another_currency_or_hostile_text_are_never_guessed(): void

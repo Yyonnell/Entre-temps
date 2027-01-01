@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EventDetail, Glass } from '../../resources/ts/guest/events';
 import { Glasses } from '../../resources/ts/guest/Glasses';
@@ -15,7 +15,8 @@ const results = (extra: Partial<GroupResults> = {}): GroupResults => ({ count: 0
 const view = (e: EventDetail, onRate = vi.fn(), onAdd: ((g: Glass) => void) | null = null) => (
   <Glasses event={e} open={e.status === 'en_cours'} busy={false} onRate={onRate} onAdd={onAdd} onOpen={vi.fn()} />
 );
-const comment = () => screen.getByLabelText<HTMLInputElement>('Commentaire');
+const COMMENT = 'Commentaire (facultatif)';
+const comment = () => screen.getByLabelText<HTMLTextAreaElement>(COMMENT);
 
 Element.prototype.scrollIntoView = vi.fn();
 afterEach(() => {
@@ -33,8 +34,9 @@ describe('verres dont l’ordre change', () => {
     fireEvent.change(comment(), { target: { value: 'Miel' } });
     rerender(view(event([glass('b', 1), glass('a', 2)], { current: after }), onRate));
     expect(comment().value).toBe('Miel');
-    expect(within(screen.getAllByTestId('verre')[1]).getByLabelText('Commentaire')).toBe(comment());
-    fireEvent.click(screen.getByText('Enregistrer'));
+    expect(screen.getAllByTestId('verre')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /^Verre 2/, current: true })).toBeTruthy();
+    fireEvent.click(screen.getByText('Enregistrer mon avis'));
     expect(onRate.mock.calls[0][0]).toMatchObject({ key: 'a', position: 2 });
   });
 
@@ -50,16 +52,18 @@ describe('verres dont l’ordre change', () => {
   it('ne propose aucun ajout au participant dont les verres entrent d’eux-mêmes au carnet', () => {
     render(view(event([glass('a', 1, { revealed: true, can_add: true, name: 'A', in_notebook: true })], { current: 1, account: true, auto_notebook: true })));
     expect(screen.queryByText('Ajouter à mon carnet')).toBeNull();
-    expect(screen.getByText('Dans ton carnet.')).toBeTruthy();
+    expect(screen.getByText('✓ Dans ton carnet')).toBeTruthy();
   });
 
-  it('suit l’étape de l’hôte quand rien n’est commencé, même après avoir tout replié', () => {
+  it('suit l’étape de l’hôte quand rien n’est commencé, même après avoir regardé un autre verre', () => {
     const glasses = [glass('a', 1), glass('b', 2)];
-    const { rerender } = render(view(event(glasses, { current: 1 })));
-    fireEvent.click(screen.getByText('Verre 1'));
-    expect(screen.queryByLabelText('Commentaire')).toBeNull();
-    rerender(view(event(glasses, { current: 2 })));
-    expect(within(screen.getAllByTestId('verre')[1]).getByLabelText('Commentaire')).toBeTruthy();
+    const { rerender } = render(view(event(glasses, { id: 'autre', current: 1 })));
+    fireEvent.click(screen.getByRole('button', { name: /^Verre 2/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Verre 1/ }));
+    expect(comment()).toBeTruthy();
+    rerender(view(event(glasses, { id: 'autre', current: 2 })));
+    expect(screen.getByRole('button', { name: /^Verre 2, en cours/, current: true })).toBeTruthy();
+    expect(comment()).toBeTruthy();
   });
 });
 
@@ -67,7 +71,7 @@ describe('bilan sans note', () => {
   it('ne compte pas « pas goûté » comme évalué', () => {
     const glasses = [glass('a', 1, { skipped: true }), glass('b', 2, { perceptions: { fume: 3 } })];
     const { rerender } = render(view(event(glasses)));
-    expect(screen.getByText(/1 sur 2 évalué/).textContent).toContain('1 pas goûté');
+    expect(screen.getByText(/1 verre évalué sur 2/).textContent).toContain('1 pas goûté');
     rerender(view(event([glasses[0]], { status: 'terminee' })));
     expect(screen.getByTestId('bilan').textContent).toContain('Aucun avis donné · 1 pas goûté');
   });

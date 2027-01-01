@@ -58,18 +58,47 @@ final class SommelierReading
         $rare = $names(array_column(array_filter($own, fn ($o) => ! $o[1]['enough']), 0));
         $few = $rare === '' ? '' : "Trop peu d’évaluations en {$rare}";
         if ($known === []) {
-            return ['conclusions' => self::context()['conclusions'], 'indicative' => $types !== [], 'note' => $types === [] ? 'Profil global : aucun type précisé.' : "{$few} : votre profil global sert d’indication."];
+            $fixed = array_merge(...array_map(fn ($o) => array_map(fn ($c) => $c + ['type' => $o[0]->name], $o[1]['conclusions']), $own));
+
+            return ['conclusions' => [...$fixed, ...self::withoutSet($own)], 'indicative' => $types !== [], 'note' => $types === [] ? 'Profil global : aucun type précisé.' : "{$few} : votre profil global sert d’indication."];
         }
         // Part égale à chaque type, et au profil global s'il sert d'indice : une demande ne reçoit que douze conclusions.
         $share = max(1, intdiv(12, count($known) + ($rare === '' ? 0 : 1)));
         $conclusions = array_merge(...array_map(fn ($o) => array_map(fn ($c) => count($types) > 1 ? $c + ['type' => $o[0]->name] : $c, array_slice($o[1]['conclusions'], 0, $share)), $known));
+        foreach ($own as [$type, $context]) {
+            if (! $context['enough']) {
+                // Trop peu d'avis, mais des niveaux fixés par l'hôte pour ce type.
+                $conclusions = [...$conclusions, ...array_map(fn ($c) => $c + ['type' => $type->name], $context['conclusions'])];
+            }
+        }
         if ($rare !== '') {
             // Type trop peu évalué : le profil global, comme indice pour lui seul, jamais comme un goût établi.
-            $conclusions = [...$conclusions, ...array_map(fn ($c) => $c + ['hint' => $rare], array_slice(self::context()['conclusions'], 0, $share))];
+            $conclusions = [...$conclusions, ...array_slice(self::withoutSet(array_filter($own, fn ($o) => ! $o[1]['enough']), true), 0, $share)];
         }
 
         return ['conclusions' => $conclusions, 'indicative' => false,
             'note' => 'D’après vos évaluations en '.$names(array_column($known, 0)).'.'.($few === '' ? '' : " {$few} : pour ce type, votre profil global sert seulement d’indication.")];
+    }
+
+    /**
+     * Conclusions du profil global pour des types trop peu évalués, sans celles d'un axe que l'hôte a réglé ou ignoré pour tous
+     * ces types : le réglage du type prime. Réglé pour certains seulement, l'indice ne vaut que pour les autres.
+     *
+     * @param  array<array{0: Category, 1: array<string, mixed>}>  $own
+     * @return list<array<string, mixed>>
+     */
+    private static function withoutSet(array $own, bool $hint = false): array
+    {
+        $out = [];
+        foreach (self::context()['conclusions'] as $c) {
+            $axis = str_starts_with($c['key'], 'axe:') ? explode(':', $c['key'])[1] : null;
+            $left = array_filter($own, fn ($o) => $axis === null || ! in_array($axis, $o[1]['set'], true));
+            if ($own === [] || $left !== []) {
+                $out[] = $c + ($hint || count($left) < count($own) ? ['hint' => implode(', ', array_map(fn ($o) => $o[0]->name, $left))] : []);
+            }
+        }
+
+        return $out;
     }
 
     /** @return array<string, mixed> */
@@ -99,8 +128,19 @@ final class SommelierReading
             $conclusions[] = ['key' => $key, 'side' => $side, 'statement' => $statement, 'confidence' => ($known['side'] ?? null) === 'partage' && $verdict !== 'right' ? 'faible' : $confidence, 'confirmed' => $verdict === 'right']
                 + (isset($known['nuance']) ? ['nuance' => $known['nuance']] : []);
         };
+        $fixed = [];
         foreach ($profile['axes'] as $a) {
-            if ($a['trend'] === 'plutôt marqué') {
+            if ($a['correction'] !== null) {
+                // Niveau fixé à la main (décision 0098) : il remplace la conclusion tirée des avis.
+                if ($a['stance'] !== null) {
+                    [$side, $word] = match ($a['stance']) {
+                        'plutôt marqué' => ['liked', 'présent'],
+                        'plutôt discret' => ['disliked', 'marqué'],
+                        default => ['moyen', 'moyen'],
+                    };
+                    $fixed[] = $conclusions[] = ['key' => 'axe:'.$a['key'].':'.$side, 'side' => $side, 'statement' => $a['label'].' '.$word, 'confidence' => 'élevée', 'confirmed' => true, 'level' => $a['correction']];
+                }
+            } elseif ($a['trend'] === 'plutôt marqué') {
                 $add('axe:'.$a['key'], 'liked', $a['label'].' présent', $a['confidence']);
             } elseif ($a['trend'] === 'plutôt discret') {
                 $add('axe:'.$a['key'], 'disliked', $a['label'].' marqué', $a['confidence']);
@@ -152,8 +192,10 @@ final class SommelierReading
             'enough' => $basis >= self::MIN_BASIS,
             'confidence' => $profile['confidence'],
             'owned' => ['available' => $profile['owned']['available'], 'rated' => $profile['owned']['rated']],
-            'conclusions' => $basis >= self::MIN_BASIS ? $conclusions : [],
+            'conclusions' => $basis >= self::MIN_BASIS ? $conclusions : $fixed,
             'corrected' => $corrected,
+            // Axes réglés ou ignorés à la main dans ce profil.
+            'set' => array_values(array_column(array_filter($profile['axes'], fn ($a) => $a['correction'] !== null), 'key')),
             'tags' => self::recurrent($tagSeen),
             'comment_words' => self::recurrent($words),
             'favorites' => count($favorites),
@@ -189,6 +231,9 @@ final class SommelierReading
         }
         foreach ($disliked as $c) {
             $sentences[] = 'Vous appréciez '.$prudence($c['confidence']).' moins : '.mb_strtolower($c['statement']).($c['confirmed'] ? ' (confirmé par vous)' : '').'.';
+        }
+        foreach (array_filter($ctx['conclusions'], fn ($c) => $c['side'] === 'moyen') as $c) {
+            $sentences[] = 'Vous recherchez : '.mb_strtolower($c['statement'])." ({$c['level']}/5, fixé par vous).";
         }
         foreach (['tags' => 'Mots-clés', 'comment_words' => 'Dans vos commentaires'] as $k => $title) {
             $l = array_column(array_filter($ctx[$k], fn ($t) => $t['side'] === 'liked'), 'label');

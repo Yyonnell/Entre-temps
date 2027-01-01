@@ -8,7 +8,9 @@ use App\Ai\Live\LiveText;
 use App\Merchant\OfferUnreadable;
 use App\Merchant\PageText;
 use App\Models\Category;
+use App\Reference\ReferenceMatcher;
 use App\Support\DuplicateFinder;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * Ajout d'une bouteille par photo (décision 0078) : UN appel lit la face et, si elle est là, la contre-étiquette et la page
@@ -42,7 +44,7 @@ final class BottleReading
      */
     public function read(string $face, ?string $back, ?string $url): array
     {
-        $empty = ['fields' => [], 'category' => null, 'subcategory' => null, 'candidates' => [], 'unsure' => false, 'story' => null, 'page' => null, 'page_message' => null, 'message' => null];
+        $empty = ['fields' => [], 'category' => null, 'subcategory' => null, 'candidates' => [], 'unsure' => false, 'proposal' => null, 'story' => null, 'page' => null, 'page_message' => null, 'message' => null];
         // Sans moteur, inutile d'aller lire une page.
         $state = $this->engine->state(AiUsage::ENRICHMENT);
         if (! $state->available()) {
@@ -83,13 +85,46 @@ final class BottleReading
         }
         $type = $types->whereNull('parent_id')->firstWhere('slug', $d['type'] ?? null);
         $sub = $type && $sure ? $types->where('parent_id', $type->id)->firstWhere('slug', $d['sous_type'] ?? null) : null;
+        $proposal = null;
+        if ($sure && $sub === null) {
+            [$type, $sub, $proposal] = self::newNotion($d, $type, $types);
+        }
         $quote = $sure ? self::excerpt($d['histoire']['passage'] ?? null, $page['text'] ?? '', 15) : null;
         $story = $quote === null ? null : ['title' => null, 'text' => $quote, 'origin' => self::PAGE];
 
-        return ['fields' => $fields, 'category' => $type?->slug, 'subcategory' => $sub?->slug, 'candidates' => $candidates, 'story' => $story,
+        return ['proposal' => $proposal, 'fields' => $fields, 'category' => $type?->slug, 'subcategory' => $sub?->slug, 'candidates' => $candidates, 'story' => $story,
             // Identité incertaine et aucun nom à choisir : l'hôte le saisit avant toute recherche.
             'unsure' => ! $sure && $candidates === [],
             'message' => $fields === [] && $candidates === [] ? 'Rien d’assez lisible à proposer : saisissez la fiche.' : null] + $empty;
+    }
+
+    /**
+     * Type ou sous-catégorie absents du référentiel (décision 0102) : une proposition, jamais une création. Une notion qui
+     * existe déjà est réutilisée ; un nom ambigu, ou déjà pris dans un autre type, n'est pas proposé.
+     *
+     * @param  array<string, mixed>  $d
+     * @param  Collection<int, Category>  $types
+     * @return array{0: ?Category, 1: ?Category, 2: ?array{kind: string, label: string, parent: ?string, why: string}}
+     */
+    private static function newNotion(array $d, ?Category $type, Collection $types): array
+    {
+        $label = LiveText::clean($d['notion_nouvelle'] ?? null, 60);
+        $why = LiveText::clean($d['notion_pourquoi'] ?? null, 280);
+        if ($label === null) {
+            return [$type, null, null];
+        }
+        $m = $type === null ? ReferenceMatcher::type($label) : ReferenceMatcher::subcategory($label, $type);
+        if ($m['status'] === 'exact') {
+            $known = $types->firstWhere('slug', $m['match']['slug'] ?? null);
+
+            return $type === null ? [$known, null, null] : [$type, $known, null];
+        }
+        // Sans raison donnée, ou au moindre doute : rien n'est proposé.
+        if ($m['status'] !== 'new' || mb_strlen((string) $why) < 10) {
+            return [$type, null, null];
+        }
+
+        return [$type, null, ['kind' => $type === null ? 'category' : 'subcategory', 'label' => $label, 'parent' => $type?->slug, 'why' => (string) $why]];
     }
 
     /**
@@ -183,6 +218,10 @@ choisie : utilise-la seulement si elle parle exactement de cette bouteille et de
   cette bouteille, son édition, sa distillerie ou son vieillissement. Sans page ou sans fait écrit : chaîne vide.
 - Valeurs en français quand elles se traduisent (pays, région). abv en % vol., volume_ml en ml ; âges et années en nombres entiers.
 - type et sous_type : une clé de « types », ou une chaîne vide.
+- notion_nouvelle : vide presque toujours. Seulement si aucun type de « types » ne convient (type vide), le nom courant du
+  spiritueux ; ou, type choisi, une sous-catégorie reconnue qui manque vraiment. Jamais une marque, une cuvée, un fût, un argument
+  commercial, ni une notion voisine d'une clé existante. Au moindre doute : vide.
+- notion_pourquoi : une phrase, le fait lu sur la photo ou la page qui la justifie ; vide si notion_nouvelle est vide.
 - Étiquette illisible : readable = false.
 TXT;
 
@@ -193,7 +232,7 @@ TXT;
 
         return LiveText::object([
             'readable' => ['type' => 'boolean'], 'identite_certaine' => ['type' => 'boolean'], 'candidats' => LiveText::list(4),
-            'type' => $text, 'sous_type' => $text,
+            'type' => $text, 'sous_type' => $text, 'notion_nouvelle' => $text, 'notion_pourquoi' => $text,
             'fields' => ['type' => 'array', 'maxItems' => count(self::FIELDS), 'items' => LiveText::object([
                 'field' => ['type' => 'string', 'enum' => self::FIELDS], 'value' => $text, 'confidence' => ['type' => 'number'],
                 'origine' => ['type' => 'string', 'enum' => self::ORIGINS],

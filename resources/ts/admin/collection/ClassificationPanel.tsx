@@ -5,6 +5,8 @@ interface Match {
   status: 'exact' | 'synonym' | 'associated' | 'homonym' | 'new' | 'incompatible' | 'uncertain';
   label: string;
   reason?: string;
+  /** Raison fournie avec la proposition, modifiable : l'hôte n'a pas à la réécrire. */
+  justification?: string;
   match: { slug?: string; name?: string; id?: number; label?: string } | null;
   candidates: { slug?: string; name?: string; id?: number; label?: string; parent?: string | null }[];
 }
@@ -30,7 +32,7 @@ const STATUS: Record<Match['status'], string> = {
   synonym: 'Synonyme déclaré de',
   associated: 'Notion voisine, pas un synonyme',
   homonym: 'Même nom dans un autre type',
-  new: 'Notion nouvelle',
+  new: 'Notion nouvelle, absente du référentiel',
   incompatible: 'Type de spiritueux, pas une classification',
   uncertain: 'Incertain',
 };
@@ -131,7 +133,7 @@ export function ClassificationPanel({
     const key = `${kind}:${m.label}`;
     if (done.includes(key)) return null;
     const reusable = (m.status === 'exact' || m.status === 'synonym') && m.match;
-    const creatable = kind !== 'category' && (m.status === 'new' || m.status === 'homonym' || m.status === 'associated');
+    const creatable = m.status === 'new' || (kind !== 'category' && (m.status === 'homonym' || m.status === 'associated'));
     const open = creating?.kind === kind && creating.label === m.label;
     return (
       <li key={key} className="classif-item" data-testid="classement-proposition" data-kind={kind}>
@@ -152,7 +154,7 @@ export function ClassificationPanel({
             </button>
           )}
           {creatable && !open && (
-            <button className="btn" type="button" disabled={busy} onClick={() => setCreating({ kind, label: m.label, why: '', distinct: false })}>
+            <button className="btn" type="button" disabled={busy} onClick={() => setCreating({ kind, label: m.label, why: m.justification ?? '', distinct: false })}>
               Créer « {m.label} »…
             </button>
           )}
@@ -163,8 +165,9 @@ export function ClassificationPanel({
         {open && (
           <div className="classif-create">
             <label className="field">
-              <span>Pourquoi cette notion nouvelle ? (obligatoire)</span>
-              <input
+              <span>Pourquoi cette notion nouvelle ? (à relire, obligatoire)</span>
+              <textarea
+                rows={2}
                 value={creating.why}
                 maxLength={300}
                 onChange={(e) => setCreating({ ...creating, why: e.target.value })}
@@ -199,7 +202,7 @@ export function ClassificationPanel({
       <h3 id="p-classement">{title}</h3>
       <p className="muted small">
         Catégorie = type de spiritueux ; sous-catégorie = classification dans ce type. Une notion existante n’est réutilisée que si elle correspond exactement ;
-        une notion voisine reste distincte ; une création demande une justification.
+        une notion voisine reste distincte ; une création demande votre accord et une justification.
       </p>
       <button className="btn" type="button" disabled={busy} onClick={() => void load()}>
         Proposer un classement

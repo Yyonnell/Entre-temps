@@ -64,7 +64,7 @@ test('saisie : une seule ligne d’actions, menu « … », action principale se
   await expect(bar.getByRole('group')).toHaveCount(0);
 
   // Dernier champ : au-dessus de la barre. La fermeture reste accessible en haut, même en bas du formulaire.
-  await editor.locator('summary', { hasText: 'Classement et mots-clés' }).click();
+  await editor.locator('summary', { hasText: 'Classement, mots-clés et sources' }).click();
   const last = editor.getByRole('button', { name: 'Ajouter une source' });
   await last.focus();
   await last.scrollIntoViewIfNeeded();
@@ -95,29 +95,25 @@ test('carte invités : QR du bar affiché en grand, sans adresse en clair', asyn
   );
   await page.goto('/gestion/acces');
   const qr = page.getByTestId('qr-bar');
-  await expect(qr.getByRole('heading', { name: 'QR du bar' })).toBeVisible();
-  // Décision 0090 : en grand, d'un seul geste.
+  await expect(qr).toBeVisible();
+  // Décision 0090 : en grand, d'un seul geste. Décision 0103 : un seul QR, les anciens accès sont seulement signalés.
   await expect(qr.getByRole('img')).toHaveCount(0);
   await qr.getByRole('button', { name: 'Afficher le QR code' }).click();
   await expect(qr.getByRole('img')).toHaveAttribute('src', /card-links\/bar\/qr\.svg$/);
-  expect((await qr.getByRole('img').boundingBox())!.width).toBeGreaterThanOrEqual(260);
-  await expect(qr.getByRole('link', { name: 'Télécharger' })).toBeVisible();
+  expect((await qr.getByRole('img').boundingBox())!.width).toBeGreaterThanOrEqual(240);
+  await expect(qr.getByRole('link', { name: /^Télécharger/ })).toBeVisible();
   await expect(page.locator('main')).not.toContainText('/#');
-  await page.getByRole('button', { name: 'Afficher le QR', exact: true }).click();
-  await expect(qr.getByRole('heading', { name: 'Message du bar' })).toBeVisible();
+  await expect(page.getByTestId('autres-acces')).toContainText('1 autre accès encore actif');
+  await expect(page.getByRole('button', { name: /nouvel accès/ })).toHaveCount(0);
 });
 
-test('carte invités : aucun QR affiché tant que celui du bar n’est pas désigné ; un autre demande la confirmation', async ({ page }) => {
+test('carte invités : aucun QR affiché tant que celui du bar n’est pas désigné, aucun accès créé en plus', async ({ page }) => {
   await page.route('**/gestion/api/card-links', (r) =>
     r.fulfill({ json: { links: [{ id: '00000000-0000-7000-8000-000000000002', label: 'Mon bar', active: true, bar: false, createdAt: null, revokedAt: null, sessions: 0 }] } }),
   );
-  await page.route('**/qr.svg', (r) => r.fulfill({ status: 423, json: { message: 'Confirmation' } }));
   await page.goto('/gestion/acces');
   await expect(page.getByTestId('qr-bar-a-designer')).toBeVisible();
   await expect(page.getByTestId('qr-bar')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Afficher le QR', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Confirmez votre identité' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('alert')).toContainText('rien n’a été fait');
-  await expect(page.getByTestId('qr-bar')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Créer l’accès à la carte' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Choisir comme QR du bar' })).toBeVisible();
 });

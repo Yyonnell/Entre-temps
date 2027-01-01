@@ -17,7 +17,7 @@ const SHOWN = 6;
 const SLICES = 5;
 
 /** Barres horizontales (une seule série) : libellé, barre proportionnelle, valeur ; « Non renseigné » à part. */
-export function Bars({ title, rows, open, empty, format }: { title: string; rows: Bar[]; open: Open; empty: string; format?: (r: Bar) => string }) {
+export function Bars({ title, note, rows, open, empty, format }: { title: string; note?: string; rows: Bar[]; open: Open; empty: string; format?: (r: Bar) => string }) {
   const [all, setAll] = useState(false);
   // Une ligne « Non renseigné » reste visible (avec ses références) même si rien d'autre n'est connu ;
   // une mesure égale à 0 est une valeur, distincte d'une absence de mesure (ligne absente).
@@ -29,7 +29,10 @@ export function Bars({ title, rows, open, empty, format }: { title: string; rows
   const shown = cut ? [...known.slice(0, SHOWN), ...visible.filter((r) => r.unknown)] : visible;
   return (
     <figure className="stats-chart" aria-label={title}>
-      <figcaption>{title}</figcaption>
+      <figcaption>
+        {title}
+        {note && <small className="muted">{note}</small>}
+      </figcaption>
       {known.length === 0 && <p className="muted small">{empty}</p>}
       {visible.length > 0 && (
         <ul className="stats-bars">
@@ -71,7 +74,7 @@ function arc(from: number, to: number): string {
  * Anneau de répartition (décision 0072) : la légende porte les noms, les valeurs et les gestes ; l'anneau n'est qu'une
  * image, masquée aux lecteurs d'écran. Chaque référence compte une fois : ne pas l'utiliser pour des groupes qui se recoupent.
  */
-export function Ring({ title, rows, open, empty }: { title: string; rows: Bar[]; open: Open; empty: string }) {
+export function Ring({ title, note, rows, open, empty }: { title: string; note?: string; rows: Bar[]; open: Open; empty: string }) {
   const known = rows.filter((r) => !r.unknown && r.count > 0);
   const unknown = rows.filter((r) => r.unknown && r.count > 0);
   // Une seule catégorie de trop garde son nom ? Non : la palette contrôlée s'arrête à cinq couleurs.
@@ -87,7 +90,10 @@ export function Ring({ title, rows, open, empty }: { title: string; rows: Bar[];
   const starts = slices.map((_, i) => slices.slice(0, i).reduce((n, r) => n + r.count, 0) / Math.max(1, total));
   return (
     <figure className="stats-chart" aria-label={title}>
-      <figcaption>{title}</figcaption>
+      <figcaption>
+        {title}
+        {note && <small className="muted">{note}</small>}
+      </figcaption>
       {total === 0 ? (
         <p className="muted small">{empty}</p>
       ) : (

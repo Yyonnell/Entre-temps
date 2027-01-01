@@ -2,6 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { EMPTY_PREFS, LEVEL_LABELS, MAIN_AXES, MAX_RESULTS, recommend, recommendPicks, typeInText, typesInText, type Advice, type AdviceKind, type AdvisorPrefs, type AdvisorProfile, type Level } from './advisor';
 import { isGuestChanged, notebookApi, notebookData, notebookError, RATING_LABELS, type Identity } from './notebook';
 import { CHARLES } from '../shared/charles';
+import { Icon } from '../shared/Icon';
 import { photoLoaded } from './photo';
 import { useSommelier } from './sommelier';
 import { buildAssociations, buildSynonyms } from './search';
@@ -156,7 +157,7 @@ function AdviceList({ list, ids, onOpen, compare, limit = MAIN_RESULTS }: { list
                   )}
                   {compare && (
                     <button type="button" className="link-button advisor-compare" aria-pressed={chosen} aria-label={`Comparer ${r.bottle.name}`} onClick={() => compare.onToggle(r.bottle.id)}>
-                      {chosen ? '✓ À comparer' : '⇄ Comparer'}
+                      {chosen ? '✓ À comparer' : 'Comparer'}
                     </button>
                   )}
                 </div>
@@ -236,6 +237,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
   // Sommelier IA (décisions 0075 et 0081) : partent les critères saisis ici et, si la personne se sert de son profil, ses
   // goûts par axe. Le carnet reste sur l'appareil, où il filtre et ordonne la réponse ; tout changement de critère, d'invité ou de droits efface celle-ci.
   const aiKey = JSON.stringify([wanted, explore, active !== null, active?.axes ?? null, active?.byType ?? null, use.status === 'on' && use.shared, notebook?.identityRef ?? null, notebook?.identityEpoch ?? 0, notebook?.profileEpoch ?? 0, catalog.ai_advisor ?? false, suggestable.map((b) => b.id)]);
+  const [asked, setAsked] = useState(false);
   const sommelier = useSommelier(aiKey);
   const answer = catalog.ai_advisor && gate === 'ok' ? sommelier.answer : null;
   const picks = useMemo(
@@ -358,6 +360,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
     if (!visible || advise === advised.current) return;
     advised.current = advise;
     void Promise.resolve().then(() => {
+      setAsked(false);
       setDeclined(null);
       setExplore(false);
       void loadProfile('ask');
@@ -395,23 +398,19 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
   const tastes = use.status === 'on' && use.shared ? [applied?.axes ?? {}, ...Object.values(applied?.byType ?? {})] : [];
   const withTastes = tastes.some((l) => Object.keys(l).length > 0);
   const askable = prefs.text.trim().length >= 3 || prefs.category !== null || Object.keys(wanted.axes).length > 0 || withTastes;
-  const askHint = !catalog.ai_advisor
-    ? catalog.ai_advisor_paused
-      ? `${CHARLES} est en pause : les suggestions affichées fonctionnent sans lui. Son état est dans la gestion, « Saisie assistée (IA) ».`
-      : null
-    : !askable
-      ? 'Donne-moi une envie, un type ou une intensité.'
-      : null;
-
-  // Réponse reçue : les cartes passent devant, la demande se replie et se rouvre telle quelle.
-  const [folded, setFolded] = useState(false);
-  const compact = folded && picks !== null && picks.length > 0;
+  // Formulaire, puis résultats (décision 0097) : un seul bouton. Rien n'est proposé, ni demandé à l'IA, avant ce geste.
   const top = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!compact) return;
+    if (!asked) return;
     top.current?.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
-  }, [compact]);
+  }, [asked]);
+  /** Sélection locale d'abord, puis affinée par le moteur s'il est déjà autorisé : même geste, une seule liste. */
+  const submit = () => {
+    setAsked(true);
+    if (!catalog.ai_advisor || gate !== 'ok' || !askable || answer !== null) return;
+    void sommelier.ask({ text: prefs.text, category: prefs.category, axes: wanted.axes, ...(withTastes ? { profile: true, skip: Object.keys(adjusted), explore } : {}) }, withTastes ? (notebook?.identityRef ?? null) : null);
+  };
   const refined = Object.keys(wanted.axes).length;
   const summary = [
     prefs.text.trim() && `« ${prefs.text.trim()} »`,
@@ -419,6 +418,14 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
     active && MODES[mode][0],
     refined > 0 && `${refined} arôme${refined > 1 ? 's' : ''} précisé${refined > 1 ? 's' : ''}`,
   ].filter(Boolean);
+  const unavailable = (
+            <div className="notice" role="status" data-testid="conseil-indisponible">
+              <p>Je n’arrive pas à vérifier la carte pour l’instant : mes suggestions reviennent dès que la connexion le permet.</p>
+              <button type="button" className="btn" onClick={onRetryGate}>
+                Réessayer
+              </button>
+            </div>
+  );
   const listOf = (list: Advice[]) => <AdviceList key={list.map((a) => a.bottle.id).join()} list={list} ids={list.map((a) => a.bottle.id)} onOpen={onOpen} compare={compare} />;
 
   // Dégustation à l'aveugle en cours (lot 6e-2) : aucune suggestion, pour ne rien dévoiler ni gâcher la surprise.
@@ -443,19 +450,31 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
         <h1 className="card-title">
           Me <span>conseiller</span>
         </h1>
-        <p className="muted">Confie-moi tes envies et laisse la magie opérer.</p>
+        {!asked && <p className="muted">Trouve une bouteille selon tes envies et tes goûts.</p>}
       </div>
 
-      {compact && (
+      {asked && (
         <div className="advisor-asked" data-testid="demande-resumee">
-          <p>{summary.join(' · ') || 'Selon ton profil'}</p>
-          <button type="button" className="btn" onClick={() => setFolded(false)}>
+          <p>
+            <span className="kicker">Ta demande</span>
+            {summary.join(' · ') || 'Sans préférence particulière'}
+          </p>
+          <button type="button" className="link-button" onClick={() => setAsked(false)}>
             Modifier ma demande
           </button>
         </div>
       )}
-      <div className={compact ? undefined : 'advisor-layout'}>
-        <form hidden={compact} className="advisor-prefs" role="search" aria-label="Mes préférences" onSubmit={(e) => e.preventDefault()}>
+      <div>
+        <form
+          hidden={asked}
+          className="advisor-prefs"
+          role="search"
+          aria-label="Mes préférences"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
           <label className="field">
             <span>Ton envie</span>
             <input
@@ -480,7 +499,7 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
           {notebook && (
             <div className="advisor-profile" data-testid="advisor-profile">
               <fieldset className="advisor-modes" disabled={use.status === 'loading'}>
-                <legend>Mon profil gustatif</legend>
+                <legend>Selon tes goûts</legend>
                 {(Object.keys(MODES) as ProfileMode[]).map((key) => (
                   <label key={key} className={`advisor-mode${key === 'none' ? ' advisor-mode-none' : ''}${mode === key ? ' on' : ''}`}>
                     <input type="radio" name="profil-usage" value={key} checked={mode === key} onChange={() => chooseMode(key)} />
@@ -534,29 +553,16 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
           {/* Un seul ensemble aromatique, replié (mandat du 31.12) : ses réglages comptent aussi une fois refermé. */}
           <details className="advisor-aromas">
             <summary>
-              Affiner les arômes{refined > 0 && <span className="muted small"> · {refined} précisé{refined > 1 ? 's' : ''}</span>}
+              <Icon name="settings" />
+              Plus de critères{refined > 0 && <span className="muted small"> · {refined} précisé{refined > 1 ? 's' : ''}</span>}
             </summary>
-            <p className="muted small">Une intensité souhaitée, pas une note de qualité.</p>
+            <p className="muted small">Choisis les intensités recherchées. Laisse les autres sur « Peu importe ».</p>
             <div role="group" aria-label="Préférences aromatiques" className="axis-grid">
               {ordered.map((a) => (
                 <AxisPicker key={a.key} id={`axe-${a.key}`} label={a.label} value={wanted.axes[a.key] ?? (explore ? undefined : shownAxes?.[a.key])} source={sourceOf(a.key)} onChange={(v) => setAxis(a.key, v)} />
               ))}
             </div>
           </details>
-          {(catalog.ai_advisor || catalog.ai_advisor_paused || touched) && (
-            <div className="advisor-actions">
-          {(catalog.ai_advisor || catalog.ai_advisor_paused) && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              data-testid="demander-sommelier"
-              aria-describedby={askHint ? 'sommelier-aide' : undefined}
-              disabled={!catalog.ai_advisor || gate !== 'ok' || sommelier.busy || answer !== null || !askable}
-              onClick={() => (setFolded(true), void sommelier.ask({ text: prefs.text, category: prefs.category, axes: wanted.axes, ...(withTastes ? { profile: true, skip: Object.keys(adjusted), explore } : {}) }, withTastes ? (notebook?.identityRef ?? null) : null))}
-            >
-              {sommelier.busy ? 'Un instant…' : `Demander conseil à ${CHARLES}`}
-            </button>
-          )}
           {touched && (
             <button
               type="button"
@@ -570,40 +576,33 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
               Réinitialiser
             </button>
           )}
-              {askHint && (
-                <p className="muted small" id="sommelier-aide">
-                  {askHint}
-                </p>
-              )}
-            </div>
-          )}
+          <button type="submit" className="btn btn-primary advisor-go" data-testid="me-conseiller" disabled={gate === 'checking' || sommelier.busy}>
+            Me conseiller
+          </button>
           <p className="muted advisor-hint">
             Ton envie peut nommer une saveur, une origine, une bouteille, ou écarter : « sans tourbe ».
           </p>
+          <Icon name="bow" className="charles-bow advisor-bow" />
         </form>
 
-        <section ref={top} tabIndex={-1} className="advisor-results" aria-live="polite" aria-label="Suggestions" aria-busy={gate === 'checking' || sommelier.busy}>
+        {gate === 'failed' && !asked && unavailable}
+        {asked && <section ref={top} tabIndex={-1} className="advisor-results" aria-live="polite" aria-label="Suggestions" aria-busy={gate === 'checking' || sommelier.busy}>
           {compare && compare.selected.length > 1 && gate === 'ok' && (
             <button type="button" className="btn advisor-compare-go" onClick={compare.onCompare}>
               Comparer les {compare.selected.length} bouteilles choisies
             </button>
           )}
-          {sommelier.busy && (
-            <p className="muted" role="status">
-              {CHARLES} cherche parmi les bouteilles de la carte…
+          {gate === 'ok' && sommelier.busy ? (
+            <p className="muted advisor-wait" role="status">
+              <Icon name="bow" className="charles-bow" />
+              {CHARLES} choisit parmi les bouteilles de la carte…
             </p>
-          )}
-          {gate === 'checking' ? (
+          ) : gate === 'checking' ? (
             <p className="muted" data-testid="conseil-verification">
               Un instant…
             </p>
           ) : gate === 'failed' ? (
-            <div className="notice" role="status" data-testid="conseil-indisponible">
-              <p>Je n’arrive pas à vérifier la carte pour l’instant : mes suggestions reviennent dès que la connexion le permet.</p>
-              <button type="button" className="btn" onClick={onRetryGate}>
-                Réessayer
-              </button>
-            </div>
+            unavailable
           ) : (
             <>
           {sommelier.error && catalog.ai_advisor && (
@@ -623,14 +622,25 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
           )}
           {picks && picks.length > 0 ? (
             <div data-testid="conseils-ia">
-              <h3>{CHARLES} te recommande…</h3>
-              <p className="muted small" role="status">
-                {answer?.source}
-              </p>
+              <div className="advisor-by">
+                <Icon name="bow" className="charles-bow" />
+                <div>
+                  <h2>{CHARLES} te recommande</h2>
+                  <p className="muted small" role="status">
+                    Conseil affiné. {answer?.source}
+                  </p>
+                </div>
+              </div>
               {listOf(picks)}
             </div>
           ) : (
             <>
+          <div className="advisor-by" data-testid="conseil-local">
+            <div>
+              <h2>Suggestions de la carte</h2>
+              <p className="muted small">Conseil sans IA{catalog.ai_advisor_paused ? ` : ${CHARLES} est en pause` : ''}.</p>
+            </div>
+          </div>
           {result.ignoredWords.length > 0 && (
             <p className="muted" role="note">
               Non pris en compte : {result.ignoredWords.map((w) => `« ${w} »`).join(', ')} (aucune bouteille de la carte n’y correspond).
@@ -673,7 +683,8 @@ export function Advisor({ catalog, prefs, onChange, onOpen, notebook, compare, g
           )}
             </>
           )}
-        </section>
+          {compare && compare.selected.length < 2 && gate === 'ok' && !sommelier.busy && <p className="muted small">Sélectionne deux bouteilles ou plus pour les comparer.</p>}
+        </section>}
       </div>
     </div>
   );

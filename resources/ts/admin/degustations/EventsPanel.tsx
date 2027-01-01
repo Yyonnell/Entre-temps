@@ -4,12 +4,23 @@ import { navigate, usePath } from '../router';
 import { EventDashboard } from './EventDashboard';
 import { EventWizard, INFOS } from './EventWizard';
 import { ActionMenu } from '../collection/ActionMenu';
-import { Choices, count } from '../ListTools';
+import { count } from '../ListTools';
 import { todayInZurich } from '../../shared/today';
-import { arrange, STAGE_LABELS, stageOf, type Stage } from './events';
+import { arrange, stageOf, type Stage } from './events';
 import { base, eventDate, explain, MODE_LABELS, type EventsState, type HostedEvent, type Run } from './types';
 
 const HOME = '/gestion/degustations';
+const GROUPS: [Stage, string][] = [
+  ['en_cours', 'En cours'],
+  ['a_venir', 'À venir'],
+  ['brouillon', 'Brouillons'],
+  ['terminee', 'Terminées'],
+];
+const Title = ({ first, last }: { first: string; last: string }) => (
+  <h1 id="degustations-titre" className="card-title">
+    {first} <span>{last}</span>
+  </h1>
+);
 
 /**
  * Dégustations organisées (décisions 0068 et 0090) : la liste, la préparation en quatre étapes et le tableau de bord de chaque
@@ -118,13 +129,25 @@ export function EventsPanel() {
       {error}
     </p>
   );
-  if (!list || (id !== '' && !isNew && !event)) return alert || <p>Chargement…</p>;
+  if (!list || (id !== '' && !isNew && !event))
+    return (
+      <>
+        <Title first="Dégustations" last="organisées" />
+        {alert || <p>Chargement…</p>}
+      </>
+    );
   if (wizard) {
-    return <EventWizard event={event} list={list} initial={preparing?.step ?? INFOS} busy={busy} error={error} run={run} onDone={() => setPreparing(null)} />;
+    return (
+      <>
+        <Title first="Préparer la" last="dégustation" />
+        <EventWizard event={event} list={list} initial={preparing?.step ?? INFOS} busy={busy} error={error} run={run} onDone={() => setPreparing(null)} />
+      </>
+    );
   }
   if (event) {
     return (
       <>
+        <Title first={event.status === 'en_cours' ? 'Piloter la' : event.status === 'terminee' ? 'Bilan de la' : 'Votre'} last="dégustation" />
         {alert}
         <EventDashboard
           key={event.id}
@@ -144,8 +167,9 @@ export function EventsPanel() {
   const total = (s: Stage) => list.events.filter((e) => stageOf(e, today) === s).length;
   return (
     <div className="events" data-testid="degustations-organisees">
+      <Title first="Dégustations" last="organisées" />
       {alert}
-      <button type="button" className="btn btn-primary" onClick={() => go(`${HOME}/nouvelle`)}>
+      <button type="button" className="btn btn-primary fiche-wide" onClick={() => go(`${HOME}/nouvelle`)}>
         + Nouvelle dégustation
       </button>
       {list.events.length === 0 ? (
@@ -153,55 +177,59 @@ export function EventsPanel() {
       ) : (
         <>
           <label className="field">
-            <span>Rechercher une dégustation</span>
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
+            <span className="sr-only">Rechercher une dégustation</span>
+            <input type="search" placeholder="Rechercher une dégustation" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
           </label>
-          <Choices
-            label="État"
-            value={stage}
-            options={[
-              { key: 'toutes', label: 'Toutes', count: list.events.length },
-              { key: 'brouillon', label: 'Brouillons', count: total('brouillon') },
-              { key: 'a_venir', label: 'À venir', count: total('a_venir') },
-              { key: 'en_cours', label: 'En cours', count: total('en_cours') },
-              { key: 'terminee', label: 'Terminées', count: total('terminee') },
-            ]}
-            onChange={setStage}
-          />
+          <label className="field">
+            <span className="sr-only">État</span>
+            <select value={stage} onChange={(e) => setStage(e.target.value as Stage | 'toutes')}>
+              <option value="toutes">Tous les états</option>
+              {GROUPS.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label} ({total(key)})
+                </option>
+              ))}
+            </select>
+          </label>
           {shown.length === 0 && <p className="muted">Aucune dégustation ne correspond.</p>}
-          <ul className="card-list">
-            {shown.map((e) => (
-              <li key={e.id} className="list-card" data-testid="degustation-carte">
-                <div className="list-card-head">
-                  <p className="grow">
-                    <button type="button" className="link-button" onClick={() => go(`${HOME}/${e.id}`)}>
-                      {e.title}
-                    </button>
-                    <span className="muted small">
-                      {eventDate(e.held_on)} · {e.mode === 'classique' ? MODE_LABELS.classique : MODE_LABELS.aveugle}
-                    </span>
-                    <span className="muted small">
-                      {count(e.bottles ?? 0, 'bouteille')}
-                      {(e.participants ?? 0) > 0 && ` · ${count(e.participants!, 'participant')}`}
-                    </span>
-                  </p>
-                  <span className={`event-status ${e.stage}`}>{STAGE_LABELS[e.stage]}</span>
-                </div>
-                <div className="list-card-actions">
-                  <button type="button" className="btn" onClick={() => (e.status === 'brouillon' ? prepare(e.id) : go(`${HOME}/${e.id}`))}>
-                    {e.status === 'brouillon' ? 'Continuer la préparation' : e.status === 'en_cours' ? 'Gérer' : 'Voir le bilan'}
-                  </button>
-                  <ActionMenu
-                    label={`Autres actions : ${e.title}`}
-                    actions={[
-                      { label: 'Ouvrir', onClick: () => go(`${HOME}/${e.id}`) },
-                      { label: 'Dupliquer', disabled: busy, onClick: () => duplicate(e.id) },
-                    ]}
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
+          {GROUPS.map(([key, label]) => {
+            const group = shown.filter((e) => e.stage === key);
+            if (group.length === 0) return null;
+            return (
+              <section key={key} className="event-group" aria-labelledby={`groupe-${key}`}>
+                <h2 id={`groupe-${key}`}>
+                  {label} <span className="muted small">{group.length}</span>
+                </h2>
+                <ul className="card-list">
+                  {group.map((e) => (
+                    <li key={e.id} className={`list-card event-card ${key}`} data-testid="degustation-carte">
+                      <button type="button" className="event-open" onClick={() => go(`${HOME}/${e.id}`)}>
+                        {e.title}
+                      </button>
+                      <p className="muted small">
+                        {e.held_on ? eventDate(e.held_on) : 'Date à définir'} · {e.mode === 'classique' ? MODE_LABELS.classique : MODE_LABELS.aveugle}
+                        <br />
+                        {count(e.bottles ?? 0, 'bouteille')}
+                        {(e.participants ?? 0) > 0 && ` · ${count(e.participants!, 'participant')}`}
+                      </p>
+                      <div className="list-card-actions">
+                        <button type="button" className={key === 'en_cours' ? 'btn btn-primary' : 'btn'} onClick={() => (e.status === 'brouillon' ? prepare(e.id) : go(`${HOME}/${e.id}`))}>
+                          {e.status === 'brouillon' ? 'Continuer la préparation' : e.status === 'en_cours' ? 'Gérer la dégustation' : 'Voir le bilan'}
+                        </button>
+                        <ActionMenu
+                          label={`Autres actions : ${e.title}`}
+                          actions={[
+                            { label: 'Ouvrir', onClick: () => go(`${HOME}/${e.id}`) },
+                            { label: 'Dupliquer', disabled: busy, onClick: () => duplicate(e.id) },
+                          ]}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
         </>
       )}
     </div>

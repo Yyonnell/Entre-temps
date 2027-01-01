@@ -48,12 +48,12 @@ test('deux photos et une page : une analyse préremplit la fiche, sans toucher �
   await expect(run).toBeDisabled();
   await expect(assist).toContainText('elle ne cherche pas sur Internet');
   await editor.locator('input[type="file"]').first().setInputFiles('tests/fixtures/gps-fictif.jpg');
-  await assist.locator('input[type="file"]').setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
+  await assist.locator('input[type="file"]:not([capture])').last().setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
   await expect(assist.getByAltText('Aperçu de la contre-étiquette')).toBeVisible();
   // Une seule photo à l'écran, sans nom de fichier ; une saisie déjà commencée survit à l'analyse.
   await expect(editor).not.toContainText('gps-fictif.jpg');
   await expect(editor.getByAltText('Aperçu de la photo choisie')).toHaveCount(1);
-  await assist.locator('summary', { hasText: 'Options' }).click();
+  await assist.locator('summary', { hasText: 'Options de recherche' }).click();
   await assist.getByLabel(/Page du producteur/).fill('https://exemple-fictif.ch/rhum');
   await page.screenshot({ path: `storage/e2e-results/ajout-etape1-${testInfo.project.name}.png` });
   await run.click();
@@ -68,7 +68,7 @@ test('deux photos et une page : une analyse préremplit la fiche, sans toucher �
 
   await expect(editor.getByLabel('Nom *')).toHaveValue(name);
   await expect(editor.getByLabel('Catégorie *')).toHaveValue('rhum');
-  await expect(editor.locator('.editor-fold > summary')).toContainText(['Identité', 'Description et histoire', 'Profil aromatique', 'Détails techniques', 'Classement et mots-clés']);
+  await expect(editor.locator('.editor-fold > summary')).toContainText([/identité/i, 'Description et histoire', 'Profil aromatique', 'Détails techniques', 'Classement, mots-clés et sources']);
   await expect(editor.locator('.editor-fold[open]')).toHaveCount(0);
   await unfold(editor, 'Identité');
   await editor.getByLabel('Degré (% vol.)').fill('46');
@@ -79,7 +79,7 @@ test('deux photos et une page : une analyse préremplit la fiche, sans toucher �
 
   await editor.getByLabel(/Visible sur la carte/).uncheck();
   await editor.getByRole('button', { name: 'Enregistrer la bouteille' }).click();
-  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+  await expect(page.locator('.toast')).toContainText(`« ${name} » est enregistrée`);
   const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([App\\Models\\FieldProvenance::query()->where("bottle_id", $b->id)->orderBy("field")->pluck("certainty", "field"), $b->media()->where("kind", "original")->count(), $b->story_validated_at]); $b->delete();`);
   // Le degré saisi à la main n'a pas d'origine IA ; la contre-étiquette n'est pas gardée.
   expect(String(out)).toContain('[{"identity.cask":"sourced","identity.country":"estimated","identity.name":"estimated","story.text":"sourced"},1,null]');
@@ -173,7 +173,7 @@ test('détourage : la bouteille détourée remplace la photo et s’enregistre a
   await editor.getByLabel('Nom *').fill(name);
   await editor.getByLabel(/Visible sur la carte/).uncheck();
   await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée et détourée.`, { timeout: 60_000 });
+  await expect(page.locator('.toast')).toContainText(`« ${name} » est enregistrée et détourée.`, { timeout: 60_000 });
   const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([$b->media()->where("is_primary", true)->where("needs_owner_review", false)->where("has_alpha", true)->count() > 0, $b->media()->where("kind", "original")->count(), $b->media()->where("needs_owner_review", true)->count()]); $b->delete();`);
   expect(String(out)).toContain('[true,1,0]');
 });
@@ -208,7 +208,7 @@ test('recherche sur plusieurs sites : la bouteille reconnue est complétée, sou
   const editor = await open(page, true, true);
   await editor.locator('input[type="file"]').first().setInputFiles('tests/fixtures/gps-fictif.jpg');
   const assist = editor.getByTestId('lecture-photos');
-  await assist.locator('summary', { hasText: 'Options' }).click();
+  await assist.locator('summary', { hasText: 'Options de recherche' }).click();
   await expect(assist.getByLabel(/Chercher aussi la bouteille sur plusieurs sites/)).toBeChecked();
   await assist.getByRole('button', { name: 'Identifier et compléter' }).click();
   await expect(assist.getByTestId('sources-trouvees')).toContainText('Sites lus : un-fictif.ch, deux-fictif.ch.');
@@ -241,7 +241,7 @@ test('recherche sur plusieurs sites : la bouteille reconnue est complétée, sou
 
   await editor.getByLabel(/Visible sur la carte/).uncheck();
   await editor.getByRole('button', { name: 'Enregistrer la bouteille' }).click();
-  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+  await expect(page.locator('.toast')).toContainText(`« ${name} » est enregistrée`);
   const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode($b->sources()->orderBy("url")->pluck("title")); $b->delete();`);
   expect(String(out)).toContain('["\\u00c9tiquette de la bouteille","deux-fictif.ch","un-fictif.ch"]');
 });
@@ -282,7 +282,7 @@ test('fiche complète d’après les sites : classement, désaccords, manques, e
   const editor = await open(page, true, true);
   await editor.locator('input[type="file"]').first().setInputFiles('tests/fixtures/gps-fictif.jpg');
   const assist = editor.getByTestId('lecture-photos');
-  await assist.locator('summary', { hasText: 'Options' }).click();
+  await assist.locator('summary', { hasText: 'Options de recherche' }).click();
   await assist.getByLabel(/Page du producteur/).fill('https://un-fictif.ch/whisky');
   await assist.getByRole('button', { name: 'Identifier et compléter' }).click();
   const report = assist.getByTestId('bilan-recherche');
@@ -302,7 +302,7 @@ test('fiche complète d’après les sites : classement, désaccords, manques, e
   await expect(assist.getByTestId('passages-lus')).toContainText('Familles aromatiques, Gourmand : « cocoa » deux-fictif.ch');
   await assist.screenshot({ path: `storage/e2e-results/ajout-complet-${testInfo.project.name}.png` });
 
-  await report.getByRole('button', { name: /Chercher ce qui manque/ }).click();
+  await report.getByRole('button', { name: 'Compléter les infos manquantes' }).click();
   await expect(assist.getByTestId('sources-trouvees')).toContainText('un-fictif.ch, quatre-fictif.ch');
   expect(asked[1]).toMatchObject({ deja: ['un-fictif.ch', 'trois-fictif.ch'] });
   expect(asked[2].seulement).toEqual(expect.arrayContaining(['finish', 'palate']));
@@ -317,7 +317,7 @@ test('fiche complète d’après les sites : classement, désaccords, manques, e
 
   await editor.getByLabel(/Visible sur la carte/).uncheck();
   await editor.getByRole('button', { name: 'Enregistrer la bouteille' }).click();
-  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+  await expect(page.locator('.toast')).toContainText(`« ${name} » est enregistrée`);
   const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([$b->aromaFamilies()->count(), $b->type_details, App\\Models\\FieldProvenance::query()->where("bottle_id", $b->id)->where("field", "aromas.families")->value("certainty")]); $b->delete();`);
   expect(String(out)).toContain('[2,{"whisky_style":"single_malt","non_chill_filtered":true},"estimated"]');
 });
@@ -402,7 +402,7 @@ test('étiquette incomplète : le nom est demandé avant toute recherche, le typ
   await assist.screenshot({ path: `storage/e2e-results/ajout-equinoxe-${testInfo.project.name}.png` });
   await editor.getByLabel(/Visible sur la carte/).uncheck();
   await editor.getByRole('button', { name: 'Enregistrer la bouteille' }).click();
-  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+  await expect(page.locator('.toast')).toContainText(`« ${name} » est enregistrée`);
   const id = String(artisan('tinker', `--execute=echo App\\Models\\Bottle::query()->where("name", "${name}")->sole()->uuid;`)).trim();
   await page.goto(`/gestion/collection?fiche=${id}`);
   await page.getByTestId('fiche-actions').getByRole('button', { name: 'Modifier' }).click();

@@ -16,8 +16,8 @@ describe('lien collé dans l’application installée', () => {
 
 describe('pages de Mon carnet', () => {
   it('lit la page dans l’historique, accueil par défaut', () => {
-    expect(viewFromState({ carnet: 'favoris' })).toBe('favoris');
-    for (const state of [null, {}, { carnet: 'inconnu' }, { fiche: 'x' }]) expect(viewFromState(state)).toBe('accueil');
+    expect(viewFromState({ carnet: 'profil' })).toBe('profil');
+    for (const state of [null, {}, { carnet: 'inconnu' }, { carnet: 'favoris' }, { fiche: 'x' }]) expect(viewFromState(state)).toBe('accueil');
   });
 });
 

@@ -159,7 +159,9 @@ function ConfirmDialog({ pending }: { pending: Pending }) {
       }}
       onClose={() => settle(CANCELLED)}
     >
-      <h2 id="confirmer-titre">Confirmez votre identité</h2>
+      <h2 id="confirmer-titre">
+        Confirmez votre <span>identité</span>
+      </h2>
       <p className="muted">
         {strong ? 'Cette action exige votre mot de passe et le code de votre application d’authentification.' : 'Cette action est protégée.'} Elle reprendra ensuite d’elle-même.
       </p>
@@ -168,6 +170,7 @@ function ConfirmDialog({ pending }: { pending: Pending }) {
           Confirmer avec une clé d’accès
         </button>
       )}
+      {passkey && <p className="separator muted">ou avec votre mot de passe</p>}
       <form onSubmit={byPassword}>
         <div className="field">
           <label htmlFor="confirmer-mdp">Mot de passe</label>

@@ -102,6 +102,14 @@ final class TasteInsight
             }
         };
         foreach ($profile['axes'] as $a) {
+            if (($a['correction'] ?? null) !== null) {
+                // Niveau fixé par l'hôte : dit au moteur comme tel, jamais nuancé. « Ignoré » : rien ne part.
+                if ($a['correction'] !== 'ignore') {
+                    $facts['axe:'.$a['key']] = ['label' => $a['label'], 'side' => 'niveau', 'level' => $a['correction'], 'fixed' => true, 'confidence' => $a['confidence']];
+                }
+
+                continue;
+            }
             $level = $a['liked_mean'] === null ? null : GuestTasteProfile::level($a['liked_mean']);
             if ($a['trend'] !== null) {
                 $add('axe:'.$a['key'], $a['label'], $a['trend'] === 'plutôt marqué' ? 'apprecie' : 'moins', $level, $a['confidence']);

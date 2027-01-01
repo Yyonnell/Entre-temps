@@ -139,6 +139,18 @@ class CardAccessTest extends TestCase
         $this->actingAs($admin)->get("/gestion/api/card-links/{$id}/qr.svg")->assertNotFound();
     }
 
+    public function test_while_the_bar_access_is_active_it_is_renewed_and_no_other_is_created(): void
+    {
+        $this->actingAs($this->makeAdmin())->withSession(['auth.password_confirmed_at' => time()]);
+        $old = $this->postJson('/gestion/api/card-links', ['label' => 'Ancien lien'])->assertCreated()->json('link.id');
+        $bar = $this->postJson('/gestion/api/card-links', ['label' => 'QR du bar', 'bar' => true])->assertCreated()->json('link.id');
+        $this->postJson('/gestion/api/card-links', ['label' => 'Un autre'])->assertStatus(409);
+        $new = $this->postJson("/gestion/api/card-links/{$bar}/renew")->assertCreated()->json('link.id');
+        $links = collect($this->getJson('/gestion/api/card-links')->json('links'))->keyBy('id');
+        $this->assertSame([true, true, false], [$links[$new]['active'], $links[$new]['bar'], $links[$bar]['active']]);
+        $this->assertTrue($links[$old]['active'], 'un accès antérieur n’est jamais coupé automatiquement');
+    }
+
     public function test_only_canonical_tokens_are_well_formed(): void
     {
         [, $token] = $this->newLink();

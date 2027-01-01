@@ -16,8 +16,17 @@ final class OfferText
 
     public static function abv(string $text): ?float
     {
-        preg_match_all('/(?<![\d.,])(\d{2}(?:[.,]\d{1,2})?)\s?(?:%|°)/u', $text, $m);
+        preg_match_all('/(?<![\d.,])(\d{2}(?:[.,]\d{1,2})?)\s?(?:%|°|vol\b)/iu', $text, $m);
         $found = array_values(array_unique(array_filter(array_map(fn ($v) => (float) str_replace(',', '.', $v), $m[1]), fn ($v) => $v >= 10 && $v <= 85)));
+
+        return count($found) === 1 ? $found[0] : null;
+    }
+
+    /** Âge écrit (« 15 ans », « 12 years old »), s'il n'y en a qu'un. */
+    public static function age(string $text): ?int
+    {
+        preg_match_all('/(?<![\d.,])(\d{1,2})\s?(?:ans|years?|yo|jahre?|anni)\b/iu', $text, $m);
+        $found = array_values(array_unique(array_filter(array_map(intval(...), $m[1]), fn (int $n) => $n >= 2)));
 
         return count($found) === 1 ? $found[0] : null;
     }

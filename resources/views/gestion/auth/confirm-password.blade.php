@@ -7,11 +7,11 @@
 @endif
 
 @section('content')
-    <h1>Confirmez votre identité</h1>
+    <h1>Confirmez votre <span>identité</span></h1>
     @if ($strong)
-        <p>L’inscription d’une clé d’accès exige votre mot de passe et le code de votre application d’authentification.</p>
+        <p>Cette action nécessite votre mot de passe et le code de votre application d’authentification.</p>
     @else
-        <p>Cette action est sensible. Confirmez avec une clé d’accès, ou avec votre mot de passe et le code de votre application d’authentification.</p>
+        <p>Cette action est sensible. Confirmez votre identité avant de continuer.</p>
     @endif
     @if ($errors->any())
         <p class="error" role="alert">{{ $errors->first() }}</p>
@@ -23,7 +23,7 @@
                 Confirmer avec une clé d’accès
             </button>
             <p class="error" role="alert" data-passkey-error></p>
-            <p class="separator muted">ou avec le mot de passe et le code</p>
+            <p class="separator muted">ou avec votre mot de passe</p>
         </div>
     @endif
     <form method="POST" action="{{ route('password.confirm.store') }}">
@@ -36,6 +36,6 @@
             <label for="code">Code à 6 chiffres</label>
             <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required>
         </div>
-        <button class="btn btn-primary" type="submit">Confirmer</button>
+        <button class="btn btn-primary btn-block" type="submit">Confirmer</button>
     </form>
 @endsection

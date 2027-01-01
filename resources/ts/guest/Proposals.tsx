@@ -126,10 +126,11 @@ export function ResumeAccess({ onOpened }: { onOpened: () => void }) {
       <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setScanning(true)}>
         Scanner le QR code de la carte
       </button>
+      <p className="separator muted">ou</p>
       <form className="resume-access" onSubmit={submit}>
         <label className="field">
-          <span>Ou colle ici le lien reçu de ton hôte</span>
-          <input type="url" inputMode="url" autoComplete="off" required value={link} onChange={(e) => setLink(e.target.value)} />
+          <span>Lien reçu de ton hôte</span>
+          <input type="url" placeholder="Coller le lien ici" inputMode="url" autoComplete="off" required value={link} onChange={(e) => setLink(e.target.value)} />
         </label>
         <button type="submit" className="btn" disabled={busy}>
           Ouvrir la carte

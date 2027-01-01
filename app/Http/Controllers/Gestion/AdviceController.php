@@ -37,7 +37,7 @@ class AdviceController extends Controller
     /** Retours de l'hôte connecté sur les conclusions de son profil (jamais ceux d'un autre hôte). */
     private static function feedback(): array
     {
-        return DB::table('taste_feedback')->where('host_id', CurrentHost::get()->id)->orderBy('id')
+        return DB::table('taste_feedback')->where('host_id', CurrentHost::get()->id)->whereIn('verdict', ['right', 'wrong'])->orderBy('id')
             ->get(['scope', 'conclusion', 'statement', 'verdict', 'comment', 'updated_at'])
             ->map(fn ($r) => (array) $r)->all();
     }
@@ -70,6 +70,39 @@ class AdviceController extends Controller
         }
 
         return response()->json(['feedback' => self::feedback()]);
+    }
+
+    /**
+     * Jauges de « Mes goûts » (décision 0098) : niveaux fixés par l'hôte connecté pour un profil (tous les spiritueux, un type
+     * ou une sous-catégorie). L'envoi remplace tous les réglages de ce profil et d'aucun autre ; évaluations et moyennes intactes.
+     */
+    public function saveLevels(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'scope' => ['required', 'string', 'max:120', 'regex:/^[a-z0-9-]+(\/[a-z0-9-]+)?$/'],
+            'levels' => ['present', 'array', 'max:40'],
+            'levels.*' => [fn (string $name, mixed $v, \Closure $fail) => $v === 'ignore' || (is_int($v) && $v >= 1 && $v <= 5) ? null : $fail('Niveau de 1 à 5, ou « ignore ».')],
+        ]);
+        $axes = Axis::query()->pluck('label', 'key');
+        abort_if(array_diff_key($data['levels'], $axes->all()) !== [], 422, 'Axe inconnu.');
+        [$slug, $subSlug] = [...explode('/', $data['scope']), null];
+        $category = $slug === 'global' ? null : Category::query()->whereNull('parent_id')->where('slug', $slug)->firstOrFail();
+        if ($subSlug !== null) {
+            abort_if($category === null, 422, 'Sous-catégorie sans catégorie.');
+            Category::query()->where('parent_id', $category->id)->where('slug', $subSlug)->firstOrFail();
+        }
+        $host = CurrentHost::get()->id;
+        DB::transaction(function () use ($host, $data, $axes) {
+            DB::table('taste_feedback')->where('host_id', $host)->where('scope', $data['scope'])->whereIn('verdict', ['niveau', 'ignore'])->delete();
+            foreach ($data['levels'] as $key => $level) {
+                DB::table('taste_feedback')->insert([
+                    'host_id' => $host, 'scope' => $data['scope'], 'conclusion' => "axe:{$key}:niveau", 'statement' => $axes[$key],
+                    'verdict' => $level === 'ignore' ? 'ignore' : 'niveau', 'level' => $level === 'ignore' ? null : $level, 'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
+        });
+
+        return $this->profile();
     }
 
     /** « Demander une suggestion » : pistes locales tirées du profil, sans IA (PurchaseSuggestion). */

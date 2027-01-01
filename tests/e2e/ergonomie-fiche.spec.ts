@@ -42,7 +42,7 @@ test('fiche de gestion : Évaluer, Modifier et statut sous l’identification ; 
 
   // Avis et rapprochements d'abord : mes évaluations, puis les invités, l'accord avec mes goûts et les bouteilles similaires.
   const opinions = await fiche.locator('#p-eval, #avis-invites, #accord-gouts, #voisines, #p-etat').evaluateAll((els) => els.map((e) => e.id));
-  expect(opinions.filter((id) => id !== 'voisines')).toEqual(['p-eval', 'avis-invites', 'accord-gouts', 'p-etat']);
+  expect(opinions.filter((id) => id !== 'voisines')).toEqual(['accord-gouts', 'p-eval', 'avis-invites', 'p-etat']);
 
   // Notes générales repliées ; contrôle qualité après les achats.
   await expect(fiche.getByTestId('notes-generales')).not.toHaveAttribute('open', '');

@@ -10,14 +10,14 @@ test('statistiques : quatre onglets, chiffres cliquables vers les fiches, aucune
   await page.locator('.home').getByRole('link', { name: /^Statistiques/ }).click();
   await expect(page.getByRole('heading', { name: 'Statistiques', level: 1 })).toBeVisible();
   const tabs = page.getByRole('tablist', { name: 'Rubriques des statistiques' }).getByRole('tab');
-  await expect(tabs).toHaveText(['Ma collection', 'Mes goûts', 'Achats', 'Invités']);
+  await expect(tabs).toHaveText(['Ma collection', 'Évaluations', 'Achats', 'Invités']);
   await expect(page.getByRole('heading', { name: 'Fiches à compléter' })).toHaveCount(0);
   await expect(page.getByText(/simulation/i)).toHaveCount(0);
 
   // Vue d'ensemble d'abord : quatre chiffres clés, visibles sans défiler, puis la composition.
   await expect(page.getByTestId('stats-ensemble').locator('.stats-tile')).toHaveCount(4);
   await expect(page.getByTestId('stats-ensemble')).toBeInViewport({ ratio: 0.9 });
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Composition', 'Évolution', 'Détails']);
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Composition', 'Évolution et détails']);
 
   // Collection : une tuile ouvre la liste des références, puis une fiche.
   await page.getByRole('button', { name: /Disponibles/ }).first().click();
@@ -29,18 +29,18 @@ test('statistiques : quatre onglets, chiffres cliquables vers les fiches, aucune
   await expect(page.getByRole('dialog')).toContainText(name);
 
   await page.goto('/gestion/statistiques');
-  await expect(page.getByRole('figure', { name: 'Par catégorie (disponibles)' })).toBeVisible();
-  await page.getByRole('figure', { name: 'Par catégorie (disponibles)' }).getByRole('button').first().click();
+  await expect(page.getByRole('figure', { name: 'Par type de spiritueux' })).toBeVisible();
+  await page.getByRole('figure', { name: 'Par type de spiritueux' }).getByRole('button').first().click();
   await expect(page.getByTestId('stats-selection')).toBeVisible();
 
-  await page.getByRole('tab', { name: 'Mes goûts' }).click();
-  await expect(page.getByRole('tab', { name: 'Mes goûts' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'Évaluations' }).click();
+  await expect(page.getByRole('tab', { name: 'Évaluations' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Moyenne /100')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Vue couple' })).toHaveCount(0);
-  await expect(page.getByTestId('stats-radar')).toContainText(/Intensité moyenne|Pas encore assez de données/);
+  await expect(page.getByTestId('stats-radar')).toHaveCount(0);
 
   await page.getByRole('tab', { name: 'Achats' }).click();
-  await expect(page.getByText('et non une valeur de marché actuelle', { exact: false })).toBeVisible();
+  await expect(page.getByText('pas une valeur de marché', { exact: false })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Historique des achats' })).toBeVisible();
 
   await page.getByRole('tab', { name: 'Invités' }).click();
@@ -50,7 +50,7 @@ test('statistiques : quatre onglets, chiffres cliquables vers les fiches, aucune
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test('statistiques chargées (réponse fictive) : anneau, radar, évolution, montants sur une seule ligne (décision 0072)', async ({ page }) => {
+test('statistiques chargées (réponse fictive) : anneau, évolution, montants sur une seule ligne (décision 0072)', async ({ page }) => {
   const ids = Array.from({ length: 14 }, (_, i) => `00000000-0000-7000-8000-0000000000${String(i + 10)}`);
   const today = new Date();
   const ym = (back: number) => new Date(Date.UTC(today.getFullYear(), today.getMonth() - back, 15)).toISOString().slice(0, 7);
@@ -62,7 +62,6 @@ test('statistiques chargées (réponse fictive) : anneau, radar, évolution, mon
     let at = 0;
     s.collection.byCategory = cats.map(([label, count]) => ({ label, count, ids: ids.slice(at, (at += count)) }));
     s.collection.byYear = [{ label: '2022', count: 2, ids: ids.slice(0, 2) }, { label: '2025', count: 5, ids: ids.slice(2, 7) }, { label: 'Non renseigné', count: 7, ids: ids.slice(7), unknown: true }];
-    s.tastes.radar = { min: 3, missing: 1, axes: [['fruite', 'Fruité', 3.4], ['boise', 'Boisé', 4], ['epices', 'Épices', 2.7], ['fume', 'Fumé', 0.7], ['douceur', 'Douceur perçue', 3.1]].map(([key, label, value]) => ({ key, label, value, count: 4 })) };
     s.tastes.topRated = ids.slice(0, 5).map((id, i) => ({ id, name: s.bottles[id].name, value: 95 - i, host: null }));
     const m = (back: number, count: number, totalChf: number | null, unpriced = 0) => ({ month: ym(back), count, totalChf, unpriced, ids: ids.slice(0, count) });
     s.purchases = { ...s.purchases, activeTotalChf: 123456.5, meanPriceChf: 1234.5, activePricedBottles: 12, byMonth: [m(0, 2, 12345.5), m(2, 1, null, 1), m(5, 1, 89.9)], byYear: [{ year: 2026, count: 4, totalChf: 12435.4, unpriced: 1, ids: ids.slice(0, 4) }],
@@ -87,20 +86,20 @@ test('statistiques chargées (réponse fictive) : anneau, radar, évolution, mon
   };
 
   await page.goto('/gestion/statistiques');
-  const ring = page.getByRole('figure', { name: 'Par catégorie (disponibles)' });
+  const ring = page.getByRole('figure', { name: 'Par type de spiritueux' });
   await expect(ring.getByRole('button')).toHaveCount(6);
   await expect(ring).toContainText('Calvados 1, Vermouths et apéritifs 1');
   await ring.getByRole('button', { name: /^Autres/ }).click();
   await expect(page.getByTestId('stats-selection').getByRole('listitem')).toHaveCount(2);
+  await page.getByText('Entrées dans la collection par année').click();
   // Une année sans entrée est un vrai zéro ; les références sans date restent à part.
   await expect(page.getByRole('button', { name: '2023 : aucune entrée' })).toBeVisible();
   await expect(page.getByRole('button', { name: '7 références sans achat daté' })).toBeVisible();
   await fits();
   await shot('collection');
 
-  await page.getByRole('tab', { name: 'Mes goûts' }).click();
-  await expect(page.getByRole('img', { name: /Mon radar de goûts : .*Boisé 4 sur 5/ })).toBeVisible();
-  await expect(page.getByTestId('stats-radar')).toContainText('1 axe(s) encore trop peu décrit(s)');
+  await page.getByRole('tab', { name: 'Évaluations' }).click();
+  await expect(page.getByRole('heading', { name: 'Les mieux notées' })).toBeVisible();
   await fits();
   await shot('gouts');
 
@@ -110,7 +109,7 @@ test('statistiques chargées (réponse fictive) : anneau, radar, évolution, mon
   await expect(evolution.getByRole('button', { name: /1 achat, prix inconnu/ })).toBeVisible();
   await evolution.getByRole('button', { name: /89\.90/ }).click();
   await expect(page.getByTestId('stats-lecture')).toContainText('1 achat, 89.90 CHF');
-  await evolution.getByText('Tous les mois avec achat').click();
+  await evolution.getByText('Détail des mois avec achats').click();
   await amounts();
   await fits();
   await shot('achats');
@@ -123,7 +122,7 @@ test('statistiques chargées (réponse fictive) : anneau, radar, évolution, mon
   await expect(evolution.getByRole('button', { name: /^2026 : 4 achats/ })).toBeVisible();
 
   await page.getByRole('tab', { name: 'Invités' }).click();
-  await expect(page.getByText('Deux échelles différentes', { exact: false })).toBeVisible();
+  await expect(page.getByText('Échelles distinctes', { exact: false })).toBeVisible();
   await fits();
   await shot('invites');
 });
@@ -156,11 +155,10 @@ test('statistiques : quatre libellés entiers à toutes les largeurs, goûts lim
   await page.setViewportSize(size);
   await page.reload();
 
-  await expect(page.getByRole('figure', { name: 'Catégories préférées (note moyenne)' })).toBeVisible();
+  await expect(page.getByRole('figure', { name: 'Catégories les mieux notées' })).toBeVisible();
   const pick = page.getByRole('combobox', { name: 'Type de spiritueux' });
   await pick.selectOption({ label: 'Whisky' });
-  await expect(page.getByRole('figure', { name: 'Catégories préférées (note moyenne)' })).toHaveCount(0);
-  await expect(page.getByTestId('stats-radar')).toBeVisible();
+  await expect(page.getByRole('figure', { name: 'Catégories les mieux notées' })).toHaveCount(0);
   // Le type choisi est retrouvé au retour d'une fiche.
   await page.getByRole('heading', { name: 'Les mieux notées' }).locator('..').getByRole('link').first().click();
   await expect(page.getByRole('dialog').first()).toBeVisible();

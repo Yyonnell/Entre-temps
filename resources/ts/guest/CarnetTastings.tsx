@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { plural } from '../shared/tasting';
 import { visitKey, type EventSummary } from './events';
-import { historyOf, sameBottle, timeline, type Entry, type HistoryOf, type Kind } from './history';
+import { EvaluationSummary } from './Evaluations';
+import { historyOf, sameBottle, timeline, type Entry, type Kind } from './history';
 import { filterTastings, isPending, type NotebookData, type Tasting } from './notebook';
 import { formatDate, useNotebookRun, type NotebookOps } from './notebookOps';
 import { draftKey, TastingCard, Thumb } from './TastingCard';
@@ -35,7 +36,8 @@ export function Tastings({
   onNotice: (text: string) => void;
   /** Bilan d'une soirée encore ouverte à l'invité, par le repère de sa participation. */
   onEvent: (visit: string) => void;
-  onHistory: (of: HistoryOf) => void;
+  /** La fiche, sur ses évaluations. */
+  onHistory: (bottle: string) => void;
   /** Complément par dégustation (transmission anonyme, sans compte). */
   footer?: (t: Tasting) => ReactNode;
   data: NotebookData;
@@ -70,12 +72,16 @@ export function Tastings({
   const days = entries.reduce((m, e) => m.set(e.date, [...(m.get(e.date) ?? []), e]), new Map<string, Entry[]>());
   const narrowed = query.trim() !== '' || onlyPending || hearts;
 
-  const card = (t: Tasting, within: 'event' | null = null) => (
+  const card = (t: Tasting, within: 'event' | null = null) => {
+    const same = data.tastings.filter((o) => !o.planned && sameBottle(historyOf(t.bottle), o.bottle));
+    const live = t.bottle.id ? byId.get(t.bottle.id) : undefined;
+    return (
     <TastingCard
       key={t.id}
       tasting={t}
       within={within}
-      live={t.bottle.id ? byId.get(t.bottle.id) : undefined}
+      live={live}
+      back="Mes dégustations"
       families={familyLabel}
       axes={axes}
       ops={ops}
@@ -87,11 +93,21 @@ export function Tastings({
         unfold(t.eventId, true);
       }}
       onOpen={onOpen}
-      onHistory={() => onHistory(historyOf(t.bottle))}
-      historyCount={data.tastings.filter((o) => !o.planned && sameBottle(historyOf(t.bottle), o.bottle)).length}
+      onHistory={live && (() => onHistory(live.id))}
+      historyCount={same.length}
+      older={
+        !live &&
+        same.length > 1 && (
+          <details className="fiche-more notebook-older">
+            <summary>Mes évaluations ({same.length})</summary>
+            <EvaluationSummary tastings={same} />
+          </details>
+        )
+      }
       footer={footer?.(t)}
     />
-  );
+    );
+  };
 
   const visit = (e: Extract<Entry, { type: 'event' }>) => {
     const list = e.visits.length > 0 ? e.visits : e.open ? [{ id: e.id, account: true }] : [];

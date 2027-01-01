@@ -114,18 +114,41 @@ final class AiLedger
         return round((float) DB::table('ai_ledger')->where('period', $period)->when($usage, fn ($q) => $q->where('usage', $usage))->sum('measured_chf'), 4);
     }
 
-    /** @return list<array{month: string, reserved_chf: float, measured_chf: float, calls: int}> du plus ancien au mois courant */
-    public static function history(int $months): array
+    /**
+     * Mois du registre, du plus ancien au plus récent, avec leur ventilation : lecture seule, bornée à douze mois par demande.
+     * Un ajustement écrit plus tard compte dans le mois de sa réservation. `measured_calls` dit combien d'appels ont une mesure,
+     * `recorded` si le registre a la moindre écriture ce mois-là : rien d'inscrit n'est pas un coût nul constaté.
+     *
+     * @return list<array{month: string, recorded: bool, reserved_chf: float, measured_chf: float, calls: int, measured_calls: int, usages: list<array{key: string, label: string, reserved_chf: float, measured_chf: float, calls: int, measured_calls: int}>}>
+     */
+    public static function history(int $months, ?Carbon $last = null): array
     {
-        return array_map(function (int $back) {
-            $period = now()->startOfMonth()->subMonths($back)->toDateString();
+        $months = max(1, min(12, $months));
+        $last = ($last ?? now())->copy()->startOfMonth();
+        $rows = DB::table('ai_ledger')->whereBetween('period', [$last->copy()->subMonths($months - 1)->toDateString(), $last->toDateString()])
+            ->groupBy('period', 'usage')->select('period', 'usage')
+            ->selectRaw("SUM(amount_chf) AS reserved, COALESCE(SUM(measured_chf), 0) AS measured, COUNT(measured_chf) AS measured_calls, SUM(entry = 'reservation') - SUM(entry = 'release') AS calls")
+            ->get()->groupBy(fn ($r) => substr((string) $r->period, 0, 7));
 
-            return [
-                'month' => substr($period, 0, 7),
-                'reserved_chf' => round((float) DB::table('ai_ledger')->where('period', $period)->sum('amount_chf'), 2),
-                'measured_chf' => self::measuredIn($period), 'calls' => self::calls($period),
+        return array_map(function (int $back) use ($last, $rows) {
+            $month = $last->copy()->subMonths($back)->format('Y-m');
+            $mine = $rows->get($month, collect());
+            $figures = fn ($r) => [
+                'reserved_chf' => round((float) $r->sum('reserved'), 4), 'measured_chf' => round((float) $r->sum('measured'), 4),
+                'calls' => max(0, (int) $r->sum('calls')), 'measured_calls' => (int) $r->sum('measured_calls'),
             ];
+
+            return ['month' => $month, 'recorded' => $mine->isNotEmpty(), ...$figures($mine), 'usages' => array_map(
+                fn (string $key) => ['key' => $key, 'label' => AiUsage::LABELS[$key], ...$figures($mine->where('usage', $key))], array_keys(AiUsage::LABELS))];
         }, range($months - 1, 0));
+    }
+
+    /** Premier mois inscrit au registre (AAAA-MM), ou null : rien n'est connu avant lui. */
+    public static function firstMonth(): ?string
+    {
+        $first = DB::table('ai_ledger')->min('period');
+
+        return $first === null ? null : substr((string) $first, 0, 7);
     }
 
     /** Envois des hôtes tentés aujourd'hui : réservations du jour, moins les libérations de CES réservations. La carte a ses quotas. */

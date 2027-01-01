@@ -1,5 +1,5 @@
 import { expect, test, type Route } from '@playwright/test';
-import { artisan, openAromas } from './support';
+import { artisan, editRequest, openAromas, suggest } from './support';
 
 /** Lot 3 : « Me conseiller » sans compte, classement local (CDC §3.3). */
 test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans perte, aucun appel réseau', async ({ page }) => {
@@ -17,50 +17,52 @@ test('me conseiller : exclusions, curseurs, résultat vide honnête, retour sans
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   const advisor = page.locator('.advisor');
   await expect(advisor.getByRole('heading', { level: 1 })).toContainText('conseiller');
-  await expect(advisor.locator('.advisor-item').first()).toBeVisible();
-  // Mandat du 26.12 : nouvelle accroche, plus de phrase d'attente, arômes regroupés en un seul ensemble.
-  await expect(advisor).toContainText('Confie-moi tes envies et laisse la magie opérer.');
-  await expect(advisor).not.toContainText('Indiquez une envie');
-  // Décision 0089 : la demande d'abord, les arômes repliés jusqu'au geste.
+  await expect(advisor).toContainText('Trouve une bouteille selon tes envies et tes goûts.');
+  // Décision 0097 : rien n'est proposé avant le geste ; les arômes restent repliés jusqu'à la demande.
+  await expect(advisor.locator('.advisor-item')).toHaveCount(0);
   await expect(advisor.getByRole('radiogroup', { name: /^Fruité/ })).toBeHidden();
   await openAromas(page);
   const aromas = advisor.getByRole('group', { name: 'Préférences aromatiques' });
-  // Mandat du 27.12 : tous les axes visibles d'office, sans « Plus d’arômes » ni pied de page.
   for (const axis of [/^Fruité/, /^Fumé/]) await expect(aromas.getByRole('radiogroup', { name: axis })).toBeVisible();
-  await expect(aromas.getByRole('button', { name: /Plus d’arômes/ })).toHaveCount(0);
-  await expect(advisor).not.toContainText('sans obligation');
 
-  // Exclusion explicite, actualisée sans bouton de validation.
+  // Exclusion explicite.
+  const wish = advisor.getByLabel('Ton envie');
   await advisor.getByLabel('Type de spiritueux').selectOption({ label: 'Whisky' });
-  await advisor.getByLabel('Ton envie').fill('sans tourbe');
+  await wish.fill('sans tourbe');
+  await suggest(page);
+  await expect(advisor.getByTestId('demande-resumee')).toContainText('sans tourbe');
   await expect(advisor.locator('.advisor-results')).toContainText('écartée');
   await expect(advisor.locator('.advisor-list')).toContainText('Glen d’Or');
   await expect(advisor.locator('.advisor-list')).not.toContainText('Kumo Harmony');
 
   // Pastilles : préférence d'intensité, « Peu importe » (sans préférence) par défaut.
+  await editRequest(page);
   const fruity = advisor.getByRole('radiogroup', { name: /^Fruité/ });
   await expect(fruity.getByRole('radio', { name: 'Peu importe' })).toBeChecked();
   await fruity.getByRole('radio', { name: 'Très marqué' }).check();
-  await expect(fruity.getByRole('radio', { name: 'Très marqué' })).toBeChecked();
   await expect(fruity).toContainText('Très marqué');
+  await suggest(page);
   await expect(advisor.locator('.advisor-item').first()).toContainText('Pourquoi');
 
-  // La fiche s'ouvre depuis une suggestion ; au retour, les préférences sont conservées.
+  // La fiche s'ouvre depuis une suggestion ; au retour, les résultats puis les préférences sont conservés.
   await advisor.locator('.advisor-open').first().click();
   const fiche = page.getByRole('dialog');
   await expect(fiche).toBeVisible();
   await fiche.getByRole('button', { name: 'Fermer la fiche' }).click();
-  await expect(advisor.getByLabel('Ton envie')).toHaveValue('sans tourbe');
+  await expect(advisor.locator('.advisor-item').first()).toBeVisible();
+  await editRequest(page);
+  await expect(wish).toHaveValue('sans tourbe');
   await expect(fruity.getByRole('radio', { name: 'Très marqué' })).toBeChecked();
 
   // Résultat vide honnête.
-  await advisor.getByLabel('Ton envie').fill('');
+  await wish.fill('');
   await advisor.getByLabel('Type de spiritueux').selectOption({ label: 'Mezcal' });
-  // Chaque axe n'apparaît qu'une fois.
   for (const axis of [/^Fruité/, /^Fumé/]) await expect(advisor.getByRole('radiogroup', { name: axis })).toHaveCount(1);
   await advisor.getByRole('radiogroup', { name: /^Fumé/ }).getByRole('radio', { name: 'Très faible ou absent' }).check();
+  await suggest(page);
   await expect(advisor.getByRole('status')).toContainText('Aucune bouteille de la carte ne correspond');
 
+  await editRequest(page);
   await advisor.getByRole('button', { name: 'Réinitialiser' }).click();
   await expect(fruity.getByRole('radio', { name: 'Peu importe' })).toBeChecked();
   await page.screenshot({ path: `storage/e2e-results/conseiller-${test.info().project.name}.png`, fullPage: true });
@@ -85,14 +87,15 @@ test('le logo ramène à la carte depuis une autre rubrique (mandat du 26.12)', 
   await expect(page.locator('article.bottle').first()).toBeVisible();
 });
 
-test('un seul champ « Ton envie » : suggestions locales, puis sommelier IA sur demande seulement', async ({ page }) => {
+test('un seul bouton : suggestions locales, affinées par le sommelier IA seulement s’il est autorisé', async ({ page }) => {
   await page.goto(artisan('card:link', 'E2E sommelier').replace(/^https?:\/\/[^/]+/, ''));
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   const wish = page.getByRole('searchbox', { name: 'Ton envie' });
   await wish.fill('fruité');
+  await suggest(page);
   await expect(page.locator('.advisor-item').first()).toBeVisible();
-  // Sans moteur réel : aucun bouton d'IA, les suggestions locales suffisent.
-  await expect(page.getByTestId('demander-sommelier')).toHaveCount(0);
+  // Sans moteur réel : les suggestions de la carte, dites sans IA.
+  await expect(page.getByTestId('conseil-local')).toContainText('Conseil sans IA');
 
   let state: object = { ai_advisor: true };
   const withState = async (r: Route) => {
@@ -122,22 +125,13 @@ test('un seul champ « Ton envie » : suggestions locales, puis sommelier IA sur
   await page.reload();
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   const advisor = page.locator('.advisor');
-  const button = advisor.getByRole('button', { name: 'Demander conseil à Charles' });
-  // En fin de critères, inactif tant qu'aucun critère n'est donné ; « Réinitialiser » à côté dès le premier.
-  await expect(button).toBeDisabled();
-  await expect(advisor).toContainText('Donne-moi une envie, un type ou une intensité.');
-  const aromas = (await advisor.locator('.advisor-aromas').boundingBox())!;
-  expect((await button.boundingBox())!.y).toBeGreaterThan(aromas.y + aromas.height - 1);
-  await openAromas(page);
+  const wait = advisor.getByText('Charles choisit parmi les bouteilles de la carte…');
   // Sans texte : une intensité suffit. Rien ne part avant le geste.
+  await openAromas(page);
   await advisor.getByRole('radiogroup', { name: /^Fruité/ }).getByRole('radio', { name: 'Marqué', exact: true }).check();
-  await expect(button).toBeEnabled();
-  const reset = advisor.getByRole('button', { name: 'Réinitialiser' });
-  // Côte à côte, même si le libellé du bouton tient sur deux lignes avec une police large.
-  const middle = async (l: typeof reset) => ((b) => b.y + b.height / 2)((await l.boundingBox())!);
-  expect(Math.abs((await middle(reset)) - (await middle(button)))).toBeLessThan(12);
+  await expect(advisor.getByRole('button', { name: 'Réinitialiser' })).toBeVisible();
   expect(sent).toEqual([]);
-  await button.click();
+  await suggest(page);
   // Une seule liste : les bouteilles recommandées, dans l'ordre reçu, raisons dans chaque carte.
   const items = advisor.locator('.advisor-item');
   await expect(items).toHaveCount(2);
@@ -155,33 +149,33 @@ test('un seul champ « Ton envie » : suggestions locales, puis sommelier IA sur
   await fiche.getByRole('button', { name: 'Fiche suivante' }).click();
   await expect(fiche).toContainText('Canne des Îles');
   await fiche.getByRole('button', { name: 'Fermer la fiche' }).click();
-  await advisor.getByRole('button', { name: 'Modifier ma demande' }).click();
-  await expect(button).toBeDisabled();
-  // Critère changé : retour au calcul local ; une réponse tardive ne s'affiche pas.
+  // Critère changé : la réponse précédente s'efface ; une réponse tardive ne s'affiche pas.
+  await editRequest(page);
   await wish.fill('un rhum');
-  await expect(advisor.getByTestId('conseils-ia')).toHaveCount(0);
   hold = true;
-  await button.click();
+  await suggest(page);
+  await expect(wait).toBeVisible();
   await expect.poll(() => release !== null).toBe(true);
+  await editRequest(page);
   await wish.fill('un gin');
   release!();
-  await expect(button).toBeEnabled();
   await expect(advisor.getByTestId('conseils-ia')).toHaveCount(0);
   expect(sent).toHaveLength(2);
   // Repli : dit en clair, avec la seule liste locale.
   hold = false;
   reply = () => ({ live: false, source: 'x', engine_note: null, recommendations: [] });
-  await button.click();
+  await suggest(page);
   await expect(advisor.getByTestId('repli-ia')).toContainText('sans IA');
   await expect(items.first()).toBeVisible();
   await expect(advisor.getByTestId('raison-ia')).toHaveCount(0);
-  // Moteur en pause pour l'hôte : bouton visible, inactif, expliqué.
+  // Moteur en pause pour l'hôte : les suggestions de la carte restent, et c'est expliqué.
   state = { ai_advisor: false, ai_advisor_paused: true };
   await page.reload();
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   await wish.fill('un rhum');
-  await expect(button).toBeDisabled();
-  await expect(advisor).toContainText('Charles est en pause');
+  await suggest(page);
+  await expect(advisor.getByTestId('conseil-local')).toContainText('Charles est en pause');
+  expect(sent).toHaveLength(3);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });

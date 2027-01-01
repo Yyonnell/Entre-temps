@@ -130,6 +130,8 @@ class AdminBottleResource extends JsonResource
                 // Avis de l'autre hôte, en lecture seule : évaluations, favori, intention. Ses notes libres restent à lui.
                 'otherHosts' => Host::query()->whereKeyNot($host->id)->orderBy('id')->get()->map(fn (Host $h) => [
                     'name' => $h->label(),
+                    // Prénom choisi par cet hôte, ou rien : la fiche affiche alors un titre neutre.
+                    'displayName' => $h->display_name,
                     'ratings' => $b->ownerRatings->filter(fn (OwnerRating $r) => $h->owns($r))->sortByDesc('rated_on')->map($rating)->values(),
                     'favorite' => (bool) $h->noteFor($b)?->favorite,
                     'repurchaseIntent' => $h->noteFor($b)?->repurchase_intent,

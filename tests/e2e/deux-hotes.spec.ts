@@ -5,11 +5,11 @@ import { ADMIN_STATE } from './support';
 test.use({ storageState: ADMIN_STATE });
 
 test('hôtes : nom affiché modifiable, aucune adresse e-mail, second hôte non activé', async ({ page }) => {
-  await page.goto('/gestion/parametres');
+  await page.goto('/gestion/parametres/profil');
   const block = page.getByTestId('hotes');
-  await expect(block.getByRole('heading', { name: 'Hôtes' })).toBeVisible();
+  await expect(block.getByRole('heading', { name: 'Mon profil d’hôte', level: 1 })).toBeVisible();
   await expect(block).toContainText('propriétaire historique');
-  await expect(block).toContainText('Second hôte : pas encore activé');
+  await expect(block).toContainText('Non activé');
   await expect(block).not.toContainText('@');
   await block.getByLabel('Mon nom affiché').fill('Hôte fictif A');
   await block.getByRole('button', { name: 'Enregistrer' }).click();
@@ -23,7 +23,7 @@ test('hôtes : nom affiché modifiable, aucune adresse e-mail, second hôte non 
 
 test('l’avis des hôtes : privé par défaut, publié par l’hôte lui-même, une évaluation exclue (lot 8b-2)', async ({ page, isMobile }) => {
   test.skip(isMobile, 'Parcours admin vérifié sur ordinateur');
-  await page.goto('/gestion/parametres');
+  await page.goto('/gestion/parametres/profil');
   const mine = page.getByTestId('mon-avis-carte');
   const scores = mine.getByLabel('Mes notes');
   await expect(scores).not.toBeChecked();
@@ -34,7 +34,7 @@ test('l’avis des hôtes : privé par défaut, publié par l’hôte lui-même,
   await page.getByRole('button', { name: /Glen d’Or 18 ans/ }).first().click();
   await expect(page.getByRole('heading', { name: 'Glen d’Or 18 ans', level: 2 })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'L’avis des hôtes' })).toHaveCount(0);
-  await page.goto('/gestion/parametres');
+  await page.goto('/gestion/parametres/profil');
 
   await scores.click();
   await expect(scores).toBeChecked();
@@ -46,7 +46,7 @@ test('l’avis des hôtes : privé par défaut, publié par l’hôte lui-même,
   await expect(opinion).toContainText('/ 100');
 
   // Remis à l'état privé pour les autres tests.
-  await page.goto('/gestion/parametres');
+  await page.goto('/gestion/parametres/profil');
   await scores.click();
   await expect(scores).not.toBeChecked();
 });

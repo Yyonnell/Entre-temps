@@ -100,14 +100,16 @@ final class BottleResearch
             $links = [];
         }
         $links = array_values(array_filter($links, fn (string $u) => ! in_array(self::site($u), $seen, true)));
-        $pages = $this->read(array_values(array_unique(array_filter([$page, ...$links]))), $name, $known, $sites);
+        $pages = $this->read(array_values(array_unique(array_filter([$page, ...$links]))), $name, $known, $sites, $kind === AiUsage::OFFER_WEB);
         $empty['sites'] = $sites;
         if ($pages === []) {
             // Rien de lisible : aucun appel facturé.
             return ['outcome' => self::NO_PAGE, 'message' => ($seen === [] ? 'Aucun site lisible ne parle de cette bouteille.' : 'Aucun autre site lisible ne parle de cette bouteille.').' La fiche garde ce qu’elle contient déjà.'] + $empty;
         }
+        // Une offre à juger garde ce que les pages disent toutes ; le reste n'est repris que des pages de la même édition (décision 0097).
+        $split = $kind === AiUsage::OFFER_WEB ? self::split($pages, $known, $page) : null;
         // Degré inconnu et pages en désaccord : plusieurs éditions, sans moyen de savoir laquelle. Aucun appel facturé.
-        if (count(array_unique(array_merge(...array_map(fn ($p) => EditionSection::degrees($p['text']), $pages)), SORT_REGULAR)) > 1) {
+        if ($split === null && count(array_unique(array_merge(...array_map(fn ($p) => EditionSection::degrees($p['text']), $pages)), SORT_REGULAR)) > 1) {
             return ['message' => 'Les sites trouvés décrivent plusieurs éditions. Saisissez le degré de la vôtre, puis relancez la recherche.'] + $empty;
         }
         $empty['read'] = self::plainly($name, $type, $pages);
@@ -126,11 +128,16 @@ final class BottleResearch
         $d = $reply->data;
         // Longueurs bornées ici, plus dans la structure demandée.
         $d = array_map(fn ($v) => is_array($v) && array_is_list($v) ? array_slice($v, 0, self::MAX_ENTRIES) : $v, $d);
+        $d = $split === null ? $d : self::kept($d, $split['own']);
         $list = fn (string $key) => is_array($d[$key] ?? null) ? $d[$key] : [];
         [$fields, $conflicts, $refused] = self::fields($name, $list('fields'), $pages, $wanted);
         $story = in_array(self::STORY, $wanted, true) ? self::story($name, $list('histoire'), $pages) : null;
         [$classification, $disputed] = self::classification($name, $d, $pages, $lists, $type, $wanted);
         array_push($conflicts, ...$disputed);
+        if ($split !== null) {
+            $fields = array_values(array_filter($fields, fn (array $f) => $f['field'] !== 'abv'));
+            $conflicts = [['field' => 'abv', 'values' => $split['degrees']], ...array_filter($conflicts, fn (array $c) => $c['field'] !== 'abv')];
+        }
         $offer = $lists['axes'] === [] ? null : self::judged($name, $list, $pages, $lists['axes'], $lists['types']);
         // Annulée, reprise ou relancée à l'identique : la même recherche n'est pas payée deux fois.
         if ($fields !== [] || $story !== null || $classification !== null || $offer !== null) {
@@ -144,6 +151,53 @@ final class BottleResearch
             'outcome' => $nothing ? self::NOTHING : self::FOUND, 'refused' => $refused, 'billed' => $reply->bound > 0,
             'sources' => array_values(array_map(fn ($p) => ['url' => $p['url'], 'site' => $p['site']], array_filter($pages, fn ($p) => in_array($p['url'], $used, true)))),
             'message' => $nothing ? 'Les sites lus n’ajoutent rien de sûr sur cette bouteille.' : null];
+    }
+
+    /**
+     * Pages d'une même offre qui n'écrivent pas le même degré, ou pas celui de l'offre : les degrés, avec leur source, et les pages qui
+     * parlent sûrement de l'édition vendue (le degré connu, à défaut celui de la page du marchand). Nul s'il n'y a aucun désaccord.
+     *
+     * @param  list<array{url: string, site: string, text: string}>  $pages
+     * @param  array<string, scalar>  $known
+     * @return ?array{own: list<int>, degrees: list<array{value: float, site: string, url: string}>}
+     */
+    private static function split(array $pages, array $known, ?string $page): ?array
+    {
+        $own = is_numeric($known['abv'] ?? null) ? (float) $known['abv'] : null;
+        $seen = $own === null ? [] : [(string) $own => ['value' => $own, 'site' => 'l’offre', 'url' => '']];
+        $of = [];
+        foreach ($pages as $i => $p) {
+            $of[$i] = EditionSection::degrees($p['text'])[0] ?? null;
+            if ($of[$i] !== null) {
+                $seen[(string) $of[$i]] ??= ['value' => $of[$i], 'site' => $p['site'], 'url' => $p['url']];
+                $own ??= $page !== null && self::site($p['url']) === self::site($page) ? $of[$i] : null;
+            }
+        }
+
+        // Une page muette sur son degré ne dit pas laquelle elle décrit : seule celle du marchand est sûre.
+        return count($seen) < 2 ? null : ['degrees' => array_values($seen), 'own' => array_values(array_map(fn (int $i) => $i + 1, array_filter(array_keys($pages),
+            fn (int $i) => $own !== null && ($of[$i] === $own || ($of[$i] === null && $page !== null && self::site($pages[$i]['url']) === self::site($page))))))];
+    }
+
+    /** Propres à l'édition : d'une page d'un autre degré, ils pourraient décrire une autre bouteille. */
+    private const OF_EDITION = ['cask', 'description', 'nose', 'palate', 'finish', 'volume_ml', 'batch', 'edition', 'bottled_year'];
+
+    /**
+     * Réponse sans ce qui, propre à l'édition, vient d'une page qui ne la décrit pas sûrement.
+     *
+     * @param  array<string, mixed>  $d
+     * @param  list<int>  $own
+     * @return array<string, mixed>
+     */
+    private static function kept(array $d, array $own): array
+    {
+        $sure = fn (mixed $x) => is_array($x) && in_array($x['source'] ?? null, $own, true);
+        foreach (['familles', 'mots_cles', 'caracteristiques', 'intensites', 'qualites', 'vigilance'] as $key) {
+            $d[$key] = array_values(array_filter(is_array($d[$key] ?? null) ? $d[$key] : [], $sure));
+        }
+        $d['fields'] = array_values(array_filter(is_array($d['fields'] ?? null) ? $d['fields'] : [], fn (mixed $f) => $sure($f) || ! in_array(is_array($f) ? ($f['field'] ?? null) : null, self::OF_EDITION, true)));
+
+        return $d;
     }
 
     /**
@@ -233,10 +287,11 @@ final class BottleResearch
 
     /**
      * @param  list<string>  $links
+     * @param  bool  $offer  offre à juger : un autre degré est un désaccord, pas une page écartée
      * @param  list<array{site: string, state: string}>  $sites  ce que chaque site a donné, dit à l'hôte
      * @return list<array{url: string, site: string, text: string}>
      */
-    private function read(array $links, string $name, array $known, array &$sites): array
+    private function read(array $links, string $name, array $known, array &$sites, bool $offer = false): array
     {
         $end = microtime(true) + self::SECONDS;
         $before = $this->pages->reads();
@@ -254,7 +309,7 @@ final class BottleResearch
 
                 continue;
             }
-            $section = EditionSection::of($name, $page['blocks'], is_numeric($known['abv'] ?? null) ? (float) $known['abv'] : null, $known, $page['site']);
+            $section = EditionSection::of($name, $page['blocks'], is_numeric($known['abv'] ?? null) ? (float) $known['abv'] : null, $known, $page['site'], $offer);
             $sites[] = ['site' => $page['site'], 'state' => $section === null ? 'autre' : 'lu'];
             if ($section !== null) {
                 $pages[] = ['url' => $page['url'], 'site' => $page['site'], 'text' => $section];

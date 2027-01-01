@@ -19,6 +19,10 @@ interface AxisRow {
   trend: string | null;
   /** Niveau précisé par l'analyse gardée (décision 0096). */
   refined?: number | null;
+  /** Niveau fixé par l'hôte pour ce profil (décision 0098), ou « ignore ». */
+  correction?: number | 'ignore' | null;
+  /** Niveau que suivent les conseils, réglage compris. */
+  target?: number | null;
   confidence: string;
   liked: { name: string; value: number }[];
   disliked: { name: string; value: number }[];
@@ -94,12 +98,11 @@ export function ProfileView({
           ])}
         </select>
       </label>
-      <h3>{titleOf(p)}</h3>
-      <p>
-        Fiabilité : <strong>{p.confidence}</strong>, d’après {p.owned.rated} bouteille{p.owned.rated > 1 ? 's' : ''} évaluée{p.owned.rated > 1 ? 's' : ''}, dont {p.basis} avec un avis net.
+      <p className="profile-trust small">
+        {titleOf(p)} · fiabilité : <strong>{p.confidence}</strong>, d’après {p.owned.rated} bouteille{p.owned.rated > 1 ? 's' : ''} évaluée{p.owned.rated > 1 ? 's' : ''}, dont {p.basis} avec un avis net.
         {p.scope.category && p.confidence === 'faible' && ' Peu d’avis pour ce type : les conseils s’aident du profil global, sans le montrer ici comme un goût propre à ce type.'}
       </p>
-      {summary?.(p)}
+      <div key={keyOf(p)}>{summary?.(p)}</div>
       <Detail>
       <p className="muted" data-testid="possede-apprecie">
         Possédées : {p.owned.available} disponible(s), {p.owned.finished} terminée(s) · évaluées : {p.owned.rated} · appréciées : {p.owned.liked} (dont{' '}
@@ -119,6 +122,7 @@ export function ProfileView({
           {p.axes.map((a) => (
             <li key={a.key}>
               <strong>{a.label}</strong> : {a.trend ?? 'pas de tendance nette'}
+              {a.correction === 'ignore' ? ' · ignoré à votre demande' : a.correction != null && ` · réglé par vous : ${a.correction}/5`}
               {a.refined != null && ` · précisé par l’analyse : ${a.refined}/5`}
               {a.liked_mean !== null && ` · appréciées ${a.liked_mean}/5`}
               {a.disliked_mean !== null && ` · moins appréciées ${a.disliked_mean}/5`}
@@ -209,7 +213,7 @@ function Plain({ children }: { children: ReactNode }) {
 function DetailFold({ children }: { children: ReactNode }) {
   return (
     <details className="profile-details" data-testid="gouts-details">
-      <summary>Détails : références, axes, catégorie, évolution</summary>
+      <summary>Détails et évolution</summary>
       {children}
     </details>
   );

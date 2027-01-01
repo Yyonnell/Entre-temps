@@ -38,6 +38,9 @@ interface LastRestore {
   snapshotAvailable: boolean;
 }
 
+/** Données montrées d'emblée ; toutes les autres sont dans le dépliant. */
+const MAIN = ['bottles', 'media', 'owner_ratings', 'acquisitions'];
+
 type Source = { source: 'export'; id: string; label: string } | { source: 'upload'; id: string; label: string };
 
 const base = '/gestion/api/restaurations';
@@ -77,7 +80,7 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
       .catch((e: unknown) => setError(explain(e)));
   }, []);
 
-  const confirmUrl = `/gestion/confirmer?retour=${encodeURIComponent('/gestion/sauvegarde')}&fort=1`;
+  const confirmUrl = `/gestion/confirmer?retour=${encodeURIComponent('/gestion/sauvegarde?onglet=restaurer')}&fort=1`;
   const reset = () => {
     setPreview(null);
     setTyped('');
@@ -162,22 +165,63 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
     }
   };
 
+  const tables = preview?.tables ?? [];
+  const main = tables.filter((t) => MAIN.includes(t.table));
+  const table = (rows: Preview['tables']) => (
+    <div className="restore-table-wrap">
+                <table className="restore-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Données</th>
+                      <th scope="col">Actuel</th>
+                      <th scope="col">Après</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((t) => (
+                      <tr key={t.table} className={t.current !== t.restored ? 'differs' : undefined}>
+                        <th scope="row">{t.label}</th>
+                        <td>{t.current}</td>
+                        <td>{t.restored}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                </div>
+  );
+
   return (
-    <section className="plus-block restore" aria-labelledby="restaurer-titre">
-      <h2 id="restaurer-titre">Restaurer une sauvegarde</h2>
-      <p className="muted">
-        Remplace <strong>toute la collection</strong> (fiches, photos, notes, évaluations, achats, imports, réglages) par celle d’une sauvegarde.
-        Votre compte, vos passkeys et les liens des invités sont conservés. Pour <em>ajouter</em> des fiches préparées par ChatGPT, utilisez
-        plutôt <a href="/gestion/imports">Paramètres › Avancé › Imports (ETIF)</a>.
-      </p>
+    <section className="restore" aria-labelledby="restaurer-titre">
+      <div className="offer-card restore-risk">
+        <h2 id="restaurer-titre">Restaurer toute la collection</h2>
+        <p>
+          Remplace <strong>toute la collection</strong> (fiches, photos, notes, évaluations, achats, imports, réglages) par celle d’une sauvegarde. Votre compte, vos clés
+          d’accès et les liens des invités sont conservés.
+        </p>
+      </div>
 
       {done && (
         <p className="success" role="status">
           {done}
         </p>
       )}
-      {drill !== undefined && (
-        <p className="restore-drill" role="note">
+
+      {strong !== null && (
+        <div className="offer-card">
+          {strong ? (
+            <p className="guest-state ok">Identité confirmée</p>
+          ) : (
+            <p>
+              La restauration exige une confirmation renforcée (mot de passe et code de l’application d’authentification).{' '}
+              <a className="btn btn-primary ia-wide" href={confirmUrl}>
+                Confirmer mon identité
+              </a>
+            </p>
+          )}
+          {drill !== undefined && (
+            <details>
+              <summary>Dernier essai à blanc : {drill === null ? 'aucun' : drill.ok ? 'réussi' : 'en échec'}</summary>
+              <p className="restore-drill" role="note">
           {drill === null ? (
             <>Aucun essai de restauration à blanc enregistré (commande <code>php artisan app:restore-drill</code>, prérequis de la mise en production).</>
           ) : drill.ok ? (
@@ -190,46 +234,30 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
               Dernier essai de restauration à blanc en échec le {drill.at ? when(drill.at) : '—'} : {drill.error}
             </>
           )}
-        </p>
-      )}
-      {last && (
-        <div className="restore-last">
-          <p>
-            Dernière restauration : {last.at ? when(last.at) : '—'}
-            {last.restoredFrom && <> (sauvegarde du {when(last.restoredFrom)})</>}.
-          </p>
-          {last.snapshotAvailable ? (
-            <button
-              className="btn"
-              type="button"
-              disabled={busy !== null}
-              onClick={() => choose({ source: 'export', id: last.snapshot, label: 'Sauvegarde préalable (état d’avant la restauration)' })}
-            >
-              Revenir à l’état d’avant cette restauration…
-            </button>
-          ) : (
-            <p className="muted small">La sauvegarde préalable n’est plus sur l’hébergement.</p>
+              </p>
+            </details>
           )}
         </div>
       )}
 
-      {strong === false ? (
-        <p>
-          La restauration exige une confirmation renforcée (mot de passe et code de l’application d’authentification).{' '}
-          <a className="btn" href={confirmUrl}>
-            Confirmer mon identité
-          </a>
-        </p>
-      ) : strong ? (
-        <>
-          <ol className="restore-steps">
-            <li>
-              <strong>Choisir la sauvegarde</strong>
+      {strong && (
+        <ol className="restore-steps">
+          <li className="offer-card">
+            <h3>{source ? '1. Sauvegarde choisie' : '1. Choisir la sauvegarde'}</h3>
+            {source ? (
+              <div className="reference-line">
+                <span>{source.label}</span>
+                <button className="link-button" type="button" disabled={busy !== null} aria-label="Modifier la sauvegarde choisie" onClick={() => choose(null)}>
+                  Modifier
+                </button>
+              </div>
+            ) : (
+              <>
               {exports.length > 0 && (
                 <label className="field">
                   <span>Export présent sur l’hébergement</span>
                   <select
-                    value={source?.source === 'export' ? source.id : ''}
+                    value=""
                     onChange={(e) => {
                       const f = exports.find((x) => x.name === e.target.value);
                       choose(f ? { source: 'export', id: f.name, label: `Export du ${when(f.createdAt)}` } : null);
@@ -247,30 +275,32 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
               )}
               <label className="btn upload">
                 <input type="file" accept=".zip,application/zip" hidden disabled={busy !== null} onChange={(e) => void upload(e.target.files?.[0])} />
-                Ou envoyer une sauvegarde (.zip) depuis cet appareil
+                {exports.length > 0 ? 'Ou envoyer' : 'Envoyer'} une sauvegarde (.zip) depuis cet appareil
               </label>
-              {source && <p className="muted small">Choisie : {source.label}</p>}
-            </li>
-            {source && (
-              <li>
+              </>
+            )}
+          </li>
+          {source && (
+            <li className="offer-card">
+              <h3>2. Contrôle de la sauvegarde</h3>
+              {preview ? (
+                <p className="guest-state ok">Intégrité vérifiée : chaque table et chaque fichier correspondent aux empreintes de la sauvegarde du {when(preview.created_at)}.</p>
+              ) : (
                 <form onSubmit={(e) => void check(e)}>
-                  <strong>Contrôler</strong>
                   <label className="field">
                     <span>Mot de passe de la sauvegarde</span>
                     <input type="password" autoComplete="off" required value={password} onChange={(e) => (setPassword(e.target.value), reset())} />
                   </label>
-                  <button className="btn btn-primary" type="submit" disabled={busy !== null}>
+                  <button className="btn btn-primary ia-wide" type="submit" disabled={busy !== null}>
                     Contrôler la sauvegarde
                   </button>
                 </form>
-              </li>
-            )}
-            {preview && (
-              <li data-testid="restore-preview">
-                <strong>Conséquences</strong>
-                <p className="success">
-                  Intégrité vérifiée : chaque table et chaque fichier correspondent aux empreintes de la sauvegarde du {when(preview.created_at)}.
-                </p>
+              )}
+            </li>
+          )}
+          {preview && (
+            <li className="offer-card" data-testid="restore-preview">
+              <h3>3. Vérifier les conséquences</h3>
                 {!preview.complete && (
                   <p className="warnings" role="alert">
                     Sauvegarde INCOMPLÈTE : {preview.missing} photo(s) manquaient déjà lors de l’export. Elle ne peut pas remplacer la collection.
@@ -288,44 +318,29 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
                     car elles concernent la collection remplacée. Le registre des coûts est conservé.
                   </p>
                 )}
-                <div className="restore-table-wrap">
-                <table className="restore-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Données</th>
-                      <th scope="col">Actuel</th>
-                      <th scope="col">Après</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.tables.map((t) => (
-                      <tr key={t.table} className={t.current !== t.restored ? 'differs' : undefined}>
-                        <th scope="row">{t.label}</th>
-                        <td>{t.current}</td>
-                        <td>{t.restored}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                </div>
+              {table(main.length > 0 ? main : tables)}
+              <details>
+                <summary>Toutes les données et conséquences</summary>
+                {main.length > 0 && table(tables)}
                 <ul className="muted small">
                   <li>Les données actuelles seront remplacées ; celles créées depuis la sauvegarde seront retirées de la collection.</li>
                   <li>Avant tout changement : sauvegarde de la base, puis sauvegarde préalable complète (même mot de passe) pour revenir en arrière.</li>
                   <li>{preview.files} fichier(s) à replacer, {preview.skipped} déjà présents et identiques ; aucun fichier existant n’est supprimé.</li>
                   <li>Le journal d’activité reprend celui de la sauvegarde ; le journal actuel reste dans la sauvegarde préalable.</li>
                 </ul>
-                <label className="field">
-                  <span>Pour confirmer, saisissez « {phrase} »</span>
-                  <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="characters" />
-                </label>
-                <button className="btn btn-danger" type="button" disabled={busy !== null || typed !== phrase || !preview.complete || preview.currentMissing > 0} onClick={() => void apply()}>
-                  Remplacer la collection par cette sauvegarde
-                </button>
-              </li>
-            )}
-          </ol>
-        </>
-      ) : null}
+              </details>
+              <p className="muted">Une sauvegarde préalable complète est obligatoire pour pouvoir revenir en arrière.</p>
+              <label className="field">
+                <span>Pour confirmer, saisissez « {phrase} »</span>
+                <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="characters" />
+              </label>
+              <button className="btn btn-danger ia-wide" type="button" disabled={busy !== null || typed !== phrase || !preview.complete || preview.currentMissing > 0} onClick={() => void apply()}>
+                Remplacer la collection par cette sauvegarde
+              </button>
+            </li>
+          )}
+        </ol>
+      )}
 
       {busy && (
         <p className="muted" role="status">
@@ -337,6 +352,30 @@ export function RestorePanel({ exports, onDone }: { exports: ExportChoice[]; onD
           {error}
         </p>
       )}
+      {last && (
+        <details className="offer-card advice-more restore-last" open={done !== null}>
+          <summary>Dernière restauration et retour arrière</summary>
+          <p>
+            Dernière restauration : {last.at ? when(last.at) : '—'}
+            {last.restoredFrom && <> (sauvegarde du {when(last.restoredFrom)})</>}.
+          </p>
+          {last.snapshotAvailable ? (
+            <button
+              className="btn"
+              type="button"
+              disabled={busy !== null}
+              onClick={() => choose({ source: 'export', id: last.snapshot, label: 'Sauvegarde préalable (état d’avant la restauration)' })}
+            >
+              Revenir à l’état d’avant cette restauration…
+            </button>
+          ) : (
+            <p className="muted small">La sauvegarde préalable n’est plus sur l’hébergement.</p>
+          )}
+        </details>
+      )}
+      <p className="muted">
+        Pour <em>ajouter</em> des fiches sans rien remplacer : <a href="/gestion/imports">Imports (ETIF)</a>.
+      </p>
     </section>
   );
 }

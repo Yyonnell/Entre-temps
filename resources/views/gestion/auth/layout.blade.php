@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
-    <meta name="theme-color" content="#19181C">
+    <meta name="theme-color" content="#181719">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <link rel="manifest" href="/gestion.webmanifest">
     <meta name="mobile-web-app-capable" content="yes">
@@ -18,7 +18,7 @@
 </head>
 <body>
     <main class="auth">
-        <img src="{{ Vite::asset('resources/images/marque/logo-principal-F.svg') }}" alt="L’Entre-Temps">
+        <img src="{{ Vite::asset('resources/images/marque/logo-horizontal-C.svg') }}" alt="L’Entre-Temps">
         @yield('content')
     </main>
 </body>

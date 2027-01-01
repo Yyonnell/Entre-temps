@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { AromaScales, type Perceptions } from '../../shared/AromaScales';
 import { api, explain, type AdminBottle, type Rating, type SignalCatalogue } from './api';
 import { useRatingDraft } from './ratingDraft';
+import { CardThumb } from '../ListTools';
 import { todayInZurich } from '../../shared/today';
 
 /**
  * Évaluation rapide (mandat du 27.12, lot 7b) : panneau dédié, adapté au smartphone, ouvert depuis
  * « Mes dégustations », la liste de la collection ou le bouton « Évaluer » de la fiche.
  * Plaisir global sur 100 ; appréciations positives et négatives facultatives ; qualité-prix sur 10
- * facultative ; intention de racheter ; impressions libres ; date. Le détail sur 20 n'est plus demandé :
+ * facultative ; intention de racheter ; impressions libres ; date ; huit intensités visibles d'emblée (décision 0099). Le détail sur 20 n'est plus demandé :
  * il reste disponible, replié, et une évaluation historique qui l'utilise est modifiée sans perte.
  */
 const DETAIL: [string, string][] = [
@@ -25,7 +26,7 @@ const INTENTS: [string, string][] = [
 ];
 
 interface Props {
-  bottle: { id: string; name: string; repurchaseIntent?: string | null };
+  bottle: { id: string; name: string; repurchaseIntent?: string | null; thumb?: string | null; detail?: string };
   signals: SignalCatalogue;
   axes: { key: string; label: string }[];
   /** Évaluation existante à modifier ; sinon nouvelle évaluation. */
@@ -180,12 +181,19 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
         }}
       >
         <div className="editor-head">
-          <h2 id="evaluer-titre">
-            {rating ? 'Modifier mon évaluation' : 'Évaluer'} <span className="rating-bottle">{bottle.name}</span>
+          <h2 id="evaluer-titre" className="card-title">
+            {rating ? 'Modifier mon' : 'Mon'} <span>évaluation</span>
           </h2>
           <button className="round" type="button" aria-label="Fermer" onClick={() => void close()}>
             ×
           </button>
+        </div>
+        <div className="rating-identity">
+          <CardThumb src={bottle.thumb} />
+          <p>
+            <strong className="rating-bottle">{bottle.name}</strong>
+            {bottle.detail && <span className="muted small">{bottle.detail}</span>}
+          </p>
         </div>
         {draft.resumed && (
           <p className="notice rating-resumed" role="status">
@@ -212,10 +220,10 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
             <input type="date" required max={todayInZurich()} value={ratedOn} onChange={(e) => setRatedOn(e.target.value)} />
           </label>
         </div>
+        <AromaScales axes={axes} value={perceptions} onChange={setPerceptions} always />
         <Chips legend="J’ai apprécié (facultatif)" options={signals.positive} value={liked} onChange={setLiked} tone="plus" />
         <Chips legend="J’ai moins aimé (facultatif)" options={signals.negative} value={disliked} onChange={setDisliked} tone="minus" />
-        <AromaScales axes={axes} value={perceptions} onChange={setPerceptions} />
-        <div className="rating-main">
+        <div className="rating-stack">
           <label className="field">
             <span>Qualité-prix sur 10 (facultatif)</span>
             <input type="number" inputMode="numeric" min={0} max={10} value={vfm} onChange={(e) => setVfm(e.target.value)} />
@@ -236,16 +244,29 @@ export function RatingPanel({ bottle, signals, axes, rating, onSaved, onClose }:
           <textarea rows={3} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)} />
         </label>
         <details className="rating-detail" open={detailed} onToggle={(e) => setDetailed((e.target as HTMLDetailsElement).open)}>
-          <summary>Détail sur 20 (facultatif)</summary>
+          <summary>
+            <span>
+              Notation détaillée sur 20
+              <span className="muted small">Facultatif : nez, bouche, finale, équilibre, plaisir</span>
+            </span>
+          </summary>
           {detailed && (
             <div className="form-grid">
               {DETAIL.map(([k, l]) => (
-                <label className="field" key={k}>
+                <label className="field rating-part" key={k}>
                   <span>{l} /20</span>
                   <input type="number" min={0} max={20} step={0.5} required value={detail[k] ?? ''} onChange={(e) => setDetail({ ...detail, [k]: e.target.value })} />
+                  <span className="rating-bar" aria-hidden="true">
+                    <span style={{ width: `${Math.min(100, Math.max(0, (Number(detail[k]) || 0) * 5))}%` }} />
+                  </span>
                 </label>
               ))}
-              <p className="muted">Total : {sum}/100 (remplace le plaisir global)</p>
+              <p className="rating-total amber-card">
+                <span>
+                  Total calculé <span className="muted small">(remplace le plaisir global)</span>
+                </span>
+                <strong>{sum}/100</strong>
+              </p>
             </div>
           )}
         </details>

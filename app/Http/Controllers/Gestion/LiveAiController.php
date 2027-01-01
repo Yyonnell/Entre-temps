@@ -26,6 +26,7 @@ use App\Tasting\LiveRoute;
 use App\Tasting\RouteSuggester;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -33,7 +34,7 @@ use RuntimeException;
 
 /**
  * Appels directs du moteur réel, à la demande de l'hôte (décision 0065). Chaque réponse est affichée puis oubliée :
- * rien n'est écrit dans la collection ; seule l'analyse du profil est gardée, à part (décision 0096). Hors du verrou des écritures, que LiveEngine prend le temps de réserver le coût.
+ * rien n'est écrit dans la collection ; l'analyse du profil (décision 0096) et l'avis sur une envie (0098) sont gardés à part. Hors du verrou des écritures, que LiveEngine prend le temps de réserver le coût.
  */
 class LiveAiController extends Controller
 {
@@ -73,7 +74,22 @@ class LiveAiController extends Controller
 
     public function offer(string $idea, LiveAdvice $advice): JsonResponse
     {
-        return response()->json($advice->onOffer(PurchaseIdea::query()->where('uuid', $idea)->firstOrFail()));
+        $model = PurchaseIdea::query()->where('uuid', $idea)->firstOrFail();
+        $opinion = $advice->onOffer($model);
+        // Avis gardé avec l'envie et daté (décision 0098) : relu sans nouvel appel.
+        if ($opinion['message'] === null) {
+            abort_unless(WriteLock::acquire(), 503, 'Une restauration est en cours. Réessayez dans quelques minutes.');
+            try {
+                DB::transaction(function () use ($model, $opinion) {
+                    $fresh = PurchaseIdea::query()->whereKey($model->id)->lockForUpdate()->first();
+                    $fresh?->update(['enrichment' => ['advice' => Arr::only($opinion, ['summary', 'for', 'against', 'unknown']) + ['at' => now()->toIso8601String()]] + ($fresh->enrichment ?? [])]);
+                });
+            } finally {
+                WriteLock::release();
+            }
+        }
+
+        return response()->json($opinion);
     }
 
     /** Nom seul (décision 0071) : bouteilles plausibles, à confirmer par l'hôte. */
