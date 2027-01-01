@@ -88,7 +88,7 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await page.keyboard.press('Escape');
 
     // Aperçu invité : la référence est là, l'évaluation privée non (réglages masqués par défaut).
-    await page.getByRole('link', { name: 'Paramètres' }).click();
+    await page.goto('/gestion/parametres/visibilite');
     await page.getByRole('button', { name: 'Aperçu de la carte invité' }).click();
     const preview = page.getByRole('dialog', { name: 'Aperçu de la carte' });
     await expect(preview.locator('article.bottle').filter({ hasText: NAME })).toHaveCount(1);
@@ -98,13 +98,13 @@ test.describe('Collection de Lionel (1b-B)', () => {
     await shot(page, 'admin-plus');
 
     // Terminer, annuler dans les 10 secondes, puis terminer pour de bon.
-    await page.getByRole('link', { name: /^Gérer mes bouteilles/ }).click();
+    await page.goto('/gestion/collection');
     const row = rows.filter({ hasText: NAME });
     await row.getByLabel(`Actions pour ${NAME}`).click();
     await row.getByRole('button', { name: 'Marquer terminée' }).click();
-    await expect(page.getByRole('status')).toContainText('retirée de la carte');
+    await expect(page.getByRole('status').filter({ hasText: 'retirée de la carte' })).toBeVisible();
     await expect(rows.filter({ hasText: NAME })).toHaveCount(0);
-    await page.getByRole('status').getByRole('button', { name: 'Annuler' }).click();
+    await page.getByRole('status').filter({ hasText: 'retirée de la carte' }).getByRole('button', { name: 'Annuler' }).click();
     await expect(rows.filter({ hasText: NAME })).toHaveCount(1);
     await row.getByLabel(`Actions pour ${NAME}`).click();
     await row.getByRole('button', { name: 'Marquer terminée' }).click();
