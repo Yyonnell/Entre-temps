@@ -44,6 +44,8 @@ export function backLink(path: string): { to: string; label: string } {
   if (FROM_HOME.includes(path) || path === '/gestion/sommelier' || path === '/gestion/conseils') return { to: '/gestion', label: 'Espace de gestion' };
   if (path.startsWith('/gestion/sommelier/envies/')) return { to: '/gestion/sommelier/envies', label: 'Ma liste d’envies' };
   if (path.startsWith('/gestion/degustations/')) return { to: '/gestion/degustations', label: 'Dégustations organisées' };
+  // Rubrique 20 : les réglages avancés ont leur propre page ; leurs écrans y ramènent.
+  if (/^\/gestion\/(parametres\/(types|mots-cles)|sauvegarde|imports)(\/|$)/.test(path)) return { to: '/gestion/parametres/avance', label: 'Paramètres avancés' };
   const section = sectionOf(path);
   return { to: section.home, label: section.label };
 }

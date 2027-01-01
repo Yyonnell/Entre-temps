@@ -5,7 +5,7 @@ export type IconName =
   | 'home' | 'more'
   | 'bottle' | 'plus' | 'check' | 'chart' | 'glass' | 'event' | 'guests' | 'reviews' | 'qr' | 'idea'
   | 'compare' | 'notebook' | 'radar' | 'gear'
-  | 'import' | 'backup' | 'ai' | 'settings' | 'lock' | 'heart' | 'bow' | 'scan' | 'alert' | 'search' | 'user' | 'logout' | 'download' | 'comment' | 'tiles' | 'list' | 'expand' | 'trash' | 'replace' | 'camera' | 'link' | 'pencil';
+  | 'import' | 'backup' | 'ai' | 'settings' | 'lock' | 'heart' | 'bow' | 'scan' | 'alert' | 'search' | 'user' | 'logout' | 'download' | 'comment' | 'tiles' | 'list' | 'expand' | 'trash' | 'replace' | 'camera' | 'link' | 'pencil' | 'eye' | 'phone' | 'tag' ;
 
 const PATHS: Record<IconName, ReactNode> = {
   home: <path d="M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10" />,
@@ -46,6 +46,9 @@ const PATHS: Record<IconName, ReactNode> = {
   camera: <path d="M3 7h4l2-3h6l2 3h4v13H3zM12 9.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" />,
   link: <path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.6-5.6L12 7.3M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.6 5.6l1.4-1.4" />,
   pencil: <path d="M4 20h4L20 8l-4-4L4 16zM14 6l4 4" />,
+  eye: <path d="M2 12c2.6-4.3 6-6.5 10-6.5s7.4 2.2 10 6.5c-2.6 4.3-6 6.5-10 6.5S4.6 16.3 2 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z" />,
+  phone: <path d="M7 2.5h10a1 1 0 0 1 1 1v17a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-17a1 1 0 0 1 1-1zM10.5 18.5h3" />,
+  tag: <path d="M4 4h8l8.5 8.5-8 8L4 12zM8 8h.01" />,
   heart: <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />,
 };
 

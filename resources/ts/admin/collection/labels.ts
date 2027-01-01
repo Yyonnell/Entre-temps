@@ -4,6 +4,12 @@ import { countryCode } from './identity';
 
 /** Lecture des photos par l'IA (décision 0078) : ce que le serveur propose, avec l'origine de chaque valeur. */
 export type Origin = 'etiquette' | 'page' | 'deduit';
+export interface Proposal {
+  kind: 'category' | 'subcategory';
+  label: string;
+  parent: string | null;
+  why: string;
+}
 export interface Reading {
   fields: { field: keyof BottleForm; value: string | number; origin: Origin; confidence: number }[];
   category: string | null;
@@ -11,6 +17,8 @@ export interface Reading {
   candidates: string[];
   /** Bouteille incertaine, sans nom à proposer : l'hôte le saisit avant toute recherche. */
   unsure?: boolean;
+  /** Type ou sous-catégorie absents du référentiel : Charles les propose, seul l'hôte les crée (décision 0102). */
+  proposal?: Proposal | null;
   story: { title: string | null; text: string; origin: 'page' } | null;
   page: { url: string; site: string } | null;
   page_message: string | null;

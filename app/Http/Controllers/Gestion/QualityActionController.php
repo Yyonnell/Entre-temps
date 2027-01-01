@@ -117,11 +117,11 @@ class QualityActionController extends Controller
                 $warnings[] = sprintf('Coût maximal d’une demande (%.2f CHF) supérieur au plafond par demande (%.2f CHF) : elle sera refusée à l’envoi.', $max, $s['job_cap_chf']);
             }
             if ($total > min($monthLeft, $usageLeft ?? INF)) {
-                $warnings[] = 'L’ensemble dépasse le budget restant : l’envoi s’arrêtera au plafond, le reste attendra en file.';
+                $warnings[] = 'L’ensemble dépasse le budget restant : l’envoi s’arrêtera au plafond, le reste ne sera pas lancé.';
             }
         }
         if ($eligible->count() > $s['daily_jobs']) {
-            $warnings[] = sprintf('Plus de demandes que la limite du jour (%d) : l’envoi se fera sur plusieurs jours.', $s['daily_jobs']);
+            $warnings[] = sprintf('Plus de demandes que la limite du jour (%d) : les suivantes ne seront pas lancées aujourd’hui.', $s['daily_jobs']);
         }
 
         return [

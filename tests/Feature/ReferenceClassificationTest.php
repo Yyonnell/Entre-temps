@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\Category;
 use App\Models\Tag;
@@ -175,7 +176,6 @@ class ReferenceClassificationTest extends TestCase
         $url = "/gestion/api/collection/bottles/{$draft->uuid}/classement";
         $this->actingAs($this->admin)->postJson($url, ['kind' => 'category', 'label' => 'Rhum', 'action' => 'reuse'])->assertStatus(409)->assertJsonPath('current', 'Whisky');
         $this->assertSame($this->whisky->id, $draft->fresh()->category_id);
-        $this->actingAs($this->admin)->postJson($url, ['kind' => 'category', 'label' => 'Spiritueux lunaire', 'action' => 'create', 'justification' => 'Une justification longue.'])->assertUnprocessable();
         $this->actingAs($this->admin)->postJson($url, ['kind' => 'category', 'label' => 'Rhum', 'action' => 'reuse', 'replace' => true])->assertOk();
         $fresh = $draft->fresh();
         $this->assertSame('rhum', $fresh->category->slug);
@@ -213,6 +213,51 @@ class ReferenceClassificationTest extends TestCase
         $this->actingAs($this->admin)->postJson('/gestion/api/collection/categories', ['label' => 'RHUM'])->assertStatus(409);
         $this->actingAs($this->admin)->postJson('/gestion/api/collection/categories', ['label' => 'Single malt', 'parent' => 'rhum'])->assertCreated();
         $this->assertSame(2, Category::query()->where('name', 'Single malt')->count());
+    }
+
+    public function test_a_new_type_proposed_during_an_addition_is_created_only_on_explicit_approval(): void
+    {
+        $draft = Bottle::query()->create([
+            'uuid' => (string) Str::uuid7(), 'category_id' => $this->whisky->id, 'subcategory_id' => Category::query()->where('slug', 'whisky-single-malt')->value('id'),
+            'name' => 'Pisco fictif des Andes', 'draft_source' => 'photo_ia',
+        ]);
+        $url = "/gestion/api/collection/bottles/{$draft->uuid}/classement";
+        $before = Category::query()->count();
+        $t = $this->actingAs($this->admin)->getJson($url)->assertOk()->json('classement.types.0');
+        $this->assertSame(['Pisco', 'new'], [$t['label'], $t['status']]);
+        $this->assertGreaterThanOrEqual(10, mb_strlen($t['justification']), 'la raison est fournie, l’hôte n’a pas à l’écrire');
+        $this->assertSame($before, Category::query()->count(), 'proposer ne crée rien');
+        $body = ['kind' => 'category', 'label' => 'Pisco', 'action' => 'create', 'justification' => $t['justification']];
+        // Sans raison, ou sans accord pour remplacer le type actuel : rien n'est créé.
+        $this->postJson($url, ['justification' => ''] + $body)->assertUnprocessable();
+        $this->postJson($url, $body)->assertStatus(409)->assertJsonPath('code', 'replace_required');
+        $this->assertSame($before, Category::query()->count());
+        $this->postJson($url, $body + ['replace' => true])->assertOk()->assertJsonPath('applied.slug', 'pisco');
+        $fresh = $draft->fresh();
+        $this->assertSame('pisco', $fresh->category->slug);
+        $this->assertNull($fresh->category->parent_id);
+        $this->assertNull($fresh->subcategory_id);
+        // Doublon normalisé, nom déjà pris comme sous-catégorie, fiche enregistrée : refusés.
+        $this->postJson($url, ['label' => 'PISCOS'] + $body + ['replace' => true])->assertStatus(409);
+        $this->postJson($url, ['label' => 'Single malts'] + $body + ['replace' => true])->assertStatus(409);
+        $this->apply($body + ['replace' => true])->assertUnprocessable();
+        $this->assertSame($before + 1, Category::query()->count());
+    }
+
+    public function test_a_category_proposed_by_charles_keeps_its_reason_and_never_duplicates_a_subcategory(): void
+    {
+        $url = '/gestion/api/collection/categories';
+        $why = 'L’étiquette dit « Aquavit », absent des types existants.';
+        $this->actingAs($this->admin)->postJson($url, ['label' => 'Aquavit', 'justification' => $why])->assertCreated()->assertJsonPath('created', 'aquavit');
+        $this->assertSame($why, AuditLog::query()->where('action', 'category.created')->latest('id')->first()->context['justification'] ?? null);
+        $this->postJson($url, ['label' => 'aquavits', 'justification' => $why])->assertStatus(409);
+        $this->postJson($url, ['label' => 'Single malt', 'justification' => $why])->assertStatus(409);
+        $this->postJson($url, ['label' => 'Genièvre', 'justification' => 'court'])->assertUnprocessable();
+        // Une sous-catégorie compte ses propres références.
+        $sub = Category::query()->where('slug', 'whisky-single-malt')->firstOrFail();
+        $this->bottle->forceFill(['category_id' => $this->whisky->id, 'subcategory_id' => $sub->id])->save();
+        $n = collect($this->getJson('/gestion/api/collection/meta')->json('categories'))->firstWhere('key', 'whisky-single-malt')['bottles'];
+        $this->assertSame(Bottle::query()->where('subcategory_id', $sub->id)->count(), $n);
     }
 
     public function test_admin_only(): void

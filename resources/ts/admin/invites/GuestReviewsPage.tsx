@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { Icon } from '../../shared/Icon';
 import { perceptionText, type Perceptions } from '../../shared/AromaScales';
 import { requestJson } from '../../shared/http';
 import { explain } from '../collection/api';
@@ -77,8 +78,10 @@ const shortNames = (guests: Who[]) => {
 };
 type Tab = 'tastings' | 'anonymous' | 'favorites' | 'profiles';
 type By = 'date' | 'bouteille' | 'invite';
-const LEVELS = ['', 'très faible', 'faible', 'moyen', 'marqué', 'très marqué'];
+const LEVELS = ['', 'Très faible', 'Faible', 'Moyen', 'Marqué', 'Très marqué'];
 const fmt = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('fr-CH') : '—');
+
+const longDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-CH', { day: 'numeric', month: 'long', year: 'numeric' });
 
 /**
  * Avis des invités (lot 3e, CDC §5 ; décision 0090) : lecture seule de ce que les invités ont explicitement enregistré dans
@@ -138,7 +141,7 @@ export function GuestReviewsPage() {
     .sort((a, b) => a.localeCompare(b, 'fr'));
   const groups = new Map<string, { title: string; items: Tasting[] }>();
   for (const t of tastings) {
-    const [key, title] = by === 'date' ? [t.tastedOn, fmt(t.tastedOn)] : by === 'bouteille' ? [t.bottle.id ?? `retirée:${t.bottle.name}`, t.bottle.name] : [t.guest.id, name(t.guest)];
+    const [key, title] = by === 'date' ? [t.tastedOn, longDate(t.tastedOn)] : by === 'bouteille' ? [t.bottle.id ?? `retirée:${t.bottle.name}`, t.bottle.name] : [t.guest.id, name(t.guest)];
     groups.set(key, { title, items: [...(groups.get(key)?.items ?? []), t] });
   }
   const none = (what: string) => <p className="muted">{what}</p>;
@@ -146,9 +149,14 @@ export function GuestReviewsPage() {
     <div className="list-card-head">
       <CardThumb src={b.thumb} />
       <div className="grow">
-        {b.id ? <a href={`/gestion/collection?fiche=${b.id}`}>{b.name}</a> : <strong>{b.name}</strong>}
+        <strong>{b.name}</strong>
         {b.category && <span className="muted small">{b.category}</span>}
         {below}
+        {b.id && (
+          <a className="review-fiche" href={`/gestion/collection?fiche=${b.id}`} aria-label={`Voir la fiche de ${b.name}`}>
+            Voir la fiche ›
+          </a>
+        )}
       </div>
     </div>
   );
@@ -156,30 +164,29 @@ export function GuestReviewsPage() {
     const text = Object.keys(x.perceptions).length > 0 ? perceptionText(x.perceptions, r?.axes ?? []) : '';
     return (
       <>
-        <p>
-          <span className={`opinion opinion-${x.rating ?? 'none'}`}>{x.ratingLabel ?? (x.comment || text ? 'Avis sans note' : 'Sans avis')}</span>
-          {x.rating !== null && <span className="muted small"> {x.rating} / 5</span>}
+        <p className="review-note">
+          {x.rating !== null && (
+            <span className="review-stars" aria-hidden="true">
+              {'★'.repeat(x.rating)}
+              {'☆'.repeat(5 - x.rating)}
+            </span>
+          )}
+          <span className="small">{x.ratingLabel ?? (x.comment || text ? 'Avis sans note' : 'Sans avis')}</span>
+          {x.rating !== null && <span className="muted small">{x.rating} / 5</span>}
         </p>
-        {text && <p className="muted small">Perçu : {text}</p>}
         {x.comment && <p>{x.comment}</p>}
+        {text && <p className="muted small">Perçu : {text}</p>}
       </>
     );
   };
 
+  const searching = tab === 'profiles' ? 'Rechercher un invité' : tab === 'anonymous' ? 'Rechercher une bouteille' : 'Rechercher un invité ou une bouteille';
+
   return (
-    <section className="reviews-admin">
+    <section className="reviews-admin settings">
       <h1 className="card-title">Avis des <span>invités</span></h1>
-      <details className="help-fold">
-        <summary>
-          <span aria-hidden="true">ⓘ&nbsp;</span>Confidentialité de ces avis
-        </summary>
-        <p>
-          Ce que les invités ont choisi d’enregistrer dans Mon carnet, et les profils gustatifs qu’ils ont activés. Lecture seule, sauf le retrait d’un avis anonyme abusif ; ces avis ne sont jamais montrés
-          aux autres invités.
-        </p>
-        <p>Les avis anonymes sont envoyés volontairement par des invités sans compte : leur auteur n’est pas connu. Le nom d’une dégustation organisée n’est jamais montré avec celui d’un invité.</p>
-      </details>
       {data && !data.reviews.enabled && <p className="notice">Mon carnet est actuellement masqué pour les invités (réglage GUEST_NOTEBOOK).</p>}
+      <div className="reviews-tabs">
       <Choices
         label="Rubrique"
         value={tab}
@@ -191,10 +198,8 @@ export function GuestReviewsPage() {
         ]}
         onChange={setTab}
       />
-      <label className="field">
-        <span>{tab === 'profiles' ? 'Rechercher un invité' : tab === 'anonymous' ? 'Rechercher une bouteille' : 'Rechercher un invité ou une bouteille'}</span>
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} autoComplete="off" />
-      </label>
+      </div>
+      <input type="search" aria-label={searching} placeholder={`${searching}…`} value={search} onChange={(e) => setSearch(e.target.value)} autoComplete="off" />
       <FilterBox
         active={[...Object.values(filters), category].filter(Boolean).length}
         onReset={() => {
@@ -223,16 +228,19 @@ export function GuestReviewsPage() {
         !error && <p>Chargement…</p>
       ) : tab === 'tastings' ? (
         <>
+          <div className="reviews-by">
+          <p className="muted small" aria-hidden="true">Regrouper par</p>
           <Choices
-            label="Regrouper"
+            label="Regrouper par"
             value={by}
             options={[
-              { key: 'date', label: 'Par date' },
-              { key: 'bouteille', label: 'Par bouteille' },
-              { key: 'invite', label: 'Par invité' },
+              { key: 'date', label: 'Date' },
+              { key: 'bouteille', label: 'Bouteille' },
+              { key: 'invite', label: 'Invité' },
             ]}
             onChange={setBy}
           />
+          </div>
           {r.truncated && <p className="muted">Seules les plus récentes sont affichées : précisez les filtres.</p>}
           {tastings.length === 0 && none('Aucune évaluation pour ces filtres.')}
           <div className="card-groups">
@@ -243,7 +251,7 @@ export function GuestReviewsPage() {
                 </h2>
                 <ul className="card-list">
                   {g.items.map((t) => (
-                    <li key={t.id} className="list-card" data-testid="review-tasting">
+                    <li key={t.id} className="offer-card review-card" data-testid="review-tasting">
                       {bottle(
                         t.bottle,
                         <span className="small">
@@ -261,10 +269,11 @@ export function GuestReviewsPage() {
         </>
       ) : tab === 'anonymous' ? (
         <>
+          <h2>Avis anonymes</h2>
           {anonymous.length === 0 && none(filters.invite ? 'Un avis anonyme n’est rattaché à aucun invité : retirez ce filtre pour les voir.' : 'Aucun avis anonyme pour ces filtres.')}
           <ul className="card-list">
             {anonymous.map((a) => (
-              <li key={a.id} className="list-card" data-testid="review-anonymous">
+              <li key={a.id} className="offer-card review-card" data-testid="review-anonymous">
                 {bottle(
                   a.bottle,
                   <span className="small">
@@ -274,7 +283,7 @@ export function GuestReviewsPage() {
                 {opinion(a)}
                 <button
                   type="button"
-                  className="link-button"
+                  className="link-button danger-link"
                   disabled={removing}
                   onClick={() => {
                     if (!window.confirm(`Retirer cet avis anonyme sur ${a.bottle.name} ? Cette suppression est définitive.`)) return;
@@ -293,10 +302,11 @@ export function GuestReviewsPage() {
         </>
       ) : tab === 'favorites' ? (
         <>
+          <h2>Favoris des invités</h2>
           {favorites.length === 0 && none('Aucun favori pour ces filtres.')}
           <ul className="card-list">
             {favorites.map((f) => (
-              <li key={f.id} className="list-card" data-testid="review-favorite">
+              <li key={f.id} className="offer-card review-card" data-testid="review-favorite">
                 {bottle(
                   f.bottle,
                   <span className="small">
@@ -309,51 +319,78 @@ export function GuestReviewsPage() {
         </>
       ) : (
         <>
+          <h2>Profils gustatifs</h2>
           {(filters.bouteille || filters.du || filters.au) && none('Un profil est global et non daté : seuls les invités concernés par la bouteille ou la période choisie figurent ici.')}
           {profiles.length === 0 && none('Aucun profil partagé pour ces filtres.')}
           <ul className="card-list">
             {profiles.map((p) => (
-              <ProfileCard key={p.guest.id} profile={p} name={name(p.guest)} />
+              <ProfileCard key={p.guest.id} profile={p} name={name(p.guest)} open={profiles.length === 1} />
             ))}
           </ul>
         </>
       )}
+      <details className="offer-card advice-more">
+        <summary>Confidentialité des avis</summary>
+        <p>
+          Évaluations, favoris et profil gustatif des invités qui ont un compte Mon carnet, partagés avec les hôtes. Lecture seule, sauf le retrait d’un avis anonyme abusif ; ces avis ne sont jamais
+          montrés aux autres invités. Ce qu’un invité avait gardé privé auparavant le reste.
+        </p>
+        <p>Les avis anonymes sont envoyés par des invités sans compte : leur auteur n’est pas connu. Le nom d’une dégustation organisée n’est jamais montré avec celui d’un invité.</p>
+      </details>
     </section>
   );
 }
 
-/** Profil partagé : intensités retenues, pour tous les spiritueux ou un seul type assez documenté. */
-function ProfileCard({ profile: p, name }: { profile: Profile; name: string }) {
+/** Profil d'un invité, en lecture seule : jauges retenues, pour tous les spiritueux ou un seul type assez documenté. */
+function ProfileCard({ profile: p, name, open }: { profile: Profile; name: string; open: boolean }) {
   const [type, setType] = useState('');
   const own = p.byType.find((t) => t.key === type) ?? p;
   const axes = own.axes.filter((a) => a.effective !== null);
   return (
-    <li className="list-card" data-testid="review-profile">
-      <p>
-        <strong>{name}</strong>
-        <span className="muted small guest-mail">
-          {count(own.basis.liked, 'appréciée')}, {count(own.basis.disliked, 'moins appréciée', 'moins appréciées')}
-          {own === p && ` · confiance ${p.confidence}`}
-        </span>
-      </p>
-      {p.byType.length > 0 && <Pick label="Type de spiritueux" all="Tous" value={type} options={p.byType.map((t) => [t.key, t.label])} onChange={setType} />}
-      {axes.length === 0 ? (
-        <p className="muted">Pas assez d’avis pour en tirer une préférence.</p>
-      ) : (
-        <ul className="axis-bars">
-          {axes.map((a) => (
-            <li key={a.key}>
-              <span>{a.label}</span>
-              <progress max={5} value={a.effective!} aria-hidden="true" />
-              <span className="muted small">
-                {LEVELS[a.effective!]}
-                {a.correction !== null && ' (corrigé par l’invité)'}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {type === '' && p.families.liked.length > 0 && <p className="muted small">Arômes appréciés : {p.families.liked.map((f) => f.label).join(', ')}</p>}
+    <li data-testid="review-profile">
+      <details className="offer-card review-profile" open={open}>
+        <summary>
+          <span className="guest-avatar">
+            <Icon name="user" className="settings-icon" />
+          </span>
+          <span>
+            <strong>{name}</strong>
+            <span className="muted small">
+              {count(p.basis.liked, 'appréciée')} · {count(p.basis.disliked, 'moins appréciée', 'moins appréciées')}
+            </span>
+          </span>
+        </summary>
+        <p className="guest-state">
+          {own === p ? `Confiance ${p.confidence}` : `${count(own.basis.liked, 'appréciée')} · ${count(own.basis.disliked, 'moins appréciée', 'moins appréciées')} dans ce type`}
+        </p>
+        {p.byType.length > 0 && <Pick label="Type de spiritueux" all="Tous les spiritueux" value={type} options={p.byType.map((t) => [t.key, t.label])} onChange={setType} />}
+        <h3>Intensités appréciées</h3>
+        {axes.length === 0 ? (
+          <p className="muted">Pas assez d’avis pour en tirer une préférence.</p>
+        ) : (
+          <ul className="review-gauges">
+            {axes.map((a) => (
+              <li key={a.key}>
+                <span>{a.label}</span>
+                <span className="review-gauge" aria-hidden="true">
+                  <span style={{ width: `${(a.effective! / 5) * 100}%` }} />
+                </span>
+                <span className="muted small">
+                  {LEVELS[a.effective!]}
+                  {a.correction !== null && ' (corrigé par l’invité)'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {type === '' && p.families.liked.length > 0 && (
+          <>
+            <h3>Arômes appréciés</h3>
+            <p className="muted">{p.families.liked.map((f) => f.label).join(' · ')}</p>
+          </>
+        )}
+        <p className="muted small">Lecture seule</p>
+      </details>
     </li>
   );
 }

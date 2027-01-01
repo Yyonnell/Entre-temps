@@ -250,7 +250,8 @@ export const api = {
   settings: () => requestJson<{ settings: Record<string, boolean> }>('GET', `${base}/settings`),
   saveSettings: (body: Record<string, boolean>) => requestJson<{ settings: Record<string, boolean> }>('PUT', `${base}/settings`, body),
   preview: () => requestJson<Catalog>('GET', `${base}/preview`),
-  addCategory: (label: string, parent: string | null) => requestJson<Meta>('POST', `${base}/categories`, { label, parent }),
+  addCategory: (label: string, parent: string | null, justification?: string) =>
+    requestJson<Meta & { created: string }>('POST', `${base}/categories`, { label, parent, justification }),
   renameCategory: (key: string, label: string) => requestJson<Meta>('PUT', `${base}/categories/${key}`, { label }),
   deleteCategory: (key: string) => requestJson<Meta>('DELETE', `${base}/categories/${key}`),
   updateTag: (id: number, body: unknown) => requestJson<Meta>('PUT', `${base}/tags/${id}`, body),

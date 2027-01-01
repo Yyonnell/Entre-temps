@@ -5,9 +5,10 @@ import { PhotoBatch } from '../ia/PhotoBatch';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { ClassificationPanel } from './ClassificationPanel';
+import { NotionProposal } from './NotionProposal';
 import { CHARLES } from '../../shared/charles';
 import { LabelAssist, ShotCard, type Stage } from './LabelAssist';
-import { asked as askedFor, choices, complete, extras, origins, prefill, type Origin, proofs, sameBottle, searchPages, sources, withdraw, withdrawWeb, type Asked, type Filled, type Reading, type SearchOptions } from './labels';
+import { asked as askedFor, choices, complete, extras, origins, prefill, type Origin, type Proposal, proofs, sameBottle, searchPages, sources, withdraw, withdrawWeb, type Asked, type Filled, type Reading, type SearchOptions } from './labels';
 import { ageConflicts, EXPLICIT, type Identity, type Provenance, withAge, withCode, withCountry, withStatement } from './identity';
 import type { Preview } from '../detourage/preview';
 import { api, explain, uploadCutout, uploadPhoto, type AdminBottle, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
@@ -75,6 +76,8 @@ export function emptyForm(category = 'whisky'): BottleForm {
 interface Props {
   id: string | null;
   meta: Meta;
+  /** Référentiel complété depuis le formulaire (notion proposée par Charles, validée par l'hôte). */
+  onMeta: (meta: Meta) => void;
   onClose: (changed: boolean) => void;
   onSaved: (name: string, id: string, note?: string, detoured?: boolean) => void;
   /** Détourage local terminé par la Collection une fois la photo enregistrée ; `direct` : appliqué sans validation (ajout). */
@@ -104,7 +107,7 @@ class PhotoFailed extends Error {
 const READ_FROM: Record<Origin, string> = { etiquette: 'Étiquette', page: 'Source lue', deduit: 'Estimé' };
 
 /** Saisie manuelle complète, sans IA : photo d'abord, essentiel visible, le reste replié. */
-export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
+export function BottleEditor({ id, meta, onMeta, onClose, onSaved, onCutout }: Props) {
   // Contrôle qualité de la bouteille tout juste enregistrée par « ajouter la suivante » (lot 5d).
   const [previous, setPrevious] = useState<{ id: string; name: string; at: number } | null>(null);
   // Mandat ergonomie du 27.12 : deux parcours simples, une bouteille ou une série (même formulaire).
@@ -121,6 +124,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
   const ready = steps && stage === 'fiche';
   const [form, setForm] = useState<BottleForm | null>(id ? null : emptyForm(meta.categories[0]?.key));
   const [photo, setPhoto] = useState<File | null>(null);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
   // Aperçu local de la photo choisie (rien n'est envoyé avant l'enregistrement).
   const photoUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   useEffect(() => () => void (photoUrl && URL.revokeObjectURL(photoUrl)), [photoUrl]);
@@ -286,6 +290,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     setTypeRead(false);
     setSearched(null);
     setPage(null);
+    setProposal(null);
     setPriorCategory(null);
     setDuplicates(null);
   };
@@ -303,6 +308,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
     setFilled(r.filled);
     setSearched(null);
     setPage(reading.page?.url ?? null);
+    setProposal(now.chosen.category ? null : (reading.proposal ?? null));
     setPriorCategory((c) => c ?? now.form?.category ?? null);
     void checkDuplicates(r.form);
     return r.kept;
@@ -463,6 +469,7 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
       if (next) {
         setAdded((n) => n + 1);
         setPrevious({ id: bottle.id, name: bottle.card.name, at: Date.now() });
+        setProposal(null);
         const fresh = emptyForm(form.category);
         setForm(fresh);
         setBaseline(snap(fresh, ''));
@@ -787,6 +794,20 @@ export function BottleEditor({ id, meta, onClose, onSaved, onCutout }: Props) {
               </div>
             ))}
           </dl>
+        )}
+        {proposal && !id && (
+          <NotionProposal
+            proposal={proposal}
+            parent={meta.categories.find((c) => c.key === proposal.parent)?.label ?? null}
+            busy={busy}
+            onIgnore={() => setProposal(null)}
+            onCreated={(next, key) => {
+              onMeta(next);
+              setChosen((c) => ({ ...c, category: true }));
+              setForm((f) => (f ? (proposal.kind === 'category' ? { ...f, category: key, subcategory: null, type_details: {} } : { ...f, category: proposal.parent ?? f.category, subcategory: key }) : f));
+              setProposal(null);
+            }}
+          />
         )}
         <details className="editor-block editor-fold" open={!ready || form.name.trim() === ''} key={ready ? 'identite-prete' : 'identite'}>
           <summary>{ready ? 'Modifier l’identité' : 'Identité'}{ready && filledIn(['name', 'brand', 'distillery', 'expression', 'country', 'region', 'abv', 'age_statement'])}</summary>

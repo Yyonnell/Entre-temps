@@ -61,7 +61,7 @@ final class ReferenceMatcher
     }
 
     /**
-     * Type de spiritueux (catégorie racine) proposé. La liste des types est fixe : un type inconnu n'est jamais créé.
+     * Type de spiritueux (catégorie racine) proposé. Un type inconnu est « nouveau » : l'hôte seul peut le créer (décision 0102).
      *
      * @return array{status: string, label: string, match: ?array{slug: string, name: string}, candidates: list<array<string, mixed>>}
      */
@@ -74,7 +74,13 @@ final class ReferenceMatcher
             return ['status' => 'exact', 'match' => ['slug' => $same[0]->slug, 'name' => $same[0]->name]] + $out;
         }
 
-        return ['status' => $same->isEmpty() ? 'new' : 'uncertain', 'reason' => 'Les types de spiritueux sont fixes : aucun n’est créé ici'] + $out;
+        if ($same->isNotEmpty() || mb_strlen($n) < 2) {
+            return ['status' => 'uncertain', 'reason' => 'Plusieurs types presque identiques, ou nom trop court'] + $out;
+        }
+        $subs = Category::query()->whereNotNull('parent_id')->with('parent:id,name')->get()->filter(fn (Category $c) => self::normalize($c->name) === $n)
+            ->map(fn (Category $c) => ['slug' => $c->slug, 'name' => $c->name, 'parent' => $c->parent?->name])->values()->all();
+
+        return ['status' => $subs === [] ? 'new' : 'homonym', 'candidates' => $subs] + $out;
     }
 
     /**

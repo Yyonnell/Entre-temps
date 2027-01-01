@@ -7,13 +7,13 @@ use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Models\Category;
 use App\Models\Tag;
+use App\Reference\CategoryCreator;
 use App\Reference\ClassificationSuggester;
 use App\Reference\ReferenceMatcher;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
@@ -52,7 +52,7 @@ class ClassificationController extends Controller
     /**
      * Applique UNE proposition à la fiche, après décision explicite :
      * - `reuse` : notion existante désignée, qui doit correspondre exactement (ou être le synonyme déclaré) ;
-     * - `create` : notion nouvelle, justification obligatoire ; refus si une notion exacte existe déjà, et
+     * - `create` : notion nouvelle (type d'alcool compris, pendant la revue d'un ajout, décision 0102), justification obligatoire ; refus si une notion exacte existe déjà, et
      *   confirmation explicite si une notion voisine existe (association, jamais équivalence).
      */
     public function apply(Request $request, Bottle $bottle): JsonResponse
@@ -79,9 +79,6 @@ class ClassificationController extends Controller
                 if ($bottle->draft_source === null) {
                     return response()->json(['message' => 'Le type d’une fiche enregistrée se change dans « Modifier ».'], 422);
                 }
-                if ($data['action'] !== 'reuse') {
-                    return response()->json(['message' => 'Les types de spiritueux sont fixes : aucun n’est créé ici.', 'correspondance' => $m], 422);
-                }
             }
             if ($data['action'] === 'reuse') {
                 if (! in_array($m['status'], ['exact', 'synonym'], true) || ! $m['match']) {
@@ -98,6 +95,9 @@ class ClassificationController extends Controller
                 if ($m['status'] === 'uncertain') {
                     return response()->json(['message' => 'Notion incertaine : rien n’est créé, le classement n’est pas forcé.', 'correspondance' => $m], 422);
                 }
+                if ($data['kind'] === 'category' && $m['status'] === 'homonym') {
+                    return response()->json(['message' => 'Ce nom est déjà une sous-catégorie : aucun type n’est créé.', 'correspondance' => $m], 409);
+                }
                 if ($m['status'] === 'associated' && ! ($data['confirm_distinct'] ?? false)) {
                     return response()->json(['message' => 'Une notion voisine existe : confirmez qu’il s’agit bien d’une notion distincte.', 'correspondance' => $m], 409);
                 }
@@ -105,7 +105,7 @@ class ClassificationController extends Controller
                 if (mb_strlen($why) < 10) {
                     return response()->json(['message' => 'Justification requise (10 caractères au moins) pour créer une notion.', 'errors' => ['justification' => ['Justification requise.']]], 422);
                 }
-                $target = $data['kind'] === 'tag' ? $this->createTag($data['label'], $why) : $this->createSubcategory($data['label'], $bottle->category, $why);
+                $target = $data['kind'] === 'tag' ? $this->createTag($data['label'], $why) : $this->createCategory($data['label'], $data['kind'] === 'category' ? null : $bottle->category, $why);
             }
 
             // Une valeur déjà présente n'est remplacée que sur choix explicite (`replace`).
@@ -149,16 +149,9 @@ class ClassificationController extends Controller
     }
 
     /** @return array{slug: string, name: string} */
-    private function createSubcategory(string $label, Category $type, string $why): array
+    private function createCategory(string $label, ?Category $type, string $why): array
     {
-        $base = Str::slug($type->slug.'-'.$label);
-        abort_if($base === '', 422, 'Nom de sous-catégorie invalide.');
-        $slug = $base;
-        for ($i = 2; Category::query()->where('slug', $slug)->exists(); $i++) {
-            $slug = "$base-$i";
-        }
-        $c = Category::query()->create(['name' => trim($label), 'slug' => $slug, 'parent_id' => $type->id, 'sort_order' => (int) Category::query()->max('sort_order') + 1]);
-        AuditLog::record('category.created', $c, ['slug' => $slug, 'justification' => $why]);
+        $c = CategoryCreator::create($label, $type, $why);
 
         return ['slug' => $c->slug, 'name' => $c->name];
     }

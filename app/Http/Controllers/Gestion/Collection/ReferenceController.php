@@ -14,7 +14,7 @@ use App\Models\Category;
 use App\Models\Setting;
 use App\Models\Tag;
 use App\Models\TagSynonym;
-use App\Reference\ReferenceMatcher;
+use App\Reference\CategoryCreator;
 use App\Support\CategoryFields;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,11 +32,14 @@ class ReferenceController extends Controller
     /** Tout ce dont le formulaire et la liste ont besoin. */
     public function meta(): JsonResponse
     {
+        // Une sous-catégorie a ses propres références, comptées par leur sous-catégorie.
+        $inSub = Bottle::query()->whereNotNull('subcategory_id')->selectRaw('subcategory_id, COUNT(*) AS n')->groupBy('subcategory_id')->pluck('n', 'subcategory_id');
+
         return response()->json([
             'categories' => Category::query()->with('parent:id,slug')->withCount('bottles')->orderBy('sort_order')->orderBy('name')->get()
                 ->map(fn (Category $c) => [
                     'key' => $c->slug, 'label' => $c->name, 'parent' => $c->parent?->slug,
-                    'bottles' => $c->bottles_count,
+                    'bottles' => $c->parent_id === null ? $c->bottles_count : (int) ($inSub[$c->id] ?? 0),
                 ])->values(),
             'axes' => Axis::query()->orderBy('sort_order')->get(['key', 'label']),
             'families' => AromaFamily::query()->orderBy('sort_order')->get(['key', 'label']),
@@ -90,28 +93,15 @@ class ReferenceController extends Controller
         $data = $request->validate([
             'label' => ['required', 'string', 'max:80'],
             'parent' => ['nullable', 'string', Rule::exists('categories', 'slug')->whereNull('parent_id')],
+            // Proposition de Charles validée par l'hôte pendant un ajout : sa justification est gardée au journal.
+            'justification' => ['sometimes', 'string', 'min:10', 'max:300'],
         ]);
         $parent = isset($data['parent']) ? Category::query()->where('slug', $data['parent'])->first() : null;
-        // Lot 9B : pas de doublon d'une notion existante (même nom normalisé au même niveau).
-        $norm = ReferenceMatcher::normalize($data['label']);
-        $twin = Category::query()->where('parent_id', $parent?->id)->get(['name'])->first(fn (Category $c) => ReferenceMatcher::normalize($c->name) === $norm);
-        abort_if($twin !== null, 409, "« {$twin?->name} » existe déjà à ce niveau.");
-        // Un type de spiritueux n'est jamais la sous-catégorie d'un autre type (revue ChatGPT 1/2, PR 72).
-        $isType = $parent && Category::query()->whereNull('parent_id')->get(['name'])->contains(fn (Category $c) => ReferenceMatcher::normalize($c->name) === $norm);
-        abort_if($isType, 422, 'C’est un type de spiritueux, pas une classification de ce type.');
-        $base = Str::slug(($parent ? $parent->slug.'-' : '').$data['label']);
-        abort_if($base === '', 422, 'Nom de catégorie invalide.');
-        $slug = $base;
-        for ($i = 2; Category::query()->where('slug', $slug)->exists(); $i++) {
-            $slug = "$base-$i";
-        }
-        $category = Category::query()->create([
-            'name' => trim($data['label']), 'slug' => $slug, 'parent_id' => $parent?->id,
-            'sort_order' => (int) Category::query()->max('sort_order') + 1,
-        ]);
-        AuditLog::record('category.created', $category, ['slug' => $slug]);
+        $why = isset($data['justification']) ? trim($data['justification']) : null;
+        $created = CategoryCreator::create($data['label'], $parent, $why);
+        $meta = $this->meta();
 
-        return $this->meta()->setStatusCode(201);
+        return $meta->setData(['created' => $created->slug] + (array) $meta->getData())->setStatusCode(201);
     }
 
     /** Renommer seulement : la clé (slug) reste stable pour l'import et les caractéristiques par type. */

@@ -23,6 +23,9 @@ final class ClassificationSuggester
     /** Classifications de démonstration (sous-catégories), jamais proposées comme mots-clés. */
     private const CLASSIFICATIONS = ['single malt', 'agricole'];
 
+    /** Spiritueux reconnus sans ambiguïté, absents du référentiel de départ : proposés comme type nouveau, jamais créés seuls. */
+    private const SPIRITS = ['Pisco', 'Aquavit', 'Absinthe', 'Grappa', 'Baijiu', 'Soju', 'Cachaça', 'Brandy'];
+
     /** @return array{source: string, types: list<array<string, mixed>>, subcategories: list<array<string, mixed>>, tags: list<array<string, mixed>>} */
     public static function suggest(Bottle $bottle): array
     {
@@ -42,6 +45,14 @@ final class ClassificationSuggester
             $types[] = ['status' => 'uncertain', 'label' => $other->implode(', '), 'match' => null,
                 'candidates' => $recognized->map(fn ($n) => ['name' => $n])->all(), 'reason' => 'Plusieurs types de spiritueux cités : aucun n’est proposé'];
         }
+        if ($bottle->draft_source !== null && $recognized->isEmpty()) {
+            $new = array_values(array_filter(self::SPIRITS, $has));
+            $m = count($new) === 1 ? ReferenceMatcher::type($new[0]) : null;
+            if ($m !== null && in_array($m['status'], ['exact', 'new'], true)) {
+                $types[] = $m + ['reason' => "« {$new[0]} » figure dans la fiche",
+                    'justification' => "« {$new[0]} » figure dans la fiche et ne correspond à aucun type d’alcool du référentiel."];
+            }
+        }
         $rootNorms = $roots->map(fn ($n) => ReferenceMatcher::normalize($n))->all();
 
         $subs = [];
@@ -52,7 +63,8 @@ final class ClassificationSuggester
                 }
                 if ($has($name) && ReferenceMatcher::normalize($name) !== ReferenceMatcher::normalize($type->name)) {
                     $m = ReferenceMatcher::subcategory($name, $type);
-                    $subs[ReferenceMatcher::normalize($name)] = $m + ['reason' => "« {$name} » figure dans la fiche"];
+                    $subs[ReferenceMatcher::normalize($name)] = $m + ['reason' => "« {$name} » figure dans la fiche",
+                        'justification' => "« {$name} » figure dans la fiche et manque aux sous-catégories de « {$type->name} »."];
                 }
             }
         }
@@ -68,7 +80,7 @@ final class ClassificationSuggester
             if ($m['match'] && in_array($m['match']['id'], $already, true)) {
                 continue;
             }
-            $tags[$key] = $m + ['reason' => "« {$label} » figure dans la fiche"];
+            $tags[$key] = $m + ['reason' => "« {$label} » figure dans la fiche", 'justification' => "« {$label} » figure dans la fiche et n’a pas d’équivalent parmi les mots-clés."];
         }
 
         return ['source' => self::SOURCE, 'types' => $types, 'subcategories' => array_values($subs), 'tags' => array_values(array_slice($tags, 0, 8))];

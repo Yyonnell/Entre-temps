@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Icon } from '../shared/Icon';
 import { HttpError, requestJson } from '../shared/http';
 import { confirmationMessage } from './collection/api';
 import { browserErrorMessage, credentialToJSON, creationOptionsFromJSON, passkeysSupported, type CreationOptionsJSON } from './webauthn';
@@ -11,7 +12,7 @@ interface PasskeyItem {
   lastUsedAt: string | null;
 }
 
-const dateFormat = new Intl.DateTimeFormat('fr-CH', { dateStyle: 'medium', timeStyle: 'short' });
+const dateFormat = new Intl.DateTimeFormat('fr-CH', { day: '2-digit', month: '2-digit', year: 'numeric' });
 const fmt = (iso: string | null) => (iso ? dateFormat.format(new Date(iso)) : 'jamais');
 
 /** Nom proposé pour la clé, d'après l'appareil (modifiable). */
@@ -93,52 +94,48 @@ export function SecurityPage() {
   };
 
   return (
-    <section aria-labelledby="securite-titre">
+    <section aria-labelledby="securite-titre" className="settings">
       <h1 id="securite-titre" className="card-title"><span>Sécurité</span></h1>
       {!supported && <p className="error">Ce navigateur ne prend pas en charge les clés d’accès.</p>}
 
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
 
-      <h2>Clés d’accès</h2>
+      <h2>Mes clés d’accès</h2>
       {passkeys.length === 0 && <p className="muted">Aucune clé d’accès pour l’instant.</p>}
       <ul className="card-list">
         {passkeys.map((passkey) => (
-          <li key={passkey.id} className="list-card" data-testid="passkey">
-            <div className="list-card-head">
-              <div className="grow">
-                <h3>{passkey.name}</h3>
-                <span className="muted small">
-                  {passkey.authenticator ? `${passkey.authenticator} · ` : ''}inscrite le {fmt(passkey.createdAt)}
-                </span>
-                <span className="muted small">Dernière utilisation : {fmt(passkey.lastUsedAt)}</span>
-              </div>
-              <button className="btn btn-danger" type="button" disabled={busy} onClick={() => remove(passkey)}>
-                Supprimer
-              </button>
+          <li key={passkey.id} className="offer-card key-card" data-testid="passkey">
+            <Icon name="lock" className="settings-icon" />
+            <div>
+              <h3>{passkey.name}</h3>
+              {passkey.authenticator && <span className="muted small">{passkey.authenticator}</span>}
+              <span className="muted small">Inscrite le {fmt(passkey.createdAt)}</span>
+              <span className="muted small">Dernière utilisation : {fmt(passkey.lastUsedAt)}</span>
             </div>
+            <button className="link-button danger-link" type="button" disabled={busy} aria-label={`Supprimer la clé ${passkey.name}`} onClick={() => remove(passkey)}>
+              Supprimer ›
+            </button>
           </li>
         ))}
       </ul>
-      <h2>Ajouter une clé</h2>
       <form
-        className="list-card"
+        className="offer-card"
         onSubmit={(e) => {
           e.preventDefault();
           void register();
         }}
       >
+        <h2>Ajouter une clé d’accès</h2>
         <div className="field">
           <label htmlFor="passkey-name">Nom de la nouvelle clé</label>
           <input id="passkey-name" value={name} maxLength={60} required onChange={(e) => setName(e.target.value)} />
         </div>
-        <div>
-          <button className="btn btn-primary" type="submit" disabled={!supported || busy}>
-            Inscrire une clé sur cet appareil
-          </button>
-        </div>
+        <button className="btn btn-primary ia-wide" type="submit" disabled={!supported || busy}>
+          Inscrire une clé sur cet appareil
+        </button>
       </form>
-      <details className="help-fold">
+      <details className="offer-card advice-more">
         <summary>À quoi sert une clé d’accès ?</summary>
         <p>
           Une clé d’accès (passkey) vous connecte avec l’empreinte, Face ID, Touch ID ou Windows Hello. Aucune donnée biométrique ne
@@ -147,10 +144,14 @@ export function SecurityPage() {
       </details>
 
       <h2>Sessions</h2>
-      <p className="muted">En cas de doute (appareil perdu, session oubliée ailleurs), fermez toutes les autres sessions.</p>
-      <button className="btn" type="button" disabled={busy} onClick={closeOthers}>
-        Déconnecter tous les autres appareils
-      </button>
+      <div className="offer-card">
+        <h3>Autres appareils</h3>
+        <p className="muted">Fermer les autres sessions garde cet appareil connecté. Utile en cas de doute ou d’appareil perdu.</p>
+        <button className="btn ia-wide" type="button" disabled={busy} onClick={closeOthers}>
+          Déconnecter les autres appareils
+        </button>
+      </div>
+      <p className="muted small">La connexion avec mot de passe et code d’authentification reste disponible.</p>
     </section>
   );
 }

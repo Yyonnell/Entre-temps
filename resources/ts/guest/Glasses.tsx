@@ -48,7 +48,6 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen, onComplete }
     if (first.current) first.current = false;
     else if (now !== null) list.current?.scrollIntoView({ block: 'start' });
     // Seul un changement d'étape de l'hôte déplace l'écran.
-     
   }, [now]);
 
   const rated = glasses.filter(isRated).length;

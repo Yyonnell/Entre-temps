@@ -150,6 +150,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
     Route::get('/imports/{lot}', AdminPageController::class)->whereUuid('lot')->middleware('no-store');
     Route::get('/degustations/nouvelle', AdminPageController::class)->middleware('no-store');
     Route::get('/degustations/{soiree}', AdminPageController::class)->whereUuid('soiree')->middleware('no-store');
+    Route::get('/parametres/{reglage}', AdminPageController::class)->where('reglage', 'profil|visibilite|application|avance|types|mots-cles')->middleware('no-store');
     Route::get('/sommelier/{entree}', AdminPageController::class)->where('entree', 'gouts|conseils|envies')->middleware('no-store');
     Route::get('/sommelier/envies/{vue}', AdminPageController::class)->where('vue', 'ajouter|[0-9a-f-]{36}')->middleware('no-store');
     // Modèle de détourage local (décision 0029, lot 5c) : servi à l'administrateur seulement.

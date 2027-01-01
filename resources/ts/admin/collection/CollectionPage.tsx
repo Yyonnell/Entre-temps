@@ -568,6 +568,7 @@ export function CollectionPage({ consult = false }: { consult?: boolean }) {
         <BottleEditor
           id={editing === 'new' ? null : editing}
           meta={meta}
+          onMeta={setMeta}
           onClose={(changed) => {
             setEditing(null);
             if (editReturn) setViewing({ id: editReturn });

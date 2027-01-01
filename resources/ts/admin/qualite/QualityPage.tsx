@@ -522,7 +522,7 @@ function ReferentialIssues() {
           </ul>
         </>
       )}
-      <a className="btn btn-primary ia-wide" href="/gestion/parametres?section=avance">
+      <a className="btn btn-primary ia-wide" href="/gestion/parametres/avance">
         Ouvrir les paramètres avancés
       </a>
     </div>

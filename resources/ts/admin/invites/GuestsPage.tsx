@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Icon } from '../../shared/Icon';
 import { requestJson } from '../../shared/http';
 import { explain } from '../collection/api';
 import { count, matches } from '../ListTools';
@@ -69,6 +70,7 @@ export function GuestsPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
   const [linking, setLinking] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -98,68 +100,88 @@ export function GuestsPage() {
   const shown = (guests ?? []).filter((g) => matches(`${g.firstName ?? ''} ${g.email}`, query));
 
   return (
-    <section className="guests-admin">
+    <section className="guests-admin settings">
       <h1 className="card-title">Comptes <span>invités</span></h1>
-      <p className="muted">
-        La carte reste accessible sans identification. Une adresse « non vérifiée » a seulement été saisie à l’inscription.
-        {enabled ? '' : ' Mon carnet est actuellement masqué pour les invités (réglage GUEST_NOTEBOOK).'}
-      </p>
+      <input type="search" aria-label="Rechercher un invité" placeholder="Rechercher un invité…" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
+      {guests !== null && !enabled && <p className="notice">Mon carnet est actuellement masqué pour les invités (réglage GUEST_NOTEBOOK).</p>}
       {message && <p role="status">{message}</p>}
       {guests === null ? (
-        <p>Chargement…</p>
+        !message && <p>Chargement…</p>
       ) : guests.length === 0 ? (
         <p>Aucun invité identifié.</p>
       ) : (
         <>
-          {guests.length > 5 && (
-            <label className="field">
-              <span>Rechercher un invité</span>
-              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
-            </label>
-          )}
+          <p className="muted small">{count(shown.length, 'compte invité', 'comptes invités')}</p>
           {shown.length === 0 && <p className="muted">Aucun invité ne correspond.</p>}
-        <ul className="card-list">
-          {shown.map((g) => (
-            <li key={g.id} className="list-card" data-testid="guest">
-              <p>
-                <strong>{g.firstName ?? g.email}</strong>
-                {g.firstName && <span className="muted small guest-mail">{g.email}</span>}
-              </p>
-              <p className="small">
-                {g.emailVerified ? 'Adresse vérifiée' : 'Adresse non vérifiée'} · {g.hasPassword ? 'mot de passe choisi' : 'sans mot de passe'}
-              </p>
-              <p className="muted small">
-                Depuis le {date(g.createdAt)} · dernière connexion {date(g.lastLoginAt)} · {count(g.sessions, 'connexion ouverte', 'connexions ouvertes')}
-              </p>
-              {g.pendingLink && <p className="muted small">Lien envoyé à {g.pendingLink}, pas encore ouvert.</p>}
-              {linking === g.id ? (
-                <LinkForm
-                  guest={g}
-                  onCancel={() => setLinking(null)}
-                  onSent={(email) => {
-                    setLinking(null);
-                    setMessage(`Lien envoyé à ${email}.`);
-                    load();
-                  }}
-                />
-              ) : (
-                <div className="guests-actions">
-                  <button className="btn" type="button" onClick={() => navigate(`/gestion/avis?invite=${g.id}`)}>
+          <ul className="card-list">
+            {shown.map((g) => {
+              const expanded = open === g.id;
+              const label = g.firstName ?? g.email;
+              return (
+                <li key={g.id} className="offer-card guest-card" data-testid="guest" data-open={expanded}>
+                  <button
+                    className="guest-head"
+                    type="button"
+                    aria-expanded={expanded}
+                    aria-label={`${expanded ? 'Replier' : 'Déplier'} le compte de ${label}`}
+                    onClick={() => {
+                      setOpen(expanded ? null : g.id);
+                      setLinking(null);
+                    }}
+                  >
+                    <span className="guest-avatar">
+                      <Icon name="user" className="settings-icon" />
+                    </span>
+                    <span>
+                      <strong>{label}</strong>
+                      {g.firstName && <span className="muted small guest-mail">{g.email}</span>}
+                    </span>
+                    <span className="chevron" aria-hidden="true">
+                      {expanded ? '⌃' : '⌄'}
+                    </span>
+                  </button>
+                  <p className={g.emailVerified ? 'guest-state ok' : 'guest-state'}>{g.emailVerified ? 'Adresse vérifiée' : 'Adresse non vérifiée'}</p>
+                  <p className="muted small">Dernière connexion : {date(g.lastLoginAt)}</p>
+                  <button className={expanded ? 'btn btn-primary ia-wide' : 'btn ia-wide'} type="button" onClick={() => navigate(`/gestion/avis?invite=${g.id}`)}>
                     Ses avis et son profil
                   </button>
-                  {enabled && (
-                    <button className="btn" type="button" onClick={() => setLinking(g.id)}>
-                      Corriger l’adresse ou envoyer un lien
-                    </button>
+                  {expanded && (
+                    <div className="guest-more">
+                      <h3>Informations du compte</h3>
+                      <p className="muted">{g.hasPassword ? 'Mot de passe choisi' : 'Sans mot de passe'}</p>
+                      <p className="muted">Inscription : {date(g.createdAt)}</p>
+                      <p className="muted">{count(g.sessions, 'session ouverte', 'sessions ouvertes')}</p>
+                      {g.pendingLink && <p className="muted">Lien envoyé à {g.pendingLink}, pas encore ouvert.</p>}
+                      {linking === g.id ? (
+                        <LinkForm
+                          guest={g}
+                          onCancel={() => setLinking(null)}
+                          onSent={(email) => {
+                            setLinking(null);
+                            setMessage(`Lien envoyé à ${email}.`);
+                            load();
+                          }}
+                        />
+                      ) : (
+                        enabled && (
+                          <button className="btn ia-wide" type="button" onClick={() => setLinking(g.id)}>
+                            Corriger l’adresse ou le mot de passe
+                          </button>
+                        )
+                      )}
+                      <button className="btn btn-danger ia-wide" type="button" disabled={busy} onClick={() => void erase(g)}>
+                        Effacer cet invité
+                      </button>
+                    </div>
                   )}
-                  <button className="btn btn-danger" type="button" disabled={busy} onClick={() => void erase(g)}>
-                    Effacer cet invité
-                  </button>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
+                </li>
+              );
+            })}
+          </ul>
+          <details className="offer-card advice-more">
+            <summary>Que signifie « adresse vérifiée » ?</summary>
+            <p>La personne a ouvert un lien reçu à cette adresse. Une adresse « non vérifiée » a seulement été saisie à l’inscription. La carte reste accessible sans compte.</p>
+          </details>
         </>
       )}
     </section>

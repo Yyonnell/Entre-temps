@@ -28,6 +28,8 @@ class CardLinkController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate(['label' => ['required', 'string', 'max:120'], 'bar' => ['sometimes', 'boolean']]);
+        // Un seul accès principal (décision 0103) : tant que le QR du bar est actif, il se renouvelle, on n'en ajoute pas d'autre.
+        abort_if(CardAccessLink::query()->active()->where('is_bar', true)->exists(), 409, 'Le QR du bar est déjà actif : renouvelez-le plutôt que de créer un autre accès.');
         [$link] = $this->access->createLink($data['label']);
         if ($data['bar'] ?? false) {
             $this->access->designateBar($link);

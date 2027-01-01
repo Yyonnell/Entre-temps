@@ -10,6 +10,7 @@ use App\Ai\TrialScope;
 use App\Merchant\PageText;
 use App\Merchant\PublicFetch;
 use App\Models\Bottle;
+use App\Models\Category;
 use App\Models\FieldProvenance;
 use App\Models\User;
 use Database\Seeders\DemoSeeder;
@@ -154,6 +155,26 @@ class BottleReadingTest extends TestCase
         Cache::flush();
         TrialScope::open($this->admin);
         $this->assertStringContainsString('illisible', $this->read()['message']);
+    }
+
+    public function test_a_missing_type_is_only_proposed_and_an_existing_one_is_reused(): void
+    {
+        $before = Category::query()->count();
+        $ask = function (array $change) {
+            Cache::flush();
+            TrialScope::open($this->admin);
+            $this->answer = $this->reply($change);
+
+            return $this->read();
+        };
+        $r = $ask(['type' => '', 'notion_nouvelle' => 'Pisco', 'notion_pourquoi' => 'L’étiquette porte « Pisco », absent des types.']);
+        $this->assertNull($r['category']);
+        $this->assertSame(['kind' => 'category', 'label' => 'Pisco', 'parent' => null, 'why' => 'L’étiquette porte « Pisco », absent des types.'], $r['proposal']);
+        // Notion existante : réutilisée. Sans raison, ou identité incertaine : rien.
+        $this->assertSame(['rhum', null], [($x = $ask(['type' => '', 'notion_nouvelle' => 'RHUMS', 'notion_pourquoi' => 'Écrit sur l’étiquette.']))['category'], $x['proposal']]);
+        $this->assertNull($ask(['type' => '', 'notion_nouvelle' => 'Pisco', 'notion_pourquoi' => ''])['proposal']);
+        $this->assertNull($ask(['type' => '', 'notion_nouvelle' => 'Pisco', 'notion_pourquoi' => 'Une raison assez longue.', 'identite_certaine' => false])['proposal']);
+        $this->assertSame($before, Category::query()->count());
     }
 
     public function test_tasting_texts_are_exact_extracts_of_the_page_or_nothing(): void

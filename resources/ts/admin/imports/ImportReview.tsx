@@ -199,11 +199,12 @@ export function ImportReview({ id, onBack }: { id: string; onBack: () => void })
     }
   };
 
+  const wide = window.matchMedia('(min-width: 900px)').matches;
   const neverApplied = !items.some((i) => ['validated', 'reverted'].includes(i.status));
 
   return (
-    <section className="import-review" aria-labelledby="import-title">
-      <p>
+    <section className="import-review settings" aria-labelledby="import-title">
+      <p className="back-link">
         <a
           href="/gestion/imports"
           onClick={(e) => {
@@ -215,28 +216,11 @@ export function ImportReview({ id, onBack }: { id: string; onBack: () => void })
         </a>
       </p>
       <header className="import-head">
-        <h1 id="import-title">{batch.title}</h1>
+        <h1 id="import-title" className="card-title">{batch.title}</h1>
         <p className="muted">
           {batch.kind === 'notes' ? 'Notes personnelles (rattachées à des bouteilles existantes)' : 'Catalogue'} · ETIF {batch.formatVersion} ·{' '}
           {items.length} fiche(s)
         </p>
-        <div className="import-actions">
-          {batch.revertible && (
-            <button className="btn" type="button" onClick={() => void openRevert()}>
-              Annuler cet import…
-            </button>
-          )}
-          {items.some((i) => ['pending', 'blocked', 'draft'].includes(i.status)) && batch.status !== 'reverted' && (
-            <button className="btn" type="button" onClick={() => void reanalyse()}>
-              Réanalyser les fiches en attente
-            </button>
-          )}
-          {neverApplied && (
-            <button className="link-button" type="button" onClick={() => void abandon()}>
-              Abandonner ce dossier
-            </button>
-          )}
-        </div>
       </header>
 
       {batch.report && batch.report.errors.length > 0 && (
@@ -256,8 +240,21 @@ export function ImportReview({ id, onBack }: { id: string; onBack: () => void })
       )}
       {result && <ResultBox result={result} onClose={() => setResult(null)} />}
 
+      <div className="import-counts" role="group" aria-label="État des fiches">
+        {GROUPS.map((g) => {
+          const list = items.filter((i) => groupOf(i) === g);
+          return (
+            <button key={g} type="button" className={`group-${g}`} disabled={list.length === 0} onClick={() => setCurrent(list[0].recordId)}>
+              <span>{GROUP_LABELS[g]}</span> <strong>{list.length}</strong>
+            </button>
+          );
+        })}
+      </div>
+
       <div className="import-layout">
-        <nav className="import-list" aria-label="Fiches du dossier">
+        <details className="offer-card advice-more import-list" open={wide}>
+          <summary>Fiches du dossier ({items.length})</summary>
+        <nav aria-label="Fiches du dossier">
           {GROUPS.map((g) => {
             const list = items.filter((i) => groupOf(i) === g);
             if (!list.length) return null;
@@ -287,6 +284,7 @@ export function ImportReview({ id, onBack }: { id: string; onBack: () => void })
             );
           })}
         </nav>
+        </details>
 
         {item && (
           <ItemPanel
@@ -310,9 +308,29 @@ export function ImportReview({ id, onBack }: { id: string; onBack: () => void })
         <span>
           {chosen.length} fiche(s) sélectionnée(s) · {approvedCount} visuel(s) validé(s)
         </span>
-        <button className="btn btn-primary" type="button" disabled={!chosen.length} onClick={() => setRecap(true)}>
+        <button className="btn btn-primary ia-wide" type="button" disabled={!chosen.length} onClick={() => setRecap(true)}>
           Vérifier et appliquer…
         </button>
+        <details>
+          <summary>Actions du dossier</summary>
+        <div className="import-actions">
+          {batch.revertible && (
+            <button className="btn" type="button" onClick={() => void openRevert()}>
+              Annuler cet import…
+            </button>
+          )}
+          {items.some((i) => ['pending', 'blocked', 'draft'].includes(i.status)) && batch.status !== 'reverted' && (
+            <button className="btn" type="button" onClick={() => void reanalyse()}>
+              Réanalyser les fiches en attente
+            </button>
+          )}
+          {neverApplied && (
+            <button className="link-button" type="button" onClick={() => void abandon()}>
+              Abandonner ce dossier
+            </button>
+          )}
+        </div>
+        </details>
       </div>
 
       {recap && (
@@ -376,7 +394,7 @@ function ItemPanel({ batchId, kind, item, categories, review, set, position, onP
       <Messages item={item} />
 
       {harmonized.length > 0 && (
-        <section className="fiche-section" aria-labelledby="visuals">
+        <section className="offer-card" aria-labelledby="visuals">
           <h3 id="visuals">Visuels</h3>
           {harmonized.map((h) => {
             const original = h.derivedFrom ? byId[h.derivedFrom] : undefined;
@@ -411,8 +429,8 @@ function ItemPanel({ batchId, kind, item, categories, review, set, position, onP
       )}
 
       {decision === 'update' && item.diff && item.diff.length > 0 && !done && (
-        <section className="fiche-section" aria-labelledby="diff">
-          <h3 id="diff">Modifications proposées</h3>
+        <details className="offer-card advice-more" open>
+          <summary>Modifications proposées ({item.diff.length})</summary>
           <p className="muted">Les champs vides sont complétés. Une valeur existante n’est remplacée que si vous cochez la ligne.</p>
           <table className="diff-table">
             <thead>
@@ -449,13 +467,13 @@ function ItemPanel({ batchId, kind, item, categories, review, set, position, onP
               })}
             </tbody>
           </table>
-        </section>
+        </details>
       )}
 
       {kind === 'catalogue' && !done && <QuickEdit batchId={batchId} item={item} categories={categories} onRevised={onRevised} />}
 
       {kind === 'catalogue' && item.story?.text && (
-        <section className="fiche-section" aria-labelledby="story">
+        <section className="offer-card" aria-labelledby="story">
           <h3 id="story">{item.story.title ?? 'Histoire'}</h3>
           <p>{item.story.text}</p>
           {!done && (
@@ -475,7 +493,7 @@ function ItemPanel({ batchId, kind, item, categories, review, set, position, onP
       )}
 
       {kind === 'notes' && item.private && (
-        <section className="fiche-section" aria-labelledby="private">
+        <section className="offer-card" aria-labelledby="private">
           <h3 id="private">Notes personnelles à rattacher</h3>
           <ul className="plain-list">
             {item.private.marketPriceChf !== null && <li>Prix du marché suisse estimé : {chf(item.private.marketPriceChf)}</li>}
@@ -538,7 +556,7 @@ function TargetChoice({
     }
   };
   return (
-    <section className="fiche-section" aria-labelledby="dups">
+    <section className="offer-card" aria-labelledby="dups">
       <h3 id="dups">Bouteille déjà présente ?</h3>
       <div className="choice-row" role="radiogroup" aria-label="Décision">
         {matches.map((m) => (
@@ -667,7 +685,7 @@ function QuickEdit({ batchId, item, categories, onRevised }: { batchId: string; 
   };
 
   return (
-    <details className="fiche-section quick-edit" open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+    <details className="offer-card advice-more quick-edit" open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
       <summary>Corriger la fiche</summary>
       <div className="form-grid">
         <div className="field">
@@ -736,36 +754,61 @@ function Recap({
   const generative = chosen.flatMap((i) => i.media.filter((m) => m.generative).map((m) => ({ i, m })));
   const approved = generative.filter(({ i, m }) => (review.approved[i.recordId] ?? []).includes(m.id)).length;
   const replaced = chosen.flatMap((i) => (review.fields[i.recordId] ?? []).map((f) => `${title(i)} : ${FIELD_LABELS[f] ?? f}`));
+  const stories = review.stories.filter((r) => chosen.some((i) => i.recordId === r)).length;
+  const external = review.external.filter((r) => chosen.some((i) => i.recordId === r)).length;
+  const rows = (
+    [
+      ['Nouvelles bouteilles', count('create')],
+      ['Bouteilles complétées', count('update')],
+      ['Fiches de notes rattachées', count('attach')],
+      ['Fiches ignorées', count('skip')],
+      ['Visuels validés', approved],
+      ['Visuels masqués aux invités', generative.length - approved],
+      ['Histoires validées pour les invités', stories],
+      ['Fiches avec avis externes repris', external],
+    ] as [string, number][]
+  ).filter(([, n]) => n > 0);
   return (
     <div className="modal-backdrop">
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="recap-title">
-        <h2 id="recap-title">Récapitulatif avant application</h2>
-        <ul>
-          {count('create') > 0 && <li>{count('create')} nouvelle(s) bouteille(s)</li>}
-          {count('update') > 0 && <li>{count('update')} bouteille(s) complétée(s)</li>}
-          {count('attach') > 0 && <li>{count('attach')} fiche(s) de notes rattachée(s)</li>}
-          {count('skip') > 0 && <li>{count('skip')} fiche(s) ignorée(s)</li>}
-          {generative.length > 0 && (
-            <li>
-              Visuels retouchés : {approved} validé(s), {generative.length - approved} masqué(s) aux invités
-            </li>
+      <div className="modal recap settings" role="dialog" aria-modal="true" aria-labelledby="recap-title">
+        <h2 id="recap-title" className="card-title">
+          Avant <span>application</span>
+        </h2>
+        <div className="offer-card backup-main">
+          <h3>{chosen.length > 1 ? `${chosen.length} fiches sélectionnées` : '1 fiche sélectionnée'}</h3>
+          <dl className="recap-counts">
+            {rows.map(([label, n]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{n}</dd>
+              </div>
+            ))}
+          </dl>
+          {replaced.length > 0 && (
+            <>
+              <h4>Valeurs remplacées</h4>
+              <ul className="muted">
+                {replaced.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            </>
           )}
-          {replaced.length > 0 && <li>Valeurs remplacées : {replaced.join(', ')}</li>}
-          {review.stories.some((r) => chosen.some((i) => i.recordId === r)) && <li>Histoires validées pour les invités</li>}
-        </ul>
-        <label className="check">
-          <input type="checkbox" checked={review.publish} onChange={(e) => set({ publish: e.target.checked })} />
-          Publier sur la carte les nouvelles bouteilles prévues pour l’être
-        </label>
-        <p className="muted">Une sauvegarde de la base est faite avant l’écriture. L’import pourra être annulé pendant 90 jours.</p>
-        <div className="choice-row">
-          <button className="btn btn-primary" type="button" disabled={busy} onClick={onConfirm}>
-            {busy ? 'Application…' : `Appliquer ${chosen.length} fiche(s)`}
-          </button>
-          <button className="btn" type="button" onClick={onCancel}>
-            Retour
-          </button>
+          <label className="check">
+            <input type="checkbox" checked={review.publish} onChange={(e) => set({ publish: e.target.checked })} />
+            Publier sur la carte les nouvelles bouteilles prévues pour l’être
+          </label>
         </div>
+        <div className="offer-card">
+          <h3>Sauvegarde et retour arrière</h3>
+          <p className="muted">Une sauvegarde de la base est faite avant l’écriture. L’import pourra être annulé pendant 90 jours.</p>
+        </div>
+        <button className="btn btn-primary ia-wide" type="button" disabled={busy} onClick={onConfirm}>
+          {busy ? 'Application…' : `Appliquer ${chosen.length} ${chosen.length > 1 ? 'fiches' : 'fiche'}`}
+        </button>
+        <button className="btn ia-wide" type="button" onClick={onCancel}>
+          Retour à la revue
+        </button>
       </div>
     </div>
   );
