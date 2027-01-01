@@ -1943,3 +1943,45 @@ button.bottle-heart { width: 44px; height: 44px; top: 4px; right: 4px; border-co
 .rating-stack { display: grid; gap: 16px; }
 .rating-stack .field { margin: 0; }
 .rating-stack .field input { min-height: 50px; max-width: 160px; }
+/* Conseils d'achat : une demande résumée, puis un seul résultat. */
+.advice [hidden], .offer-flow [hidden] { display: none !important; }
+.advice-paths { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.advice-paths .btn { justify-content: center; border-radius: var(--radius-sm, 10px); min-height: 48px; }
+.advice-paths .btn[aria-pressed='true'] { background: var(--gold); border-color: var(--gold); color: #1d1a16; }
+.offer-flow, .offer-flow > form, .advice .plus-block > form, .advice-result { display: grid; gap: 14px; }
+.offer-flow .field, .advice .field { margin: 0; }
+.offer-flow .field input, .advice .field :is(input, select, textarea) { min-height: 50px; }
+.with-bow { display: flex; align-items: center; gap: 14px; }
+.with-bow .charles-bow { flex: none; width: 46px; height: 46px; stroke-width: 1.1; color: var(--gold); }
+h4.with-bow { color: var(--gold); font-family: var(--serif); font-size: 21px; font-weight: 400; }
+.offer-card { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.offer-card > h4, .offer-card > summary { margin: 0; }
+.offer-card > h4:not(.with-bow) { font-family: var(--serif); font-size: 21px; font-weight: 400; color: var(--ink); text-transform: none; letter-spacing: 0; }
+.offer-card p { margin: 0; }
+.offer-card > summary { min-height: 30px; display: flex; align-items: center; justify-content: space-between; font-weight: 600; color: var(--ink); cursor: pointer; }
+.offer-card > summary::after { content: '⌄'; color: var(--gold); }
+.offer-card details > summary { min-height: 44px; display: flex; align-items: center; color: var(--gold); cursor: pointer; }
+.offer-asked { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.offer-asked p { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.offer-asked .link-button { flex: none; min-height: 44px; text-decoration: none; font-weight: 600; }
+.offer-id { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 16px; align-items: center; }
+.offer-id h3 { margin: 0 0 6px; font-family: var(--serif); font-size: 25px; font-weight: 400; }
+.offer-verdict { border-color: var(--gold-line); background: var(--amber); }
+.offer-verdict > strong { font-family: var(--serif); font-size: 21px; font-weight: 400; }
+.offer-fit { color: var(--gold); font-size: 17px; }
+.offer-price-more { display: flex; justify-content: flex-end; }
+.offer-price-more .link-button { min-height: 40px; text-decoration: none; }
+button.offer-photo { padding: 0; cursor: zoom-in; }
+.photo-dialog { max-width: 94vw; max-height: 94vh; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.photo-dialog::backdrop { background: #000c; }
+.photo-dialog img { display: block; max-width: 100%; max-height: 80vh; margin: 0 auto 10px; object-fit: contain; }
+.photo-dialog .round { display: block; margin: 0 auto; }
+.idea-card { grid-template-columns: 96px minmax(0, 1fr); gap: 14px; }
+.idea-card h4 { font-family: var(--serif); font-size: 20px; font-weight: 400; margin: 0; }
+.idea-card .idea-badge { padding: 0; border: 0; color: var(--gold); font-weight: 600; }
+.idea-card .idea-price .amount { color: var(--gold); font-size: 20px; font-weight: 600; }
+.idea-card .idea-price .small .amount { font-size: inherit; }
+.idea-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.idea-actions .btn { flex: 1 1 130px; justify-content: center; }
+.idea-criteria { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.advice .plus-block { border: 0; padding: 0; background: none; display: grid; gap: 14px; }

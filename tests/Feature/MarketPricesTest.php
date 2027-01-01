@@ -399,4 +399,58 @@ class MarketPricesTest extends TestCase
             $this->assertStringNotContainsString($leak, (string) json_encode($this->calls, JSON_UNESCAPED_UNICODE));
         }
     }
+
+    /** Recette « Distillerie Atlas – Récolte » (décision 0097) : un désaccord de degré n'efface pas ce qui est certain. */
+    public function test_an_offer_keeps_certain_facts_when_the_producer_gives_another_degree(): void
+    {
+        $name = 'Distillerie Atlas Récolte 15 ans';
+        $page = fn (string $title, string $text) => fn () => Http::response("<html><head><title>{$title}</title></head><body><h1>{$title}</h1><p>{$text}</p></body></html>", 200, ['Content-Type' => 'text/html']);
+        $ask = function (array $known, string $producer) use ($name, $page): array {
+            Cache::flush();
+            TrialScope::open($this->admin);
+            $this->calls = [];
+            Http::swap(new Factory);
+            Http::preventStrayRequests();
+            Http::fake(['api.tavily.com/*' => Http::response(['results' => [['url' => 'https://atlas-fictif.ch/recolte'], ['url' => 'https://maison-fictive.ch/port']]]), '*/robots.txt' => Http::response('', 404),
+                'marchand-fictif.ch/*' => $page($name.' 100 cl', 'Whisky des Monts. Degré alcoolique : 46 vol. Élevé en fût de sherry. Bouche très boisée.'),
+                'atlas-fictif.ch/*' => $page($name, $producer),
+                'maison-fictive.ch/*' => $page('Atlas Port', 'Whisky fini en fût de porto, 50 % vol.')]);
+            $this->answer = ['fields' => [
+                ['field' => 'cask', 'value' => 'sherry', 'passage' => 'Élevé en fût de sherry', 'source' => 1, 'confidence' => 0.9],
+                ['field' => 'country', 'value' => 'Écosse', 'passage' => 'distillé en Écosse', 'source' => 2, 'confidence' => 0.9],
+                ['field' => 'nose', 'value' => 'Nez de miel.', 'passage' => 'Nez de miel et de cire', 'source' => 2, 'confidence' => 0.9],
+            ], 'intensites' => [['cle' => 'boise', 'valeur' => 4, 'passage' => 'Bouche très boisée', 'source' => 1], ['cle' => 'fume', 'valeur' => 5, 'passage' => 'Nez de miel et de cire', 'source' => 2]]];
+
+            return $this->actingAs($this->admin)->postJson('/gestion/api/ia-directe/offre', $known + ['name' => $name, 'category' => 'whisky', 'lien' => 'https://marchand-fictif.ch/recolte'])->assertOk()->json();
+        };
+        foreach ([['abv' => 46, 'volume_cl' => 100], []] as $known) {
+            $r = $ask($known, 'Embouteillé à 43 % vol., distillé en Écosse. Nez de miel et de cire.');
+            $this->assertCount(1, $this->calls);
+            $this->assertStringNotContainsString('porto', (string) json_encode($this->calls, JSON_UNESCAPED_UNICODE), 'aucune donnée d’une autre bouteille de la maison');
+            $this->assertEqualsCanonicalizing(['cask', 'country'], array_column($r['fields'], 'field'), 'le nez décrit par une page d’un autre degré n’est pas repris');
+            $this->assertSame(['boise'], array_keys($r['offer']['axes']));
+            $this->assertSame('abv', $r['conflicts'][0]['field']);
+            $this->assertEquals([46, 43], array_column($r['conflicts'][0]['values'], 'value'));
+        }
+        // Sources concordantes : tout sert, sans désaccord.
+        $r = $ask(['abv' => 46], 'Embouteillé à 46 % vol., distillé en Écosse. Nez de miel et de cire.');
+        $this->assertSame([], $r['conflicts']);
+        $this->assertContains('nose', array_column($r['fields'], 'field'));
+    }
+
+    public function test_the_second_search_names_the_known_format_only(): void
+    {
+        $asked = [];
+        Http::fake(['api.tavily.com/*' => function (Request $r) use (&$asked) {
+            $asked[] = (string) $r['query'];
+
+            return Http::response(['results' => []]);
+        }, '*/robots.txt' => Http::response('', 404)]);
+        $this->prices(['price_chf' => 90, 'price_volume_cl' => 100]);
+        $this->prices();
+        $second = array_values(array_filter($asked, fn (string $q) => str_contains($q, 'kaufen')));
+        $this->assertCount(2, $second);
+        $this->assertStringContainsString('100cl', $second[0]);
+        $this->assertStringNotContainsString('cl', str_replace('Schweiz', '', $second[1]), 'aucun format supposé');
+    }
 }

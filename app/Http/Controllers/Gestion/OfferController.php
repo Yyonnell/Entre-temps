@@ -43,7 +43,7 @@ class OfferController extends Controller
             'url' => ['nullable', 'url:https', 'max:500'],
         ]);
         $type = empty($data['category']) ? null : Category::query()->where('slug', $data['category'])->value('name');
-        $found = $search->find(trim($data['name']), $type, isset($data['abv']) ? (float) $data['abv'] : null, $data['url'] ?? null, again: true);
+        $found = $search->find(trim($data['name']), $type, isset($data['abv']) ? (float) $data['abv'] : null, $data['url'] ?? null, again: true, volume: isset($data['price_volume_cl']) ? (int) $data['price_volume_cl'] : null);
 
         $found['offers'] = self::pictured($found['offers']);
 

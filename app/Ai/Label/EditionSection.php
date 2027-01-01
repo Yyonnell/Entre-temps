@@ -65,9 +65,10 @@ final class EditionSection
     /**
      * @param  list<array{level: int, title: string, text: string}>  $blocks
      * @param  array<string, scalar|null>  $known  autres repères connus : âge, millésime, édition
+     * @param  bool  $offer  offre à juger (décision 0097) : un titre qui porte tout le nom désigne la bouteille même si la page donne un autre degré, que l'appelant traite comme un désaccord ; un âge ajouté est admis sans degré connu
      * @param  string  $site  hôte de la page : son propre nom en fin de titre ne désigne pas une édition
      */
-    public static function of(string $name, array $blocks, ?float $abv = null, array $known = [], string $site = ''): ?string
+    public static function of(string $name, array $blocks, ?float $abv = null, array $known = [], string $site = '', bool $offer = false): ?string
     {
         $words = self::words($name);
         // Repères connus que le titre peut porter sans annoncer une autre bouteille.
@@ -87,7 +88,8 @@ final class EditionSection
         $start ??= $near ? self::first($blocks, fn (array $b) => count(array_diff($words, self::HOUSE)) >= 2
             && array_diff(self::missing($words, $b['title']), self::HOUSE) === [] && $foreign($b['title']) === []) : null;
         // Degré connu : le titre peut dire l'âge que l'étiquette ne dit pas, ou taire la maison que la page nomme ailleurs.
-        if ($start === null && $abv !== null) {
+        $exact = $start !== null && ! $near;
+        if ($start === null && ($abv !== null || $offer)) {
             [$start, $told] = self::detailed($blocks, $words, $extra, $makers, $known, $site);
             $near = true;
             $extra = [...$extra, ...$told];
@@ -117,8 +119,12 @@ final class EditionSection
         }
         $text = self::fitted(array_values(array_filter($text)));
         $degrees = self::degrees($text);
-        if (self::contradicts($text, $known) || ($foreign($blocks[$start]['title']) !== [] && $degrees !== [$abv])) {
+        if (self::contradicts($text, $known) || ($foreign($blocks[$start]['title']) !== [] && $degrees !== [$abv] && ! ($offer && $exact))) {
             return null;
+        }
+
+        if ($offer && count($degrees) <= 1 && ($exact || $abv === null)) {
+            return $text;
         }
 
         // Fiche muette sur le degré, dont le résumé en annonce un autre : une autre édition.
@@ -256,7 +262,7 @@ final class EditionSection
     {
         // Une remise (« -20 % », « 20 % de rabais ») ou une part d'assemblage (« 30 % de fûts neufs », « 30% new oak ») n'est pas un degré.
         $text = (string) preg_replace('/(?<![\d.,])\d{1,3}(?:[.,]\d{1,2})?\s*%\s*(?:new|virgin|neue[nrs]?|neufs?|nouveaux|first[- ]fill|second[- ]fill|re-?fill|re-?charred|(?:un)?malted barley|barley|rye|corn|wheat|seigle|ma[iï]s|orge|bl[ée]|agave|(?:american|european|french|hungarian)\s+oak(?!\s+cask)|(?:was|were|is)\s+(?:aged|matured)|discount|reduction|r[ée]duction|korting|rabatt|sconto|descuento)\b/iu', ' ', $text);
-        preg_match_all('/(?<![\d.,])(?<![-–−+]|[-–−+]\s)(\d{2}(?:[.,]\d{1,2})?)\s*(?:°(?!\s*C)|%(?!\s*(?:off|rabais|remise|(?:de|d[’\']|des|du|of)\s*(?!vol|alc))))/iu', $text, $m);
+        preg_match_all('/(?<![\d.,])(?<![-–−+]|[-–−+]\s)(\d{2}(?:[.,]\d{1,2})?)\s*(?:°(?!\s*C)|vol\b|%(?!\s*(?:off|rabais|remise|(?:de|d[’\']|des|du|of)\s*(?!vol|alc))))/iu', $text, $m);
 
         return array_values(array_unique(array_filter(array_map(fn (string $v) => (float) str_replace(',', '.', $v), $m[1]), fn (float $v) => $v >= 20 && $v <= 80), SORT_REGULAR));
     }

@@ -3,7 +3,9 @@
 namespace App\Merchant;
 
 use App\Ai\Live\LiveText;
+use App\Support\DuplicateFinder;
 use Illuminate\Support\Facades\Cache;
+use Throwable;
 
 /**
  * Offre QoQa par son interface publique pour assistants (décision 0071) : nom, prix, format et degré écrits par le
@@ -15,14 +17,69 @@ final class QoqaOffer
 
     private const STATUS = ['ready' => 'pas encore en vente', 'live' => 'en vente', 'soldout' => 'épuisée', 'over' => 'terminée'];
 
-    public function __construct(private PublicFetch $fetch) {}
+    public function __construct(private PublicFetch $fetch, private PageOffer $page) {}
 
     /** @return array<string, mixed> */
     public function read(OfferLink $link): array
     {
         // La même offre relue dans les dix minutes ne sollicite pas le site.
-        return Cache::remember("offre-qoqa:{$link->locale}:{$link->id}", now()->addMinutes(10), fn () => self::shape(
-            $this->fetch->json('api.qoqa.ch', "/v2/agents/offers/{$link->id}?locale={$link->locale}"), $link));
+        return Cache::remember("offre-qoqa:{$link->locale}:{$link->id}", now()->addMinutes(10), function () use ($link) {
+            $offer = self::shape($this->fetch->json('api.qoqa.ch', "/v2/agents/offers/{$link->id}?locale={$link->locale}"), $link);
+            if (count($offer['items']) !== 1 || $offer['more'] > 0) {
+                return $offer;
+            }
+            // Une seule bouteille : sa page publique complète l'interface (décision 0097). Un refus est respecté, l'offre suffit.
+            try {
+                return self::completed($offer, $this->page->read($link->url));
+            } catch (Throwable) {
+                // Complément seulement : aucune panne de la page ne fait perdre l'offre déjà lue.
+                return $offer;
+            }
+        });
+    }
+
+    /**
+     * Repères de la page publique qui manquent à l'interface, si elle parle bien de la même bouteille. Prix, lots et état restent ceux
+     * de l'interface : rien de ce qu'elle a dit n'est remplacé.
+     *
+     * @param  array<string, mixed>  $offer
+     * @param  array<string, mixed>  $page
+     * @return array<string, mixed>
+     */
+    public static function completed(array $offer, array $page): array
+    {
+        $item = $offer['items'][0];
+        $other = count($page['items']) === 1 && $page['more'] === 0 ? $page['items'][0] : null;
+        $text = $other === null ? '' : implode(' ', array_filter([$other['name'], $page['title'] ?? null]));
+        // Chaque mot du nom doit se retrouver ; un âge différent annonce une autre bouteille.
+        if ($other === null || ! self::holds($text, $item['bottle']) || (OfferText::age($item['bottle']) ?? OfferText::age($text)) !== OfferText::age($text)) {
+            return $offer;
+        }
+        $item['abv'] ??= $other['abv'];
+        // Le format d'une bouteille ne se lit pas sur la page d'un lot.
+        $item['volume_cl'] ??= $item['bundle'] || $other['bundle'] ? null : $other['volume_cl'];
+
+        return ['items' => [self::aged($item, $text)], 'about' => $offer['about'] ?? $page['about'] ?? null, 'image' => $page['image'] ?? null] + $offer;
+    }
+
+    private static function holds(string $text, string $name): bool
+    {
+        $words = fn (string $s) => array_filter(explode(' ', DuplicateFinder::normalize($s)), fn (string $w) => strlen($w) > 1);
+
+        return $words($name) !== [] && array_diff($words($name), $words($text)) === [];
+    }
+
+    /** L'âge écrit dans le titre complète un nom qui ne le dit pas : il distingue l'édition. */
+    private static function aged(array $item, string $text): array
+    {
+        $age = OfferText::age($item['bottle']) === null ? OfferText::age($text) : null;
+        if ($age === null || preg_match('/(?<!\d)'.$age.'(?!\d)/', $item['bottle']) === 1 || ! self::holds($text, $item['bottle'])) {
+            return $item;
+        }
+        $same = $item['name'] === $item['bottle'];
+        $item['bottle'] = mb_substr("{$item['bottle']} {$age} ans", 0, 200);
+
+        return ($same ? ['name' => $item['bottle']] : []) + $item;
     }
 
     /**
@@ -71,11 +128,13 @@ final class QoqaOffer
             $sure = $items[0]['bundle'] ? ($items[0]['packs'][0]['unit_chf'] ?? null) !== null : true;
             $items[0]['volume_cl'] ??= $sure && $count !== null ? ($count === 1 ? $items[0]['_volume'] : OfferText::eachVolume($around, $count)) : null;
             unset($items[0]['_abv'], $items[0]['_volume']);
+            $items[0] = self::aged($items[0], $around);
         }
 
         return [
             'seller' => $link->merchant, 'url' => $link->url, 'title' => $title, 'status' => self::STATUS[$status] ?? null,
             'read_at' => now()->toIso8601String(), 'items' => array_slice($items, 0, self::MAX_ITEMS), 'more' => max(0, count($items) - self::MAX_ITEMS),
+            'about' => count($items) === 1 ? LiveText::clean($o['description'] ?? null, 600) : null,
         ];
     }
 

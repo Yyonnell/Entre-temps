@@ -125,7 +125,7 @@ export function fromPages(name: string, r: WebOffer): { opinion: Opinion; values
       cautions: [
         ...(split ? [{ text: `Type à vérifier : ${judged.name} selon l’analyse, ${written.name} sur ${written.site}.` }] : []),
         ...points('vigilance'),
-        ...r.conflicts.map((c) => ({ text: `${fieldLabel(c.field)} : les sites se contredisent (${c.values.map((v) => `${v.value} sur ${v.site}`).join(', ')}).` })),
+        ...r.conflicts.map((c) => ({ text: `${fieldLabel(c.field)} : les sites se contredisent (${c.values.map((v) => `${v.value}${c.field === 'abv' ? ' %' : ''} sur ${v.site}`).join(', ')}).${c.field === 'abv' ? ' Les prix d’un autre degré ne sont pas comparés, et le goût n’est repris que des pages de l’édition vendue.' : ''}` })),
       ],
       facts,
       sources,
@@ -175,12 +175,19 @@ const SHELF = /\b(?:nos|tous|toutes|notre|our|all|unsere?|alle|accueil|home|bout
 export const exploitable = (title: string): boolean => !SHELF.test(title) && (title.match(/[\p{L}\d]{2,}/gu) ?? []).length >= 2 && /\p{L}{4,}/u.test(title);
 
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const terms = (s: string) => plain(s).split(' ').filter((w) => w.length > 1 && !['ans', 'the', 'de', 'la', 'le', 'du', 'et'].includes(w));
+/** Le nom proposé contient tout ce qui est attesté, sans âge ni autre nombre différent : ce n'est pas une autre bouteille de la maison. */
+export function compatible(attested: string, proposed: string): boolean {
+  const [mine, theirs] = [terms(attested), terms(proposed)];
+  const numbers = (l: string[]) => l.filter((w) => /^\d+$/.test(w));
+  return mine.length > 0 && mine.every((w) => theirs.includes(w)) && (numbers(mine).length === 0 || numbers(theirs).every((n) => mine.includes(n)));
+}
 /**
- * Bouteille retenue sans question : la seule proposée avec une certitude forte, ou la seule dont le nom dit tout ce que l'hôte a
+ * Bouteille retenue sans question : la seule proposée avec une certitude forte et qui garde chaque mot écrit, ou la seule dont le nom dit tout ce que l'hôte a
  * écrit sans rien y changer. Sinon, il choisit.
  */
 export function evident<T extends { name: string; confidence: string }>(typed: string, list: T[]): T | null {
-  if (list.length === 1 && list[0]!.confidence === 'forte') return list[0]!;
+  if (list.length === 1 && list[0]!.confidence === 'forte' && compatible(typed, list[0]!.name)) return list[0]!;
   const words = (s: string) => plain(s).split(' ').filter(Boolean).sort().join(' ');
   const exact = list.filter((c) => words(c.name) === words(typed) && c.confidence !== 'faible');
   return exact.length === 1 ? exact[0]! : null;

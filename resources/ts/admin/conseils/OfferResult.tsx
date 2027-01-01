@@ -21,6 +21,8 @@ interface Props {
   market: Market | 'loading' | null;
   busy: boolean;
   onStandardFormat: () => void;
+  /** Rouvre la demande, prix compris. */
+  onEdit: () => void;
   children: ReactNode;
 }
 
@@ -69,12 +71,12 @@ export function MerchantPrice({ offer: o }: { offer: Omit<MarketOffer, 'comparab
   );
 }
 
-function PriceBlock({ price, volume, otherPrice, market, busy, onStandardFormat }: Pick<Props, 'price' | 'volume' | 'otherPrice' | 'market' | 'busy' | 'onStandardFormat'>) {
+function PriceBlock({ price, volume, otherPrice, market, busy, onStandardFormat, onEdit }: Pick<Props, 'price' | 'volume' | 'otherPrice' | 'market' | 'busy' | 'onStandardFormat' | 'onEdit'>) {
   const m = market === 'loading' ? null : market;
   const c = m?.comparison ?? null;
   return (
     <section className="offer-card offer-price" data-testid="offre-prix" aria-label="Prix" aria-busy={market === 'loading'}>
-      <h4>Prix</h4>
+      <h4>Prix comparés</h4>
       <dl className="offer-price-grid">
         <div>
           <dt>Votre prix</dt>
@@ -141,15 +143,36 @@ function PriceBlock({ price, volume, otherPrice, market, busy, onStandardFormat 
         </p>
       )}
       {m?.message && <p className="muted small">{m.message}</p>}
+      <p className="offer-price-more">
+        <button type="button" className="link-button" disabled={busy} onClick={onEdit}>
+          {price === null ? 'Indiquer un prix' : 'Modifier le prix'}
+        </button>
+      </p>
       {m && m.observations.length > 0 && (
-        <ul className="price-list" data-testid="offre-marchands">
-          {m.observations.map((o) => (
-            <li key={o.source_url}>
-              <MerchantPrice offer={o} />
-              {!o.comparable && <span className="muted small"> · non compté{o.doubt ? ' : édition à confirmer' : ''}</span>}
-            </li>
-          ))}
-        </ul>
+        <details className="offer-prices">
+          <summary>Voir les prix relevés ({m.observations.length})</summary>
+          {(
+            [
+              ['offre-marchands', null, m.observations.filter((o) => o.comparable)],
+              ['offre-non-comparables', 'Offres proches, non comparées', m.observations.filter((o) => !o.comparable)],
+            ] as const
+          ).map(
+            ([id, title, list]) =>
+              list.length > 0 && (
+                <div key={id}>
+                  {title && <p className="small"><strong>{title}</strong></p>}
+                  <ul className="price-list" data-testid={id}>
+                    {list.map((o) => (
+                      <li key={o.source_url}>
+                        <MerchantPrice offer={o} />
+                        {!o.comparable && <span className="muted small"> · non compté{o.doubt ? ' : édition à confirmer' : ''}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ),
+          )}
+        </details>
       )}
     </section>
   );
@@ -182,7 +205,7 @@ export function OfferResult({ analysis: a, opinion, notice, facts, picture, chil
     <div className="advice-result" role="status">
       <p className="small muted offer-state">{partial ? 'Analyse partielle' : 'Analyse complète'}</p>
       <header className="offer-card offer-id" data-testid="offre-avis">
-        <BottlePicture own={a.own_thumb} offer={picture} />
+        <BottlePicture own={a.own_thumb} offer={picture} zoom={a.name} />
         <div>
           <h3>{a.name}</h3>
           {identity.map((l) => (
@@ -193,7 +216,10 @@ export function OfferResult({ analysis: a, opinion, notice, facts, picture, chil
         </div>
       </header>
       <section className="offer-card offer-verdict" data-testid="analyse-synthese" aria-label={`L’avis de ${CHARLES}`}>
-        <h4>L’avis de {CHARLES}</h4>
+        <h4 className="with-bow">
+          <Icon name="bow" className="charles-bow" />
+          L’avis de {CHARLES}
+        </h4>
         <strong>{recommendation(a.verdict, price.price, price.market)}</strong>
         {reason ? <p>{reason}</p> : a.missing.length > 0 && <p className="muted">Pour trancher, il manque : {a.missing.join(', ')}.</p>}
         <p className="muted small">{opinion ? 'Calculé d’après vos évaluations, avec les informations réunies par l’IA.' : 'Calculé d’après vos évaluations, sans IA.'}</p>
@@ -211,19 +237,24 @@ export function OfferResult({ analysis: a, opinion, notice, facts, picture, chil
           {notice}
         </p>
       )}
-      <PriceBlock {...price} />
+      {/* Le goût d'abord, le prix ensuite (décision 0097). */}
       <section className="offer-card" data-testid="offre-gouts" aria-label="Adéquation à vos goûts">
         <h4>Adéquation à vos goûts</h4>
-        <TasteScales scales={scales} compare />
-        <p className="small">
-          <strong>{d.affinite.level === 'inconnue' ? (d.affinite.bottle_profile === false ? 'Adéquation à préciser' : 'Adéquation inconnue') : `Adéquation ${d.affinite.level}`}</strong>{' '}
-          <span className="muted">
-            {why()}{' '}
-            {d.affinite.basis}
-            {d.affinite.category_note && ` Repère : ${d.affinite.category_note}`}
-          </span>
+        <p>
+          <strong className="offer-fit">{d.affinite.level === 'inconnue' ? (d.affinite.bottle_profile === false ? 'Adéquation à préciser' : 'Adéquation inconnue') : `Adéquation ${d.affinite.level}`}</strong>
         </p>
+        <p className="small muted">
+          {why()} {d.affinite.basis}
+          {d.affinite.category_note && ` Repère : ${d.affinite.category_note}`}
+        </p>
+        {scales.length > 0 && (
+          <details>
+            <summary>Voir les {scales.length} axes comparés</summary>
+            <TasteScales scales={scales} compare />
+          </details>
+        )}
       </section>
+      <PriceBlock {...price} />
       <section className="offer-card" data-testid="offre-collection" aria-label="Dans votre collection">
         <h4>Dans votre collection</h4>
         {near.length > 0 && (
@@ -294,7 +325,6 @@ export function OfferResult({ analysis: a, opinion, notice, facts, picture, chil
         )}
         <AnalysisDetails analysis={a} brief />
       </details>
-      <p className="muted">La décision vous appartient.</p>
       {children}
     </div>
   );

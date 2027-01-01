@@ -1,14 +1,35 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Icon } from '../../shared/Icon';
 import { chf } from '../../shared/money';
 import { MerchantPrice } from './OfferResult';
 import type { PricedOffer } from './offerResult';
 
-/** La bouteille, entière : photo de la collection, sinon celle de l'offre exacte ; sinon un dessin neutre. */
-export function BottlePicture({ own, offer }: { own?: string | null; offer?: string | null }) {
+/** La bouteille, entière : photo de la collection, sinon celle de l'offre exacte ; sinon un dessin neutre. `zoom` : nom, si elle s'agrandit. */
+export function BottlePicture({ own, offer, zoom }: { own?: string | null; offer?: string | null; zoom?: string }) {
   const [failed, setFailed] = useState<string | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const src = own ?? offer ?? null;
-  return <span className="offer-photo">{src && failed !== src ? <img src={src} alt="" draggable={false} onError={() => setFailed(src)} /> : <Icon name="bottle" />}</span>;
+  if (!src || failed === src)
+    return (
+      <span className="offer-photo">
+        <Icon name="bottle" />
+      </span>
+    );
+  const image = <img src={src} alt="" draggable={false} onError={() => setFailed(src)} />;
+  if (!zoom) return <span className="offer-photo">{image}</span>;
+  return (
+    <>
+      <button type="button" className="offer-photo" aria-label={`Agrandir la photo de ${zoom}`} onClick={() => dialog.current?.showModal()}>
+        {image}
+      </button>
+      <dialog ref={dialog} className="photo-dialog" aria-label={`Photo de ${zoom}`} onClick={() => dialog.current?.close()}>
+        <img src={src} alt={zoom} />
+        <button type="button" className="round" aria-label="Fermer la photo">
+          ×
+        </button>
+      </dialog>
+    </>
+  );
 }
 
 export interface Suggested {
@@ -69,8 +90,8 @@ export function IdeaCard({ idea: i, offer, reason, badge, onAnalyse }: { idea: S
               Voir l’offre
             </a>
           )}
-          <button type="button" className="btn btn-pill" aria-label={`Analyser ${i.name}`} onClick={onAnalyse}>
-            Analyser
+          <button type="button" className="btn btn-primary" aria-label={`Analyser ${i.name}`} onClick={onAnalyse}>
+            {offer ? 'Analyser cette offre' : 'Analyser'}
           </button>
         </div>
       </div>
