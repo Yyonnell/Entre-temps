@@ -222,10 +222,11 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
               ‹ Toutes les dégustations
             </button>
           </p>
-          {current.status === 'terminee' && <p className="recap-kicker">Bilan de dégustation</p>}
+          <p className="card-title event-title">{current.status === 'terminee' ? <>Ton <span>bilan</span></> : <>La <span>dégustation</span></>}</p>
           <h2>{current.title}</h2>
           <p className="muted small">
             {current.held_on && `${formatDate(current.held_on)} · `}
+            {current.mode !== 'classique' && 'À l’aveugle · '}
             {STATUS[current.status]} · {plural(current.participants, 'participant')}
             {current.status === 'brouillon' ? ' · en attente du début' : ''}
           </p>

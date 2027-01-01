@@ -30,6 +30,7 @@ use App\Support\BottlePhoto;
 use App\Support\DuplicateFinder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -62,6 +63,14 @@ class AiController extends Controller
             'payload' => AiPayload::describe(),
             'tokens' => AiToken::query()->whereNull('revoked_at')->latest('id')->get(['id', 'name', 'last_used_at', 'created_at']),
         ]);
+    }
+
+    /** Six mois du registre des coûts, jusqu'au mois demandé : lecture seule, aucun appel au moteur (décision 0100). */
+    public function history(Request $request): JsonResponse
+    {
+        $data = $request->validate(['jusque' => ['required', 'date_format:Y-m', 'after_or_equal:2020-01', 'before_or_equal:'.now()->format('Y-m')]]);
+
+        return response()->json(['history' => AiLedger::history(6, Carbon::createFromFormat('!Y-m', $data['jusque'])), 'first_month' => AiLedger::firstMonth()]);
     }
 
     /**

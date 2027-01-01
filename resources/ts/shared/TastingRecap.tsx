@@ -20,6 +20,7 @@ export function TastingRecap({ rows, axes, apart = false }: {
     return (
       <li key={r.position}>
         <span className="recap-rank">{r.rank ?? '–'}</span>
+        {r.thumb !== undefined && <span className="recap-thumb">{r.thumb && <img src={r.thumb} alt="" loading="lazy" draggable={false} />}</span>}
         <div>
           <p>
             <strong>{r.name}</strong>
@@ -33,10 +34,28 @@ export function TastingRecap({ rows, axes, apart = false }: {
             </span>
           )}
           <p className="muted small">{tally(r.results) || 'Aucun avis'}</p>
-          {group && <p className="small">Perçu par le groupe : {group}</p>}
-          {gaps.length > 0 && <p className="small recap-gap">{gaps.join(' · ')}</p>}
+          {!apart && group && <p className="small">Perçu par le groupe : {group}</p>}
+          {!apart && gaps.length > 0 && <p className="small recap-gap">{gaps.join(' · ')}</p>}
         </div>
       </li>
+    );
+  };
+  /** Détail d'une ligne par bouteille, replié ; absent si aucune n'a rien à en dire. */
+  const fold = (title: string, text: (r: RecapRow) => string | null) => {
+    const said = rows.map((r) => [r.name, text(r)] as const).filter(([, t]) => t);
+    return (
+      said.length > 0 && (
+        <details>
+          <summary>{title}</summary>
+          <ul className="recap-lines">
+            {said.map(([name, t]) => (
+              <li key={name}>
+                <strong>{name}</strong> : {t}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )
     );
   };
   if (apart)
@@ -48,6 +67,8 @@ export function TastingRecap({ rows, axes, apart = false }: {
           </p>
         )}
         {ranked.length > 0 ? <ol>{ranked.map(line)}</ol> : <p className="muted">Trop peu de notes pour un classement qui ne révèle l’avis de personne.</p>}
+        {fold('Arômes perçus par le groupe', (r) => groupAromas(r, axes))}
+        {fold('Mes écarts avec le groupe', (r) => differences(r, axes).join(' · '))}
         {unrated.length > 0 && (
           <details>
             <summary>Avis sans note ({plural(unrated.length, 'bouteille')})</summary>

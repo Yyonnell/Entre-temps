@@ -5,7 +5,6 @@ const day = (e: EventSummary & { stage: Stage }) => e.held_on ?? (e.stage === 'b
 
 /** Rangement de la liste, tiré de l'état réel et de la date prévue : « à venir » est un brouillon daté d'aujourd'hui ou plus tard. */
 export type Stage = 'en_cours' | 'a_venir' | 'brouillon' | 'terminee';
-export const STAGE_LABELS: Record<Stage, string> = { en_cours: 'En cours', a_venir: 'À venir', brouillon: 'Brouillon', terminee: 'Terminée' };
 const ORDER: Stage[] = ['en_cours', 'a_venir', 'brouillon', 'terminee'];
 
 export const stageOf = (e: Pick<EventSummary, 'status' | 'held_on'>, today: string): Stage =>

@@ -10,7 +10,7 @@ import type { Prefill } from './IdeaCard';
 import { OfferResult } from './OfferResult';
 import { offerUrl } from './offer';
 import { EMPTY, type Field, type Form, type Origin, type Pack, bottlePrice, fill, guess, hasOwn, number, otherBottle, readItem, sameBottle, takeBack, withoutEstimate } from './offerForm';
-import { type Market, type Opinion, type WebOffer, billed, compatible, evident, exploitable, foundSomething, fromPages, otherPrice } from './offerResult';
+import { type Market, type Opinion, type WebOffer, billed, compatible, evident, exploitable, foundSomething, fromPages, otherPrice, toKeep } from './offerResult';
 
 interface Ref {
   key: string;
@@ -476,7 +476,7 @@ export function OfferAnalysis({ axes, families, categories, prefill = null }: { 
     setBusy(true);
     setError(null);
     try {
-      const r = await requestJson<{ idea: { name: string; analysis: Analysis } }>('POST', `${base}/envies`, { ...analysis.criteria, note: note.trim() || null, reference_url: link.trim() || null });
+      const r = await requestJson<{ idea: { name: string; analysis: Analysis } }>('POST', `${base}/envies`, { ...analysis.criteria, note: note.trim() || null, reference_url: link.trim() || null, ...(opinion?.name === analysis.criteria.name ? { enrichment: toKeep(opinion) } : {}) });
       if (mine === seq.current) {
         setAnalysis({ criteria: analysis.criteria, result: r.idea.analysis });
         setSaved(r.idea.name);

@@ -191,14 +191,23 @@ export function CollectionPage({ consult = false }: { consult?: boolean }) {
     toastTimer.current = window.setTimeout(() => setToast(null), t.undo ? UNDO_MS : 5000);
   };
 
+  /** Types réellement présents dans l'onglet, avec leur effectif ; un type disparu laisse voir toute la liste. */
+  const [type, setType] = useState('');
+  const types = useMemo(() => {
+    const n = new Map<string, number>();
+    rows.forEach((r) => r.category && n.set(r.category, (n.get(r.category) ?? 0) + 1));
+    return [...n].sort((a, b) => a[0].localeCompare(b[0], 'fr'));
+  }, [rows]);
+  const only = types.some(([t]) => t === type) ? type : '';
   const visible = useMemo(() => {
     const words = normalize(query).split(' ').filter(Boolean);
-    if (!words.length) return rows;
     return rows.filter((r) => {
+      if (only && r.category !== only) return false;
       const hay = normalize([r.name, r.brand, r.expression, r.category, r.country, r.region, r.age, r.vintage].filter(Boolean).join(' '));
       return words.every((w) => hay.includes(w));
     });
-  }, [rows, query]);
+  }, [rows, query, only]);
+  const all = visible.length > 0 && visible.every((r) => selected.includes(r.id));
 
   const act = async (fn: () => Promise<unknown>) => {
     setError(null);
@@ -373,6 +382,37 @@ export function CollectionPage({ consult = false }: { consult?: boolean }) {
           <input type="search" placeholder="Nom, marque, pays…" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
       )}
+      {!consult && (
+        <>
+          <div className="field admin-type">
+            <select
+              aria-label="Type d’alcool"
+              value={only}
+              onChange={(e) => {
+                setType(e.target.value);
+                setSelected([]);
+              }}
+            >
+              <option value="">Tous les types d’alcool</option>
+              {types.map(([t, n]) => (
+                <option key={t} value={t}>
+                  {t} ({n})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="admin-count">
+            <span className="muted" role="status" data-testid="collection-resultats">
+              {visible.length} bouteille{visible.length > 1 ? 's' : ''}
+            </span>
+            {visible.length > 1 && (
+              <button type="button" className="link-button" onClick={() => setSelected(all ? [] : visible.map((r) => r.id))}>
+                {all ? 'Tout désélectionner' : 'Sélection multiple'}
+              </button>
+            )}
+          </div>
+        </>
+      )}
 
       {error && (
         <p className="error" role="alert">
@@ -465,34 +505,36 @@ export function CollectionPage({ consult = false }: { consult?: boolean }) {
               <button type="button" className="admin-row-open" onClick={() => setViewing({ id: r.id })}>
                 <span className="admin-thumb">{r.thumb ? <img src={r.thumb} alt="" loading="lazy" /> : <span aria-hidden="true">◈</span>}</span>
                 <span className="admin-row-body">
-                  <span className="bottle-meta">
-                    {[r.category, r.country, r.age ?? r.vintage].filter(Boolean).join(' · ')}
+                  <span className="admin-row-title">
+                    <span className="bottle-name fit-name" style={longestWord(r.name)}>
+                      {r.name}
+                    </span>
+                    {r.favorite && (
+                      <span className="admin-row-heart" role="img" aria-label="Favori">
+                        ♥
+                      </span>
+                    )}
                   </span>
-                  <span className="bottle-name fit-name" style={longestWord(r.name)}>
-                    {r.favorite && <span aria-label="Favori">★ </span>}
-                    {r.name}
-                  </span>
-                  <span className="muted small">
-                    {r.status === 'available' ? (r.published ? 'Sur la carte' : 'Non publiée') : 'Terminée'}
-                    {r.score !== null && ` · ${r.score}/100`}
+                  <span className="muted small">{[r.category, r.country, r.age ?? r.vintage].filter(Boolean).join(' · ')}</span>
+                  <span className="admin-row-state small">
+                    <span className={r.status === 'available' && r.published ? 'on' : 'muted'}>{r.status === 'available' ? (r.published ? 'Sur la carte' : 'Non publiée') : 'Terminée'}</span>
+                    <span className="muted">{r.score !== null ? `${r.score}/100` : <span title="Pas encore notée">—</span>}</span>
                   </span>
                 </span>
               </button>
-              <button className="row-edit" type="button" aria-label={`Modifier ${r.name}`} title="Modifier" onClick={() => setEditing(r.id)}>
-                ✎
+              <div className="admin-row-actions">
+              <button className="btn" type="button" aria-label={`Modifier ${r.name}`} onClick={() => setEditing(r.id)}>
+                Modifier
               </button>
               {/* Évaluation rapide directement depuis la liste (lot 7b). */}
-              <button className="row-rate" type="button" aria-label={`Évaluer ${r.name}`} title="Évaluer" onClick={() => setRating({ id: r.id, name: r.name })}>
-                ★
+              <button className="btn" type="button" aria-label={`Évaluer ${r.name}`} onClick={() => setRating({ id: r.id, name: r.name })}>
+                Évaluer
               </button>
               <details className="row-menu">
-                <summary aria-label={`Actions pour ${r.name}`}>⋯</summary>
+                <summary aria-label={`Actions pour ${r.name}`}>•••</summary>
                 <div className="row-menu-list">
-                  <button className="row-menu-edit" type="button" onClick={() => setEditing(r.id)}>
-                    Modifier
-                  </button>
                   <button type="button" onClick={() => setViewing({ id: r.id, focus: 'rating' })}>
-                    Évaluer
+                    Évaluations et notes
                   </button>
                   {r.status === 'available' ? (
                     <button type="button" onClick={() => void archive(r)}>
@@ -505,6 +547,7 @@ export function CollectionPage({ consult = false }: { consult?: boolean }) {
                   )}
                 </div>
               </details>
+              </div>
             </li>
           ))}
         </ul>

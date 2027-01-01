@@ -178,6 +178,57 @@ function PriceBlock({ price, volume, otherPrice, market, busy, onStandardFormat,
   );
 }
 
+/** Caractéristiques, dégustation, sources et vigilance : le même détail pour une offre et pour une envie gardée. */
+export function BottleNotes({ analysis: a, opinion, details }: { analysis: Analysis; opinion: Opinion | null; details: { label: string; value: string }[] }) {
+  return (
+    <>
+      <details className="offer-card advice-more" data-testid="offre-caracteristiques">
+        <summary>Caractéristiques et dégustation</summary>
+        {opinion?.about && <p>{opinion.about}</p>}
+        {details.length > 0 && (
+          <dl className="offer-facts">
+            {details.map((f) => (
+              <div key={f.label}>
+                <dt>{f.label}</dt>
+                <dd>{f.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {opinion && <Points title="Qualités" list={opinion.qualities} />}
+        {!opinion?.about && details.length === 0 && !opinion?.qualities.length && <p className="muted">Rien de plus n’est connu sur cette bouteille.</p>}
+        {opinion?.read && (opinion.absent?.length ?? 0) > 0 && <p className="muted small">Non trouvé sur les sites lus : {opinion.absent!.join(', ')}. Ce n’est pas un défaut de la bouteille.</p>}
+      </details>
+      <details className="offer-card advice-more" data-testid="offre-sources">
+        <summary>Sources et points de vigilance</summary>
+        {opinion && <Points title="Points de vigilance" list={opinion.cautions} />}
+        {opinion && opinion.sources.length > 0 && (
+          <p className="small">
+            Sites lus :{' '}
+            {opinion.sources.map((s, i) => (
+              <span key={s.url}>
+                {i > 0 && ', '}
+                <Out href={s.url}>{s.site}</Out>
+              </span>
+            ))}
+          </p>
+        )}
+        {(opinion?.aside?.length ?? 0) > 0 && <p className="muted small">Sites écartés : {opinion!.aside!.join(', ')}.</p>}
+        {opinion && opinion.passages.length > 0 && (
+          <ul className="small">
+            {opinion.passages.map((p, i) => (
+              <li key={`${p.label}-${i}`}>
+                {p.label} : « {p.passage} » <Out href={p.url}>source</Out>
+              </li>
+            ))}
+          </ul>
+        )}
+        <AnalysisDetails analysis={a} brief />
+      </details>
+    </>
+  );
+}
+
 /**
  * Résultat unique d'une offre (décisions 0085 et 0086) : la bouteille, la recommandation, le prix, vos goûts, votre collection ;
  * le détail et les sources se déplient. L'intérêt pour les goûts et celui du prix sont deux conclusions distinctes.
@@ -282,49 +333,7 @@ export function OfferResult({ analysis: a, opinion, notice, facts, picture, chil
           {d.diversification && <span className="muted"> · {d.diversification}</span>}
         </p>
       </section>
-      <details className="offer-card advice-more" data-testid="offre-caracteristiques">
-        <summary>Caractéristiques et dégustation</summary>
-        {opinion?.about && <p>{opinion.about}</p>}
-        {details.length > 0 && (
-          <dl className="offer-facts">
-            {details.map((f) => (
-              <div key={f.label}>
-                <dt>{f.label}</dt>
-                <dd>{f.value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        {opinion && <Points title="Qualités" list={opinion.qualities} />}
-        {!opinion?.about && details.length === 0 && !opinion?.qualities.length && <p className="muted">Rien de plus n’est connu sur cette bouteille.</p>}
-        {opinion?.read && (opinion.absent?.length ?? 0) > 0 && <p className="muted small">Non trouvé sur les sites lus : {opinion.absent!.join(', ')}. Ce n’est pas un défaut de la bouteille.</p>}
-      </details>
-      <details className="offer-card advice-more" data-testid="offre-sources">
-        <summary>Sources et points de vigilance</summary>
-        {opinion && <Points title="Points de vigilance" list={opinion.cautions} />}
-        {opinion && opinion.sources.length > 0 && (
-          <p className="small">
-            Sites lus :{' '}
-            {opinion.sources.map((s, i) => (
-              <span key={s.url}>
-                {i > 0 && ', '}
-                <Out href={s.url}>{s.site}</Out>
-              </span>
-            ))}
-          </p>
-        )}
-        {(opinion?.aside?.length ?? 0) > 0 && <p className="muted small">Sites écartés : {opinion!.aside!.join(', ')}.</p>}
-        {opinion && opinion.passages.length > 0 && (
-          <ul className="small">
-            {opinion.passages.map((p, i) => (
-              <li key={`${p.label}-${i}`}>
-                {p.label} : « {p.passage} » <Out href={p.url}>source</Out>
-              </li>
-            ))}
-          </ul>
-        )}
-        <AnalysisDetails analysis={a} brief />
-      </details>
+      <BottleNotes analysis={a} opinion={opinion} details={details} />
       {children}
     </div>
   );

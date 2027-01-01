@@ -31,7 +31,12 @@ final class BottlePhoto
 
     public static function store(Bottle $bottle, UploadedFile $file): Media
     {
-        $image = self::decode($file->getRealPath());
+        return self::storeFile($bottle, $file->getRealPath());
+    }
+
+    public static function storeFile(Bottle $bottle, string $file): Media
+    {
+        $image = self::decode($file);
 
         $old = $bottle->media()->whereIn('kind', ['original', 'harmonized'])->get();
         $written = [];

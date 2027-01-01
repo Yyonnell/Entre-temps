@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AromaScales, perceptionText } from '../shared/AromaScales';
 import { TastingRecap } from '../shared/TastingRecap';
 import { plural } from '../shared/tasting';
@@ -46,9 +46,9 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen, onComplete }
   const first = useRef(true);
   useEffect(() => {
     if (first.current) first.current = false;
-    else if (now !== null) list.current?.children[glasses.findIndex((g) => g.key === shown)]?.scrollIntoView({ block: 'start' });
+    else if (now !== null) list.current?.scrollIntoView({ block: 'start' });
     // Seul un changement d'étape de l'hôte déplace l'écran.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [now]);
 
   const rated = glasses.filter(isRated).length;
@@ -66,61 +66,75 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen, onComplete }
   const concerned = glasses.filter((g) => isRated(g) || (g.served && !g.skipped));
   const waiting = event.account ? concerned.filter((g) => !isRated(g) && g.in_notebook).length : 0;
   const results = glasses.flatMap((g) =>
-    g.results ? [{ position: g.position, name: glassLabel(g), results: g.results, mine: { rating: g.rating, perceptions: g.perceptions } }] : [],
+    g.results ? [{ position: g.position, name: glassLabel(g), thumb: g.sheet?.photo.thumb ?? null, results: g.results, mine: { rating: g.rating, perceptions: g.perceptions } }] : [],
   );
   return (
     <>
       {glasses.length > 0 && !finished && (
-        <p className="glass-progress">
-          <progress max={glasses.length} value={rated} aria-label="Verres évalués" />{' '}
-          <span className="small">
-            {rated} sur {glasses.length} évalué(s)
-            {skipped > 0 && ` · ${skipped} pas goûté`}
-          </span>
-        </p>
+        <>
+          <p className="glass-progress">
+            <strong>
+              {rated > 1 ? `${rated} verres évalués` : `${rated} verre évalué`} sur {glasses.length}
+              {skipped > 0 && ` · ${skipped} pas goûté`}
+            </strong>
+            <progress max={glasses.length} value={rated} aria-label="Verres évalués" />
+          </p>
+          <nav className="glass-nav" aria-label="Verres">
+            {glasses.map((g) => (
+              <button key={g.key} type="button" className={g.key === now ? 'now' : undefined} aria-current={g.key === shown ? 'true' : undefined} aria-label={`${glassLabel(g)}${g.key === now ? ', en cours' : ''}${g.skipped ? ', pas goûté' : isDone(g) ? ', évalué' : ', à évaluer'}`} onClick={() => setChosen(g.key)}>
+                <span aria-hidden="true">{g.skipped ? '–' : isDone(g) ? '✓' : g.position}</span>
+                <small>Verre {g.position}</small>
+              </button>
+            ))}
+          </nav>
+        </>
       )}
       {open && now !== null && shown !== now && (
         <p className="glass-now" role="status">
-          En ce moment : verre {current}{' '}
-          <button type="button" className="btn" onClick={() => setChosen(null)}>
-            Y aller
+          <button type="button" className="btn btn-primary" onClick={() => setChosen(null)}>
+            Rejoindre le verre {current} en cours ›
           </button>
         </p>
       )}
       {finished && (
         <section className="event-recap" data-testid="bilan" aria-labelledby="bilan-titre">
           <div className="recap-mine">
-            <h3 id="bilan-titre">Ton bilan</h3>
+            <h3 id="bilan-titre" className="sr-only">Ton bilan</h3>
             <p>
-              <strong>
+              <strong className="recap-count">
                 {rated === 0 ? 'Aucun avis donné' : `${rated} avis sur ${plural(concerned.length, 'verre')}`}
               </strong>
               {skipped > 0 && <span className="muted"> · {skipped} pas goûté</span>}
             </p>
             {concerned.length > 0 && <progress max={concerned.length} value={rated} aria-label="Verres avec un avis" />}
             {loved.length > 0 && (
-              <p>
-                {loved.length > 1 ? 'Coups de cœur' : 'Coup de cœur'} : {loved.map((g) => g.name).join(', ')}
+              <p className="recap-loved">
+                <strong>{loved.length > 1 ? 'Tes coups de cœur' : 'Ton coup de cœur'}</strong>
+                <span className="sr-only"> : </span>
+                {loved.map((g) => g.name).join(', ')}
               </p>
             )}
-            {liked.length > 0 && <p>Arômes que tu as appréciés : {liked.join(', ')}</p>}
-            {waiting > 0 && onComplete && (
-              <button type="button" className="btn btn-primary" onClick={onComplete}>
-                Compléter mes évaluations
-              </button>
-            )}
+            {liked.length > 0 && <p>Arômes appréciés : {liked.join(', ')}</p>}
           </div>
           {results.length > 0 && (
             <div className="recap-group">
-              <h3>Résultats du groupe</h3>
+              <div className="recap-head">
+                <h3>Résultats du groupe</h3>
+                <span className="muted small">Moyennes / 5</span>
+              </div>
               <TastingRecap rows={results} axes={event.axes} apart />
             </div>
           )}
-          {glasses.length > 0 && <h3>Les bouteilles</h3>}
         </section>
       )}
+      {finished && waiting > 0 && onComplete && (
+        <button type="button" className="btn btn-primary fiche-wide glass-complete" onClick={onComplete}>
+          Compléter mes évaluations
+        </button>
+      )}
+      <Sheets folded={finished && glasses.length > 0} count={glasses.length}>
       <ol className="event-glasses" ref={list}>
-        {glasses.map((g) => (
+        {glasses.filter((g) => finished || g.key === shown).map((g) => (
           <GlassRow
             key={`${g.key}-${g.revealed}`}
             draftKey={draftKey(event, g)}
@@ -144,7 +158,19 @@ export function Glasses({ event, open, busy, onRate, onAdd, onOpen, onComplete }
           />
         ))}
       </ol>
+      </Sheets>
     </>
+  );
+}
+
+/** Après la soirée, les bouteilles et les avis se déplient sous le bilan ; pendant, seul le verre choisi est montré. */
+function Sheets({ folded, count, children }: { folded: boolean; count: number; children: ReactNode }) {
+  if (!folded) return children;
+  return (
+    <details className="glass-sheets" data-testid="fiches-et-avis">
+      <summary>{count > 1 ? `Voir les ${count} bouteilles et mes avis` : 'Voir la bouteille et mon avis'}</summary>
+      {children}
+    </details>
   );
 }
 
@@ -170,6 +196,7 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
   const saved = useMemo<GlassOpinion>(() => ({ rating: glass.rating, comment: glass.comment ?? '', perceptions: glass.perceptions }), [glass]);
   const [opinion, setOpinion] = useState<GlassOpinion>(() => unfinished.get<GlassOpinion>(draftKey) ?? saved);
   const { rating, comment, perceptions } = opinion;
+  const [editing, setEditing] = useState(false);
   const patch = (p: Partial<GlassOpinion>) => setOpinion((o) => ({ ...o, ...p }));
   // Même avis dans un autre ordre de saisie, ou avec un espace de trop : rien de commencé.
   const plain = (o: GlassOpinion): GlassOpinion => ({ rating: o.rating, comment: o.comment.trim(), perceptions: Object.fromEntries(Object.entries(o.perceptions).sort(([a], [b]) => a.localeCompare(b))) });
@@ -198,7 +225,7 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
   const { sheet } = glass;
   return (
     <li className={`event-glass${now ? ' now' : ''}`} data-testid="verre">
-      <button type="button" className="glass-head" aria-expanded={expanded} onClick={onToggle}>
+      {finished && <button type="button" className="glass-head" aria-expanded={expanded} onClick={onToggle}>
         {finished && glass.revealed && <span className="glass-thumb">{sheet?.photo.thumb && <img src={sheet.photo.thumb} alt="" loading="lazy" />}</span>}
         <strong>{glassLabel(glass)}</strong>
         <span className="muted small">
@@ -206,22 +233,24 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
           {!glass.revealed && 'à découvrir · '}
           {state}
         </span>
-      </button>
+      </button>}
       {expanded &&
         (glass.revealed ? (
           sheet && (
-            <TastingSheet sheet={sheet} label={`Verre ${glass.position}`}>
+            <TastingSheet sheet={sheet} label={finished ? undefined : `Verre ${glass.position} · dévoilé`}>
               {glass.bottle && (
                 <button type="button" className="link" onClick={() => onOpen(glass.bottle!)}>
-                  Ouvrir dans la carte
+                  Ouvrir dans la carte ›
                 </button>
               )}
             </TastingSheet>
           )
         ) : (
           <div className="glass-blind" data-testid="verre-masque">
-            <span aria-hidden="true">{glass.position}</span>
-            <p className="muted small">À l’aveugle, jusqu’à la révélation de ton hôte</p>
+            <strong>Verre {glass.position}</strong>
+            <span aria-hidden="true">?</span>
+            <p>À découvrir</p>
+            <p className="muted small">L’identité sera révélée par ton hôte.</p>
           </div>
         ))}
       {expanded && open && glass.skipped && (
@@ -229,7 +258,20 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
           Finalement goûté
         </button>
       )}
-      {expanded && open && !glass.skipped && (
+      {expanded && open && done && !glass.skipped && !changed && !editing && (
+        <section className="tasting-block glass-mine" data-testid="mon-avis">
+          <h4>Ton avis</h4>
+          <p>
+            <strong>{glass.rating !== null ? `${RATING_LABELS[glass.rating]} · ${glass.rating}/5` : 'Sans note'}</strong>
+          </p>
+          {glass.comment && <p>« {glass.comment} »</p>}
+          {perceptionText(glass.perceptions, axes) && <p className="muted small">Perçu : {perceptionText(glass.perceptions, axes)}</p>}
+          <button type="button" className="link" onClick={() => setEditing(true)}>
+            Modifier mon avis ›
+          </button>
+        </section>
+      )}
+      {expanded && open && !glass.skipped && (!done || changed || editing) && (
         <div className="event-rate">
           <label className="field">
             <span>Ton appréciation</span>
@@ -244,13 +286,13 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
           </label>
           <AromaScales axes={axes} value={perceptions} onChange={(p) => patch({ perceptions: p })} />
           <label className="field">
-            <span>Commentaire</span>
-            <input type="text" maxLength={1000} value={comment} onChange={(e) => patch({ comment: e.target.value })} />
+            <span>Commentaire (facultatif)</span>
+            <textarea rows={3} maxLength={1000} value={comment} onChange={(e) => patch({ comment: e.target.value })} />
           </label>
           <p className="muted small">Tes hôtes voient cet avis sans ton nom ; les autres invités, seulement les moyennes du groupe.</p>
-          <div className="event-actions">
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onRate(opinion)}>
-              Enregistrer
+          <div className="event-actions glass-actions">
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => (setEditing(false), onRate(opinion))}>
+              Enregistrer mon avis
             </button>
             {!done && (
               <button type="button" className="btn" onClick={onLater}>
@@ -260,7 +302,7 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
             {!done && !glass.in_notebook && (
               <button
                 type="button"
-                className="link"
+                className="btn"
                 disabled={busy}
                 onClick={() => {
                   const empty = { rating: null, comment: '', perceptions: {} };
@@ -290,7 +332,7 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
           {glass.results.unrated ? `, ${glass.results.unrated} avis sans note` : ''}
         </p>
       )}
-      {glass.in_notebook && mine && <p className="muted small">Dans ton carnet.</p>}
+      {glass.in_notebook && mine && <p className="muted small">✓ Dans ton carnet</p>}
       {onAdd && glass.revealed && glass.can_add && !glass.in_notebook && (expanded || finished) && (
         <button type="button" className="link" disabled={busy} onClick={onAdd}>
           Ajouter à mon carnet

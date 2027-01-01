@@ -12,11 +12,11 @@ class PurchaseIdea extends Model
 
     protected $guarded = ['id'];
 
-    protected $hidden = ['id'];
+    protected $hidden = ['id', 'photo_path', 'cutout_path'];
 
     protected function casts(): array
     {
-        return ['criteria' => 'array', 'analysis' => 'array', 'price_observations' => 'array', 'analysed_at' => 'datetime'];
+        return ['criteria' => 'array', 'analysis' => 'array', 'price_observations' => 'array', 'analysed_at' => 'datetime', 'enrichment' => 'array', 'enriched_at' => 'datetime'];
     }
 
     /** Fiche de collection créée à partir de cette envie (lot 4c). */

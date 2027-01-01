@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useOnReturn } from '../router';
 import { requestJson } from '../../shared/http';
 import { chf } from '../../shared/money';
-import { Radar } from '../../shared/Radar';
 import { todayInZurich } from '../../shared/today';
 import { type Bar, Bars, type Column, Columns, type Open, Ring } from './charts';
 
@@ -45,8 +44,6 @@ interface Stats {
     kpis: { rated: Kpi; favorites: Kpi; repurchaseYes: Kpi; repurchaseMaybe: Kpi; repurchaseNo: Kpi };
     mean: number | null;
     scored: number;
-    /** Absent en vue couple : un profil reste individuel. */
-    radar: { min: number; axes: { key: string; label: string; value: number; count: number }[]; missing: number } | null;
     buckets: Bar[];
     liked: Bar[];
     disliked: Bar[];
@@ -81,10 +78,11 @@ interface Stats {
   };
 }
 
+/** « gouts » reste l'adresse de l'onglet Évaluations : les anciens liens s'ouvrent au même endroit. */
 type Tab = 'collection' | 'gouts' | 'achats' | 'invites';
 const TABS: [Tab, string][] = [
   ['collection', 'Ma collection'],
-  ['gouts', 'Mes goûts'],
+  ['gouts', 'Évaluations'],
   ['achats', 'Achats'],
   ['invites', 'Invités'],
 ];
@@ -160,7 +158,7 @@ export function StatisticsPage() {
   return (
     <section className="plus stats" aria-labelledby="stats-titre">
       <h1 id="stats-titre" className="card-title"><span>Statistiques</span></h1>
-      <p className="muted">Privé : rien de cette page n’apparaît sur la carte des invités. Touchez un chiffre ou une barre pour voir les références.</p>
+      <p className="muted small">Privé · détails depuis les chiffres et graphiques</p>
 
       <div className="stats-tabs" role="tablist" aria-label="Rubriques des statistiques">
         {TABS.map(([key, label]) => (
@@ -187,6 +185,7 @@ function Tile({ label, kpi, open, hint }: { label: string; kpi: Kpi; open: Open;
   const body = (
     <>
       <strong>{kpi.count}</strong>
+      {clickable && <span className="stats-tile-go" aria-hidden="true">›</span>}
       <span>{label}</span>
       {hint && <span className="muted small">{hint}</span>}
     </>
@@ -199,6 +198,18 @@ function Tile({ label, kpi, open, hint }: { label: string; kpi: Kpi; open: Open;
     <div className="stats-tile">{body}</div>
   );
 }
+
+/** Détail replié : même carte que les autres, ouverte sur geste. */
+function Fold({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details className="offer-card advice-more stats-fold">
+      <summary>{title}</summary>
+      {children}
+    </details>
+  );
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 
 /** Miniature de la fiche ; sans visuel, un emplacement neutre garde l'alignement. */
 function Thumb({ s, id }: { s: Stats; id: string }) {
@@ -244,27 +255,38 @@ function CollectionTab({ s, open }: { s: Stats; open: Open }) {
         <div className="stats-tile">
           <strong>{o.mean === null ? '—' : decimal(o.mean)}</strong>
           <span>Ma moyenne /100</span>
-          <span className="muted small">{o.mean === null ? 'aucune note pour l’instant' : `${o.scored} référence(s) notée(s)`}</span>
+          <span className="muted small">{o.mean === null ? 'aucune note pour l’instant' : `${plural(o.scored, 'référence')} ${o.scored > 1 ? 'notées' : 'notée'}`}</span>
         </div>
         <Tile label="Mes favoris" kpi={o.favorites} open={open} />
         <Tile label="Dégustations d’invités" kpi={guests.tastings} open={(t, ids) => open(t, ids, true)} hint={s.guests.notebookEnabled ? undefined : 'Mon carnet non activé'} />
       </div>
       <h2 className="stats-section">Composition</h2>
       <div className="stats-grid">
-        <Ring title="Par catégorie (disponibles)" rows={c.byCategory} open={open} empty="Aucune référence disponible." />
-        <Bars title="Par origine (disponibles)" rows={c.byCountry} open={open} empty="Aucune origine renseignée." />
-        <Bars title="Par âge (disponibles)" rows={c.byAge} open={open} empty="Aucun âge renseigné." />
-        <Bars title="Par famille aromatique (disponibles)" rows={c.byFamily} open={open} empty="Aucune famille renseignée." />
+        <Ring title="Par type de spiritueux" note="Références disponibles" rows={c.byCategory} open={open} empty="Aucune référence disponible." />
+        <Bars title="Origines" note="Références disponibles" rows={c.byCountry} open={open} empty="Aucune origine renseignée." />
       </div>
-      <h2 className="stats-section">Évolution</h2>
-      <EntriesByYear rows={c.byYear} open={open} />
-      <h2 className="stats-section">Détails</h2>
-      <div className="stats-tiles">
-        <Tile label="Sur la carte" kpi={c.kpis.onCard} open={open} />
-        <Tile label="Non publiées" kpi={c.kpis.unpublished} open={open} />
-        <Tile label="Terminées" kpi={c.kpis.finished} open={open} />
-        <Tile label="Évaluées par moi" kpi={o.rated} open={open} />
-      </div>
+      <Fold title="Répartition par âge">
+        <Bars title="Âge (disponibles)" rows={c.byAge} open={open} empty="Aucun âge renseigné." />
+      </Fold>
+      <Fold title="Familles aromatiques">
+        <Bars title="Familles aromatiques (disponibles)" rows={c.byFamily} open={open} empty="Aucune famille renseignée." />
+      </Fold>
+      <h2 className="stats-section">Évolution et détails</h2>
+      <Fold title="Entrées dans la collection par année">
+        <EntriesByYear rows={c.byYear} open={open} />
+      </Fold>
+      <Fold title="Sur la carte, non publiées, terminées">
+        <div className="stats-tiles">
+          <Tile label="Sur la carte" kpi={c.kpis.onCard} open={open} />
+          <Tile label="Non publiées" kpi={c.kpis.unpublished} open={open} />
+          <Tile label="Terminées" kpi={c.kpis.finished} open={open} />
+        </div>
+      </Fold>
+      <Fold title="Toutes mes références évaluées">
+        <div className="stats-tiles">
+          <Tile label="Évaluées par moi" kpi={o.rated} open={open} />
+        </div>
+      </Fold>
     </>
   );
 }
@@ -348,46 +370,29 @@ function TastesFigures({ s, open }: { s: Stats; open: Open }) {
         <div className="stats-tile">
           <strong>{t.mean === null ? '—' : decimal(t.mean)}</strong>
           <span>Moyenne /100</span>
-          <span className="muted small">{t.mean === null ? 'Aucune note pour l’instant' : `Dernière note de ${t.scored} évaluation(s)`}</span>
+          <span className="muted small">{t.mean === null ? 'Aucune note pour l’instant' : `Dernière note de ${plural(t.scored, 'évaluation')}`}</span>
         </div>
         <Tile label="Favoris" kpi={t.kpis.favorites} open={open} />
-        <Tile label="À racheter" kpi={t.kpis.repurchaseYes} open={open} hint={`peut-être : ${t.kpis.repurchaseMaybe.count} · non : ${t.kpis.repurchaseNo.count}`} />
+        <Tile label="À racheter" kpi={t.kpis.repurchaseYes} open={open} hint={`${t.kpis.repurchaseMaybe.count} peut-être · ${t.kpis.repurchaseNo.count} non`} />
       </div>
-      {t.radar && (
-        <figure className="stats-chart stats-radar" aria-label="Mon radar de goûts" data-testid="stats-radar">
-          <figcaption>Mon radar de goûts</figcaption>
-          {t.radar.axes.length >= 3 ? (
-            <>
-              <Radar title="Mon radar de goûts" points={t.radar.axes} />
-              <p className="muted small">
-                Intensité moyenne (sur 5) des références que vous appréciez : {t.radar.axes.map((a) => `${a.label} ${decimal(a.value)}`).join(', ')}.
-                {t.radar.missing > 0 && ` ${t.radar.missing} axe(s) encore trop peu décrit(s), non dessiné(s).`}
-              </p>
-            </>
-          ) : (
-            <p className="muted small">
-              Pas encore assez de données : il faut au moins trois axes décrits chacun par {t.radar.min} références appréciées ({t.radar.axes.length} pour l’instant). Notez vos bouteilles et complétez
-              leur profil pour voir le radar.
-            </p>
-          )}
-        </figure>
-      )}
       <div className="stats-grid">
-        <Bars title="Répartition de la dernière note" rows={t.buckets} open={open} empty="Aucune note pour l’instant." />
+        <Bars title="Répartition des dernières notes" rows={t.buckets} open={open} empty="Aucune note pour l’instant." />
         {!t.type && (
         <Bars
-          title="Catégories préférées (note moyenne)"
+          title="Catégories les mieux notées"
           rows={t.byCategory.map((c) => ({ label: c.label, count: c.mean, ids: c.ids, measured: true }))}
           open={open}
           empty="Aucune note pour l’instant."
           format={(r) => `${decimal(r.count)}/100 · ${t.byCategory.find((c) => c.label === r.label)?.rated ?? 0} réf.`}
         />
         )}
-        <Bars title="Ce que j’apprécie (signaux)" rows={t.liked} open={open} empty="Aucun signal positif enregistré." />
-        <Bars title="Ce qui me gêne (signaux)" rows={t.disliked} open={open} empty="Aucun signal négatif enregistré." />
         <RankedList s={s} title="Les mieux notées" rows={t.topRated} unit="/100" empty="Aucune note pour l’instant." />
         <RankedList s={s} title="Meilleur rapport qualité-prix" rows={t.bestValue} unit="/10" empty="Aucun rapport qualité-prix renseigné." />
       </div>
+      <Fold title="Détail des signaux dans mes évaluations">
+        <Bars title="Ce que j’apprécie (signaux)" rows={t.liked} open={open} empty="Aucun signal positif enregistré." />
+        <Bars title="Ce qui me gêne (signaux)" rows={t.disliked} open={open} empty="Aucun signal négatif enregistré." />
+      </Fold>
     </>
   );
 }
@@ -397,35 +402,45 @@ function PurchasesTab({ s, open }: { s: Stats; open: Open }) {
   const total = (x: Period) => (x.totalChf === null ? 'prix inconnu' : chf(x.totalChf) + (x.unpriced > 0 ? ` (partiel : ${x.unpriced} sans prix)` : ''));
   return (
     <>
-      <div className="stats-tiles amounts">
-        <div className="stats-tile">
-          <strong className="amount">{p.activeTotalChf === null ? '—' : chf(p.activeTotalChf)}</strong>
-          <span>Coût d’achat saisi (disponibles)</span>
-          <span className="muted small" data-testid="stats-active-total-hint">
-            {p.activeTotalChf === null
-              ? 'Aucun prix saisi'
-              : `${p.activePricedBottles} référence(s) avec prix` +
-                (p.activeUnpricedPurchases > 0 ? ` · somme partielle : ${p.activeUnpricedPurchases} achat(s) sans prix non compté(s)` : '') +
-                (p.activeUnpricedBottles > 0 ? ` · ${p.activeUnpricedBottles} référence(s) sans aucun prix` : '')}
-          </span>
-        </div>
+      <div className="stats-tile stats-cost">
+        <span>Coût d’achat des bouteilles disponibles</span>
+        <strong className="amount">{p.activeTotalChf === null ? '—' : chf(p.activeTotalChf)}</strong>
+        <span className="muted small" data-testid="stats-active-total-hint">
+          {p.activeTotalChf === null ? 'Aucun prix saisi' : `${plural(p.activePricedBottles, 'référence')} avec prix`}
+          {p.activeTotalChf !== null && (p.activeUnpricedPurchases > 0 || p.activeUnpricedBottles > 0) && (
+            <span className="stats-partial">
+              {[
+                'Somme partielle',
+                p.activeUnpricedBottles > 0 && `${plural(p.activeUnpricedBottles, 'référence')} sans prix`,
+                p.activeUnpricedPurchases > 0 && `${plural(p.activeUnpricedPurchases, 'achat')} sans prix`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          )}
+        </span>
+      </div>
+      <div className="stats-tiles">
         <div className="stats-tile">
           <strong>{p.count}</strong>
           <span>Achats enregistrés</span>
-          <span className="muted small">{p.undated > 0 ? `dont ${p.undated} sans date` : 'tous datés'}</span>
+          <span className="muted small">{p.undated > 0 ? `${p.undated} sans date` : 'tous datés'}</span>
         </div>
         <div className="stats-tile">
           <strong className="amount">{p.meanPriceChf === null ? '—' : chf(p.meanPriceChf)}</strong>
           <span>Prix moyen</span>
-          <span className="muted small">{p.meanPriceChf === null ? 'Aucun prix saisi' : `sur ${p.pricedCount} achat(s) avec prix`}</span>
+          <span className="muted small">{p.meanPriceChf === null ? 'Aucun prix saisi' : `${plural(p.pricedCount, 'achat')} avec prix`}</span>
         </div>
       </div>
-      <p className="muted small">
-        Somme des prix d’achat que vous avez saisis, et non une valeur de marché actuelle. Tous achats confondus, terminées comprises :{' '}
-        {p.allTotalChf === null ? 'aucun prix saisi' : chf(p.allTotalChf) + (p.unpricedCount > 0 ? ` (partiel : ${p.unpricedCount} achat(s) sans prix)` : '')}.
-      </p>
+      <div className="stats-tile stats-total">
+        <b>Total de tous les achats</b>
+        <strong className="amount">{p.allTotalChf === null ? '—' : chf(p.allTotalChf)}</strong>
+        <span className="muted small">{p.allTotalChf === null ? 'Aucun prix saisi' : p.unpricedCount > 0 ? `${p.unpricedCount} sans prix` : 'terminées comprises'}</span>
+      </div>
+      <p className="muted small">Coûts saisis, pas une valeur de marché. Le total compte aussi les bouteilles terminées.</p>
+      <h2 className="stats-section">Évolution des achats</h2>
       <PurchaseEvolution p={p} open={open} total={total} />
-      <h3>Historique des achats</h3>
+      <h2 className="stats-section">Historique des achats</h2>
       {p.history.length === 0 ? (
         <p className="muted">Aucun achat enregistré. Ajoutez-en depuis la fiche d’une référence.</p>
       ) : (
@@ -472,7 +487,6 @@ function PurchaseEvolution({ p, open, total }: { p: Stats['purchases']; open: Op
   const recent = months.some((m) => m.ids.length > 0);
   return (
     <figure className="stats-chart" aria-label="Évolution des achats">
-      <figcaption>Évolution des achats (coût saisi)</figcaption>
       {p.byYear.length === 0 ? (
         <p className="muted small">Aucun achat daté.</p>
       ) : (
@@ -491,7 +505,7 @@ function PurchaseEvolution({ p, open, total }: { p: Stats['purchases']; open: Op
             <Columns key={by} title={title} columns={by === 'mois' ? months : years} open={open} format={chf} />
           )}
           <details className="stats-details">
-            <summary>{by === 'mois' ? 'Tous les mois avec achat' : 'Toutes les années avec achat'}</summary>
+            <summary>{by === 'mois' ? 'Détail des mois avec achats' : 'Détail des années avec achats'}</summary>
             <ul className="stats-purchases plain">
               {rows.map((r) => (
                 <li key={r.key}>
@@ -512,6 +526,7 @@ function PurchaseEvolution({ p, open, total }: { p: Stats['purchases']; open: Op
 
 function GuestsTab({ s, open }: { s: Stats; open: Open }) {
   const g = s.guests;
+  const [all, setAll] = useState(false);
   return (
     <>
       {!g.notebookEnabled && <p className="muted small">Mon carnet n’est pas encore activé : les chiffres ci-dessous ne comptent que ce qui a déjà été enregistré.</p>}
@@ -521,27 +536,31 @@ function GuestsTab({ s, open }: { s: Stats; open: Open }) {
         <Tile label="Favoris d’invités" kpi={g.kpis.favorites} open={open} />
         <Tile label="Soirées terminées" kpi={g.kpis.events} open={open} />
       </div>
+      <Bars title="Appréciations des invités" rows={g.ratings} open={(t, ids) => open(t, ids, true)} empty="Aucune appréciation d’invité." />
+      {g.unrated > 0 && (
+        <p className="muted small">
+          {plural(g.unrated, 'dégustation')} sans appréciation, hors moyenne.
+        </p>
+      )}
       <div className="stats-grid">
-        <Bars title="Appréciations des invités" rows={g.ratings} open={(t, ids) => open(t, ids, true)} empty="Aucune appréciation d’invité." />
         <RankedList s={s} title="Les plus dégustées" rows={g.mostTasted} unit=" fois" empty="Aucune dégustation d’invité." />
-        <RankedList s={s} title="Les plus appréciées (moyenne sur 5, dès deux avis)" rows={g.mostLiked} unit="/5" empty="Pas encore deux avis sur une même référence." />
+        <RankedList s={s} title="Les plus appréciées (dès 2 avis)" rows={g.mostLiked} unit="/5" empty="Pas encore deux avis sur une même référence." />
       </div>
-      {g.unrated > 0 && <p className="muted small">{g.unrated} dégustation(s) sans appréciation, non comptée(s) dans les moyennes.</p>}
+      <h2 className="stats-section">Invités et hôtes</h2>
       <div className="stats-chart">
-        <h3>Invités et hôtes</h3>
         {g.comparison.length === 0 ? (
           <p className="muted small">Comparaison disponible dès trois avis d’invités sur une référence que vous avez notée.</p>
         ) : (
           <>
-            <p className="muted small">Deux échelles différentes, montrées côte à côte sans conversion.</p>
+            <p className="muted small">Échelles distinctes, sans conversion.</p>
             <ul className="stats-compare">
-              {g.comparison.map((c) => (
+              {(all ? g.comparison : g.comparison.slice(0, 3)).map((c) => (
                 <li key={c.id}>
                   <Thumb s={s} id={c.id} />
                   <a href={fiche(c.id)}>{c.name}</a>
                   <dl>
                     <div>
-                      <dt>Invités ({c.guestCount} avis)</dt>
+                      <dt>Invités · {c.guestCount} avis</dt>
                       <dd>{decimal(c.guestMean)}/5</dd>
                     </div>
                     <div>
@@ -552,6 +571,11 @@ function GuestsTab({ s, open }: { s: Stats; open: Open }) {
                 </li>
               ))}
             </ul>
+            {g.comparison.length > 3 && (
+              <button type="button" className="btn-link stats-more" aria-expanded={all} onClick={() => setAll(!all)}>
+                {all ? 'Réduire' : 'Voir les autres références ›'}
+              </button>
+            )}
           </>
         )}
       </div>

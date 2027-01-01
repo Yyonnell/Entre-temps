@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { HttpError, requestJson } from '../../shared/http';
 import { explain } from '../collection/api';
 import { launchText, type Launch } from './IaJobs';
@@ -25,6 +25,9 @@ export function PhotoBatch({ category, onCreated }: { category: string; onCreate
       alive = false;
     };
   }, []);
+
+  const shots = useMemo(() => files.map((f) => ({ file: f, url: URL.createObjectURL(f) })), [files]);
+  useEffect(() => () => shots.forEach((s) => URL.revokeObjectURL(s.url)), [shots]);
 
   const send = async () => {
     setBusy(true);
@@ -60,9 +63,26 @@ export function PhotoBatch({ category, onCreated }: { category: string; onCreate
   return (
     <fieldset className="editor-block" data-testid="serie-photos">
       <legend>Plusieurs photos d’un coup</legend>
-      <p className="muted small">Un brouillon privé par photo ({MAX} au plus) dans la catégorie choisie ci-dessous, puis lecture de chaque étiquette par l’IA. Vous validez ensuite chaque fiche.</p>
+      {files.length > 0 && (
+        <p className="muted small" role="status">
+          {files.length} photo{files.length > 1 ? 's' : ''} sélectionnée{files.length > 1 ? 's' : ''} · maximum {MAX}
+        </p>
+      )}
+      {files.length > 0 && (
+        <ul className="batch-shots">
+          {shots.map((s, i) => (
+            <li key={s.url}>
+              <img src={s.url} alt={`Photo ${i + 1}`} />
+              <button type="button" aria-label={`Retirer la photo ${i + 1}`} disabled={busy} onClick={() => setFiles((l) => l.filter((f) => f !== s.file))}>
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="muted small">Une photo par bouteille ({MAX} au plus). Un brouillon privé par photo, dans la catégorie choisie ci-dessous. Chaque fiche reste à vérifier et à publier séparément.</p>
       <label className="btn">
-        {files.length > 0 ? `${files.length} photo(s) choisie(s)` : 'Choisir les photos…'}
+        {files.length > 0 ? 'Changer les photos…' : 'Choisir les photos…'}
         <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(e) => setFiles(Array.from(e.target.files ?? []).slice(0, MAX))} />
       </label>{' '}
       <button className="btn btn-primary" type="button" disabled={busy || files.length === 0} onClick={() => void send()}>
@@ -76,10 +96,10 @@ export function PhotoBatch({ category, onCreated }: { category: string; onCreate
       {created && (
         <div role="status" data-testid="serie-photos-suite">
           <p>{created.message}</p>
-          <ul className="plain-list">
+          <ul className="plain-list batch-drafts">
             {created.ids.map((id, i) => (
               <li key={id}>
-                <a href={`/gestion/collection?fiche=${id}`}>Revoir le brouillon {i + 1}</a>
+                <a href={`/gestion/collection?fiche=${id}`}>Revoir le brouillon {i + 1} ›</a>
               </li>
             ))}
           </ul>

@@ -42,6 +42,8 @@ const FROM_HOME = [
 
 export function backLink(path: string): { to: string; label: string } {
   if (FROM_HOME.includes(path) || path === '/gestion/sommelier' || path === '/gestion/conseils') return { to: '/gestion', label: 'Espace de gestion' };
+  if (path.startsWith('/gestion/sommelier/envies/')) return { to: '/gestion/sommelier/envies', label: 'Ma liste d’envies' };
+  if (path.startsWith('/gestion/degustations/')) return { to: '/gestion/degustations', label: 'Dégustations organisées' };
   const section = sectionOf(path);
   return { to: section.home, label: section.label };
 }

@@ -65,7 +65,7 @@ final class AiUsage
     public const LABELS = [
         self::ENRICHMENT => 'Enrichissement des fiches',
         self::SOMMELIER => 'Mon sommelier',
-        self::GUESTS => 'Conseils aux invités',
+        self::GUESTS => 'Conseils et profils invités',
     ];
 
     /** Réglage du plafond propre à un usage (null : seul le plafond global s'applique). */

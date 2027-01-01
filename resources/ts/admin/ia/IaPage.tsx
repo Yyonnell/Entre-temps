@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { requestJson } from '../../shared/http';
 import { CHARLES } from '../../shared/charles';
 import { explain } from '../collection/api';
-import { IaDashboard, type Usage } from './IaDashboard';
+import { IaDashboard, RecentCalls, type Usage } from './IaDashboard';
+import { IaHistory } from './IaHistory';
+import { Icon } from '../../shared/Icon';
 import type { LiveState } from './live';
 
 interface Settings {
@@ -43,17 +45,24 @@ interface State {
   tokens: { id: number; name: string; last_used_at: string | null; created_at: string }[];
 }
 
+const TABS = [
+  ['mois', 'Ce mois-ci'],
+  ['historique', 'Historique'],
+  ['reglages', 'Réglages'],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
 const base = '/gestion/api/ia';
 const REAL = 'api_gemini';
 const providerLabel = (p: ProviderInfo) => `${p.label}${p.unavailable ? ' — indisponible' : ''}`;
 
 /** Libellé court de l'état effectif, à côté de l'interrupteur. */
 const STATE: Record<LiveState['status'], string> = {
-  disponible: 'IA prête',
-  coupee: 'IA coupée',
+  disponible: `${CHARLES} est activé`,
+  coupee: `${CHARLES} est désactivé`,
   simule: 'Moteur simulé',
   verrouille: 'Moteur indisponible',
-  recette: 'IA fermée pour vous',
+  recette: `${CHARLES} est désactivé`,
   budget: 'Budget atteint',
   jour: 'Limite du jour atteinte',
 };
@@ -71,7 +80,17 @@ export function IaPage() {
   // Accord demandé au moment d'ouvrir le moteur réel, jamais présumé.
   const [asking, setAsking] = useState(false);
   const [askingGuests, setAskingGuests] = useState(false);
-  const [technical, setTechnical] = useState(false);
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = new URLSearchParams(window.location.search).get('onglet');
+    return TABS.find(([k]) => k === t)?.[0] ?? 'mois';
+  });
+  const choose = (t: Tab) => {
+    setTab(t);
+    setError(null);
+    setInfo(null);
+    window.history.replaceState(window.history.state, '', t === 'mois' ? window.location.pathname : `?onglet=${t}`);
+    window.scrollTo({ top: 0 });
+  };
 
   const load = useCallback(async () => {
     const s = await requestJson<State>('GET', base);
@@ -166,8 +185,14 @@ export function IaPage() {
 
   return (
     <section className="plus ia" aria-labelledby="ia-titre">
-      <h1 id="ia-titre" className="card-title">{CHARLES} · <span>IA et budget</span></h1>
-      <p className="muted">L’IA propose, vous décidez : rien n’est modifié ni publié sans votre validation.</p>
+      <h1 id="ia-titre" className="card-title"><span>{CHARLES}</span> · IA et budget</h1>
+      <div className="stats-tabs ia-tabs" role="tablist" aria-label="Rubriques IA et budget">
+        {TABS.map(([key, label]) => (
+          <button key={key} type="button" role="tab" id={`ia-tab-${key}`} aria-selected={tab === key} aria-controls="ia-panneau" onClick={() => choose(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -179,16 +204,21 @@ export function IaPage() {
         </p>
       )}
 
-      <div className="plus-block ia-pilot" data-testid="ia-etat" data-status={state.live.status}>
+ <div role="tabpanel" id="ia-panneau" aria-labelledby={`ia-tab-${tab}`}>
+      {tab === 'mois' && (
+      <>
+      <div className="plus-block ia-pilot ia-charles" data-testid="ia-etat" data-status={state.live.status}>
         <div className="ia-switch-row">
+          <Icon name="bow" className="charles-bow" />
           <div>
-            <h2>{real && !shared ? 'IA coupée pour les deux hôtes' : STATE[state.live.status]}</h2>
+            <h2>{real && !shared ? `${CHARLES} est coupé pour les deux hôtes` : STATE[state.live.status]}</h2>
+            <p className="muted small">{real ? 'Pour vous · accord personnel' : 'Réglage commun aux deux hôtes'}</p>
             <p>
               {state.live.message}{' '}
               {IN_SETTINGS.includes(state.live.status) && (
-                <a href="#ia-reglages" onClick={() => setTechnical(true)}>
+                <button type="button" className="link" onClick={() => choose('reglages')}>
                   Voir les réglages
-                </a>
+                </button>
               )}
             </p>
           </div>
@@ -213,7 +243,7 @@ export function IaPage() {
               : `Ouverte jusqu’à ${new Date(state.trial.until).toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' })}, puis refermée seule.`}
           </p>
         )}
-        {!on && <p className="muted small">Les propositions locales, sans IA, restent utilisables partout.</p>}
+        {!on && <p className="muted small">Les conseils sans IA restent disponibles.</p>}
         {asking && !on && (
           <div className="ia-consent" data-testid="ia-accord">
             <p>
@@ -278,47 +308,45 @@ export function IaPage() {
         </div>
       )}
 
-      <IaDashboard usage={state.usage} calls={state.calls} />
+      <IaDashboard usage={state.usage} />
+      <button type="button" className="btn btn-primary ia-wide" onClick={() => choose('historique')}>
+        Voir l’historique des mois ›
+      </button>
+      <RecentCalls calls={state.calls} />
+      <p className="muted small">L’IA propose, vous décidez : rien n’est modifié ni publié sans votre validation.</p>
+      </>
+      )}
+      {tab === 'historique' && <IaHistory usage={state.usage} />}
+      {tab === 'reglages' && (
+      <>
 
-      <details className="plus-block plus-fold" id="ia-reglages" open={technical} onToggle={(e) => setTechnical(e.currentTarget.open)}>
-        <summary>
-          <h2>Réglages techniques</h2>
-        </summary>
-        <p>
-          Moteur actuel : {state.providers.find((p) => p.name === state.settings.provider)?.label ?? state.settings.provider}
-          {state.provider.billable ? ' — facturable' : ' — non facturable'}.
-        </p>
-        <form onSubmit={save}>
-        <label className="check">
-          <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> Activer la saisie assistée pour les deux hôtes
-        </label>
-        <label className="field">
-          <span>Moteur</span>
-          <select value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}>
-            {state.providers.map((p) => (
-              <option key={p.name} value={p.name}>
-                {providerLabel(p)}
-              </option>
-            ))}
-          </select>
-          <small>
-            Un moteur indisponible n’envoie rien ; un moteur facturable reste bloqué par les plafonds ci-dessous (0 CHF par défaut). Les moteurs réels sont verrouillés jusqu’à votre validation.
-            Aucun basculement automatique d’un moteur à l’autre.
-          </small>
-        </label>
-        <ul className="ia-providers">
-          {state.providers.map((p) => (
-            <li key={p.name}>
-              <strong>{p.label}</strong> : {p.billable ? 'facturable' : 'non facturable'}
-              {p.unavailable ? ` — ${p.unavailable}` : ' — disponible'}
-            </li>
-          ))}
-        </ul>
-        {num('monthly_cap_chf', 'Plafond mensuel facturable (CHF)', '0.5', 'Arrêt avant tout envoi qui le dépasserait. 0 = aucune dépense possible.')}
-        {num('job_cap_chf', 'Plafond par demande (CHF)', '0.05', 'L’API Gemini réserve 0.15 CHF par demande avant l’envoi, puis garde le coût mesuré et une marge de moitié : 0.20 suffit.')}
-        <fieldset className="ia-usage-caps">
-          <legend>Plafonds mensuels par usage (facultatifs)</legend>
-          <small>Vide : seul le plafond global s’applique. Le plafond global reste toujours vérifié : un plafond par usage ne peut que restreindre davantage.</small>
+      <form onSubmit={save} id="ia-reglages" className="ia-settings">
+        <div className="plus-block ia-engine">
+          <p className="muted small">Moteur actuel</p>
+          <div className="ia-engine-name">
+            <h2>{state.providers.find((p) => p.name === state.settings.provider)?.label ?? state.settings.provider}</h2>
+            <span>{state.provider.billable ? 'Facturable' : 'Non facturable'}</span>
+          </div>
+          {state.provider.unavailable && <p className="small">{state.provider.unavailable}</p>}
+          <label className="check">
+            <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> Activer pour les deux hôtes
+          </label>
+          <p className="muted small">Accords personnels distincts. Le changement prend effet à l’enregistrement.</p>
+        </div>
+
+        <h2 className="stats-section">Limites de dépenses</h2>
+        <div className="plus-block ia-limits">
+          {num('monthly_cap_chf', 'Plafond mensuel global (CHF)', '0.5')}
+          {num('job_cap_chf', 'Par demande (CHF)', '0.05')}
+          {num('alert_percent', 'Alerte (%)')}
+          <p className="muted small">
+            Arrêt avant tout dépassement du plafond ; 0 = aucune dépense possible. L’API Gemini réserve 0.15 CHF par demande avant l’envoi, puis garde le coût mesuré et une marge de moitié :
+            0.20 par demande suffit.
+          </p>
+        </div>
+
+        <h2 className="stats-section">Plafonds par usage</h2>
+        <div className="plus-block">
           {state.usage.usages.map((u) => {
             const key = usageCapKey(u.key);
             return (
@@ -335,16 +363,48 @@ export function IaPage() {
               </label>
             );
           })}
-        </fieldset>
-        {num('alert_percent', 'Alerte à (% du plafond)')}
-        {num('daily_jobs', 'Demandes envoyées au plus par jour')}
-        {num('batch_size', 'Bouteilles par envoi groupé')}
-        {num('max_attempts', 'Tentatives au plus par demande')}
-        <button className="btn" type="submit" disabled={busy}>
-          Enregistrer
+          <p className="muted small">Les limites par usage ne s’ajoutent pas au plafond global : elles ne peuvent que restreindre davantage.</p>
+        </div>
+
+        <h2 className="stats-section">Limites techniques</h2>
+        <div className="plus-block ia-technical">
+          {num('daily_jobs', 'Par jour')}
+          {num('batch_size', 'Par lot')}
+          {num('max_attempts', 'Tentatives')}
+        </div>
+
+        <details className="plus-block plus-fold" data-testid="ia-moteurs">
+          <summary>
+            <h2>Disponibilité et choix des moteurs</h2>
+          </summary>
+          <label className="field">
+            <span>Moteur</span>
+            <select value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}>
+              {state.providers.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {providerLabel(p)}
+                </option>
+              ))}
+            </select>
+            <small>
+              Un moteur indisponible n’envoie rien ; un moteur facturable reste bloqué par les plafonds ci-dessus. Les moteurs réels sont verrouillés jusqu’à votre validation. Aucun basculement
+              automatique d’un moteur à l’autre.
+            </small>
+          </label>
+          <ul className="ia-providers">
+            {state.providers.map((p) => (
+              <li key={p.name}>
+                <strong>{p.label}</strong> : {p.billable ? 'facturable' : 'non facturable'}
+                {p.unavailable ? ` — ${p.unavailable}` : ' — disponible'}
+              </li>
+            ))}
+          </ul>
+        </details>
+
+        <button className="btn btn-primary ia-wide" type="submit" disabled={busy}>
+          Enregistrer les réglages
         </button>
-        </form>
-      </details>
+      </form>
 
       <details className="plus-block plus-fold" data-testid="ia-donnees">
         <summary>
@@ -407,6 +467,9 @@ export function IaPage() {
           Créer un jeton
         </button>
       </details>
+      </>
+      )}
+      </div>
     </section>
   );
 }

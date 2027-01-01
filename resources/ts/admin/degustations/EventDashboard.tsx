@@ -21,14 +21,29 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicate, onDelete
   const masked = event.mode !== 'classique';
   const setStatus = (status: HostedEvent['status']) => void run(() => updateEvent(event, { status })).then(() => setConfirming(null));
 
-  return (
-    <div className="event-board" data-testid="degustation-editeur">
-      <header>
-        <h2>{event.title}</h2>
-        <span className={`event-status ${event.status}`}>{STATUS_LABELS[event.status]}</span>
-        <p className="muted">{[eventDate(event.held_on), event.theme, MODE_LABELS[event.mode], event.level && LEVEL_LABELS[event.level]].filter(Boolean).join(' · ')}</p>
-      </header>
+  const results = event.items.some((i) => frozen || i.results.count + i.results.unrated + i.results.skipped > 0) && (
+        <section aria-labelledby="bilan-titre" data-testid="bilan">
+          <div className="recap-head">
+            <h3 id="bilan-titre">{frozen ? 'Bilan' : 'Résultats'}</h3>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={event.results_shown}
+                disabled={busy}
+                onChange={(e) => {
+                  const shown = e.target.checked;
+                  void run(() => requestJson('PUT', `${url}/resultats`, { shown }));
+                }}
+              />
+              <span>Montrer aux invités</span>
+            </label>
+          </div>
+          <TastingRecap rows={event.items.map((i) => ({ position: i.position, name: i.name, thumb: i.thumb, results: i.results }))} axes={event.axes} />
+        </section>
+      );
 
+  const actions = (
+    <>
       <div className="board-actions">
         {event.status === 'brouillon' && (
           <button type="button" className="btn btn-primary" disabled={busy || event.items.length === 0} onClick={() => setStatus('en_cours')}>
@@ -37,7 +52,7 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicate, onDelete
         )}
         {event.status === 'en_cours' && (
           <button type="button" className="btn" disabled={busy} onClick={() => setConfirming('terminer')}>
-            Terminer
+            Terminer la dégustation
           </button>
         )}
         <button type="button" className="btn" disabled={busy} onClick={() => onEdit(INFOS)}>
@@ -59,37 +74,26 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicate, onDelete
           </button>
         </p>
       )}
+    </>
+  );
 
+  return (
+    <div className="event-board" data-testid="degustation-editeur">
+      <header>
+        <h2>{event.title}</h2>
+        <span className={`event-status ${event.status}`}>{STATUS_LABELS[event.status]}</span>
+        <p className="muted">{[event.participants > 0 && count(event.participants, 'participant'), eventDate(event.held_on), event.theme, MODE_LABELS[event.mode], event.level && LEVEL_LABELS[event.level]].filter(Boolean).join(' · ')}</p>
+      </header>
+
+      {event.status !== 'en_cours' && actions}
       {event.status === 'en_cours' && event.items.length > 0 && <LiveStep event={event} masked={masked} busy={busy} run={run} />}
-      {event.items.some((i) => frozen || i.results.count + i.results.unrated + i.results.skipped > 0) && (
-        <section aria-labelledby="bilan-titre" data-testid="bilan">
-          <div className="recap-head">
-            <h3 id="bilan-titre">{frozen ? 'Bilan' : 'Résultats'}</h3>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={event.results_shown}
-                disabled={busy}
-                onChange={(e) => {
-                  const shown = e.target.checked;
-                  void run(() => requestJson('PUT', `${url}/resultats`, { shown }));
-                }}
-              />
-              <span>Montrer aux invités</span>
-            </label>
-          </div>
-          <TastingRecap rows={event.items.map((i) => ({ position: i.position, name: i.name, results: i.results }))} axes={event.axes} />
-        </section>
-      )}
-
-      <Participation event={event} busy={busy} run={run} onAdd={() => onEdit(GUESTS)} />
-
+      {frozen && results}
       <section aria-labelledby="parcours-titre">
         <div className="recap-head">
-          <h3 id="parcours-titre">Bouteilles ({event.items.length})</h3>
+          <h3 id="parcours-titre">Le parcours · {event.items.length}</h3>
           {!frozen && (
             <button type="button" className="link-button" onClick={() => onEdit(BOTTLES)}>
-              Modifier les bouteilles
+              Modifier<span className="sr-only"> les bouteilles</span>
             </button>
           )}
         </div>
@@ -105,6 +109,11 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicate, onDelete
         )}
       </section>
 
+      <Participation event={event} busy={busy} run={run} onAdd={() => onEdit(GUESTS)} />
+
+      {!frozen && results}
+
+      {event.status === 'en_cours' && actions}
       <div className="board-foot">
         {event.status === 'en_cours' && (
           <button type="button" className="link-button" disabled={busy} onClick={() => setStatus('brouillon')}>
@@ -139,16 +148,19 @@ function LiveStep({ event, masked, busy, run }: { event: HostedEvent; masked: bo
   const go = (to: number) => void run(() => requestJson('PUT', `${url}/etape`, { item: event.items[to].item }));
   return (
     <section className="live-step" data-testid="etape-en-cours" aria-label="Étape en cours">
+      <p className="live-head">
+        <strong>{item ? `Verre ${item.position} sur ${event.items.length}` : `${count(event.items.length, 'verre')}, aucun présenté`}</strong>
+        {item && (
+          <span className="muted">
+            {item.answered} / {event.participants} avis
+          </span>
+        )}
+      </p>
       <progress className="live-progress" max={event.items.length} value={index + 1} aria-label={`Verre ${index + 1} sur ${event.items.length}`} />
       {item && (
         <>
-          {event.sheet ? <TastingSheet sheet={event.sheet} label={`Verre ${item.position} sur ${event.items.length}`} /> : <h3>{item.name}</h3>}
-          <p className="live-state small">
-            {masked && <span>{item.revealed ? 'Dévoilée' : 'Masquée pour les invités'}</span>}
-            <span>
-              {item.answered} avis sur {count(event.participants, 'participant')}
-            </span>
-          </p>
+          {event.sheet ? <TastingSheet sheet={event.sheet} compact>{masked && <strong className="live-mask">{item.revealed ? 'Dévoilée' : 'Masquée pour les invités'}</strong>}</TastingSheet> : <h3>{item.name}</h3>}
+          {masked && !event.sheet && <p className="live-mask">{item.revealed ? 'Dévoilée' : 'Masquée pour les invités'}</p>}
           {masked && !item.revealed && (
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(() => requestJson('PUT', `${url}/bouteilles/${item.item}/revelation`, { revealed: true }))}>
               Dévoiler cette bouteille
@@ -174,9 +186,10 @@ function BoardItem({ item: i, event, masked, busy, run }: { item: EventItem; eve
   const now = event.current === i.item;
   return (
     <li className={now ? 'now' : undefined} aria-current={now ? 'step' : undefined} data-testid="degustation-reference" data-revealed={i.revealed ? 'oui' : 'non'}>
+      <span className="event-rank">{i.position}<span className="sr-only">.</span></span>
       <Thumb src={i.thumb} />
       <div>
-        {i.position}. <strong>{i.name}</strong>
+        <strong>{i.name}</strong>
         <small className="muted">{facts.filter(Boolean).join(' · ')}</small>
         {event.participants > 0 && (
           <span className="board-progress">
@@ -206,7 +219,8 @@ function BoardItem({ item: i, event, masked, busy, run }: { item: EventItem; eve
             disabled={busy}
             onClick={() => void run(() => requestJson('PUT', `${base}/${event.id}/bouteilles/${i.item}/revelation`, { revealed: !i.revealed }))}
           >
-            {i.revealed ? `Masquer ${i.name}` : `Dévoiler ${i.name}`}
+            {i.revealed ? 'Masquer' : 'Dévoiler'}
+            <span className="sr-only"> {i.name}</span>
           </button>
         )}
       </div>
@@ -229,10 +243,10 @@ function Participation({ event, busy, run, onAdd }: { event: HostedEvent; busy: 
   return (
     <section data-testid="degustation-participation" aria-labelledby="participation-titre">
       <div className="recap-head">
-        <h3 id="participation-titre">{count(event.participants, 'participant')}</h3>
+        <h3 id="participation-titre">Participants et accès · {event.participants}</h3>
         {!frozen && (
           <button type="button" className="link-button" onClick={onAdd}>
-            Ajouter des invités
+            Ajouter<span className="sr-only"> des invités</span>
           </button>
         )}
       </div>

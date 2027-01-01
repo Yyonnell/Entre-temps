@@ -20,10 +20,43 @@ export interface Opinion {
   /** Cherché et non trouvé, puis sites écartés et pourquoi : dit tel quel, jamais compté comme un défaut de la bouteille. */
   absent?: string[];
   aside?: string[];
+  /** Valeurs avec leur page et leur passage : gardées avec l'envie, puis reprises dans la fiche après achat (décision 0098). */
+  kept?: Kept;
+}
+export interface Kept {
+  fields: Record<string, { value: string | number; origin: 'etiquette' | 'page' | 'deduit'; url?: string | null; passage?: string | null }>;
+  profile: { kind: 'axes' | 'families'; key: string; url: string; passage: string }[];
+}
+/** Ce que le serveur garde d'une envie enrichie : texte et adresses de pages seulement, jamais une photo de marchand. */
+export type Enrichment = Omit<Opinion, 'name' | 'auto' | 'kept'> & Partial<Kept> & { advice?: { summary: string | null; for: string[]; against: string[]; unknown: string[]; at: string } };
+
+const KEPT = ['country', 'region', 'distillery', 'cask', 'age_statement', 'age_years', 'abv', 'volume_ml', 'description', 'nose', 'palate', 'finish'];
+/** Avis déjà obtenu, à garder avec l'envie sans nouvel appel. */
+export function toKeep(o: Opinion): Omit<Enrichment, 'advice'> {
+  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+  const points = (l: Point[]) => l.slice(0, 12).map((p) => ({ text: cut(p.text, 600), ...(p.url && p.site ? { url: p.url, site: p.site } : {}) }));
+  return {
+    source: cut(o.source, 300),
+    read: o.read,
+    about: o.about && cut(o.about, 2000),
+    qualities: points(o.qualities),
+    cautions: points(o.cautions),
+    facts: o.facts.slice(0, 12).map((f) => ({ label: f.label, value: cut(f.value, 1000) })),
+    sources: o.sources.slice(0, 12).map((s) => ({ url: s.url, site: s.site })),
+    passages: o.passages.slice(0, 30).map((p) => ({ ...p, passage: cut(p.passage, 1000) })),
+    absent: (o.absent ?? []).slice(0, 20),
+    aside: (o.aside ?? []).slice(0, 20),
+    ...(o.kept
+      ? {
+          fields: Object.fromEntries(Object.entries(o.kept.fields).filter(([k]) => KEPT.includes(k)).map(([k, f]) => [k, { ...f, ...(f.passage ? { passage: cut(f.passage, 1000) } : {}) }])),
+          profile: o.kept.profile.slice(0, 30).map((p) => ({ ...p, passage: cut(p.passage, 1000) })),
+        }
+      : {}),
+  };
 }
 export interface WebOffer {
   fields: { field: string; value: string | number; url: string; passage: string }[];
-  classification: { families?: { value: string[]; url: string; passage: string } } | null;
+  classification: { families?: { value: string[]; proofs?: { key: string; url: string; passage: string }[] } } | null;
   offer: { axes: Record<string, { value: number; url: string; passage: string }>; category: { slug: string; name: string } | null; points: { side: 'qualite' | 'vigilance'; text: string; url: string; site: string }[] } | null;
   conflicts: { field: string; values: { value: string | number; site: string; url: string }[] }[];
   sources: { url: string; site: string }[];
@@ -135,6 +168,16 @@ export function fromPages(name: string, r: WebOffer): { opinion: Opinion; values
       ],
       absent,
       aside: r.sites.filter((s) => s.state !== 'lu').map((s) => `${s.site} (${ASIDE[s.state] ?? 'écarté'})`),
+      kept: {
+        fields: {
+          ...(degree !== undefined && value('abv') === undefined && r.read?.abv ? { abv: { value: degree, origin: 'page' as const, url: r.read.abv.url } } : {}),
+          ...Object.fromEntries(r.fields.map((f) => [f.field, { value: f.value, origin: 'page' as const, url: f.url, passage: f.passage }])),
+        },
+        profile: [
+          ...Object.entries(r.offer?.axes ?? {}).map(([key, a]) => ({ kind: 'axes' as const, key, url: a.url, passage: a.passage })),
+          ...(r.classification?.families?.proofs ?? []).map((p) => ({ kind: 'families' as const, key: p.key, url: p.url, passage: p.passage })),
+        ],
+      },
     },
     values: {
       category: split ? undefined : (judged ?? written)?.slug,

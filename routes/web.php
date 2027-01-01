@@ -151,6 +151,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
     Route::get('/degustations/nouvelle', AdminPageController::class)->middleware('no-store');
     Route::get('/degustations/{soiree}', AdminPageController::class)->whereUuid('soiree')->middleware('no-store');
     Route::get('/sommelier/{entree}', AdminPageController::class)->where('entree', 'gouts|conseils|envies')->middleware('no-store');
+    Route::get('/sommelier/envies/{vue}', AdminPageController::class)->where('vue', 'ajouter|[0-9a-f-]{36}')->middleware('no-store');
     // Modèle de détourage local (décision 0029, lot 5c) : servi à l'administrateur seulement.
     Route::get('/modeles/detourage/{model}', CutoutModelController::class)->where('model', '[a-z0-9-]+\.onnx');
 
@@ -335,6 +336,10 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
                 Route::get('/', [PurchaseIdeaController::class, 'index']);
                 Route::post('/', [PurchaseIdeaController::class, 'store'])->middleware('throttle:30,1,envies');
                 Route::put('{idea}', [PurchaseIdeaController::class, 'update'])->whereUuid('idea');
+                Route::put('{idea}/enrichissement', [PurchaseIdeaController::class, 'enrich'])->whereUuid('idea')->middleware('throttle:30,1,envies-enrichissement');
+                Route::get('{idea}/photo', [PurchaseIdeaController::class, 'showPhoto'])->whereUuid('idea');
+                Route::post('{idea}/photo', [PurchaseIdeaController::class, 'photo'])->whereUuid('idea')->middleware('throttle:30,1,envies-photo');
+                Route::delete('{idea}/photo', [PurchaseIdeaController::class, 'removePhoto'])->whereUuid('idea');
                 Route::post('{idea}/analyse', [PurchaseIdeaController::class, 'reanalyse'])->whereUuid('idea')->middleware('throttle:30,1,envies');
                 Route::post('{idea}/fiche', [PurchaseIdeaController::class, 'convert'])->whereUuid('idea');
                 // Lot 9E : prix indicatifs suisses sourcés et datés, recherche préparée (moteur simulé).
@@ -348,6 +353,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
         // Saisie assistée (lot 2a, décision 0017) : réglages, coûts et jeton sous confirmation récente.
         Route::prefix('ia')->group(function () {
             Route::get('/', [AiController::class, 'index']);
+            Route::get('historique', [AiController::class, 'history'])->middleware('throttle:60,1,ia-historique');
             Route::post('demandes', [AiController::class, 'request'])->middleware('throttle:30,1,ia-demandes');
             // Demandes en cours et propositions à revoir, affichées dans la fiche, l'ajout et le contrôle qualité (décision 0077).
             Route::get('demandes', [AiController::class, 'jobs']);

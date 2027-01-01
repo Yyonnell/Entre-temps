@@ -38,6 +38,7 @@ use App\Tasting\LiveRoute;
 use Database\Seeders\E2eSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -662,7 +663,7 @@ class LiveAiTest extends TestCase
         $this->assertCount(1, $this->calls);
     }
 
-    public function test_an_offer_opinion_sends_no_note_link_or_name_and_writes_nothing(): void
+    public function test_an_offer_opinion_sends_no_note_link_or_name_and_only_keeps_the_dated_opinion(): void
     {
         $idea = $this->idea();
         // Points citant une note sur 100 ou une intention de rachat : ils ne sortent jamais.
@@ -674,7 +675,10 @@ class LiveAiTest extends TestCase
         foreach (['cadeau', '/100', 'rachat', 'Référence Intime', 'Référence Tiède', 'vendeur.exemple', $idea->uuid, $this->admin->name, $this->admin->email] as $leak) {
             $this->assertStringNotContainsString($leak, $this->sent(), $leak);
         }
-        $this->assertSame($before, $idea->fresh()->getAttributes());
+        $after = $idea->fresh();
+        $this->assertSame(Arr::except($before, ['enrichment', 'updated_at']), Arr::except($after->getAttributes(), ['enrichment', 'updated_at']));
+        $this->assertSame('Avis nuancé.', $after->enrichment['advice']['summary']);
+        $this->assertNotNull($after->enrichment['advice']['at']);
     }
 
     public function test_a_name_alone_gets_estimated_candidates_that_only_use_known_codes(): void

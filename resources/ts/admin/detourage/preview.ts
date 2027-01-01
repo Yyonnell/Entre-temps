@@ -7,7 +7,7 @@ export class Doubtful extends Error {
   override name = 'Doubtful';
 }
 
-export type Preview = { blob: Blob; box: Box; w: number; h: number };
+export type Preview = { blob: Blob; /** Masque entier, aux proportions de la photo. */ mask: Blob; box: Box; w: number; h: number };
 
 /**
  * Un masque appliqué sans relecture doit montrer la bouteille entière et, si un aperçu a été montré, cadrer la même chose que lui
@@ -43,5 +43,5 @@ export async function previewCutout(photo: Blob, photoUrl: string): Promise<Prev
   for (let i = 0; i < out.data.length; i += 4) out.data[i + 3] = alpha[i];
   const cropped = new OffscreenCanvas(box.w, box.h);
   cropped.getContext('2d')?.putImageData(out, -box.x, -box.y);
-  return { blob: await cropped.convertToBlob({ type: 'image/png' }), box, w, h };
+  return { blob: await cropped.convertToBlob({ type: 'image/png' }), mask: made.mask, box, w, h };
 }
