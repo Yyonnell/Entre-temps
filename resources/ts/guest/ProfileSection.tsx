@@ -3,7 +3,8 @@ import { LEVEL_LABELS, type Level } from './advisor';
 import { HttpError } from '../shared/http';
 import { CHARLES } from '../shared/charles';
 import { InsightView, Signature, TasteFrames } from '../shared/TasteAnalysis';
-import { Radar } from '../shared/Radar';
+import { Icon } from '../shared/Icon';
+import { TasteGauges, type Gauge } from '../shared/TasteGauges';
 import { tasteSummary } from './profile';
 import type { RefItem } from './types';
 import { isGuestChanged, notebookData, notebookError, profileCorrections, type Correction, type EnabledProfile, type GuestProfile } from './notebook';
@@ -13,8 +14,8 @@ const SEEN = 'Ton profil gustatif actif est visible par les hôtes, jamais par l
 
 /**
  * Profil gustatif (décisions 0061 et 0094) : actif par défaut, déduit des appréciations et présenté comme une suggestion.
- * D'abord l'essentiel (synthèse, radar, échelles), puis les preuves et corrections, puis les réglages, repliés. L'invité
- * peut corriger chaque déduction sans que ses notes changent, ou le désactiver (les corrections sont oubliées).
+ * D'abord ses huit jauges, ajustables sur place (décision 0097), puis la signature et la synthèse ; preuves et réglages, repliés.
+ * L'invité corrige une déduction sans que ses notes changent, ou désactive tout (les corrections sont oubliées).
  */
 export function ProfileSection({
   ownerRef,
@@ -86,7 +87,7 @@ export function ProfileSection({
   }, [ownerRef, type, enabled, profile, revision, onStale]);
   const viewed = type !== '' && view?.key === viewKey && view.data.enabled ? view.data : null;
 
-  const save = async (enabled: boolean, corrections: Record<string, Correction> = {}, validate = false) => {
+  const save = async (enabled: boolean, corrections: Record<string, Correction> = {}, validate = false): Promise<boolean> => {
     setBusy(true);
     setMessage(null);
     try {
@@ -95,9 +96,11 @@ export function ProfileSection({
       const data = await notebookData.saveProfile(ownerRef, enabled, corrections, validate);
       setProfile({ owner: ownerRef, data });
       onChange();
+      return true;
     } catch (e) {
       setMessage(notebookError(e));
       if (isGuestChanged(e)) onStale();
+      return false;
     } finally {
       setBusy(false);
     }
@@ -121,15 +124,6 @@ export function ProfileSection({
     }
   };
 
-  const correct = (key: string, value: string) => {
-    if (!current?.enabled) return;
-    const next = profileCorrections(current);
-    if (value === '') delete next[key];
-    else next[key] = value === 'ignore' ? 'ignore' : (Number(value) as Correction);
-    void save(true, next);
-  };
-
-  const corrected = Object.keys(profileCorrections(current ?? { enabled: false })).length > 0;
   const viewing = type === '' ? (current?.enabled ? current : null) : viewed;
 
   return (
@@ -164,25 +158,30 @@ export function ProfileSection({
               </button>
             </div>
           )}
-          {viewing ? <Tastes key={type} profile={viewing} axes={axes} /> : message === null && <p className="muted">Chargement…</p>}
+          {viewing ? (
+            <Tastes
+              key={type}
+              profile={viewing}
+              axes={axes}
+              busy={busy}
+              onSave={(settings) => save(true, settings as Record<string, Correction>)}
+              onAll={type === '' ? undefined : () => setType('')}
+            />
+          ) : message === null && <p className="muted">Chargement…</p>}
           {viewing && (
             <>
               {current.can_deepen && (
-                <button className="btn" type="button" disabled={thinking || busy} data-testid="approfondir" onClick={() => void deepen()}>
+                <button className="btn deepen" type="button" disabled={thinking || busy} data-testid="approfondir" onClick={() => void deepen()}>
+                  <Icon name="bow" className="charles-bow" />
                   {thinking ? `${CHARLES} lit ton profil…` : `${viewing.insight ? 'Actualiser' : 'Approfondir'} avec ${CHARLES}`}
                 </button>
               )}
               <button className="btn btn-primary" type="button" onClick={() => onAdvise(types.some((t) => t.key === type) ? type : '')}>
                 Me conseiller selon mes goûts
               </button>
-              <details className="profile-fold" data-testid="profil-ajuster">
-                <summary>Ajuster mes préférences</summary>
-                <Adjust key={type} profile={viewing} axes={axes} busy={busy} correct={type === '' ? correct : undefined} onAll={() => setType('')} />
-                {type === '' && corrected && (
-                  <button className="btn" type="button" disabled={busy} onClick={() => void save(true)}>
-                    Réinitialiser mes corrections
-                  </button>
-                )}
+              <details className="profile-fold" data-testid="profil-details">
+                <summary>Détails : d’où viennent ces niveaux</summary>
+                <Evidence profile={viewing} axes={axes} />
               </details>
             </>
           )}
@@ -210,10 +209,14 @@ const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
-/** Radar et huit échelles, puis « L'analyse de Charles » : signature, deux cadres, synthèse calculée, analyse gardée. */
-function Tastes({ profile, axes }: { profile: EnabledProfile; axes: RefItem[] }) {
+/** Huit jauges, signature aromatique, ce qui est apprécié ou non, synthèse calculée, puis l'analyse gardée. */
+function Tastes({ profile, axes, busy, onSave, onAll }: { profile: EnabledProfile; axes: RefItem[]; busy: boolean; onSave: (settings: Record<string, number | 'ignore'>) => Promise<boolean>; onAll?: () => void }) {
   const s = tasteSummary(profile);
   const known = new Map(profile.axes.map((a) => [a.key, a]));
+  const gauges: Gauge[] = axes.map((axis) => {
+    const a = known.get(axis.key);
+    return { key: axis.key, label: axis.label, deduced: a?.refined ?? a?.suggested ?? null, refined: a?.refined != null, setting: a?.correction ?? null };
+  });
   const typed = profile.type ? ` en ${profile.type.label}` : '';
   const names = (bottles: { name: string }[]) => (
     <span className="muted small">
@@ -236,37 +239,21 @@ function Tastes({ profile, axes }: { profile: EnabledProfile; axes: RefItem[] })
         ].filter((x) => x !== false);
   return (
     <>
-      {!s.hidden && (
-        <>
-          <Radar points={profile.axes.filter((a) => a.effective !== null).map((a) => ({ key: a.key, label: a.label, value: a.effective! }))} />
-          <ul className="profile-scales" aria-label="Mes goûts par axe">
-            {axes.map((axis) => {
-              const a = known.get(axis.key);
-              const level = a?.effective ?? null;
-              return (
-                <li key={axis.key} data-testid="profil-echelle">
-                  <span>{axis.label}</span>
-                  {level === null ? (
-                    <span className="scale unknown" aria-hidden="true" />
-                  ) : (
-                    <span className="scale" role="meter" aria-valuemin={0} aria-valuemax={5} aria-valuenow={level} aria-label={axis.label} aria-valuetext={LEVEL_LABELS[level as Level]}>
-                      {[1, 2, 3, 4, 5].map((i) => (
-                        <span key={i} className={i <= level ? 'on' : ''} />
-                      ))}
-                    </span>
-                  )}
-                  <span className="muted small">{level !== null ? `${level} / 5` : a?.correction === 'ignore' ? 'Ignoré' : 'Inconnu'}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
+      <TasteGauges
+        tu
+        gauges={gauges}
+        busy={busy}
+        caption={`${s.judged === 0 ? 'Aucun avis marqué' : count(s.judged, 'avis ou favori', 'avis et favoris')}${typed} · confiance ${profile.confidence}`}
+        scope="Un réglage vaut pour tous les spiritueux et ne change aucun de tes avis."
+        onSave={onSave}
+        locked={onAll && { text: 'Un réglage vaut pour tous les spiritueux.', label: 'Ajuster pour tous les spiritueux', onClick: onAll }}
+      />
       <section className="taste-analysis" aria-labelledby="analyse-titre">
-        <h2 id="analyse-titre">L’analyse de {CHARLES}</h2>
+        <h2 id="analyse-titre" className="sr-only">Ce que disent tes avis</h2>
         {!s.building && <Signature families={profile.families.liked} />}
         {!s.building && (
           <TasteFrames
+            tu
             seek={frame(s.high, profile.families.liked, profile.liked, 'Tu as aimé')}
             watch={frame(s.low.map((w) => `${w} trop marqué`), profile.families.disliked, profile.disliked, 'Tu as moins aimé')}
           />
@@ -288,48 +275,28 @@ function Tastes({ profile, axes }: { profile: EnabledProfile; axes: RefItem[] })
   );
 }
 
-/** Corrections et preuves, axe par axe ; sans `correct`, à lire seulement : une correction vaut pour tous les types. */
-function Adjust({ profile, axes, busy, correct, onAll }: { profile: EnabledProfile; axes: RefItem[]; busy: boolean; correct?: (key: string, value: string) => void; onAll: () => void }) {
+/** Preuves, axe par axe, et ce qui n'est pas pris en compte. */
+function Evidence({ profile, axes }: { profile: EnabledProfile; axes: RefItem[] }) {
   const missing = axes.filter((x) => !profile.axes.some((a) => a.key === x.key));
   return (
     <>
-      <p className="muted small">
-        {correct ? 'Une correction vaut pour tous les spiritueux et ne change aucun de tes avis.' : 'Les corrections valent pour tous les spiritueux.'}{' '}
-        {!correct && (
-          <button type="button" className="link" onClick={onAll}>
-            Corriger pour tous les spiritueux
-          </button>
-        )}
-      </p>
       {profile.axes.length === 0 ? (
         <p className="muted" data-testid="profile-empty">
-          Rien à ajuster pour l’instant : aucune appréciation marquée sur une bouteille décrite.
+          Rien à expliquer pour l’instant : aucune appréciation marquée sur une bouteille décrite.
         </p>
       ) : (
         <ul className="profile-axes">
           {profile.axes.map((a) => (
             <li key={a.key} data-testid="profile-axis">
-              <label htmlFor={`profil-${a.key}`}>
+              <p>
                 <strong>{a.label}</strong>{' '}
                 <span className="muted small">
                   {a.suggested ? `déduit : ${LEVEL_LABELS[a.suggested as Level].toLowerCase()}, confiance ${a.confidence}` : 'pas de déduction'}
                   {a.refined != null && a.correction === null ? `, précisé par ${CHARLES} : ${LEVEL_LABELS[a.refined as Level].toLowerCase()}` : ''}
                   {a.trend === 'up' ? ', plus marqué dans ce que tu apprécies' : a.trend === 'down' ? ', plus discret dans ce que tu apprécies' : ''}
                 </span>
-              </label>
-              {correct ? (
-                <select id={`profil-${a.key}`} value={a.correction === null ? '' : String(a.correction)} disabled={busy} onChange={(e) => correct(a.key, e.target.value)}>
-                  <option value="">{a.suggested ? 'Garder la déduction' : 'Sans préférence'}</option>
-                  {([1, 2, 3, 4, 5] as Level[]).map((l) => (
-                    <option key={l} value={l}>
-                      Corriger : {LEVEL_LABELS[l].toLowerCase()}
-                    </option>
-                  ))}
-                  <option value="ignore">Ne pas en tenir compte</option>
-                </select>
-              ) : (
-                a.correction !== null && <p className="muted profile-why">{a.correction === 'ignore' ? 'Tu as choisi de ne pas en tenir compte' : 'Ta correction'}, pour tous les types.</p>
-              )}
+              </p>
+              {a.correction !== null && <p className="muted profile-why">{a.correction === 'ignore' ? 'Tu as choisi de ne pas en tenir compte' : 'Ta correction'}, pour tous les types.</p>}
               <p className="muted profile-why">
                 {a.liked.length > 0 && <>Appréciées : {a.liked.join(', ')}. </>}
                 {a.disliked.length > 0 && <>Moins appréciées : {a.disliked.join(', ')}.</>}

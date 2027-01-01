@@ -223,7 +223,7 @@ final class PurchaseAnalysis
             'own_thumb' => $own === null ? null : AdminBottleResource::thumb($own),
             // Vos goûts et la bouteille sur les mêmes axes ; une valeur inconnue reste absente, jamais zéro.
             'scales' => $axisRefs->map(fn (Axis $a) => ['key' => $a->key, 'label' => $a->label,
-                'host' => $typed ? collect($profile['axes'])->firstWhere('key', $a->key)['liked_mean'] ?? null : null, 'bottle' => $candidate['axes'][$a->key] ?? null])
+                'host' => $typed ? self::shown(collect($profile['axes'])->firstWhere('key', $a->key)) : null, 'bottle' => $candidate['axes'][$a->key] ?? null])
                 ->filter(fn ($s) => $s['host'] !== null || $s['bottle'] !== null)->values()->all(),
             'missing' => $missing,
         ];
@@ -270,6 +270,16 @@ final class PurchaseAnalysis
         return $s['shared_axes'] >= self::MIN_SHARED && $s['similarity'] >= self::CLOSE;
     }
 
+    /** Valeur montrée sur les échelles : le réglage de l'hôte, sinon la moyenne de ce qu'il apprécie ; ignoré : rien. */
+    private static function shown(?array $row): float|int|null
+    {
+        return match ($row['correction'] ?? null) {
+            'ignore' => null,
+            null => $row['liked_mean'] ?? null,
+            default => $row['correction'],
+        };
+    }
+
     /** @return array{level: string, reasons: list<string>, against: list<string>, support: int} */
     private static function affinity(array $candidate, array $profile, Collection $close): array
     {
@@ -279,10 +289,18 @@ final class PurchaseAnalysis
         $n = 0;
         foreach ($profile['axes'] as $row) {
             $v = $candidate['axes'][$row['key']] ?? null;
-            if ($v === null || $row['trend'] === null) {
+            if ($v === null || $row['stance'] === null) {
                 continue;
             }
             $n++;
+            if ($row['correction'] !== null) {
+                // Réglage de l'hôte : il remplace la comparaison avec ses avis, et le dit.
+                $near = abs($v - $row['target']) <= 1.5;
+                $score += $near ? 1 : -1;
+                ${$near ? 'reasons' : 'against'}[] = "{$row['label']} {$v}/5, ".($near ? 'proche' : 'loin')." du niveau que vous avez fixé ({$row['correction']}/5).";
+
+                continue;
+            }
             $toLiked = abs($v - ($row['refined'] ?? $row['liked_mean']));
             $toDisliked = abs($v - $row['disliked_mean']);
             if ($toLiked + 0.5 < $toDisliked) {

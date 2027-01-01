@@ -28,6 +28,8 @@ export function TastingCard({
   onOpen,
   onHistory,
   historyCount = 0,
+  back,
+  older,
   footer,
 }: {
   tasting: Tasting;
@@ -45,6 +47,10 @@ export function TastingCard({
   onOpen?: (id: string) => void;
   onHistory?: () => void;
   historyCount?: number;
+  /** Où mène le retour du formulaire. */
+  back: string;
+  /** Bouteille retirée de la carte : sa synthèse, sans fiche à ouvrir. */
+  older?: ReactNode;
   footer?: ReactNode;
 }) {
   const about = live ? [live.category, live.country].filter(Boolean).join(' · ') : '';
@@ -65,6 +71,7 @@ export function TastingCard({
           {within !== 'bottle' && t.bottle.state !== 'available' && <span className="badge">{STATE_LABEL[t.bottle.state]}</span>}
           {within !== 'bottle' && about && <p className="muted small">{about}</p>}
           <p className={isPending(t) ? 'carnet-rating carnet-waiting' : 'carnet-rating'}>{opinionLabel(t)}</p>
+          {t.rating !== null && within === 'bottle' && <span className="carnet-score">{t.rating} / 5</span>}
           {within !== 'event' && <p className="muted small">{t.event ? `Organisée · ${t.event}` : 'Individuelle'}</p>}
         </div>
       </div>
@@ -75,8 +82,12 @@ export function TastingCard({
       {t.sharedAnonymously && <p className="muted">Avis envoyé anonymement : tes hôtes ne savent pas qu’il vient de toi.</p>}
       {t.isPrivate && !t.sharedAnonymously && !isPending(t) && <p className="muted">Privé : tes hôtes ne le voient pas.</p>}
       {footer}
-      {editing ? (
+      {older}
+      {editing && (
         <TastingForm
+          bottle={live}
+          name={t.bottle.name}
+          back={back}
           draftKey={draftKey(t.id)}
           initial={{ tasted_on: t.tastedOn, rating: t.rating, comment: t.comment ?? '', flavors: t.flavors, perceptions: t.perceptions }}
           families={[...families].map(([key, label]) => ({ key, label }))}
@@ -94,7 +105,7 @@ export function TastingCard({
             })
           }
         />
-      ) : (
+      )}
         <div className="carnet-item-actions">
           <button className="btn" type="button" disabled={busy} onClick={() => onEdit(t.id)}>
             {t.rating ? 'Modifier' : t.planned ? 'Je l’ai goûté' : isPending(t) ? 'Évaluer' : 'Compléter mon avis'}
@@ -105,7 +116,7 @@ export function TastingCard({
             </button>
           )}
           <button
-            className="btn"
+            className="link danger-link"
             type="button"
             disabled={busy}
             onClick={() => {
@@ -120,7 +131,6 @@ export function TastingCard({
             Supprimer
           </button>
         </div>
-      )}
     </li>
   );
 }

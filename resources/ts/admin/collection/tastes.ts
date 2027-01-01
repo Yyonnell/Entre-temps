@@ -14,11 +14,17 @@ export function targetsFor(t: HostTastes, category: string | null): { axes: Reco
   const own = t.by_category.find((c) => c.scope.category === category);
   const typed = own !== undefined && own.basis >= TYPE_MIN;
   const p = typed ? own : t.profile;
+  const fixed = [...p.axes, ...(typed ? [] : (own?.axes ?? []))].some((a) => typeof a.correction === 'number');
   return {
     // Une ou deux bouteilles jugées ne font pas un goût : rien n'est affirmé.
-    axes: p.basis < TYPE_MIN ? {} : Object.fromEntries(p.axes.flatMap((a) => ((a.refined ?? a.liked_mean) === null ? [] : [[a.key, (a.refined ?? a.liked_mean)!]]))),
+    // Un niveau fixé par l'hôte vaut toujours, celui du type avant le global (décision 0098).
+    axes: {
+      ...Object.fromEntries(p.axes.flatMap((a) => (a.target == null || (p.basis < TYPE_MIN && typeof a.correction !== 'number') ? [] : [[a.key, a.target]]))),
+      ...(typed ? {} : Object.fromEntries((own?.axes ?? []).flatMap((a) => (typeof a.correction === 'number' && a.target != null ? [[a.key, a.target]] : [])))),
+    },
     basis:
       (typed ? `D’après vos évaluations en ${own.scope.category_name}` : `D’après toutes vos évaluations${category === null ? '' : ', ce type en ayant trop peu'}`) +
-      (p.axes.some((a) => a.refined != null) ? `, précisées par l’analyse gardée de ${CHARLES}.` : '.'),
+      (p.axes.some((a) => a.refined != null) ? `, précisées par l’analyse gardée de ${CHARLES}.` : '.') +
+      (fixed ? ' Vos réglages priment.' : ''),
   };
 }

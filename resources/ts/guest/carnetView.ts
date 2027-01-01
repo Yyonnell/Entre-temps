@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** Pages de Mon carnet (décision 0057). Le retour du navigateur ramène à l'accueil du carnet. */
-export const CARNET_VIEWS = ['degustations', 'favoris', 'profil', 'organisees', 'reglages'] as const;
+export const CARNET_VIEWS = ['degustations', 'profil', 'organisees', 'reglages'] as const;
 export type CarnetView = 'accueil' | (typeof CARNET_VIEWS)[number];
 
 export function viewFromState(state: unknown): CarnetView {

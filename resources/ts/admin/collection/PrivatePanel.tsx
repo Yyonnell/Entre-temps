@@ -24,6 +24,24 @@ interface Props {
   onDeleted: () => void;
 }
 
+/** « Avis de Camille » si l'autre hôte a donné son prénom ; sinon un titre neutre, jamais une adresse. */
+const titleOf = (h: { displayName?: string | null }) => {
+  if (!h.displayName) return 'Avis de l’autre hôte';
+  return /^[aeiouyhàâäéèêëîïôöùûü]/i.test(h.displayName) ? `Avis d’${h.displayName}` : `Avis de ${h.displayName}`;
+};
+
+function RatingHead({ r }: { r: Pick<Rating, 'score100' | 'ratedOn' | 'valueForMoney10'> }) {
+  return (
+    <div className="rating-card-head">
+      <strong>{r.score100 ?? '—'}/100</strong>
+      <span className="muted small">
+        {date(r.ratedOn)}
+        {r.valueForMoney10 !== null && <span>Qualité-prix : {r.valueForMoney10}/10</span>}
+      </span>
+    </div>
+  );
+}
+
 /** Écriture depuis la fiche : l'erreur s'affiche dans le bloc concerné, la fiche reste ouverte. */
 function useRun(onUpdate: (b: AdminBottle) => void) {
   const [error, setError] = useState<string | null>(null);
@@ -46,8 +64,9 @@ function useRun(onUpdate: (b: AdminBottle) => void) {
 }
 
 /** Évaluations datées de l'hôte connecté, puis l'avis du second hôte, toujours à part. */
-export function HostRatings({ bottle: b, onRate, signalLabels, axes, onUpdate }: {
+export function HostRatings({ bottle: b, onNew, onRate, signalLabels, axes, onUpdate }: {
   bottle: AdminBottle;
+  onNew: () => void;
   /** Ouvre l'évaluation rapide (lot 7b) sur une évaluation existante. */
   onRate: (rating: Rating) => void;
   /** Libellés des signaux de l'évaluation rapide (référentiel du serveur). */
@@ -58,7 +77,7 @@ export function HostRatings({ bottle: b, onRate, signalLabels, axes, onUpdate }:
   const { run, error } = useRun(onUpdate);
   const signalLabel = (k: string) => signalLabels[k] ?? k;
   return (
-    <section className="fiche-section" aria-labelledby="p-eval" data-testid="fiche-evaluations">
+    <section className="fiche-section" aria-labelledby="p-eval" data-testid="fiche-evaluations" data-part="evaluations">
       <h3 id="p-eval">Mes évaluations</h3>
       {error && (
         <p className="error" role="alert">
@@ -66,16 +85,12 @@ export function HostRatings({ bottle: b, onRate, signalLabels, axes, onUpdate }:
         </p>
       )}
       {b.private.ratings.length === 0 && <p className="muted">Aucune évaluation.</p>}
-      <ul className="plain-list">
+      <ul className="plain-list rating-cards">
         {b.private.ratings.map((r) => (
           <li key={r.id}>
-            <strong>{r.score100 ?? '—'}/100</strong> · {date(r.ratedOn)}
-            {r.valueForMoney10 !== null && ` · qualité-prix ${r.valueForMoney10}/10`}
+            <RatingHead r={r} />
             {r.detail20 && (
-              <span className="muted small">
-                {' '}
-                ({DETAIL.map(([k, l]) => `${l} ${r.detail20?.[k] ?? '—'}`).join(', ')})
-              </span>
+              <p className="muted small">{DETAIL.map(([k, l]) => `${l} ${r.detail20?.[k] ?? '—'}`).join(' · ')}</p>
             )}
             {(r.likedSignals.length > 0 || r.dislikedSignals.length > 0) && (
               <p className="small" data-testid="rating-signals">
@@ -90,31 +105,34 @@ export function HostRatings({ bottle: b, onRate, signalLabels, axes, onUpdate }:
               <input type="checkbox" checked={r.hiddenFromCard ?? false} onChange={(e) => void run(() => api.ratingCard(b.id, r.id, e.target.checked))} />
               <span>Exclure de la carte</span>
             </label>
+            <div className="rating-card-actions">
             <button className="link-button" type="button" onClick={() => onRate(r)}>
               Modifier
-            </button>{' '}
-            <button className="link-button" type="button" onClick={() => void run(() => api.deleteRating(b.id, r.id))}>
+            </button>
+            <button className="link-button danger-link" type="button" onClick={() => void run(() => api.deleteRating(b.id, r.id))}>
               Supprimer
             </button>
+            </div>
           </li>
         ))}
       </ul>
+      <button className="btn btn-primary fiche-wide" type="button" onClick={onNew}>
+        Nouvelle évaluation
+      </button>
       {/* Lot 8b : l'avis de l'autre hôte, consultable mais jamais modifiable d'ici. */}
       {(b.private.otherHosts ?? []).map((h) => (
-        <div role="group" className="other-host" aria-label={`Avis de ${h.name}`} data-testid="avis-autre-hote" key={h.name}>
-          <h4>Avis de {h.name}</h4>
+        <div role="group" className="other-host" aria-label={titleOf(h)} data-testid="avis-autre-hote" key={h.name}>
+          <h3>{titleOf(h)}</h3>
           <p className="muted small">
             {[h.favorite ? 'Favori' : null, h.repurchaseIntent ? `Racheter : ${INTENT[h.repurchaseIntent]}` : null].filter(Boolean).join(' · ') ||
-              'Lecture seule.'}
+              'Lecture seule'}
           </p>
-          <ul className="plain-list">
+          <ul className="plain-list rating-cards">
             {h.ratings.map((r) => (
               <li key={r.id}>
-                <strong>{r.score100 ?? '—'}/100</strong> · {date(r.ratedOn)}
-                {r.valueForMoney10 !== null && ` · qualité-prix ${r.valueForMoney10}/10`}
+                <RatingHead r={r} />
                 {(r.likedSignals.length > 0 || r.dislikedSignals.length > 0) && (
                   <span className="small">
-                    {' · '}
                     {r.likedSignals.length > 0 && <span>+ {r.likedSignals.map(signalLabel).join(', ')}</span>}
                     {r.likedSignals.length > 0 && r.dislikedSignals.length > 0 && ' · '}
                     {r.dislikedSignals.length > 0 && <span>− {r.dislikedSignals.map(signalLabel).join(', ')}</span>}
@@ -134,7 +152,7 @@ export function HostRatings({ bottle: b, onRate, signalLabels, axes, onUpdate }:
 export function PrivatePanel({ bottle: b, onEdit, onUpdate, onDeleted }: Props) {
   const { run, busy, error } = useRun(onUpdate);
   return (
-    <div className="private" data-testid="private-panel">
+    <div className="private" data-testid="private-panel" data-part="gestion">
       <p className="private-note">Partie privée : visible seulement dans la gestion.</p>
       {b.fromRevertedImport && (
         <p className="muted" data-testid="reverted-import">
@@ -151,29 +169,40 @@ export function PrivatePanel({ bottle: b, onEdit, onUpdate, onDeleted }: Props) 
           l'intention de rachat se saisit dans « Évaluer » (une seule valeur, celle de l'hôte). */}
       <section className="fiche-section" aria-labelledby="p-etat">
         <h3 id="p-etat">En bref</h3>
-        <p data-testid="fiche-synthese">
-          {[
-            b.status === 'available' ? 'Disponible' : 'Terminée',
-            b.onCard ? 'visible sur la carte' : 'absente de la carte',
-            b.private.favorite ? 'favori' : null,
-            b.private.repurchaseIntent ? `racheter : ${INTENT[b.private.repurchaseIntent]?.toLowerCase() ?? b.private.repurchaseIntent}` : null,
-            b.form.story_text && !b.storyValidated ? 'histoire à valider' : null,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </p>
+        <dl className="technical technical-rows boxed" data-testid="fiche-synthese">
+          {(
+            [
+              ['État de la bouteille', b.status === 'available' ? 'Disponible' : 'Terminée'],
+              ['Carte des invités', b.onCard ? 'Visible' : 'Absente'],
+              ['Favori', b.private.favorite ? 'Oui' : 'Non'],
+              ['Intention de rachat', b.private.repurchaseIntent ? (INTENT[b.private.repurchaseIntent] ?? b.private.repurchaseIntent) : 'Non renseignée'],
+              ['Histoire', b.form.story_text && !b.storyValidated ? 'À valider' : null],
+            ] as const
+          ).map(
+            ([label, value]) =>
+              value && (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ),
+          )}
+        </dl>
       </section>
 
       <section className="fiche-section" aria-labelledby="p-achats">
         <h3 id="p-achats">Achats</h3>
         {b.private.acquisitions.length === 0 && <p className="muted">Aucun achat enregistré.</p>}
-        <ul className="plain-list">
+        <ul className="plain-list rating-cards">
           {b.private.acquisitions.map((a) => (
             <li key={a.id}>
-              {date(a.acquiredOn)} · {a.priceChf !== null ? chf(a.priceChf) : 'prix inconnu'}
-              {a.supplier && ` · ${a.supplier}`}
-              {a.comment && <p className="muted">{a.comment}</p>}
-              <button className="link-button" type="button" onClick={() => void run(() => api.deleteAcquisition(b.id, a.id))}>
+              <div className="rating-card-head">
+                <strong>{a.priceChf !== null ? chf(a.priceChf) : 'Prix inconnu'}</strong>
+                <span className="muted small">{a.acquiredOn ? date(a.acquiredOn) : 'Date non renseignée'}</span>
+              </div>
+              <p className="muted small">{a.supplier ?? 'Fournisseur non renseigné'}</p>
+              {a.comment && <p>{a.comment}</p>}
+              <button className="link-button danger-link" type="button" onClick={() => void run(() => api.deleteAcquisition(b.id, a.id))}>
                 Supprimer
               </button>
             </li>
@@ -231,7 +260,7 @@ function AcquisitionForm({ busy, onSubmit }: { busy: boolean; onSubmit: (body: u
   const [comment, setComment] = useState('');
   if (!open)
     return (
-      <button className="btn" type="button" onClick={() => setOpen(true)}>
+      <button className="btn fiche-wide" type="button" onClick={() => setOpen(true)}>
         Ajouter un achat
       </button>
     );

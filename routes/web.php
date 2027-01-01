@@ -328,6 +328,7 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('suggestion', [AdviceController::class, 'suggest'])->middleware('throttle:30,1,conseils-suggestion');
             // Lot 9C : lecture « sommelier » (moteur simulé), sans écriture.
             Route::get('lecture', [AdviceController::class, 'reading'])->middleware('throttle:60,1,conseils-lecture');
+            Route::put('niveaux', [AdviceController::class, 'saveLevels'])->middleware(['serialize.writes', 'throttle:60,1,conseils-niveaux']);
             Route::put('retours', [AdviceController::class, 'saveFeedback'])->middleware(['serialize.writes', 'throttle:60,1,conseils-retours']);
             // Liste d'envies et analyses conservées (lot 4b, décision 0024).
             Route::prefix('envies')->middleware('serialize.writes')->group(function () {

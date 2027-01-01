@@ -146,7 +146,7 @@ export async function carnetHome(page: Page) {
 /** Arômes de « Me conseiller », repliés d'office (décision 0089) : dépliés s'ils ne le sont pas déjà. */
 export async function openAromas(page: Page): Promise<void> {
   const box = page.locator('.advisor-aromas');
-  if (!(await box.evaluate((d) => (d as HTMLDetailsElement).open))) await box.getByText('Affiner les arômes').click();
+  if (!(await box.evaluate((d) => (d as HTMLDetailsElement).open))) await box.getByText('Plus de critères').click();
 }
 
 /** Déplie « Paramètres avancés » une fois les blocs du dessus chargés : sinon la page bouge entre l'appui et le relâchement, et le clic se perd. */

@@ -18,14 +18,13 @@ import { attachDrafts, getDrafts, useDrafts } from './drafts';
 import { sendWaiting, unsent } from './reviews';
 import { NotebookZone } from './NotebookZone';
 import { AccountBanner, InstallBanner, ResumeAccess } from './Proposals';
-import { BottleHistory } from './BottleHistory';
 import { draftsAsNotebook } from './drafts';
-import type { HistoryOf } from './history';
-import { localOps, remoteOps } from './notebookOps';
+import { summarize } from './history';
+import { localOps, remoteOps, STATE_LABEL, useNotebookRun } from './notebookOps';
 import { SaveBanner, type AccessMode } from './SaveDrafts';
 import { Advisor, type AdvisorGate } from './Advisor';
 import { EMPTY_PREFS, type AdvisorPrefs } from './advisor';
-import { CardView, Photo } from './CardView';
+import { CardView, Photo, type MyCard, type Scope } from './CardView';
 import { useCarnetView } from './carnetView';
 import { Compare } from './Compare';
 import { clearSelection, loadSelection, MAX_COMPARE, saveSelection, toggleSelected } from './compare';
@@ -586,25 +585,8 @@ function App() {
     saveSelection(selection);
   }, [selection]);
 
-  // « Mes évaluations » d'une bouteille, par-dessus la fiche ou le carnet : une étape de plus dans l'historique, dont le retour
-  // laisse tout ce qui est derrière (fiche, filtres, position) tel quel.
-  const [evaluating, setEvaluating] = useState<HistoryOf | null>(null);
-  const openHistory = useCallback((of: HistoryOf) => {
-    history.pushState({ ...(history.state as object | null), evaluations: true }, '');
-    setEvaluating(of);
-  }, []);
-  const closeHistory = useCallback(() => {
-    if ((history.state as { evaluations?: boolean } | null)?.evaluations) history.back();
-    setEvaluating(null);
-  }, []);
-  useEffect(() => {
-    const onPop = () => setEvaluating(null);
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, []);
-
   // Pas de défilement de la page derrière la fiche ou la comparaison : la position est conservée au retour.
-  const overlay = openId !== null || comparing !== null || evaluating !== null;
+  const overlay = openId !== null || comparing !== null;
   useEffect(() => {
     if (!overlay) return;
     const previous = document.body.style.overflow;
@@ -675,6 +657,37 @@ function App() {
   }, [owner, ficheOpen, profileEpoch, carnetData]);
   const mine = levels && levels.owner === owner ? levels : null;
 
+  // « Ma sélection » sur la carte : ses favoris et ses bouteilles dégustées, d'après son carnet ou, sans compte, son appareil.
+  const own = useMemo(() => (owner ? carnetData : draftsAsNotebook(drafts, bottles)), [owner, carnetData, drafts, bottles]);
+  const ownOps = owner ? remoteOps(owner, setCarnet) : localOps;
+  const removal = useNotebookRun(ownOps, refreshIdentity, setNotice);
+  const selectionOf = { owner, epoch: carnetEpoch };
+  const [scope, setScope] = useState<{ value: Scope; owner: string | null; epoch: number }>({ value: 'all', ...selectionOf });
+  const myCard: MyCard | undefined = NOTEBOOK_ENABLED
+    ? {
+        // Un autre invité repart de toute la carte.
+        scope: scope.owner === owner && scope.epoch === carnetEpoch ? scope.value : 'all',
+        onScope: (value) => setScope({ value, ...selectionOf }),
+        favorites: new Map((own?.favorites ?? []).flatMap((f) => (f.bottle.id ? [[f.bottle.id, f.id]] : []))),
+        tasted: new Map(
+          [...new Set((own?.tastings ?? []).flatMap((t) => (t.bottle.id && !t.planned ? [t.bottle.id] : [])))].map((id) => [id, summarize(own!.tastings.filter((t) => t.bottle.id === id)).average]),
+        ),
+        retired: (own?.favorites ?? [])
+          .filter((f) => !f.bottle.id || !byId.has(f.bottle.id))
+          .map((f) => ({ id: f.id, name: f.bottle.name, state: f.bottle.state === 'available' ? null : STATE_LABEL[f.bottle.state] })),
+        onRemove: (id) =>
+          void removal.run(async () => {
+            await ownOps.removeFavorite(id);
+            return 'Retiré de tes favoris.';
+          }),
+        busy: removal.busy,
+        error: removal.error,
+      }
+    : undefined;
+  /** Fiche à ouvrir sur ses évaluations, depuis le carnet. */
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+
   const liveNavIds = navIds.filter((id) => byId.has(id));
   const open = openId ? byId.get(openId) : undefined;
   // Seules les références encore à la carte restent comparées (une bouteille terminée ou retirée en sort).
@@ -707,6 +720,7 @@ function App() {
     openFiche(id, liveSelection);
   };
   const closeFiche = () => {
+    setJumpTo(null);
     close();
     if (!ficheFromCompare) {
       setComparing(null);
@@ -731,7 +745,7 @@ function App() {
             : undefined
         }
       />
-      <main className={selecting ? 'card-wrap with-tray' : 'card-wrap'} aria-hidden={open || comparing || evaluating ? true : undefined}>
+      <main className={selecting ? 'card-wrap with-tray' : 'card-wrap'} aria-hidden={open || comparing ? true : undefined}>
         {state.kind === 'loading' && (
           <div className="access-state">
             <p className="muted" role="status">
@@ -859,6 +873,7 @@ function App() {
                 onOpen={openFiche}
                 recentVersion={recentVersion}
                 compare={{ selecting, selected: liveSelection, onToggle: toggleCompare }}
+                mine={myCard}
               />
             </div>
             {advisorMounted && (
@@ -924,7 +939,16 @@ function App() {
                   savingEvent={savingEvent}
                   onSavingEvent={setSavingEvent}
                   attachFailed={attachFailed}
-                  onHistory={openHistory}
+                  onHistory={(id) => {
+                    setJumpTo(id);
+                    openFiche(id, [id]);
+                  }}
+                  onFavorites={() => {
+                    setScope({ value: 'favorites', ...selectionOf });
+                    scrolls.current.carte = 0;
+                    setSelecting(false);
+                    setTab('carte');
+                  }}
                   onAttach={() => identity?.identified && attach(identity.ref)}
                 />
               </div>
@@ -1012,7 +1036,16 @@ function App() {
           families={state.catalog.families}
           onNavigate={navigate}
           onClose={closeFiche}
-          suspended={evaluating !== null}
+          actionsSlot={NOTEBOOK_ENABLED ? setSlot : undefined}
+          afterProfile={
+            mine && (
+              <AffinitySection
+                affinity={affinity(open, targetLevels(mine.types[open.categoryKey ?? ''] ?? mine.all), state.catalog.axes)}
+                voice="tu"
+                basis={`D’après ${mine.types[open.categoryKey ?? ''] ? `tes avis en ${open.category}` : 'tous tes avis'} et tes réglages de profil. Calcul de l’application, sans IA.`}
+              />
+            )
+          }
           extra={
             <>
             {NOTEBOOK_ENABLED && (
@@ -1025,20 +1058,15 @@ function App() {
                   openAccess('register');
                 }}
                 bottle={open}
-                onHistory={() => openHistory({ id: open.id, key: null, name: open.name })}
+                onNotice={setNotice}
+                slot={slot}
+                jump={jumpTo === open.id}
                 families={state.catalog.families}
                 axes={state.catalog.axes}
                 identity={identity}
                 data={carnetData}
                 onIdentity={setIdentity}
                 onData={setCarnet}
-              />
-            )}
-            {mine && (
-              <AffinitySection
-                affinity={affinity(open, targetLevels(mine.types[open.categoryKey ?? ''] ?? mine.all), state.catalog.axes)}
-                voice="tu"
-                basis={`D’après ${mine.types[open.categoryKey ?? ''] ? `tes avis en ${open.category}` : 'tous tes avis'} et tes réglages de profil. Calcul de l’application, sans IA.`}
               />
             )}
             {/* Pendant une dégustation à l'aveugle, aucune bouteille n'est suggérée ; celles d'une dégustation en cours sont écartées. État non vérifié : rien. */}
@@ -1048,26 +1076,8 @@ function App() {
           compare={
             ficheFromCompare && comparing
               ? { label: '‹ Retour à la comparaison', onClick: closeFiche }
-              : { label: '⇄ Comparer', onClick: () => compareFromFiche(open.id) }
+              : { label: 'Comparer', onClick: () => compareFromFiche(open.id) }
           }
-        />
-      )}
-      {state.kind === 'ready' && evaluating && (!identity?.identified || carnetData) && (
-        <BottleHistory
-          key={`${evaluating.id}:${evaluating.key}:${evaluating.name}:${carnetEpoch}`}
-          of={evaluating}
-          live={evaluating.id ? byId.get(evaluating.id) : undefined}
-          data={identity?.identified ? carnetData! : draftsAsNotebook(drafts, bottles)}
-          ops={identity?.identified ? remoteOps(identity.ref, setCarnet) : localOps}
-          device={!identity?.identified}
-          families={state.catalog.families}
-          axes={state.catalog.axes}
-          onClose={closeHistory}
-          onStale={() => {
-            closeHistory();
-            refreshIdentity();
-          }}
-          onNotice={setNotice}
         />
       )}
     </>

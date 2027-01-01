@@ -58,11 +58,19 @@ final class SommelierReading
         $rare = $names(array_column(array_filter($own, fn ($o) => ! $o[1]['enough']), 0));
         $few = $rare === '' ? '' : "Trop peu d’évaluations en {$rare}";
         if ($known === []) {
-            return ['conclusions' => self::context()['conclusions'], 'indicative' => $types !== [], 'note' => $types === [] ? 'Profil global : aucun type précisé.' : "{$few} : votre profil global sert d’indication."];
+            $fixed = array_merge(...array_map(fn ($o) => array_map(fn ($c) => $c + ['type' => $o[0]->name], $o[1]['conclusions']), $own));
+
+            return ['conclusions' => [...$fixed, ...self::context()['conclusions']], 'indicative' => $types !== [], 'note' => $types === [] ? 'Profil global : aucun type précisé.' : "{$few} : votre profil global sert d’indication."];
         }
         // Part égale à chaque type, et au profil global s'il sert d'indice : une demande ne reçoit que douze conclusions.
         $share = max(1, intdiv(12, count($known) + ($rare === '' ? 0 : 1)));
         $conclusions = array_merge(...array_map(fn ($o) => array_map(fn ($c) => count($types) > 1 ? $c + ['type' => $o[0]->name] : $c, array_slice($o[1]['conclusions'], 0, $share)), $known));
+        foreach ($own as [$type, $context]) {
+            if (! $context['enough']) {
+                // Trop peu d'avis, mais des niveaux fixés par l'hôte pour ce type.
+                $conclusions = [...$conclusions, ...array_map(fn ($c) => $c + ['type' => $type->name], $context['conclusions'])];
+            }
+        }
         if ($rare !== '') {
             // Type trop peu évalué : le profil global, comme indice pour lui seul, jamais comme un goût établi.
             $conclusions = [...$conclusions, ...array_map(fn ($c) => $c + ['hint' => $rare], array_slice(self::context()['conclusions'], 0, $share))];
@@ -99,8 +107,15 @@ final class SommelierReading
             $conclusions[] = ['key' => $key, 'side' => $side, 'statement' => $statement, 'confidence' => ($known['side'] ?? null) === 'partage' && $verdict !== 'right' ? 'faible' : $confidence, 'confirmed' => $verdict === 'right']
                 + (isset($known['nuance']) ? ['nuance' => $known['nuance']] : []);
         };
+        $fixed = [];
         foreach ($profile['axes'] as $a) {
-            if ($a['trend'] === 'plutôt marqué') {
+            if ($a['correction'] !== null) {
+                // Niveau fixé à la main (décision 0098) : il remplace la conclusion tirée des avis.
+                if ($a['stance'] !== null) {
+                    $side = $a['stance'] === 'plutôt marqué' ? 'liked' : 'disliked';
+                    $fixed[] = $conclusions[] = ['key' => 'axe:'.$a['key'].':'.$side, 'side' => $side, 'statement' => $a['label'].($side === 'liked' ? ' présent' : ' marqué'), 'confidence' => 'élevée', 'confirmed' => true];
+                }
+            } elseif ($a['trend'] === 'plutôt marqué') {
                 $add('axe:'.$a['key'], 'liked', $a['label'].' présent', $a['confidence']);
             } elseif ($a['trend'] === 'plutôt discret') {
                 $add('axe:'.$a['key'], 'disliked', $a['label'].' marqué', $a['confidence']);
@@ -152,7 +167,7 @@ final class SommelierReading
             'enough' => $basis >= self::MIN_BASIS,
             'confidence' => $profile['confidence'],
             'owned' => ['available' => $profile['owned']['available'], 'rated' => $profile['owned']['rated']],
-            'conclusions' => $basis >= self::MIN_BASIS ? $conclusions : [],
+            'conclusions' => $basis >= self::MIN_BASIS ? $conclusions : $fixed,
             'corrected' => $corrected,
             'tags' => self::recurrent($tagSeen),
             'comment_words' => self::recurrent($words),

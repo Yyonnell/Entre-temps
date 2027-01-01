@@ -97,9 +97,11 @@ final class PurchaseSuggestion
         $nuances = array_column($p['insight']['tastes'] ?? [], 'nuance', 'key');
         $nuance = fn (string $key) => isset($nuances[$key]) ? ' : '.$nuances[$key] : '';
         foreach ($p['axes'] as $a) {
-            if ($a['trend'] === 'plutôt marqué') {
+            if (is_int($a['correction'] ?? null) && $a['stance'] !== null) {
+                ${$a['stance'] === 'plutôt marqué' ? 'seek' : 'avoid'}[] = $prefix.$a['label'].($a['stance'] === 'plutôt marqué' ? ' présent' : ' marqué')." (votre réglage : {$a['correction']}/5)";
+            } elseif ($a['stance'] === 'plutôt marqué') {
                 $seek[] = $prefix."{$a['label']} présent (".self::mean($a['liked_mean']).' dans vos appréciées)'.$nuance('axe:'.$a['key']);
-            } elseif ($a['trend'] === 'plutôt discret') {
+            } elseif ($a['stance'] === 'plutôt discret') {
                 $avoid[] = $prefix."{$a['label']} marqué (".self::mean($a['disliked_mean']).' dans vos moins appréciées)'.$nuance('axe:'.$a['key']);
             }
         }

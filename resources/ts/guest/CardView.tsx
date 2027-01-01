@@ -1,4 +1,5 @@
-import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Icon } from '../shared/Icon';
 import { AROMA_ICONS } from './aromas';
 import {
   ABV_LABELS,
@@ -30,6 +31,25 @@ interface Props {
   hosts?: { heading: ReactNode; filter: ReactNode; note: (b: PublicBottle) => ReactNode };
   /** Recherche, filtres et tri retrouvés quand la vue est recréée ; en mémoire seulement. */
   memory?: CardMemory;
+  /** Favoris et dégustations de l'invité. */
+  mine?: MyCard;
+}
+
+export type Scope = 'all' | 'favorites' | 'tasted';
+
+/** Ce qui appartient à l'invité (son carnet, ou son appareil sans compte) : jamais dans le catalogue, jamais d'un autre carnet. */
+export interface MyCard {
+  scope: Scope;
+  onScope: (s: Scope) => void;
+  /** Favori par bouteille : repère à retirer. */
+  favorites: Map<string, string>;
+  /** Bouteilles dégustées ; moyenne de ses notes, null sans note. */
+  tasted: Map<string, number | null>;
+  /** Favoris dont la bouteille n'est plus à la carte. */
+  retired: { id: string; name: string; state: string | null }[];
+  onRemove: (favorite: string) => void;
+  busy: boolean;
+  error: string | null;
 }
 
 export interface CardMemory {
@@ -37,6 +57,8 @@ export interface CardMemory {
   filters: Filters;
   sort: SortKey;
 }
+
+const SCOPES: Record<Scope, string> = { all: 'Toutes', favorites: 'Mes favoris', tasted: 'Mes bouteilles dégustées' };
 
 const SORT_LABELS: Record<SortKey, string> = { name: 'Nom (A à Z)', category: 'Catégorie', recent: 'Ajouts récents' };
 
@@ -66,7 +88,7 @@ export function Photo({ bottle, size }: { bottle: PublicBottle; size: 'thumb' | 
   );
 }
 
-export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memory }: Props) {
+export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memory, mine }: Props) {
   const [query, setQuery] = useState(memory?.query ?? '');
   const [filters, setFilters] = useState<Filters>(memory?.filters ?? EMPTY_FILTERS);
   const [sort, setSort] = useState<SortKey>(memory?.sort ?? 'name');
@@ -92,11 +114,15 @@ export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memor
   // Jamais de critère actif invisible : seuls les choix affichés pour la catégorie courante s'appliquent.
   const effective = useMemo(() => pruneFilters({ ...filters, category }, options), [filters, category, options]);
 
+  const scope = mine && !compare?.selecting ? mine.scope : 'all';
+  const favorites = mine?.favorites;
+  const tasted = mine?.tasted;
   const results = useMemo(() => {
     const found = new Set(search(index, deferredQuery, synonyms).map((b) => b.id));
     const filtered = applyFilters(catalog.bottles, effective).filter((b) => found.has(b.id));
-    return sortBottles(filtered, sort, categoryOrder);
-  }, [index, deferredQuery, synonyms, catalog.bottles, effective, sort, categoryOrder]);
+    const own = scope === 'all' ? filtered : filtered.filter((b) => (scope === 'favorites' ? favorites : tasted)!.has(b.id));
+    return sortBottles(own, sort, categoryOrder);
+  }, [index, deferredQuery, synonyms, catalog.bottles, effective, sort, categoryOrder, scope, favorites, tasted]);
 
   const recent = useMemo(() => {
     if (recentVersion === undefined) return [];
@@ -108,12 +134,13 @@ export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memor
 
   const extra = activeCount(effective);
   const criteria = activeCriteria(effective, catalog.families, options.styles);
-  const pristine = query.trim() === '' && extra === 0 && category === null;
+  const pristine = query.trim() === '' && extra === 0 && category === null && scope === 'all';
   const ids = results.map((b) => b.id);
 
   const reset = () => {
     setQuery('');
     setFilters(EMPTY_FILTERS);
+    mine?.onScope('all');
   };
   const changeView = (mode: ViewMode) => {
     setView(mode);
@@ -147,9 +174,7 @@ export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memor
       <div className="toolbar" role="search">
         <label className="search">
           <span className="sr-only">Rechercher</span>
-          <span className="search-icon" aria-hidden="true">
-            ⌕
-          </span>
+          <Icon name="search" className="search-glyph" />
           <input
             type="search"
             value={query}
@@ -160,11 +185,20 @@ export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memor
           />
         </label>
         {hosts?.filter}
+        {mine && !compare?.selecting && (
+          <div className="scope-row" role="group" aria-label="Ma sélection">
+            {(Object.keys(SCOPES) as Scope[]).map((k) => (
+              <button key={k} type="button" className="scope" aria-pressed={scope === k} onClick={() => mine.onScope(k)}>
+                {SCOPES[k]}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="toolbar-row">
           <label className="select">
-            <span className="sr-only">Catégorie</span>
+            <span className="sr-only">Type d’alcool</span>
             <select value={category ?? ''} onChange={(e) => changeCategory(e.target.value || null)}>
-              <option value="">Toutes catégories</option>
+              <option value="">Tous les types d’alcool</option>
               {catalog.categories.map((c) => (
                 <option key={c.key} value={c.key}>
                   {c.label}
@@ -172,19 +206,38 @@ export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memor
               ))}
             </select>
           </label>
-          <button type="button" className="btn btn-pill" aria-expanded={refine} aria-controls="affiner" onClick={() => setRefine((r) => !r)}>
-            Affiner{extra > 0 && <span className="badge">{extra}</span>}
+          <button type="button" className="btn filters-open" aria-haspopup="dialog" onClick={() => setRefine(true)}>
+            <Icon name="settings" />
+            Filtres{extra > 0 && <span className="badge">{extra}</span>}
           </button>
         </div>
 
-        {refine && (
-          <div className="refine" id="affiner">
+        {criteria.length > 0 && (
+          <div className="criteria" aria-label="Critères actifs">
+            {criteria.map((c) => (
+              <button key={c.key} type="button" className="criterion" onClick={() => setFilters(c.remove(effective))} aria-label={`Retirer le critère ${c.label}`}>
+                {c.label}
+                <span aria-hidden="true">×</span>
+              </button>
+            ))}
+            <button type="button" className="link-button" onClick={clearCriteria}>
+              Tout effacer
+            </button>
+          </div>
+        )}
+      </div>
+
+      {refine && (
+        <FilterSheet count={results.length} onClose={() => setRefine(false)} onClear={() => setFilters(EMPTY_FILTERS)}>
             <fieldset>
-              <legend>Trier par</legend>
+              <legend>Type d’alcool</legend>
               <div className="chips">
-                {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
-                  <Chip key={k} pressed={sort === k} onClick={() => setSort(k)}>
-                    {SORT_LABELS[k]}
+                <Chip pressed={category === null} onClick={() => changeCategory(null)}>
+                  Tous
+                </Chip>
+                {catalog.categories.map((c) => (
+                  <Chip key={c.key} pressed={category === c.key} onClick={() => changeCategory(category === c.key ? null : c.key)}>
+                    {c.label}
                   </Chip>
                 ))}
               </div>
@@ -252,23 +305,8 @@ export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memor
                 </div>
               </fieldset>
             )}
-          </div>
-        )}
-
-        {criteria.length > 0 && (
-          <div className="criteria" aria-label="Critères actifs">
-            {criteria.map((c) => (
-              <button key={c.key} type="button" className="criterion" onClick={() => setFilters(c.remove(effective))} aria-label={`Retirer le critère ${c.label}`}>
-                {c.label}
-                <span aria-hidden="true">×</span>
-              </button>
-            ))}
-            <button type="button" className="link-button" onClick={clearCriteria}>
-              Tout effacer
-            </button>
-          </div>
-        )}
-      </div>
+        </FilterSheet>
+      )}
 
       {pristine && !compare?.selecting && recent.length > 0 && (
         <section className="recent" aria-labelledby="recentes">
@@ -278,7 +316,10 @@ export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memor
               <li key={b.id}>
                 <button type="button" onClick={() => onOpen(b.id, recent.map((r) => r.id))}>
                   <Photo bottle={b} size="list" />
-                  <span>{b.name}</span>
+                  <span>
+                    <strong>{b.name}</strong>
+                    <span className="muted small">{[b.category, b.country].filter(Boolean).join(' · ')}</span>
+                  </span>
                 </button>
               </li>
             ))}
@@ -287,23 +328,46 @@ export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memor
       )}
 
       <div className="results-bar">
-        <p className="muted" role="status" aria-live="polite">
-          {results.length} {results.length > 1 ? 'références' : 'référence'}
-          {!pristine && ` sur ${catalog.bottles.length}`}
+        <p role="status" aria-live="polite">
+          {scope === 'favorites' ? `${results.length} ${results.length > 1 ? 'favoris' : 'favori'} sur la carte` : `${results.length} ${results.length > 1 ? 'références' : 'référence'}`}
+          {scope === 'all' && !pristine && ` sur ${catalog.bottles.length}`}
         </p>
+        <label className="sort-select">
+          <span className="sr-only">Trier par</span>
+          <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+            {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
+              <option key={k} value={k}>
+                {SORT_LABELS[k]}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="view-toggle" role="group" aria-label="Affichage">
-          <button type="button" className="btn btn-pill" aria-pressed={view === 'gallery'} onClick={() => changeView('gallery')}>
-            ▦ Galerie
+          <button type="button" aria-pressed={view === 'gallery'} onClick={() => changeView('gallery')}>
+            <Icon name="tiles" />
+            Galerie
           </button>
-          <button type="button" className="btn btn-pill" aria-pressed={view === 'list'} onClick={() => changeView('list')}>
-            ☰ Liste
+          <button type="button" aria-pressed={view === 'list'} onClick={() => changeView('list')}>
+            <Icon name="list" />
+            Liste
           </button>
         </div>
       </div>
 
+      {mine?.error && (
+        <p className="carnet-error" role="alert">
+          {mine.error}
+        </p>
+      )}
       {results.length === 0 ? (
         <div className="empty">
-          <p>Aucune référence ne correspond à cette recherche.</p>
+          <p>
+            {scope === 'favorites' && !mine?.favorites.size
+              ? 'Aucun favori pour l’instant. Le cœur se trouve sur chaque fiche.'
+              : scope === 'tasted' && !mine?.tasted.size
+                ? 'Aucune bouteille dégustée pour l’instant. Sur une fiche, sélectionne « J’ai dégusté ».'
+                : 'Aucune référence ne correspond à cette recherche.'}
+          </p>
           <button type="button" className="btn btn-primary" onClick={reset}>
             Tout afficher
           </button>
@@ -312,6 +376,8 @@ export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memor
         <div className={view === 'gallery' ? 'card-grid' : 'card-list'}>
           {results.map((b) => {
             const meta = [b.category, b.country].filter(Boolean).join(' · ');
+            const average = tasted?.get(b.id);
+            const favorite = favorites?.get(b.id);
             return (
               <article className={compare?.selecting && compare.selected.includes(b.id) ? 'bottle selected' : 'bottle'} key={b.id}>
                 <button
@@ -328,10 +394,16 @@ export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memor
                   )}
                   <Photo bottle={b} size={view === 'gallery' ? 'thumb' : 'list'} />
                   <span className="bottle-body">
-                    {meta && <span className="bottle-meta">{meta}</span>}
+                    {(meta || b.abv !== null) && (
+                      <span className="bottle-meta">
+                        <span>{meta}</span>
+                        {view === 'gallery' && b.abv !== null && <span className="bottle-abv">{String(b.abv).replace('.', ',')} %</span>}
+                      </span>
+                    )}
                     <span className="bottle-name fit-name" style={longestWord(b.name)}>
                       {b.name}
                     </span>
+                    {view === 'gallery' && average !== undefined && average !== null && <span className="my-average">Ma moyenne : {formatAverage(average)}/5</span>}
                     {view === 'gallery' && b.tags.length > 0 && (
                       <span className="tags">
                         {b.tags.slice(0, 3).map((t) => (
@@ -341,15 +413,95 @@ export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memor
                         ))}
                       </span>
                     )}
-                    {view === 'list' && b.abv !== null && <span className="row-abv">{String(b.abv).replace('.', ',')} %</span>}
+                    {view === 'list' && (b.abv !== null || typeof average === 'number') && (
+                      <span className="row-abv">{[b.abv !== null && `${String(b.abv).replace('.', ',')} %`, typeof average === 'number' && `Ma moyenne : ${formatAverage(average)}/5`].filter(Boolean).join(' · ')}</span>
+                    )}
                     {hosts?.note(b)}
                   </span>
+                  {view === 'list' && !compare?.selecting && (
+                    <span className="chevron" aria-hidden="true">
+                      ›
+                    </span>
+                  )}
                 </button>
+                {/* Le cœur ne se retire que depuis ses favoris, là où c'est le sujet ; ailleurs il informe. */}
+                {favorite !== undefined &&
+                  !compare?.selecting &&
+                  (scope === 'favorites' ? (
+                    <button type="button" className="bottle-heart" disabled={mine?.busy} aria-label={`Retirer ${b.name} de mes favoris`} onClick={() => mine?.onRemove(favorite)}>
+                      ♥
+                    </button>
+                  ) : (
+                    <span className="bottle-heart" role="img" aria-label="Dans mes favoris">
+                      ♥
+                    </span>
+                  ))}
               </article>
             );
           })}
         </div>
       )}
+      {scope === 'favorites' && mine && mine.retired.length > 0 && (
+        <section className="retired" aria-labelledby="favoris-retires">
+          <h2 id="favoris-retires">Favoris retirés de la carte</h2>
+          <ul>
+            {mine.retired.map((f) => (
+              <li key={f.id}>
+                <span>
+                  {f.name}
+                  {f.state && <span className="muted small"> · {f.state}</span>}
+                </span>
+                <button type="button" className="link-button" disabled={mine.busy} aria-label={`Retirer ${f.name} de mes favoris`} onClick={() => mine.onRemove(f.id)}>
+                  Retirer des favoris
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
+  );
+}
+
+const formatAverage = (n: number) => n.toLocaleString('fr-CH', { maximumFractionDigits: 1 });
+
+/** Tous les critères sur une page à part ; ils s'appliquent aussitôt, le bouton en annonce le résultat. */
+function FilterSheet({ count, onClose, onClear, children }: { count: number; onClose: () => void; onClear: () => void; children: ReactNode }) {
+  const sheet = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    sheet.current?.focus({ preventScroll: true });
+    return () => {
+      document.body.style.overflow = previous;
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="filters-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="filters-sheet" role="dialog" aria-modal="true" aria-labelledby="filtres-titre" tabIndex={-1} ref={sheet}>
+        <div className="filters-head">
+          <h2 id="filtres-titre">Filtres</h2>
+          <button type="button" className="round" aria-label="Fermer les filtres" onClick={onClose}>
+            ×
+          </button>
+        </div>
+        <div className="filters-body">{children}</div>
+        <div className="filters-foot">
+          <button type="button" className="btn btn-primary" onClick={onClose}>
+            {count === 0 ? 'Aucune référence' : count === 1 ? 'Afficher la référence' : `Afficher les ${count} références`}
+          </button>
+          <button type="button" className="link-button" onClick={onClear}>
+            Tout effacer
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

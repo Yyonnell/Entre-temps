@@ -22,7 +22,7 @@ export const perceptionText = (values: Perceptions | undefined, axes: AxisRef[])
  * Saisie facultative de ce qui est perçu (décision 0067), à part de ce qui est apprécié. Repliée tant que rien n'est
  * renseigné : l'évaluation rapide reste rapide.
  */
-export function AromaScales({ axes, value, onChange }: { axes: AxisRef[]; value: Perceptions; onChange: (v: Perceptions) => void }) {
+export function AromaScales({ axes, value, onChange, always = false }: { axes: AxisRef[]; value: Perceptions; onChange: (v: Perceptions) => void; /** Jauges visibles d'emblée (hôtes). */ always?: boolean }) {
   const id = useId();
   const filled = axes.filter((a) => value[a.key] !== undefined).length;
   const [open, setOpen] = useState(filled > 0);
@@ -33,11 +33,8 @@ export function AromaScales({ axes, value, onChange }: { axes: AxisRef[]; value:
     else next[key] = level;
     onChange(next);
   };
-  return (
-    <details className="aroma-scales" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="echelles">
-      <summary>
-        Intensité perçue <span className="muted">{filled > 0 ? `${filled} sur ${axes.length}` : 'facultatif'}</span>
-      </summary>
+  const list = (
+    <>
       <ul>
         {axes.map((a) => {
           const level = value[a.key];
@@ -59,7 +56,7 @@ export function AromaScales({ axes, value, onChange }: { axes: AxisRef[]; value:
                 {INTENSITY.map((label, n) => (
                   <label key={n} className={level !== undefined && (n === 0 ? level === 0 : n <= level) ? 'on' : undefined} title={label}>
                     <input type="radio" name={`${id}-${a.key}`} value={n} checked={level === n} aria-label={label} onChange={() => set(a.key, n)} />
-                    <span aria-hidden="true" />
+                    <span aria-hidden="true">{n === 0 ? '0' : ''}</span>
                   </label>
                 ))}
               </span>
@@ -67,6 +64,28 @@ export function AromaScales({ axes, value, onChange }: { axes: AxisRef[]; value:
           );
         })}
       </ul>
+      <p className="footnote">0 = absent. Une intensité non renseignée reste vide.</p>
+    </>
+  );
+  const done = filled > 0 ? `${filled} sur ${axes.length}` : 'facultatif';
+  if (always)
+    return (
+      <fieldset className="aroma-scales aroma-always" data-testid="echelles">
+        <legend>
+          Intensités perçues <span className="muted">{done}</span>
+        </legend>
+        {list}
+      </fieldset>
+    );
+  return (
+    <details className="aroma-scales" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="echelles">
+      <summary>
+        Intensités perçues <span className="muted">{done}</span>
+      </summary>
+      {list}
+      <button type="button" className="btn aroma-close" onClick={() => setOpen(false)}>
+        Replier les intensités
+      </button>
     </details>
   );
 }

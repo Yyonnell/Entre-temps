@@ -1,17 +1,24 @@
-import { useMemo, useState } from 'react';
-import { isGuestChanged, isPending, notebookApi, notebookData, notebookError, opinionLabel, type Identity, type NotebookData, type TastingInput } from './notebook';
-import { putDraft, setDraftFavorite, useDrafts } from './drafts';
-import { localOps, remoteOps } from './notebookOps';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Icon } from '../shared/Icon';
+import { EvaluationSummary } from './Evaluations';
+import { isGuestChanged, isPending, notebookApi, notebookData, notebookError, type Identity, type NotebookData, type Tasting, type TastingInput } from './notebook';
+import { draftsAsNotebook, putDraft, setDraftFavorite, useDrafts, type Draft } from './drafts';
+import { localOps, remoteOps, useNotebookRun } from './notebookOps';
 import { shareDraft, visibility } from './reviews';
 import { ShareReview } from './ShareReview';
+import { TastingCard } from './TastingCard';
 import { TastingForm } from './TastingForm';
 import type { PublicBottle, RefItem } from './types';
 import { unfinished } from './unfinished';
 
-const formatDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-CH', { day: 'numeric', month: 'long', year: 'numeric' });
+/** Évaluations montrées d'emblée ; les plus anciennes se déplient. */
+const SHOWN = 3;
+
+type Mine = Tasting & { local: boolean };
 
 /**
- * Zone « Mon carnet » en bas de la fiche (CDC §3.2) : favori et « J'ai dégusté ». Sans compte, tout est gardé sur
+ * « Mon carnet » dans la fiche (CDC §3.2, décision 0097) : favori et « J'ai dégusté » près du nom, puis ses évaluations. Sans compte, tout est gardé sur
  * l'appareil, sans écran d'identification (décision 0056) ; identifié, tout va dans le carnet.
  */
 export function NotebookZone({
@@ -24,10 +31,15 @@ export function NotebookZone({
   onData,
   onStale,
   onSave,
-  onHistory,
+  onNotice,
+  slot,
+  jump,
 }: {
-  /** « Mes évaluations » de cette bouteille, par-dessus la fiche. */
-  onHistory: () => void;
+  onNotice: (text: string) => void;
+  /** Emplacement des actions, près du nom. */
+  slot: HTMLElement | null;
+  /** Ouverte sur ses évaluations. */
+  jump: boolean;
   onStale: () => void;
   /** Ouvre Mon carnet pour s'inscrire ou se connecter. */
   onSave: () => void;
@@ -48,22 +60,29 @@ export function NotebookZone({
   const [completing, setCompleting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [lastKey, setLastKey] = useState<string | null>(null);
   const drafts = useDrafts();
   const signedIn = identity?.identified === true;
 
-  const mine = useMemo(
-    () => [
-      ...drafts.tastings.filter((t) => t.bottle === bottle.id).map((t) => ({ ...t, id: t.key, tastedOn: t.tasted_on, event: null, local: true })),
-      ...(data?.tastings ?? []).filter((t) => t.bottle.id === bottle.id).map((t) => ({ ...t, local: false })),
-    ],
-    [drafts, data, bottle.id],
+  const ref = identity?.identified ? identity.ref : null;
+  const changes = useNotebookRun(ref === null ? localOps : remoteOps(ref, onData), onStale, onNotice);
+  const [correcting, setCorrecting] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const familyLabel = useMemo(() => new Map(families.map((f) => [f.key, f.label])), [families]);
+
+  const mine = useMemo<Mine[]>(
+    () =>
+      [
+        ...draftsAsNotebook(drafts, [bottle]).tastings.map((t) => ({ ...t, local: true })),
+        ...(data?.tastings ?? []).map((t) => ({ ...t, local: false })),
+      ]
+        .filter((t) => t.bottle.id === bottle.id)
+        .sort((a, b) => b.tastedOn.localeCompare(a.tastedOn)),
+    [drafts, data, bottle],
   );
-  const tasted = mine.filter((t) => !('planned' in t && t.planned)).length;
+  const tasted = mine.filter((t) => !t.planned).length;
   const waiting = mine.filter(isPending);
   const target = mine.find((t) => t.id === completing);
   const favorite = drafts.favorites.some((f) => f.id === bottle.id) || (data?.favorites ?? []).some((f) => f.bottle.id === bottle.id);
-  const last = drafts.tastings.find((t) => t.key === lastKey);
 
   const keepHere = (kept: boolean, done: string) =>
     setMessage(kept ? done : 'Ton navigateur ne permet pas de garder tes dégustations. Crée ton carnet pour les enregistrer.');
@@ -122,7 +141,6 @@ export function NotebookZone({
         if (!putDraft({ ...input, key, bottle: bottle.id, name: bottle.name })) return keepHere(false, '');
         // Gardée ici, elle n'est plus inachevée : sinon « Mes évaluations », ouvert pendant l'envoi, la reproposait à saisir.
         unfinished.forget(draftKey);
-        setLastKey(key);
         const sent = !isPending(input) && (await shareDraft(key));
         setMessage(sent || isPending(input) ? 'Dégustation gardée sur cet appareil.' : 'Dégustation gardée sur cet appareil. L’envoi à tes hôtes n’a pas abouti.');
       } else {
@@ -140,49 +158,93 @@ export function NotebookZone({
       if (!target) return;
       const ops = target.local || !identity?.identified ? localOps : remoteOps(identity.ref, onData);
       await ops.update(target.id, input);
-      if (target.local) setLastKey(target.id);
       unfinished.forget(`carnet:${target.id}`);
       setCompleting(null);
       setMessage('Avis enregistré.');
       await ops.reload();
     });
 
+  const evaluations = useRef<HTMLElement>(null);
+  const toEvaluations = () => evaluations.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  // Venue du carnet : la fiche s'ouvre sur ses évaluations. Mesuré une fois la fiche en place.
+  const [arriving] = useState(jump);
+  useEffect(() => {
+    if (!arriving) return;
+    const t = window.setTimeout(() => evaluations.current?.scrollIntoView({ block: 'start' }), 60);
+    return () => window.clearTimeout(t);
+  }, [arriving]);
+
+  const card = (t: Mine) => (
+    <TastingCard
+      key={t.id}
+      tasting={t}
+      live={bottle}
+      within="bottle"
+      families={familyLabel}
+      axes={axes}
+      ops={t.local ? localOps : remoteOps(ref ?? '', onData)}
+      run={changes.run}
+      busy={changes.busy}
+      editing={correcting === t.id}
+      onEdit={setCorrecting}
+      back="Fiche bouteille"
+      footer={t.local && !signedIn && <LocalReview draft={drafts.tastings.find((d) => d.key === t.id)} />}
+    />
+  );
+
   return (
-    <section className="fiche-section notebook-zone" aria-labelledby="carnet-fiche" data-section="carnet">
-      <h2 id="carnet-fiche">Mon carnet</h2>
-      {mine.length > 0 && (
-        <ul className="notebook-mine">
-          {mine.slice(0, 3).map((t) => (
-            <li key={t.id}>
-              {formatDate(t.tastedOn)} · {opinionLabel(t)}
-              {t.event ? ` · ${t.event}` : ''}
-            </li>
-          ))}
-        </ul>
+    <div className="notebook-zone" data-section="carnet">
+      {slot &&
+        createPortal(
+          <>
+            <button className="btn btn-primary" type="button" disabled={busy} onClick={() => (waiting.length > 0 ? setCompleting(waiting[0]!.id) : setEditing(true))}>
+              <Icon name="glass" />
+              {waiting.length > 0 ? 'Évaluer' : 'J’ai dégusté'}
+            </button>
+            <button className={favorite ? 'btn on' : 'btn'} type="button" aria-pressed={favorite} disabled={busy} onClick={() => void toggleFavorite()}>
+              <Icon name="heart" />
+              Favori
+            </button>
+          </>,
+          slot,
+        )}
+      {message && (
+        <p className="notebook-message" role="status">
+          {message}
+        </p>
       )}
       {tasted > 0 && (
-        <button type="button" className="btn" onClick={onHistory}>
+        <button type="button" className="link notebook-jump" onClick={toEvaluations}>
           Mes évaluations ({tasted})
         </button>
       )}
-      {!editing && !target && (
-        <div className="notebook-actions">
-          <button className="btn" type="button" aria-pressed={favorite} disabled={busy} onClick={() => void toggleFavorite()}>
-            {favorite ? '♥ Favori' : '♡ Ajouter aux favoris'}
+      {mine.length > 0 && (
+        <section className="fiche-section" aria-labelledby="mes-evaluations" data-testid="mes-evaluations" ref={evaluations}>
+          <h3 id="mes-evaluations">Mes évaluations</h3>
+          <EvaluationSummary tastings={mine} />
+          <button type="button" className="btn btn-primary notebook-add" disabled={busy} onClick={() => setEditing(true)}>
+            Ajouter une dégustation
           </button>
-          {waiting.slice(0, 2).map((t) => (
-            <button key={t.id} className="btn btn-primary" type="button" disabled={busy} onClick={() => setCompleting(t.id)}>
-              Évaluer · {t.event ?? formatDate(t.tastedOn)}
-            </button>
-          ))}
-          <button className={waiting.length > 0 ? 'btn' : 'btn btn-primary'} type="button" disabled={busy} onClick={() => setEditing(true)}>
-            {waiting.length > 0 ? 'Autre dégustation' : 'J’ai dégusté'}
-          </button>
-        </div>
+          {changes.error && (
+            <p className="carnet-error" role="alert">
+              {changes.error}
+            </p>
+          )}
+          <ul className="carnet-list">{mine.slice(0, SHOWN).map(card)}</ul>
+          {mine.length > SHOWN && (
+            <details className="fiche-more notebook-older" open={all} onToggle={(e) => setAll(e.currentTarget.open)}>
+              <summary>Toutes mes dégustations ({mine.length})</summary>
+              <ul className="carnet-list">{mine.slice(SHOWN).map(card)}</ul>
+            </details>
+          )}
+        </section>
       )}
       {target && (
         <TastingForm
           key={target.id}
+          bottle={bottle}
+          name={bottle.name}
+          back="Fiche bouteille"
           families={families}
           axes={axes}
           notice={visibility(null, target.local)}
@@ -196,6 +258,9 @@ export function NotebookZone({
       )}
       {editing && (
         <TastingForm
+          bottle={bottle}
+          name={bottle.name}
+          back="Fiche bouteille"
           families={families}
           axes={axes}
           notice={visibility(null, !signedIn)}
@@ -206,12 +271,6 @@ export function NotebookZone({
           onSubmit={(input) => void saveTasting(input, unfinished.attempt(draftKey))}
         />
       )}
-      {message && (
-        <p className="notebook-message" role="status">
-          {message}
-        </p>
-      )}
-      {!signedIn && last && <ShareReview key={last.key} draft={last} />}
       {!signedIn && (drafts.tastings.length > 0 || drafts.favorites.length > 0) && (
         <p className="muted notebook-local">
           Ton carnet reste dans ce navigateur : effacer ses données les supprime.{' '}
@@ -220,6 +279,8 @@ export function NotebookZone({
           </button>
         </p>
       )}
-    </section>
+    </div>
   );
 }
+
+const LocalReview = ({ draft }: { draft: Draft | undefined }) => (draft ? <ShareReview key={draft.key} draft={draft} /> : null);

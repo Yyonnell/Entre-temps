@@ -90,7 +90,7 @@ export function MyTastingsPage() {
         </p>
       )}
 
-      <button type="button" className="btn btn-primary" aria-expanded={picking} onClick={() => setPicking(!picking)}>
+      <button type="button" className="btn btn-primary fiche-wide" aria-expanded={picking} onClick={() => setPicking(!picking)}>
         Évaluer une bouteille
       </button>
       {picking && (
@@ -108,7 +108,7 @@ export function MyTastingsPage() {
                 <strong>{b.name}</strong> <span className="muted small">{[b.category, b.status === 'finished' ? 'terminée' : null].filter(Boolean).join(' · ')}</span>
               </span>
               <button className="btn btn-primary" type="button" onClick={() => setRating({ id: b.id, name: b.name })}>
-                ★ Évaluer
+                Évaluer
               </button>
             </li>
           ))}
@@ -200,9 +200,14 @@ export function MyTastingsPage() {
                         {r.dislikedSignals.length > 0 && <p className="small">− {r.dislikedSignals.map((k) => labels[k] ?? k).join(', ')}</p>}
                         {meta && perceptionText(r.perceptions, meta.axes) && <p className="small">Perçu : {perceptionText(r.perceptions, meta.axes)}</p>}
                         {r.comment && <p className="muted">{r.comment}</p>}
+                        <div className="rating-card-actions">
                         <button type="button" className="link-button" aria-label={`Modifier l’évaluation de ${r.bottle.name} du ${date(r.ratedOn)}`} onClick={() => setRating({ id: r.bottle.id, name: r.bottle.name, rating: r })}>
                           Modifier
                         </button>
+                        <a className="link-button" href={`/gestion/collection?fiche=${r.bottle.id}`} onClick={open(r.bottle.id)} aria-label={`Voir la fiche de ${r.bottle.name}`}>
+                          Voir la fiche ›
+                        </a>
+                        </div>
                       </li>
                     ))}
                   </ol>
@@ -216,7 +221,7 @@ export function MyTastingsPage() {
       {rating && meta && (
         <RatingPanel
           key={`${rating.id}-${rating.rating?.id ?? 0}`}
-          bottle={rating}
+          bottle={{ ...rating, thumb: byId.get(rating.id)?.thumb, detail: byId.get(rating.id)?.category ?? undefined }}
           rating={rating.rating}
           signals={meta.signals}
           axes={meta.axes}

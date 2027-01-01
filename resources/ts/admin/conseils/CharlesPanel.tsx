@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { affinity } from '../../guest/affinity';
 import type { PublicBottle } from '../../guest/types';
 import { CHARLES } from '../../shared/charles';
+import { Icon } from '../../shared/Icon';
 import { httpMessage, requestJson } from '../../shared/http';
 import { type Insight, InsightView } from '../../shared/TasteAnalysis';
 import { api } from '../collection/api';
@@ -61,11 +62,12 @@ export function CharlesPanel({ profile, tastes, onInsight }: { profile: Profile;
       {insight && <InsightView insight={insight} />}
       <div className="taste-buttons">
         {ai && data?.context.enough && insight?.state !== 'a_jour' && (
-          <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void deepen()}>
+          <button className="btn deepen" type="button" disabled={busy} onClick={() => void deepen()}>
+            <Icon name="bow" className="charles-bow" />
             {busy ? 'Un instant…' : insight ? `Actualiser avec ${CHARLES}` : `Approfondir avec ${CHARLES}`}
           </button>
         )}
-        <a className="btn" href={suggestions} onClick={(e) => (e.preventDefault(), navigate(suggestions))}>
+        <a className="btn btn-primary" href={suggestions} onClick={(e) => (e.preventDefault(), navigate(suggestions))}>
           Découvrir selon mes goûts
         </a>
       </div>

@@ -5,7 +5,7 @@ export type IconName =
   | 'home' | 'more'
   | 'bottle' | 'plus' | 'check' | 'chart' | 'glass' | 'event' | 'guests' | 'reviews' | 'qr' | 'idea'
   | 'compare' | 'notebook' | 'radar' | 'gear'
-  | 'import' | 'backup' | 'ai' | 'settings' | 'lock' | 'heart' | 'bow' | 'scan' | 'alert' | 'search' | 'user' | 'logout' | 'download' | 'comment';
+  | 'import' | 'backup' | 'ai' | 'settings' | 'lock' | 'heart' | 'bow' | 'scan' | 'alert' | 'search' | 'user' | 'logout' | 'download' | 'comment' | 'tiles' | 'list' | 'expand' | 'trash' | 'replace' | 'camera' | 'link' | 'pencil';
 
 const PATHS: Record<IconName, ReactNode> = {
   home: <path d="M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10" />,
@@ -38,6 +38,14 @@ const PATHS: Record<IconName, ReactNode> = {
   logout: <path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" />,
   download: <path d="M12 3v12M7 10l5 5 5-5M4 21h16" />,
   comment: <path d="M4 5h16v11H10l-5 4v-4H4z" />,
+  tiles: <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />,
+  list: <path d="M4 6h16M4 12h16M4 18h16" />,
+  expand: <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />,
+  trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6" />,
+  replace: <path d="M4 11a8 8 0 0 1 14-5l2 2M20 4v4h-4M20 13a8 8 0 0 1-14 5l-2-2M4 20v-4h4" />,
+  camera: <path d="M3 7h4l2-3h6l2 3h4v13H3zM12 9.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" />,
+  link: <path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.6-5.6L12 7.3M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.6 5.6l1.4-1.4" />,
+  pencil: <path d="M4 20h4L20 8l-4-4L4 16zM14 6l4 4" />,
   heart: <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />,
 };
 
