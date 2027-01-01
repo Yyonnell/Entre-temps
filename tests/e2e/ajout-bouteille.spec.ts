@@ -21,9 +21,9 @@ test('photo et identification en tête, l’avancé replié, sans doublon de cha
     'Description et histoire',
     'Profil aromatique',
     'Détails techniques',
-    'Classement et mots-clés',
+    'Classement, mots-clés et sources',
   ]);
-  await expect(editor.locator('details[open] > summary')).toHaveText(['Identité', 'Description et histoire']);
+  await expect(editor.locator('details[open] > summary')).toHaveText(['Identité']);
   // Aucun champ en double (chaque identifiant de saisie est unique).
   const ids = await editor.locator('[id^="f-"]').evaluateAll((els) => els.map((e) => e.id));
   expect(new Set(ids).size).toBe(ids.length);
@@ -90,13 +90,13 @@ test('saisie en série : la provenance des valeurs déduites repart à zéro', a
 test('nouvelle bouteille visible après enregistrement réussi ; fiche existante jamais republiée', async ({ page }, testInfo) => {
   const name = `E2E Ajout visible ${testInfo.project.name} ${Date.now()}`;
   const editor = await openAdd(page);
-  await editor.locator('input[type="file"]').setInputFiles('tests/fixtures/gps-fictif.jpg');
+  await editor.locator('input[type="file"]:not([capture])').setInputFiles('tests/fixtures/gps-fictif.jpg');
   await expect(editor.getByAltText('Aperçu de la photo choisie')).toBeVisible();
   await editor.getByLabel('Catégorie *').selectOption('gin');
   await editor.getByLabel('Nom *').fill(name);
   await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   // Avec une photo, l'enregistrement comprend le détourage calculé sur l'appareil.
-  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`, { timeout: 30_000 });
+  await expect(page.locator('.toast')).toContainText(`« ${name} » est enregistrée`, { timeout: 30_000 });
   const row = page.getByTestId('collection-row').filter({ hasText: name });
   await expect(row).toContainText('Sur la carte');
 
@@ -116,7 +116,7 @@ test('nouvelle bouteille visible après enregistrement réussi ; fiche existante
   await expect(edit.getByLabel(/Visible sur la carte/)).not.toBeChecked();
   await edit.getByLabel('Degré (% vol.)').fill('44');
   await edit.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée`);
+  await expect(page.locator('.toast')).toContainText(`« ${name} » est enregistrée`);
   await expect(row).not.toContainText('Sur la carte');
 
   // Rangement : la bouteille d'essai est marquée terminée (les autres tests comptent les références).
@@ -134,14 +134,14 @@ test('ajout enregistré sans attendre : le détourage local s’applique de lui-
   });
   const name = `E2E Ajout détouré ${testInfo.project.name} ${Date.now()}`;
   const editor = await openAdd(page);
-  await editor.locator('input[type="file"]').setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
+  await editor.locator('input[type="file"]:not([capture])').setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
   await expect(editor.getByLabel(/Détourer automatiquement/)).toBeChecked();
   await expect(editor).not.toContainText('bouteille-fictive.jpg');
   await editor.getByLabel('Catégorie *').selectOption('rhum');
   await editor.getByLabel('Nom *').fill(name);
   await editor.getByLabel(/Visible sur la carte/).uncheck(); // hors carte : les autres tests comptent les références
   await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText(`« ${name} » est enregistrée et détourée`, { timeout: 90_000 });
+  await expect(page.locator('.toast')).toContainText(`« ${name} » est enregistrée et détourée`, { timeout: 90_000 });
   await page.getByTestId('collection-row').filter({ hasText: name }).getByRole('button', { name: new RegExp(`^(?!Évaluer |Modifier ).*${name}`) }).click();
   await page.getByTestId('fiche-actions').getByRole('button', { name: 'Modifier' }).click();
   await expect(page.locator('.editor-backdrop').getByAltText('Détourage automatique à valider')).toHaveCount(0);

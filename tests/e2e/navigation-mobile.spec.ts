@@ -39,7 +39,7 @@ test('barre fixe du smartphone : cinq onglets, états actifs, rien de masqué, e
     expect(logoutBox!.y + logoutBox!.height).toBeLessThanOrEqual(barBox!.y);
   }).toPass({ timeout: 5000 });
   await page.getByRole('link', { name: /^Comptes invités/ }).click();
-  await expect(page.getByRole('link', { name: '← Paramètres' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '‹ Paramètres' })).toBeVisible();
   await expect(bar.getByRole('link', { name: 'Plus', exact: true })).toHaveAttribute('aria-current', 'page');
 
   // Clavier : la barre s'efface pendant la saisie, puis revient.

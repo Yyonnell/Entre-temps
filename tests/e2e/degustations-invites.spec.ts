@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
-import { ADMIN_STATE, artisan, carnetHome } from './support';
+import { ADMIN_STATE, artisan, carnetHome, suggest } from './support';
 
 /**
  * Lot 6e-2 : un invité identifié rejoint une dégustation à l'aveugle par son lien dédié, apprécie un
@@ -51,7 +51,8 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   };
   let tab = await scan();
   await expect(tab.getByTestId('evenement').getByRole('heading', { name: title })).toBeVisible();
-  await tab.getByRole('button', { name: '← Retour' }).click();
+  await tab.getByRole('button', { name: '‹ Toutes les dégustations' }).click();
+  await carnetHome(tab);
   await expect(tab.getByRole('button', { name: /^Reprendre ma dégustation/ })).toBeVisible();
   await tab.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
   await tab.getByRole('button', { name: 'Mot de passe oublié ?' }).click();
@@ -69,7 +70,8 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   const event = tab.getByTestId('evenement');
   await expect(event.getByRole('heading', { name: title })).toBeVisible();
   const glasses = event.getByTestId('verre');
-  await expect(glasses).toHaveCount(2);
+  await expect(event.getByRole('navigation', { name: 'Verres' }).getByRole('button')).toHaveCount(2);
+  await expect(glasses).toHaveCount(1); // un verre à la fois
   await expect(glasses.first()).toContainText('Verre 1');
   await expect(event).not.toContainText('Glen d’Or');
   await expect(event).not.toContainText('Kumo');
@@ -77,7 +79,7 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   await glasses.first().getByLabel('Ton appréciation').selectOption('5');
   await glasses.first().getByLabel('Commentaire').fill('Tourbé et doux');
   await glasses.first().getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(glasses.first().getByLabel('Ton appréciation')).toHaveValue('5');
+  await expect(glasses.first().getByTestId('mon-avis')).toContainText('Tourbé et doux');
   const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 
@@ -106,9 +108,10 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   await expect(tab.locator('.carnet-who')).toContainText('b•••@exemple.invalid');
   await expect(tab.getByTestId('evenement')).toHaveCount(0);
   // Seule reste la participation commencée sans compte sur cet appareil, jamais reliée à l'invité précédent.
-  const left = (await carnetHome(tab)).getByRole('button', { name: new RegExp(title) });
+  await carnetHome(tab);
+  const left = tab.getByRole('list', { name: 'En cours' }).getByRole('listitem').filter({ hasText: title });
   await expect(left).toHaveCount(1);
-  await left.click();
+  await left.getByRole('button').click();
   await expect(event.getByTestId('sans-compte')).toBeVisible();
   await expect(glasses.first().getByLabel('Ton appréciation')).toHaveValue('');
   await expect(event).not.toContainText('Tourbé et doux');
@@ -120,7 +123,7 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   await ap.goto('/gestion/degustations');
   await ap.getByRole('button', { name: title, exact: true }).click();
   const editor = ap.getByTestId('degustation-editeur');
-  await expect(editor.getByTestId('degustation-participation')).toContainText('2 participants');
+  await expect(editor.getByTestId('degustation-participation')).toContainText('Participants et accès · 2');
   await expect(editor.getByTestId('degustation-resultats').first()).toContainText('1 note, moyenne 5,0 / 5');
   await expect(editor).not.toContainText(email);
   await admin.close();
@@ -150,6 +153,7 @@ test('« Me conseiller » se met en pause dès qu’une dégustation à l’aveu
   await page.getByRole('button', { name: 'La carte' }).click();
   await page.getByRole('button', { name: 'Me conseiller' }).click();
   await expect(page.getByTestId('conseil-en-pause')).toHaveCount(0);
+  await suggest(page);
   await expect(page.locator('.advisor-results')).toBeVisible();
 });
 
@@ -165,6 +169,7 @@ test('« Me conseiller » : vérification de la pause en échec, aucune suggesti
   await page.unroute('**/api/card/conseil');
   await page.getByTestId('conseil-indisponible').getByRole('button', { name: 'Réessayer' }).click();
   await expect(page.getByTestId('conseil-indisponible')).toHaveCount(0);
+  await suggest(page);
   await expect(page.locator('.advisor-item').first()).toBeVisible();
 });
 
@@ -180,6 +185,7 @@ test('« Me conseiller » : un catalogue ancien arrivé après la vérification 
     await route.fulfill({ status: 200, contentType: 'application/json', body: stale });
   });
   await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await suggest(page);
   await expect(page.locator('.advisor-item').first()).toBeVisible();
 
   artisan(

@@ -17,6 +17,7 @@ import { notebookApi, notebookData, type Identity, type NotebookData } from './n
 import { attachDrafts, getDrafts, useDrafts } from './drafts';
 import { sendWaiting, unsent } from './reviews';
 import { NotebookZone } from './NotebookZone';
+import { isStandalone } from '../shared/install';
 import { AccountBanner, InstallBanner, ResumeAccess } from './Proposals';
 import { draftsAsNotebook } from './drafts';
 import { summarize } from './history';
@@ -796,7 +797,7 @@ function App() {
             ) : linkOutcome === 'host' ? (
               <p data-testid="lien-hote">{ASK_HOST}</p>
             ) : (
-              <p>Ce lien n’est pas ou plus valable. Demande un nouveau lien ou le QR code à ton hôte.</p>
+              <p>{isStandalone() ? 'Demande le lien ou le QR code à ton hôte pour ouvrir la carte.' : 'Ce lien n’est pas ou plus valable. Demande un nouveau lien ou le QR code à ton hôte.'}</p>
             )}
             <ResumeAccess onOpened={reopen} />
           </div>

@@ -74,7 +74,7 @@ test('sélection sur la carte, 2 à 4 références, différences seulement, reto
   // Fiche depuis la comparaison, puis retour sans perte.
   await page.getByRole('button', { name: 'Voir la fiche de Kumo Harmony' }).click();
   await expect(page.getByRole('heading', { name: 'Kumo Harmony', level: 2 })).toBeVisible();
-  await page.getByRole('button', { name: '← Retour à la comparaison' }).click();
+  await page.getByRole('button', { name: '‹ Retour à la comparaison' }).click();
   await expect(page.getByRole('dialog', { name: /Comparaison · 3 références/ })).toContainText('Maison d’Ambre XO');
 
   // Retour à la carte : la sélection est conservée.
@@ -89,7 +89,7 @@ test('sélection sur la carte, 2 à 4 références, différences seulement, reto
 test('depuis une fiche : choisir une seconde référence puis revenir à la fiche', async ({ page }) => {
   await openCard(page);
   await card(page, 'Canne des Îles').click();
-  await page.getByRole('button', { name: '⇄ Comparer' }).click();
+  await page.getByRole('button', { name: 'Comparer', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Choisir une référence à comparer' });
   await expect(picker).toContainText('Comparer avec : Canne des Îles');
   await picker.getByRole('searchbox').fill('sierra');
@@ -152,7 +152,7 @@ test('cinquième référence depuis une fiche : jamais de remplacement silencieu
   await select(page, ['Glen d’Or', 'Kumo Harmony', 'Port Royal', 'Sylve Botanique']);
   await page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'La carte' }).click();
   await card(page, 'Canne des Îles').click();
-  await page.getByRole('button', { name: '⇄ Comparer' }).click();
+  await page.getByRole('button', { name: 'Comparer', exact: true }).click();
 
   const dialog = page.getByRole('dialog', { name: /Comparaison · 4 références/ });
   await expect(dialog.getByRole('alert')).toContainText('Laquelle remplacer par Canne des Îles');
@@ -166,7 +166,7 @@ test('cinquième référence depuis une fiche : jamais de remplacement silencieu
 
   // Choix explicite de la référence remplacée.
   await page.getByRole('button', { name: 'Retour à la fiche' }).click();
-  await page.getByRole('button', { name: '⇄ Comparer' }).click();
+  await page.getByRole('button', { name: 'Comparer', exact: true }).click();
   await dialog.getByRole('alert').getByRole('button', { name: 'Remplacer Kumo Harmony' }).click();
   await expect(dialog.getByRole('button', { name: 'Voir la fiche de Canne des Îles' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Voir la fiche de Kumo Harmony' })).toHaveCount(0);
@@ -194,7 +194,7 @@ test('collection : la comparaison survit à la fiche et toutes les références 
   // Fiche depuis la comparaison, puis retour sans perte.
   await three.getByRole('button', { name: 'Voir la fiche de Kumo Harmony' }).click();
   await expect(page.getByRole('heading', { name: 'Kumo Harmony', level: 2 })).toBeVisible();
-  await page.getByRole('button', { name: '← Retour à la comparaison' }).click();
+  await page.getByRole('button', { name: '‹ Retour à la comparaison' }).click();
   await expect(three).toContainText('Port Royal Réserve');
   await expect(three).toContainText('Glen d’Or 18 ans');
   await context.close();

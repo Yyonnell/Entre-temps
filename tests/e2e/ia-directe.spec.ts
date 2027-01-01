@@ -6,7 +6,7 @@ test.use({ storageState: ADMIN_STATE });
 
 test('moteur réel : boutons absents sans activation, puis lecture affichée sans rien écrire', async ({ page }) => {
   await page.goto('/gestion/sommelier/gouts');
-  await expect(page.getByRole('heading', { name: 'L’analyse de Charles' })).toBeVisible();
+  await expect(page.getByTestId('gouts-synthese')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Approfondir avec Charles' })).toHaveCount(0);
 
   // Sans moteur réel : le motif est dit, avec le chemin vers le réglage.
@@ -55,7 +55,7 @@ test('moteur réel : accord demandé avant d’allumer, état et motif visibles'
   await page.goto('/gestion/ia');
   const power = page.getByRole('switch', { name: 'Utiliser l’IA' });
   // Réglage commun coupé : dit à part, avec son propre geste ; l'accord de l'hôte n'y touche pas.
-  await expect(page.getByTestId('ia-etat')).toContainText('IA coupée pour les deux hôtes');
+  await expect(page.getByTestId('ia-etat')).toContainText('Charles est coupé pour les deux hôtes');
   await power.click();
   await page.getByTestId('ia-accord').getByRole('button', { name: 'J’accepte et j’allume' }).click();
   await expect(page.getByTestId('ia-commun')).toContainText('Votre accord est donné');
@@ -68,7 +68,7 @@ test('moteur réel : accord demandé avant d’allumer, état et motif visibles'
   });
   await page.getByRole('button', { name: 'Rétablir pour les deux hôtes' }).click();
   await expect(page.getByTestId('ia-commun')).toHaveCount(0);
-  await expect(page.getByTestId('ia-etat')).toContainText('IA fermée pour vous');
+  await expect(page.getByTestId('ia-etat')).toContainText('Charles est désactivé');
   await power.click();
   const consent = page.getByTestId('ia-accord');
   await expect(consent).toContainText('Pour les invités, c’est un choix séparé');

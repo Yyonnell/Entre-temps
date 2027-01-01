@@ -117,21 +117,21 @@ export async function addPhotoThenEdit(page: Page, id: string): Promise<void> {
   const open = () => page.getByTestId('fiche-actions').getByRole('button', { name: 'Modifier' }).click();
   await page.goto(`/gestion/collection?fiche=${id}`);
   await open();
-  await editor.locator('input[type="file"]').setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
+  await editor.locator('input[type="file"]:not([capture])').setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
   await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(editor).toHaveCount(0);
   await open();
   await expect(editor.getByTestId('photo-outils')).toBeVisible();
 }
 
-/** Ouvre une page de Mon carnet (tuile ou « Réglages ») depuis n'importe quelle rubrique. */
-export async function carnetPage(page: Page, name: 'Mes dégustations' | 'Mes favoris' | 'Mon profil gustatif' | 'Réglages') {
+/** Ouvre une page de Mon carnet (entrée de son accueil, ou « Mes paramètres ») depuis n'importe quelle rubrique. */
+export async function carnetPage(page: Page, name: 'Mes dégustations' | 'Mes favoris' | 'Mon profil gustatif' | 'Mes paramètres') {
   await page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'Mon carnet' }).click();
   const back = page.locator('.carnet-back');
   if (await back.isVisible()) await back.click();
   const carnet = page.locator('.carnet');
-  if (name === 'Réglages') await carnet.getByRole('button', { name }).click();
-  else await carnet.locator('.tile').filter({ has: page.getByText(name, { exact: true }) }).click();
+  if (name === 'Mes paramètres') await carnet.getByRole('button', { name }).click();
+  else await carnet.locator('.entry').filter({ has: page.getByText(name, { exact: true }) }).click();
   return carnet;
 }
 
@@ -143,16 +143,24 @@ export async function carnetHome(page: Page) {
   return page.getByTestId('carnet-rejoindre');
 }
 
+/** « Me conseiller » : le formulaire, puis ses résultats d'un seul geste (décision 0097). */
+export const suggest = (page: Page) => page.getByTestId('me-conseiller').click();
+export async function editRequest(page: Page): Promise<void> {
+  const edit = page.getByRole('button', { name: 'Modifier ma demande' });
+  if (await edit.isVisible()) await edit.click();
+}
+
+/** Page « Ma dégustation » de l'invité, par-dessus la fiche ou le carnet. */
+export const tastingForm = (page: Page) => page.getByRole('dialog', { name: 'Ma dégustation' });
+
 /** Arômes de « Me conseiller », repliés d'office (décision 0089) : dépliés s'ils ne le sont pas déjà. */
 export async function openAromas(page: Page): Promise<void> {
   const box = page.locator('.advisor-aromas');
   if (!(await box.evaluate((d) => (d as HTMLDetailsElement).open))) await box.getByText('Plus de critères').click();
 }
 
-/** Déplie « Paramètres avancés » une fois les blocs du dessus chargés : sinon la page bouge entre l'appui et le relâchement, et le clic se perd. */
+/** « Paramètres avancés » : une page à part, depuis le menu des paramètres (décision 0102). */
 export async function openAdvancedSettings(page: Page): Promise<void> {
-  await expect(page.getByRole('region', { name: 'Hôtes' }).getByRole('listitem').first()).toBeVisible();
-  const fold = page.getByTestId('parametres-avances');
-  await fold.locator('summary').first().click();
-  await expect(fold).toHaveAttribute('open', '');
+  await page.getByRole('link', { name: /^Paramètres avancés/ }).click();
+  await expect(page.getByTestId('parametres-avances')).toBeVisible();
 }

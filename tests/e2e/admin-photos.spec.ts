@@ -24,8 +24,8 @@ test('espace administratif : bouteilles entières, centrées, sans cadre (24.12)
       return { h: Math.round(i.getBoundingClientRect().height), row, body };
     }),
   );
-  for (const s of sizes) expect(s.h).toBe(60);
-  for (const s of sizes) expect(s.row).toBeLessThanOrEqual(Math.max(s.body, 64) + 8 + 1);
+  for (const s of sizes) expect(s.h).toBe(116);
+  for (const s of sizes) expect(s.row).toBeLessThanOrEqual(Math.max(s.body, 118) + 24 + 1);
   await page.screenshot({ path: `storage/e2e-results/admin-vignettes-${info.project.name}.png` });
 
   // « Modifier » (mandat du 28.12) : image publiable entière, sans fond ni cadre.

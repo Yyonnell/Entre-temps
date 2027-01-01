@@ -84,13 +84,13 @@ test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et e
   await expect(carnet.getByLabel('Nouveau mot de passe (10 caractères au moins)')).toHaveAttribute('type', 'text');
   await carnet.getByRole('button', { name: 'Enregistrer le mot de passe' }).click();
   await expect(phone.locator('.toast')).toContainText('Mot de passe enregistré');
-  await carnetPage(phone, 'Réglages');
+  await carnetPage(phone, 'Mes paramètres');
   await expect(carnet.getByText('Modifier mon mot de passe')).toBeVisible();
   await carnet.getByText('Qui voit mes informations ?').click();
   await expect(phone.getByText(/empreinte|Face ID|appareils reconnus/)).toHaveCount(0);
 
   await expect(carnet.getByTestId('carnet-visible-hotes')).toContainText('ce que tu consultes sur la carte n’est pas suivi');
-  await carnet.getByRole('button', { name: 'Se déconnecter de cet appareil' }).click();
+  await carnet.getByRole('button', { name: 'Me déconnecter de cet appareil' }).click();
   await carnet.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
   await carnet.getByLabel('Ton adresse e-mail').fill(email);
   await carnet.getByLabel('Mot de passe', { exact: true }).fill('mauvais-secret');
@@ -101,13 +101,13 @@ test('mon carnet : lien e-mail sur un nouvel appareil, mot de passe, sortie et e
   await expect(carnet.locator('.carnet-who')).toContainText('Carnet de i•••@exemple.invalid');
 
   // Connexion récente avec le mot de passe : un seul champ pour en changer (décision 0066).
-  await carnetPage(phone, 'Réglages');
+  await carnetPage(phone, 'Mes paramètres');
   await carnet.getByText('Modifier mon mot de passe').click();
   await expect(carnet.getByLabel('Nouveau mot de passe (10 caractères au moins)')).toBeVisible();
   await expect(carnet.getByLabel('Mot de passe actuel')).toHaveCount(0);
 
   // 5. Effacement : adresse et mot de passe supprimés, la carte reste ouverte.
-  await carnetPage(phone, 'Réglages');
+  await carnetPage(phone, 'Mes paramètres');
   phone.once('dialog', (d) => void d.accept());
   await carnet.getByRole('button', { name: 'Effacer mon carnet et mon adresse' }).click();
   await expect(carnet.getByRole('form', { name: 'Créer mon carnet' })).toBeVisible();

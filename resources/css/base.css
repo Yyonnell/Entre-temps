@@ -2426,7 +2426,7 @@ main:has(.quality-act) .back-link { display: none; }
 .bar-qr .btn { justify-content: center; min-height: 48px; text-align: center; }
 .bar-qr-pair { display: flex; gap: 12px; }
 .bar-qr-pair .btn { flex: 1; }
-.access-state, .guest-state.ok { color: #a9cfa4; font-weight: 600; font-size: 14px; }
+.bar-qr .access-state, .guest-state.ok { color: #a9cfa4; font-weight: 600; font-size: 14px; }
 .access .card-list li { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
 .access .advice-more .card-list { gap: 0; }
 .guest-state { color: var(--gold); font-weight: 600; font-size: 14px; }

@@ -12,20 +12,21 @@ const LECTURE = 'Lire l’étiquette avec l’IA';
 
 test('piloter : interrupteur, tableau de bord, réglages repliés, données puis jeton en dernier', async ({ page }) => {
   await page.goto('/gestion/parametres');
-  await page.getByRole('link', { name: /^IA et budget/ }).click();
-  await expect(page.getByRole('heading', { name: 'Saisie assistée (IA)', level: 1 })).toBeVisible();
+  await page.getByRole('link', { name: /^Charles · IA et budget/ }).click();
+  await expect(page.getByRole('heading', { name: 'Charles · IA et budget', level: 1 })).toBeVisible();
   const power = page.getByRole('switch', { name: 'Utiliser l’IA' });
   await expect(power).toHaveAttribute('aria-checked', 'false');
-  await expect(page.getByTestId('ia-etat')).toContainText('IA coupée');
+  await expect(page.getByTestId('ia-etat')).toContainText('Charles est désactivé');
   await expect(page.getByTestId('ia-reserve')).toHaveText(/0.00\sCHF/);
   await expect(page.getByRole('meter')).toHaveAttribute('aria-valuenow', '0');
-  await expect(page.getByTestId('ia-mois').locator('li')).toHaveCount(6);
   // Ni file, ni ajout, ni audit ici : chacun est dans son parcours.
   await expect(page.getByRole('heading', { name: 'Demandes' })).toHaveCount(0);
-  await expect(page.locator('details.plus-fold > summary h2')).toHaveText(['Réglages techniques', 'Ce qui est envoyé au moteur', 'Jeton de la tâche']);
+  await page.getByRole('tab', { name: 'Réglages' }).click();
+  await expect(page.locator('details.plus-fold > summary h2')).toHaveText(['Disponibilité et choix des moteurs', 'Ce qui est envoyé au moteur', 'Jeton de la tâche']);
   await expect(page.getByRole('button', { name: 'Créer un jeton' })).toBeHidden();
-  await page.getByText('Réglages techniques').click();
+  await page.getByText('Disponibilité et choix des moteurs').click();
   await expect(page.locator('.ia-providers')).toContainText(/API Anthropic.*facturable.*verrouillé/);
+  await page.getByRole('tab', { name: 'Ce mois-ci' }).click();
 
   await power.click();
   await expect(page.getByRole('status')).toContainText('IA allumée');
@@ -111,8 +112,8 @@ test('budget par usage et données envoyées au moteur, consultables sans rien e
   await page.goto('/gestion/ia');
   await expect(page.getByTestId('ia-usages')).toContainText('Enrichissement des fiches');
   await expect(page.getByTestId('ia-usages')).toContainText('Mon sommelier');
-  await expect(page.getByTestId('ia-usages')).toContainText('Conseils aux invités');
-  await page.getByText('Réglages techniques').click();
+  await expect(page.getByTestId('ia-usages')).toContainText('Conseils et profils invités');
+  await page.getByRole('tab', { name: 'Réglages' }).click();
   await expect(page.getByRole('spinbutton', { name: 'Mon sommelier (CHF)' })).toHaveValue('');
   const donnees = page.getByTestId('ia-donnees');
   await donnees.locator('summary').click();

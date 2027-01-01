@@ -23,7 +23,7 @@ async function openImports(browser: Browser, baseURL: string): Promise<Page> {
   await page.goto('/gestion/parametres');
   await openAdvancedSettings(page);
   await page.getByRole('link', { name: /^Imports/ }).click();
-  await expect(page.getByRole('heading', { name: 'Imports', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Mes imports', level: 1 })).toBeVisible();
   return page;
 }
 
@@ -39,6 +39,11 @@ test.describe('Revue des imports (1c-2)', () => {
     await page.locator('input[type="file"]').setInputFiles(examplePackage());
     await expect(page.getByRole('heading', { name: 'Exemple fictif — 2 fiches' })).toBeVisible();
     const list = page.getByRole('navigation', { name: 'Fiches du dossier' });
+    // Liste repliée sur téléphone, toujours dépliée sur ordinateur.
+    const unfold = async () => {
+      if (!(await list.isVisible())) await page.getByText(/^Fiches du dossier \(/).click();
+    };
+    await unfold();
     await expect(list.getByRole('heading', { name: /À vérifier/ })).toBeVisible();
 
     // Comparaison côte à côte : photo d'origine et visuel harmonisé, agrandissement.
@@ -65,8 +70,11 @@ test.describe('Revue des imports (1c-2)', () => {
     expect(overflow).toBeLessThanOrEqual(1);
 
     // Brouillon corrigé directement : la fiche est recontrôlée et devient applicable.
+    await unfold();
     await list.getByRole('button', { name: /Anse Claire/ }).click();
     await expect(panel.getByText('brouillon de préparation')).toBeVisible();
+    const fix = panel.locator('details.quick-edit');
+    if ((await fix.getAttribute('open')) === null) await fix.locator('> summary').click();
     await panel.getByLabel('Lot').fill('Lot E2E');
     await panel.getByRole('button', { name: 'Enregistrer et marquer prête' }).click();
     await expect(panel.getByLabel(/Inclure cette fiche/)).toBeVisible();
@@ -81,15 +89,17 @@ test.describe('Revue des imports (1c-2)', () => {
 
     // Récapitulatif, puis application groupée (sans publication pour ne pas toucher la carte des autres tests).
     await page.getByRole('button', { name: 'Vérifier et appliquer…' }).click();
-    const recap = page.getByRole('dialog', { name: 'Récapitulatif avant application' });
-    await expect(recap).toContainText('2 nouvelle(s) bouteille(s)');
+    const recap = page.getByRole('dialog', { name: 'Avant application' });
+    await expect(recap).toContainText('2 fiches sélectionnées');
     await recap.getByLabel(/Publier sur la carte/).uncheck();
     await shot(page, isMobile ? 'import-recap-mobile' : 'import-recap');
-    await recap.getByRole('button', { name: 'Appliquer 2 fiche(s)' }).click();
+    await recap.getByRole('button', { name: 'Appliquer 2 fiches' }).click();
     await expect(page.getByRole('status')).toContainText('2 fiche(s) appliquée(s)');
+    await unfold();
     await expect(list.getByRole('heading', { name: /Traitées/ })).toBeVisible();
 
     // Aperçu avant annulation, puis annulation complète.
+    await page.getByText('Actions du dossier').click();
     await page.getByRole('button', { name: 'Annuler cet import…' }).click();
     const revert = page.getByRole('dialog', { name: 'Annuler cet import ?' });
     await expect(revert).toContainText('Bouteilles retirées');

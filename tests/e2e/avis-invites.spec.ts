@@ -17,7 +17,7 @@ test('avis invités : accès depuis l’accueil, filtres, lecture seule, sans d�
     await expect(page.getByRole('button', { name: tab })).toHaveAttribute('aria-pressed', 'true');
   }
   // Confidentialité : texte complet, à la demande.
-  await page.getByText('Confidentialité de ces avis').click();
+  await page.getByText('Confidentialité des avis').click();
   await expect(page.getByText(/ne sont jamais montrés/)).toBeVisible();
   await page.getByText('Filtres', { exact: true }).click();
 

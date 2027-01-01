@@ -44,18 +44,21 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await page.screenshot({ path: `storage/e2e-results/degustation-seule-${testInfo.project.name}.png`, fullPage: true });
 
   // Avis commencé sur le verre suivant, page rechargée : la saisie revient, sans avoir été envoyée (décision 0073).
-  const pending = event.getByTestId('verre').nth(1);
-  if ((await pending.getByLabel('Commentaire').count()) === 0) await pending.getByRole('button', { name: /Verre 2/ }).click();
+  const pending = event.getByTestId('verre');
+  const glasses = event.getByRole('navigation', { name: 'Verres' }).getByRole('button');
+  await glasses.nth(1).click();
+  await expect(pending.getByText('Verre 2', { exact: true })).toBeVisible();
   await pending.getByLabel('Commentaire').fill('Pas fini');
   await page.reload();
   await expect(pending.getByLabel('Commentaire')).toHaveValue('Pas fini');
-  await expect(pending).toContainText('Avis commencé');
   await pending.getByLabel('Commentaire').fill('');
 
   await page.reload();
   await expect(event.getByRole('heading', { name: title })).toBeVisible();
-  // Le premier verre à évaluer est ouvert ; celui qui l'est déjà se rouvre d'un geste.
-  await glass.getByRole('button', { name: /Verre 1.*Évalué/ }).click();
+  // Le premier verre à évaluer est ouvert ; celui qui l'est déjà se relit et se modifie d'un geste.
+  await glasses.nth(0).click();
+  await expect(glass.getByTestId('mon-avis')).toContainText('Miel et fumée');
+  await glass.getByRole('button', { name: 'Modifier mon avis' }).click();
   await expect(glass.getByLabel('Ton appréciation')).toHaveValue('5');
   await expect(page.getByTestId('enregistrer-degustation')).toHaveCount(0);
 
@@ -101,7 +104,7 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   // Une carte par soirée : le titre est porté par elle, ouverte par le filtre.
   await expect(page.getByTestId('carnet-soiree')).toContainText(title);
   await entries.getByRole('button', { name: 'Évaluer' }).click();
-  await entries.getByText('Intensité perçue').click();
+  await entries.getByText('Intensités perçues').click();
   await entries.getByRole('radiogroup', { name: 'Fumé' }).getByRole('radio', { name: 'Absent' }).check();
   await entries.getByRole('radiogroup', { name: 'Boisé' }).getByRole('radio', { name: 'Marqué', exact: true }).check();
   await entries.getByRole('radiogroup', { name: 'Fruité' }).getByRole('radio', { name: 'Moyen' }).check();
@@ -141,13 +144,15 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await shared.goto('about:blank');
   await shared.goto(path(artisan('card:link', `E2E partage ${testInfo.project.name}`)));
   await expect(local.getByRole('heading', { name: second })).toBeVisible();
-  await shared.getByRole('button', { name: '← Retour' }).click();
+  await shared.getByRole('button', { name: '‹ Toutes les dégustations' }).click();
+  await carnetHome(shared);
   await shared.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
   await shared.getByLabel('Ton adresse e-mail').fill(email);
   await shared.getByLabel('Mot de passe', { exact: true }).fill('souvenirs-de-cave');
   await shared.locator('.carnet').getByRole('button', { name: 'Me connecter' }).click();
   await expect(shared.locator('.carnet-who')).toBeVisible();
-  await (await carnetHome(shared)).getByRole('button', { name: /^Reprendre ma dégustation/ }).click();
+  await carnetHome(shared);
+  await shared.getByRole('button', { name: /^Reprendre ma dégustation/ }).click();
   await expect(local.getByRole('heading', { name: second })).toBeVisible();
   finish(second);
   await expect(local.getByRole('heading', { name: second })).toBeVisible();
@@ -188,7 +193,7 @@ test('l’hôte choisit ses invités, compose avec leurs profils, puis coupe l�
   await route.getByRole('button', { name: 'Proposer un parcours' }).click();
   await expect(route).toContainText('profil');
   await expect(route.getByTestId('parcours-etape').first()).toBeVisible();
-  await wizard.getByRole('button', { name: 'Suivant' }).click();
+  await wizard.getByRole('button', { name: 'Récapitulatif ›' }).click();
   await wizard.getByRole('button', { name: 'Enregistrer' }).click();
   const editor = desk.getByTestId('degustation-editeur');
   await expect(editor.getByTestId('participant')).toContainText('pas encore venu');
@@ -204,7 +209,8 @@ test('l’hôte choisit ses invités, compose avec leurs profils, puis coupe l�
   await page.locator('.carnet').getByRole('button', { name: 'Me connecter' }).click();
   // Connexion terminée : son arrivée ramène à l'accueil du carnet.
   await expect(page.locator('.carnet-who')).toBeVisible();
-  await (await carnetHome(page)).getByRole('button', { name: `Ouvrir mon invitation ${title}` }).click();
+  await carnetHome(page);
+  await page.getByRole('list', { name: 'En cours' }).getByRole('listitem').filter({ hasText: title }).getByRole('button', { name: 'Ouvrir mon invitation' }).click();
   await expect(page.getByTestId('evenement')).toBeVisible();
 
   // Accès coupé puis rétabli pour elle seule, puis coupé pour tous.

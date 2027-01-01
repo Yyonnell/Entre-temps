@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
-import { ADMIN_STATE } from './support';
+import { ADMIN_STATE, artisan } from './support';
 
 /**
  * Sous-lot 1a+ : inscription d'une clé d'accès puis connexion par clé seule,
@@ -74,22 +74,25 @@ test.describe('clé d’accès administrateur', () => {
 
     // 3. Sans confirmation récente, l'action demandée attend, puis reprend seule après la clé (décision 0091).
     const link = `Accès repris ${testInfo.project.name} ${Date.now()}`;
-    const created: number[] = [];
-    page.on('response', (r) => void (r.request().method() === 'POST' && r.url().endsWith('/api/card-links') && created.push(r.status())));
+    artisan('card:link', link);
+    const revoked: number[] = [];
+    page.on('response', (r) => void (r.request().method() === 'POST' && /\/api\/card-links\/[^/]+\/revoke$/.test(r.url()) && revoked.push(r.status())));
+    page.on('dialog', (d) => void d.accept());
     await page.goto('/gestion/acces');
-    await page.getByRole('button', { name: '+ Créer un nouvel accès' }).click();
-    await page.getByLabel('Nom du nouvel accès').fill(link);
-    await page.getByLabel(/En faire le QR du bar/).setChecked(false);
-    await page.getByRole('button', { name: 'Créer l’accès' }).click();
+    const others = page.getByTestId('autres-acces');
+    await expect(others).toBeVisible();
+    if ((await others.getAttribute('open')) === null) await others.locator('> summary').click();
+    const revoke = others.getByRole('button', { name: `Révoquer ${link}` });
+    await revoke.click();
     const dialog = page.getByRole('dialog', { name: 'Confirmez votre identité' });
     await dialog.getByRole('button', { name: 'Annuler' }).click();
     await expect(page.getByRole('alert')).toContainText('rien n’a été fait');
-    await expect(page.getByLabel('Nom du nouvel accès')).toHaveValue(link);
-    await page.getByRole('button', { name: 'Créer l’accès' }).click();
+    await revoke.click();
     await dialog.getByRole('button', { name: 'Confirmer avec une clé d’accès' }).click();
-    await expect(page.getByRole('status')).toContainText(`« ${link} » créé`);
-    await expect(page.getByTestId('card-link').filter({ hasText: link })).toHaveCount(1);
-    expect(created).toEqual([423, 423, 201]);
+    await expect(page.getByRole('status')).toContainText(`« ${link} » est révoqué`);
+    await expect(page.getByTestId('acces-revoques').getByTestId('card-link').filter({ hasText: link })).toHaveCount(1);
+    expect(revoked.slice(0, 2)).toEqual([423, 423]);
+    expect(revoked[2]).toBeLessThan(300);
     await page.goto('/gestion/securite');
     await expect(page.getByTestId('passkey').filter({ hasText: name })).toContainText('Dernière utilisation');
 

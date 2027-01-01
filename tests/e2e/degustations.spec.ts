@@ -49,9 +49,10 @@ test('préparer en quatre étapes, réordonner, dévoiler, terminer puis dupliqu
   await expect(wizard.getByRole('button', { name: 'Descendre Kumo Harmony' })).toBeEnabled();
   await noOverflow(page);
   await shot('3');
+  const recap = wizard.getByRole('button', { name: 'Récapitulatif ›' });
 
   // Récapitulatif, modifiable étape par étape ; le brouillon survit à une fermeture.
-  await next.click();
+  await recap.click();
   await expect(wizard.getByTestId('recapitulatif')).toContainText('Aucun invité choisi');
   await shot('4');
   await wizard.getByRole('button', { name: 'Modifier : La dégustation' }).click();
@@ -132,7 +133,7 @@ test('composition assistée depuis les références autorisées, appliquée seul
   await expect(route.getByRole('button', { name: 'Utiliser ce parcours' })).toHaveCount(0);
   await page.screenshot({ path: `storage/e2e-results/parcours-${testInfo.project.name}.png`, fullPage: true });
 
-  await wizard.getByRole('button', { name: 'Suivant' }).click();
+  await wizard.getByRole('button', { name: 'Récapitulatif ›' }).click();
   await wizard.getByRole('button', { name: 'Enregistrer' }).click();
   const board = page.getByTestId('degustation-editeur');
   await board.getByRole('button', { name: 'Supprimer la dégustation' }).click();

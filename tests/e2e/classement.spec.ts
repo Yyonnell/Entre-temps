@@ -42,8 +42,11 @@ test('classement proposé : réutilisation exacte, notion voisine distincte just
   if (await createFirst.count()) {
     await createFirst.click();
     const create = gourmand.getByRole('button', { name: 'Créer et appliquer' });
+    // Justification proposée, à relire : vidée, elle bloque la création.
+    const why = gourmand.getByLabel(/^Pourquoi cette notion nouvelle/);
+    await why.fill('');
     await expect(create).toBeDisabled();
-    await gourmand.getByLabel('Pourquoi cette notion nouvelle ? (obligatoire)').fill('Descripteur utile pour les whiskies de dessert.');
+    await why.fill('Descripteur utile pour les whiskies de dessert.');
     if (await gourmand.getByRole('checkbox').count()) await gourmand.getByRole('checkbox').click();
     await create.click();
     await expect(panel.getByRole('status')).toContainText('Créé et appliqué');
@@ -97,7 +100,7 @@ test('ajout en cours : type seul proposé, puis sous-catégorie recalculée pour
   const create = agricole.getByRole('button', { name: /^Créer/ });
   if (await create.count()) {
     await create.click();
-    await agricole.getByLabel('Pourquoi cette notion nouvelle ? (obligatoire)').fill('Classification usuelle des rhums.');
+    await agricole.getByLabel(/^Pourquoi cette notion nouvelle/).fill('Classification usuelle des rhums.');
     await agricole.getByRole('button', { name: 'Créer et appliquer' }).click();
     await expect(panel.getByRole('status')).toContainText('Créé et appliqué : agricole');
   } else {

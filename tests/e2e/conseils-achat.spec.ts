@@ -1,5 +1,53 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { ADMIN_STATE, sectionLink } from './support';
+
+const OFFER = 'Nom de la bouteille ou lien marchand';
+/** Une offre analysée se replie en résumé (direction artistique du 01.01) : rouverte avant toute retouche. */
+async function unfold(page: Page) {
+  const edit = page.getByTestId('offre-resume').getByRole('button', { name: 'Modifier' });
+  if (await edit.isVisible()) await edit.click();
+}
+async function fillOffer(page: Page, value: string) {
+  await unfold(page);
+  await page.getByLabel(OFFER).fill(value);
+}
+async function fillPrice(page: Page, value: string) {
+  await unfold(page);
+  await page.getByLabel('Prix proposé (CHF, facultatif)').fill(value);
+}
+async function precise(page: Page) {
+  await unfold(page);
+  const more = page.getByTestId('offre-avancee');
+  if ((await more.getAttribute('open')) === null) await more.locator('> summary').click();
+}
+async function analyse(page: Page) {
+  await unfold(page);
+  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+}
+/** Liste d'envies : une carte mène au détail, où tout se fait (décision 0098). */
+async function openWish(page: Page, name: string) {
+  await page.getByRole('link', { name: `Ouvrir ${name}` }).click();
+  return page.getByTestId('envie-detail');
+}
+/** Retrait depuis la liste ou le détail, confirmé. */
+async function dropWish(page: Page, name: string) {
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: `Autres actions : ${name}` }).click();
+  await page.getByRole('button', { name: 'Retirer', exact: true }).click();
+  await expect(page).toHaveURL(/\/envies$/);
+  await expect(page.getByTestId('wish').filter({ hasText: name })).toHaveCount(0);
+}
+
+async function fillName(page: Page, value: string) {
+  await unfold(page);
+  await page.getByLabel('Nom de la bouteille', { exact: true }).fill(value);
+}
+/** Une demande envoyée se replie aussi ; un objectif se choisit dans le formulaire rouvert. */
+async function approach(page: Page, name: string) {
+  const edit = page.getByTestId('suggestion-resume').getByRole('button', { name: 'Modifier ma demande' });
+  if (await edit.isVisible()) await edit.click();
+  await page.getByTestId('suggestion').getByRole('radio', { name: new RegExp(`^${name}`) }).check();
+}
 
 /** Lot 4 : conseils d'achat (socle local, administrateur). */
 test.use({ storageState: ADMIN_STATE });
@@ -9,16 +57,16 @@ test('profil expliqué puis analyse critique sans prix inventé', async ({ page 
   await page.goto('/gestion/collection');
   await (await sectionLink(page, 'Mon sommelier')).click();
   await expect(page).toHaveURL(/\/gestion\/sommelier$/);
-  await expect(page.getByRole('heading', { name: 'Mon sommelier – Charles', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Mon sommelier', level: 1 })).toBeVisible();
   // Mandat du 27.12 : trois entrées visuelles.
   const entries = page.getByRole('navigation', { name: 'Entrées de Mon sommelier' });
-  await expect(entries.locator('.tile-label')).toHaveText(['Mes goûts', 'Conseils d’achat', 'Ma liste d’envies']);
+  await expect(entries.locator('.entry-text strong')).toHaveText(['Mes goûts', 'Conseils d’achat', 'Ma liste d’envies']);
   await entries.getByRole('link', { name: /Conseils d’achat/ }).click();
   await expect(page).toHaveURL(/\/gestion\/sommelier\/conseils$/);
   await expect(page.getByRole('button', { name: 'Analyser une offre' })).toHaveAttribute('aria-pressed', 'true');
 
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('Bouteille envisagée');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillOffer(page, 'Bouteille envisagée');
+  await analyse(page);
   const result = page.getByRole('status');
   await expect(result).toContainText('Analyse insuffisante');
   await expect(result).toContainText('Analyse partielle');
@@ -29,58 +77,57 @@ test('profil expliqué puis analyse critique sans prix inventé', async ({ page 
   await expect(result.getByTestId('offre-gouts')).toContainText('Le goût de cette bouteille n’est pas connu.');
   await expect(result).not.toContainText('élevée');
 
-  await page.getByTestId('offre-avancee').locator('> summary').click();
+  await precise(page);
   await page.getByLabel('Catégorie').selectOption({ label: 'Whisky' });
   await page.getByRole('combobox', { name: 'Fruité' }).selectOption('4');
   await page.getByRole('combobox', { name: 'Boisé' }).selectOption('4');
   await page.getByRole('combobox', { name: 'Fumé' }).selectOption('0');
-  await page.getByLabel('Prix proposé (CHF, facultatif)').fill('89');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillPrice(page, '89');
+  await analyse(page);
   await expect(result).not.toContainText('Analyse insuffisante');
   await expect(result.getByTestId('offre-gouts').locator('.mark-bottle')).toHaveCount(4); // trois axes et la légende
   await expect(result).toContainText('pas de conclusion, faute de prix comparable');
-  await expect(result).toContainText('La décision vous appartient.');
 
   // Liste d'envies (lot 4b) : l'analyse est conservée, datée, réanalysable, puis retirée.
   const name = `Envie ${test.info().project.name}`;
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill(name);
+  await fillOffer(page, name);
   // Autre nom : rien ne passe à la nouvelle bouteille, sauf si l'hôte dit que c'est la même.
   await expect(page.getByLabel('Prix proposé (CHF, facultatif)')).toHaveValue('');
   await page.getByRole('button', { name: 'C’est la même bouteille : les reprendre' }).click();
   await expect(page.getByLabel('Prix proposé (CHF, facultatif)')).toHaveValue('89');
   await expect(page.getByRole('combobox', { name: 'Fruité' })).toHaveValue('4');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await analyse(page);
   await expect(result).toContainText(name);
   // Modifier un critère après l'analyse l'invalide : on ne peut pas garder A sous le nom de B.
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill(`${name} B`);
+  await fillOffer(page, `${name} B`);
   await expect(page.locator('.advice-result')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Garder dans ma liste d’envies' })).toHaveCount(0);
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill(name);
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillOffer(page, name);
+  await analyse(page);
   await expect(result).toContainText(name);
+  await page.getByText('Note et lien de référence', { exact: true }).click();
   await page.getByLabel('Note pour la liste d’envies (facultatif)').fill('Vue chez le caviste');
   await page.getByRole('button', { name: 'Garder dans ma liste d’envies' }).click();
   await expect(page.getByRole('button', { name: 'Gardée dans ma liste d’envies' })).toBeDisabled();
   await page.getByRole('link', { name: 'Voir ma liste d’envies' }).click();
   await expect(page.getByRole('heading', { name: 'Ma liste d’envies', level: 1 })).toBeVisible();
   const wish = page.getByTestId('wish').filter({ hasText: name });
-  await expect(wish).toContainText('Note : Vue chez le caviste');
-  await expect(wish).toContainText('Prix vu 89.00 CHF (non vérifié)');
-  await wish.getByText(/Voir l’analyse du/).click();
-  await expect(wish).toContainText('Par dimension');
-  await expect(wish).toContainText('Affinité gustative');
-  await wish.getByRole('button', { name: /^Autres actions/ }).click();
-  await wish.getByRole('button', { name: 'Refaire l’analyse', exact: true }).click();
-  await expect(page.locator('.wishlist').getByRole('status')).toContainText('réanalysée');
-  await wish.getByLabel(`Statut de ${name}`).selectOption('achetee');
-  await expect(page.locator('.wishlist').getByRole('status')).toContainText('Statut mis à jour');
+  await expect(wish).toContainText('89.00 CHF · prix vu');
+  const detail = await openWish(page, name);
+  await expect(detail.getByRole('region', { name: 'Ma note' })).toContainText('Vue chez le caviste');
+  await expect(detail).toContainText('Prix vu · non vérifié');
+  await expect(detail.getByRole('region', { name: 'L’avis de Charles' })).toContainText('Analyse conservée');
+  const said = page.locator('.wishlist > [role="status"]');
+  await detail.getByRole('button', { name: 'Actualiser l’analyse (sans IA)' }).click();
+  await expect(said).toContainText('réanalysée');
+  await detail.getByLabel(`Statut de ${name}`).selectOption('achetee');
+  await expect(said).toContainText('Statut mis à jour');
+  await page.goto('/gestion/sommelier/envies');
+  await expect(page.getByRole('button', { name: 'En cours' })).toBeVisible();
   await expect(wish).toHaveCount(0); // « Envies en cours » par défaut
   await page.getByRole('button', { name: 'Toutes' }).click();
   await expect(wish).toContainText('Achetée');
-  page.once('dialog', (d) => void d.accept());
-  await wish.getByRole('button', { name: /^Autres actions/ }).click();
-  await wish.getByRole('button', { name: 'Retirer', exact: true }).click();
-  await expect(wish).toHaveCount(0);
+  await dropWish(page, name);
   await page.screenshot({ path: `storage/e2e-results/conseils-achat-${test.info().project.name}.png`, fullPage: true });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
@@ -93,22 +140,20 @@ test('offre par lien : lue si le marchand est autorisé, sinon saisie immédiate
   });
   await page.goto('/gestion/sommelier/conseils');
   // Les deux parcours sont côte à côte, téléphone compris.
-  await expect(page.getByRole('button', { name: 'Demander une suggestion' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Une suggestion' })).toBeVisible();
   const tops = await page.getByRole('group', { name: 'Parcours' }).getByRole('button').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
   expect(tops).toHaveLength(2);
   expect(tops[0]).toBe(tops[1]);
-  const field = page.getByLabel('Nom de la bouteille ou adresse du site marchand');
-  const go = page.getByRole('button', { name: 'Analyser', exact: true });
   // Site non lu : le vrai serveur refuse sans requête, et la saisie prend le relais.
-  await field.fill('https://caviste.exemple.invalid/bouteille-fictive');
-  await go.click();
+  await fillOffer(page, 'https://caviste.exemple.invalid/bouteille-fictive');
+  await analyse(page);
   await expect(page.getByTestId('offre-adresse')).toContainText('site public');
   // Nom écrit dans l'adresse : proposé, jamais analysé d'office.
   await expect(page.getByLabel('Nom de la bouteille', { exact: true })).toHaveValue('Bouteille fictive');
   await expect(page.getByTestId('offre-a-confirmer')).toContainText('à vérifier');
   await expect(page.locator('.advice-result')).toHaveCount(0);
-  await page.getByLabel('Nom de la bouteille', { exact: true }).fill('Bouteille fictive du caviste');
-  await go.click();
+  await fillName(page, 'Bouteille fictive du caviste');
+  await analyse(page);
   await expect(page.locator('.advice-result').getByRole('heading', { level: 3 })).toHaveText('Bouteille fictive du caviste');
   await expect(page.getByLabel(/Lien de référence/)).toHaveValue('https://caviste.exemple.invalid/bouteille-fictive');
 
@@ -117,34 +162,34 @@ test('offre par lien : lue si le marchand est autorisé, sinon saisie immédiate
   await page.route('**/gestion/api/conseils/offre/lien', (r) =>
     r.fulfill({ json: { offer: { seller: 'QoQa', url: 'https://www.qoqa.ch/fr/offers/4242', title: 'Offre fictive', status: 'en vente', read_at: '2026-12-29T09:00:00+01:00', more: 0, items: [item('Rhum Fictif Rokaj Cask Finish', 1234.5), item('Gin fictif', null)] } } }),
   );
-  await field.fill('https://www.qoqa.ch/fr/offers/4242');
+  await fillOffer(page, 'https://www.qoqa.ch/fr/offers/4242');
   await expect(page.locator('.advice-result')).toHaveCount(0);
-  await go.click();
+  await analyse(page);
   const read = page.getByTestId('offre-lue');
   await expect(read).toContainText('Lu sur QoQa');
   await read.getByRole('button', { name: /Rhum Fictif/ }).click();
   await expect(page.locator('.advice-result').getByRole('heading', { level: 3 })).toHaveText('Rhum Fictif Rokaj Cask Finish');
   await expect(page.getByLabel('Prix proposé (CHF, facultatif)')).toHaveValue('1234.5');
+  await precise(page);
   await expect(page.getByText('lu sur l’offre').first()).toBeVisible();
-  await page.getByTestId('offre-avancee').locator('> summary').click();
   await expect(page.getByLabel('Catégorie')).toHaveValue('rhum');
   await expect(page.getByText('écrit dans le nom')).toBeVisible();
   // Coquille proposée, jamais corrigée d'office.
   await page.getByRole('button', { name: 'Utiliser « Tokaj »' }).click();
   await expect(page.locator('.advice-result').getByRole('heading', { level: 3 })).toHaveText('Rhum Fictif Tokaj Cask Finish');
   // Autre bouteille : rien de la précédente ne reste.
-  await field.fill('Bouteille sans rapport');
+  await fillOffer(page, 'Bouteille sans rapport');
   await expect(page.getByLabel('Prix proposé (CHF, facultatif)')).toHaveValue('');
   await expect(page.getByLabel('Catégorie')).toHaveValue('');
   // Panne du serveur : dite en clair, sans code brut, et la saisie continue.
   await page.unroute('**/gestion/api/conseils/offre/lien');
   await page.route('**/gestion/api/conseils/offre/lien', (r) => r.fulfill({ status: 500, json: { message: 'Server Error' } }));
-  await field.fill('https://boutique.exemple.invalid/x');
-  await go.click();
+  await fillOffer(page, 'https://boutique.exemple.invalid/x');
+  await analyse(page);
   await expect(page.getByTestId('offre-adresse')).toContainText('Le serveur a rencontré un problème');
   await expect(page.getByTestId('offre-adresse')).not.toContainText('500');
-  await page.getByLabel('Nom de la bouteille', { exact: true }).fill('Rhum fictif de secours');
-  await go.click();
+  await fillName(page, 'Rhum fictif de secours');
+  await analyse(page);
   await expect(page.locator('.advice-result').getByRole('heading', { level: 3 })).toHaveText('Rhum fictif de secours');
   expect(outside).toEqual([]);
   await page.screenshot({ path: `storage/e2e-results/offre-lien-${test.info().project.name}.png`, fullPage: true });
@@ -163,8 +208,8 @@ test('deux offres de suite et un lot : aucun prix, format ou profil ne passe d�
     if (r.method() === 'POST' && /conseils\/(analyse|envies)$/.test(r.url())) sent.push(r.postDataJSON() as Record<string, unknown>);
   });
   await page.goto('/gestion/sommelier/conseils');
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill(lien);
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillOffer(page, lien);
+  await analyse(page);
   const read = page.getByTestId('offre-lue');
   const title = page.locator('.advice-result').getByRole('heading', { level: 3 });
   const price = page.getByLabel('Prix proposé (CHF, facultatif)');
@@ -172,10 +217,10 @@ test('deux offres de suite et un lot : aucun prix, format ou profil ne passe d�
   const abv = page.getByLabel('Degré (% vol., facultatif)');
   await read.getByRole('button', { name: /Alpha/ }).click();
   await expect(title).toHaveText('Rhum Fictif Alpha');
-  await page.getByTestId('offre-avancee').locator('> summary').click();
+  await precise(page);
   await price.fill('75');
   await page.getByRole('combobox', { name: 'Fruité' }).selectOption('5');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await analyse(page);
   await expect(title).toHaveText('Rhum Fictif Alpha');
   expect(sent.at(-1)).toMatchObject({ price_chf: 75, price_volume_cl: 70, axes: { fruite: 5 } });
 
@@ -185,7 +230,7 @@ test('deux offres de suite et un lot : aucun prix, format ou profil ne passe d�
   await expect(price).toHaveValue('45');
   await expect(volume).toHaveValue('50');
   await expect(abv).toHaveValue('');
-  await expect(page.getByRole('combobox', { name: 'Fruité' })).toHaveValue('');
+  await expect(page.getByRole('combobox', { name: 'Fruité', includeHidden: true })).toHaveValue('');
   expect(sent.at(-1)).toMatchObject({ name: 'Gin Fictif Beta', price_chf: 45, price_volume_cl: 50, abv: null, axes: {} });
 
   // Lot : son montant reste à part, dans l'analyse comme dans la liste d'envies.
@@ -211,11 +256,7 @@ test('deux offres de suite et un lot : aucun prix, format ou profil ne passe d�
   expect(sent.at(-1)).toMatchObject({ name: 'Lot de 3 Gin Fictif Delta', price_chf: null, price_volume_cl: null });
 
   await page.goto('/gestion/sommelier/envies');
-  page.once('dialog', (d) => void d.accept());
-  const wish = page.getByTestId('wish').filter({ hasText: 'Lot de 6 Rhum Fictif Gamma' });
-  await wish.getByRole('button', { name: /^Autres actions/ }).click();
-  await wish.getByRole('button', { name: 'Retirer', exact: true }).click();
-  await expect(wish).toHaveCount(0);
+  await dropWish(page, 'Lot de 6 Rhum Fictif Gamma');
 });
 
 test('nom ou lien avec l’IA : un geste, un appel, bouteille confirmée par l’hôte, profil dit estimé, idées de bouteilles sans prix (réponses fictives)', async ({ page }) => {
@@ -227,9 +268,9 @@ test('nom ou lien avec l’IA : un geste, un appel, bouteille confirmée par l�
     return r.fulfill({ json: { source: 'Estimé par IA (Gemini) de mémoire, sans source : à confirmer', message: null, candidates: [{ name: 'Rhum Fictif Tokaj Cask Finish', category: { slug: 'rhum', name: 'Rhum' }, country: 'Martinique', abv: 46.2, families: ['fruite'], axes: { fruite: 4, boise: 3, douceur: 3 }, confidence: sure ? 'forte' : 'moyenne', about: 'Rhum agricole affiné en fût de Tokaj.', qualities: ['Fruité net'], cautions: ['Édition à vérifier'] }] } });
   });
   await page.goto('/gestion/sommelier/conseils');
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').pressSequentially('Rhum Fictif Rokaj');
+  await page.getByLabel(OFFER).pressSequentially('Rhum Fictif Rokaj');
   expect(asked).toBe(0);
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await analyse(page);
   // Doute : l'hôte choisit avant l'avis.
   await expect(page.getByTestId('offre-candidats')).toContainText('certitude moyenne');
   await expect(page.locator('.advice-result')).toHaveCount(0);
@@ -242,50 +283,49 @@ test('nom ou lien avec l’IA : un geste, un appel, bouteille confirmée par l�
   await expect(result).toContainText('Édition à vérifier');
   await expect(result.getByTestId('offre-avis')).toContainText('sans source : à confirmer · certitude moyenne');
   await expect(result.getByTestId('offre-gouts')).toContainText('profil de la bouteille estimé');
-  await page.getByTestId('offre-avancee').locator('> summary').click();
+  await precise(page);
   await expect(page.getByText('estimé, à confirmer').first()).toBeVisible();
   await expect(page.getByLabel('Degré (% vol., facultatif)')).toHaveValue('46.2');
   // Un prix ajouté ensuite : même bouteille, aucun nouvel appel.
-  await page.getByLabel('Prix proposé (CHF, facultatif)').fill('70');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillPrice(page, '70');
+  await analyse(page);
   await expect(result.getByTestId('offre-avis')).toBeVisible();
   expect(asked).toBe(1);
   // Lien d'un marchand quelconque, bouteille sûre : avis immédiat, prix du lien gardé.
   sure = true;
   await page.route('**/gestion/api/conseils/offre/lien', (r) => r.fulfill({ json: { offer: { seller: 'Boutique fictive', url: 'https://boutique.exemple.invalid/x', title: 'x', status: 'en vente', read_at: '2026-12-29T09:00:00+01:00', more: 0, about: 'Un rhum fictif.', sure: true, items: [{ name: 'Rhum Fictif Tokaj', price_chf: 59.9, volume_cl: 70, abv: null, bundle: false }] } } }));
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('https://boutique.exemple.invalid/x');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillOffer(page, 'https://boutique.exemple.invalid/x');
+  await analyse(page);
   await expect(result.getByTestId('offre-avis')).toContainText('reconnue par l’IA');
   await expect(page.getByLabel('Prix proposé (CHF, facultatif)')).toHaveValue('59.9');
   expect(asked).toBe(2);
   // IA en panne : l'analyse locale continue.
   await page.unroute('**/gestion/api/ia-directe/identification');
   await page.route('**/gestion/api/ia-directe/identification', (r) => r.fulfill({ status: 500, json: { message: 'Server Error' } }));
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('Autre rhum fictif');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillOffer(page, 'Autre rhum fictif');
+  await analyse(page);
   await expect(result.getByRole('heading', { level: 3 })).toHaveText('Autre rhum fictif');
   await expect(page.getByTestId('offre-candidats')).toContainText('n’a pas pu reconnaître');
   await page.screenshot({ path: `storage/e2e-results/offre-nom-${test.info().project.name}.png`, fullPage: true });
 
   await page.route('**/gestion/api/ia-directe/suggestion', (r) => r.fulfill({ json: { source: 'Idées de l’IA (Gemini) de mémoire, à vérifier : ni prix ni disponibilité', message: null, ideas: [{ name: 'Rhum Fictif Rare', why: 'Fruité comme vous aimez.', check: 'Le millésime.', owned: false }] } }));
-  await page.getByRole('button', { name: 'Demander une suggestion' }).click();
+  await page.getByRole('button', { name: 'Une suggestion' }).click();
   await page.getByLabel('Ce que vous cherchez (facultatif)').fill('Rhum rare');
-  await page.getByRole('button', { name: 'Découvrir autre chose' }).click();
+  await approach(page, 'Découvrir autre chose');
   const demand = page.waitForRequest('**/gestion/api/ia-directe/suggestion');
   await page.getByRole('button', { name: 'Trouver des bouteilles' }).click();
   expect((await demand).postDataJSON()).toMatchObject({ approche: 'decouvrir', request: 'Rhum rare' });
   await expect(page.getByTestId('idees-ia')).toContainText('Rhum Fictif Rare');
   await expect(page.getByTestId('idees-ia')).toContainText('ni prix ni disponibilité');
-  // Les pistes locales suivent, repliées ; « Analyser » reprend la référence exacte sans rien lancer.
-  await expect(page.getByTestId('pistes')).not.toHaveAttribute('open', '');
-  await expect(page.getByTestId('pistes')).toContainText('n’est pas pris en compte');
+  // Pas de pistes locales quand des bouteilles sont proposées ; « Analyser » reprend la référence exacte sans rien lancer.
+  await expect(page.getByTestId('pistes')).toHaveCount(0);
   const launched: string[] = [];
   page.on('request', (r) => r.method() === 'POST' && launched.push(r.url()));
   await page.getByRole('button', { name: 'Analyser Rhum Fictif Rare' }).click();
   await expect(page.getByTestId('offre-reprise')).toBeVisible();
-  await expect(page.getByLabel('Nom de la bouteille ou adresse du site marchand')).toHaveValue('Rhum Fictif Rare');
+  await expect(page.getByLabel(OFFER)).toHaveValue('Rhum Fictif Rare');
   expect(launched).toEqual([]);
-  await page.getByRole('button', { name: 'Demander une suggestion' }).click();
+  await page.getByRole('button', { name: 'Une suggestion' }).click();
   await expect(page.getByTestId('idees-ia')).toContainText('Rhum Fictif Rare');
   expect(launched).toEqual([]);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -324,9 +364,9 @@ test('offre pauvre : pages lues, prix comparés au même format, prix saisi prio
   });
   await page.goto('/gestion/sommelier/conseils');
   // Prix saisi avant la lecture : il prime sur celui de la page, et les deux sont dits.
-  await page.getByLabel('Prix proposé (CHF, facultatif)').fill('60');
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('https://boutique.exemple.invalid/x');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillPrice(page, '60');
+  await fillOffer(page, 'https://boutique.exemple.invalid/x');
+  await analyse(page);
   const result = page.locator('.advice-result');
   await expect(result).toHaveCount(1);
   await expect(result.getByRole('heading', { level: 3 })).toHaveText('Fictif Grande Réserve 12 ans');
@@ -338,12 +378,16 @@ test('offre pauvre : pages lues, prix comparés au même format, prix saisi prio
   await expect(price).toContainText('à la moyenne des 2 prix relevés');
   await expect(result.getByTestId('analyse-synthese')).toContainText('favorable, sous les prix relevés');
   const shops = price.getByTestId('offre-marchands').getByRole('listitem');
-  await expect(shops).toHaveCount(3);
+  await price.getByText('Voir les prix relevés (3)').click();
+  await expect(shops).toHaveCount(2);
   await expect(shops.nth(0)).toContainText('en plus');
   await expect(shops.nth(1)).toContainText('les 100 cl');
   await expect(shops.nth(1)).toContainText('frais de livraison non précisés');
-  await expect(shops.nth(2)).toContainText('degré non précisé');
-  await expect(shops.nth(2)).toContainText('non compté : édition à confirmer');
+  // Une offre qui ne se compare pas reste à part, et le dit.
+  const aside = price.getByTestId('offre-non-comparables').getByRole('listitem');
+  await expect(aside).toHaveCount(1);
+  await expect(aside).toContainText('degré non précisé');
+  await expect(aside).toContainText('non compté : édition à confirmer');
   await expect(page.getByTestId('offre-lue')).toContainText('plusieurs offres aux conditions différentes');
   await expect(shops.nth(0).getByRole('link')).toHaveAttribute('rel', /noopener/);
   // La bouteille : faits lus et sourcés, sans avis de mémoire ni second résultat.
@@ -384,15 +428,15 @@ test('un lien, un geste : quantités en options, photo de l’offre, éditions d
   expect(above).toBeLessThan(below!);
   expect(below).toBeLessThan(go!);
   await expect(page.getByText('rend l’analyse plus juste')).toHaveCount(0);
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('https://boutique.exemple.invalid/x');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillOffer(page, 'https://boutique.exemple.invalid/x');
+  await analyse(page);
   const result = page.locator('.advice-result');
   await expect(result.getByRole('heading', { level: 3 })).toHaveText('Whisky Fictif Équinoxe 14 ans');
   await expect(page.getByLabel('Prix proposé (CHF, facultatif)')).toHaveValue('80');
   await expect(page.getByTestId('offre-lots')).toContainText('2 bouteilles à 150.00');
   await expect(page.getByTestId('offre-lots')).toContainText('75.00');
   expect(asked).toEqual([{ name: 'Whisky Fictif Équinoxe 14 ans', category: 'whisky', abv: 46, volume_cl: 70, lien: 'https://boutique.exemple.invalid/x' }]);
-  const photo = result.getByTestId('offre-avis').locator('img');
+  const photo = result.getByTestId('offre-avis').locator('img').first();
   await expect.poll(() => photo.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
   expect(await photo.evaluate((i) => getComputedStyle(i).objectFit)).toBe('contain');
   // Entière : l'image ne dépasse pas du cadre qui la masque.
@@ -405,8 +449,8 @@ test('un lien, un geste : quantités en options, photo de l’offre, éditions d
 
   // Vendue seulement par deux : le total reste affiché, et l'avis porte d'emblée sur le prix d'une bouteille.
   items = [item('2 bouteilles Whisky Fictif Solstice', 150, { bottle: 'Whisky Fictif Solstice', bundle: true, packs: [packs[1]] })];
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('https://boutique.exemple.invalid/y');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillOffer(page, 'https://boutique.exemple.invalid/y');
+  await analyse(page);
   await expect(result.getByRole('heading', { level: 3 })).toHaveText('Whisky Fictif Solstice');
   await expect(page.getByTestId('offre-lot')).toContainText('150.00');
   await expect(page.getByTestId('offre-lot')).toContainText('L’avis porte sur une bouteille, à 75.00 CHF');
@@ -415,8 +459,8 @@ test('un lien, un geste : quantités en options, photo de l’offre, éditions d
 
   // Deux éditions : un seul choix, et la suite part toute seule.
   items = [item('Whisky Fictif Équinoxe 14 ans', 80), item('Whisky Fictif Équinoxe 18 ans', 120)];
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('https://boutique.exemple.invalid/z');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillOffer(page, 'https://boutique.exemple.invalid/z');
+  await analyse(page);
   await page.getByTestId('offre-lue').getByRole('button', { name: /18 ans/ }).click();
   await expect(result.getByRole('heading', { level: 3 })).toHaveText('Whisky Fictif Équinoxe 18 ans');
   // Photo absente ou refusée : un dessin neutre, jamais une image cassée.
@@ -435,8 +479,8 @@ test('nom seul et douteux : choix demandé, puis recherche du nom exact ; recher
   await page.route('**/gestion/api/ia-directe/identification', (r) => r.fulfill({ json: { source: 'Estimé par IA (Gemini) de mémoire, sans source : à confirmer', message: null, candidates: [c('Rhum Fictif XO'), c('Rhum Fictif VSOP')] } }));
   await page.route('**/gestion/api/conseils/offre/prix', (r) => r.fulfill({ json: { searched: true, sites: [], observations: [], range: null, position: null, comparison: null, message: 'Aucun prix en francs suisses trouvé pour cette bouteille précise.' } }));
   await page.goto('/gestion/sommelier/conseils');
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('Rhum Fictif X');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillOffer(page, 'Rhum Fictif X');
+  await analyse(page);
   await page.getByRole('button', { name: 'C’est Rhum Fictif XO' }).click();
   const result = page.locator('.advice-result');
   await expect(result.getByTestId('offre-notice')).toContainText('Aucun site lisible');
@@ -445,8 +489,8 @@ test('nom seul et douteux : choix demandé, puis recherche du nom exact ; recher
   await expect(result.getByTestId('analyse-synthese')).toContainText('aucun avis sur le prix');
   expect(web).toEqual(['Rhum Fictif X', 'Rhum Fictif XO']);
   // Un prix ajouté ensuite ne relance ni recherche ni IA.
-  await page.getByLabel('Prix proposé (CHF, facultatif)').fill('80');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillPrice(page, '80');
+  await analyse(page);
   await expect(result.getByTestId('analyse-synthese')).toContainText('faute de prix comparable');
   expect(web).toHaveLength(2);
 });
@@ -468,8 +512,8 @@ test('deux demandes à l’IA au plus par offre, choix et correction du nom comp
   const item = { name: 'Rhum Fictif X', bottle: 'Rhum Fictif X', price_chf: 80, volume_cl: 70, abv: null, bundle: false, packs: [] };
   await page.route('**/gestion/api/conseils/offre/lien', (r) => r.fulfill({ json: { offer: { seller: 'Boutique fictive', url: 'https://boutique.exemple.invalid/x', title: 'x', status: null, read_at: '2026-12-31T09:00:00+01:00', more: 0, about: null, sure: true, image: null, items: [item] } } }));
   await page.goto('/gestion/sommelier/conseils');
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill('https://boutique.exemple.invalid/x');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillOffer(page, 'https://boutique.exemple.invalid/x');
+  await analyse(page);
   const result = page.locator('.advice-result');
   await expect(result.getByRole('heading', { level: 3 })).toHaveText('Rhum Fictif X');
   expect(calls).toEqual(['recherche', 'reconnaissance']);
@@ -478,8 +522,8 @@ test('deux demandes à l’IA au plus par offre, choix et correction du nom comp
   await expect(result.getByRole('heading', { level: 3 })).toHaveText('Rhum Fictif XO');
   await expect(result.getByTestId('offre-avis')).toContainText('sans source');
   // Nom corrigé pour la même adresse : l'avis local continue, et l'écran dit pourquoi l'IA n'est plus demandée.
-  await page.getByLabel('Nom de la bouteille', { exact: true }).fill('Rhum Fictif Hors d’âge');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await fillName(page, 'Rhum Fictif Hors d’âge');
+  await analyse(page);
   await expect(result.getByRole('heading', { level: 3 })).toHaveText('Rhum Fictif Hors d’âge');
   await expect(result.getByTestId('offre-notice')).toContainText('Deux demandes à l’IA ont déjà servi');
   expect(calls).toHaveLength(2);
@@ -499,15 +543,15 @@ test('suggestion avec budget : seules les bouteilles au prix vérifié sont prop
     return r.fulfill({ json: { within: [{ name: 'Rhum Fictif Juste', offer: { ...shop('cave-une.exemple.invalid', 1190, 70, { delivery_chf: 10 }), payable_chf: 1200 } }], over: [{ name: 'Rhum Fictif Cher', offer: { ...shop('cave-deux.exemple.invalid', 1300, 70), payable_chf: 1300 } }], unverified: [{ name: 'Rhum Fictif Inconnu', why: 'aucun prix en francs suisses trouvé' }], message: 'Écartées : 1 au-dessus du budget, 1 sans prix vérifiable.' } });
   });
   await page.goto('/gestion/sommelier/conseils');
-  await page.getByRole('button', { name: 'Demander une suggestion' }).click();
+  await page.getByRole('button', { name: 'Une suggestion' }).click();
   const budget = page.getByLabel('Budget (CHF, facultatif)');
   const go = page.getByRole('button', { name: 'Trouver des bouteilles' });
   await budget.fill('environ 80');
   await go.click();
   await expect(page.getByRole('alert')).toContainText('Budget illisible');
   expect(asked).toEqual([]);
-  for (const approach of ['Selon mes goûts', 'Compléter ma collection']) {
-    await page.getByRole('button', { name: approach }).click();
+  for (const objective of ['Selon mes goûts', 'Compléter ma collection']) {
+    await approach(page, objective);
     await budget.fill('1’200');
     await go.click();
     const ideas = page.getByTestId('idees-ia');
@@ -516,14 +560,13 @@ test('suggestion avec budget : seules les bouteilles au prix vérifié sont prop
     await expect(ideas.getByTestId('idees-compte')).toContainText('1 sur 3');
     await expect(ideas).toContainText('1 au-dessus du budget');
     await expect(ideas).not.toContainText('Rhum Fictif Cher');
-    await ideas.getByRole('button', { name: 'Voir les références écartées' }).click();
-    await expect(ideas.getByTestId('idees-ecartees')).toContainText('Rhum Fictif Cher');
-    await expect(ideas.getByTestId('idees-ecartees')).toContainText('aucun prix en francs suisses trouvé');
+    await expect(ideas).toContainText('1 sans prix vérifiable');
   }
   await page.screenshot({ path: `storage/e2e-results/suggestion-budget-${test.info().project.name}.png`, fullPage: true });
   // Une demande par geste ; un budget changé efface la réponse, sans appel.
   expect(asked.map((a) => [a.budget_chf, a.approche])).toEqual([[1200, 'gouts'], [1200, 'completer']]);
   expect(checks).toHaveLength(2);
+  await page.getByRole('button', { name: 'Modifier ma demande' }).click();
   await budget.fill('50');
   await expect(page.getByTestId('idees-ia')).toHaveCount(0);
   expect(asked).toHaveLength(2);
@@ -534,30 +577,32 @@ test('suggestion avec budget : seules les bouteilles au prix vérifié sont prop
 test('une envie avec son lien devient une fiche de collection non publiée (lot 4c)', async ({ page }) => {
   const name = `Envie fiche ${test.info().project.name} ${Date.now()}`;
   await page.goto('/gestion/sommelier/conseils');
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill(name);
-  await page.getByTestId('offre-avancee').locator('> summary').click();
+  await fillOffer(page, name);
+  await precise(page);
   await page.getByRole('combobox', { name: 'Fruité' }).selectOption('3');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await analyse(page);
   await expect(page.locator('.advice-result')).toContainText(name);
+  await page.getByText('Note et lien de référence', { exact: true }).click();
   await page.getByLabel('Lien de référence (facultatif)').fill('https://caviste.exemple.invalid/bouteille');
   await page.getByRole('button', { name: 'Garder dans ma liste d’envies' }).click();
   await page.getByRole('link', { name: 'Voir ma liste d’envies' }).click();
 
-  const wish = page.getByTestId('wish').filter({ hasText: name });
-  await expect(wish.getByRole('link', { name: 'caviste.exemple.invalid/bouteille' })).toHaveAttribute('rel', /noopener/);
-  await wish.getByRole('button', { name: /^Autres actions/ }).click();
-  await wish.getByRole('button', { name: 'Modifier', exact: true }).click();
-  await wish.getByLabel('Note').fill('Prise au salon');
+  const wish = await openWish(page, name);
+  const link = wish.getByRole('link', { name: 'Ouvrir le lien du marchand' });
+  await expect(link).toHaveAttribute('rel', /noopener/);
+  await expect(link).toHaveAttribute('href', 'https://caviste.exemple.invalid/bouteille');
+  await wish.getByRole('region', { name: 'Ma note' }).getByRole('button', { name: 'Modifier' }).click();
+  await wish.getByLabel('Note', { exact: true }).fill('Prise au salon');
   await wish.getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(wish).toContainText('Note : Prise au salon');
+  await expect(wish.getByRole('region', { name: 'Ma note' })).toContainText('Prise au salon');
 
   await wish.getByRole('button', { name: 'Ajouter à ma collection' }).click();
   await wish.getByLabel('Catégorie de la fiche').selectOption({ label: 'Rhum' });
   // Le lien reste privé par défaut.
   await expect(wish.getByRole('checkbox', { name: /Ajouter le lien aux sources de la fiche/ })).not.toBeChecked();
   await wish.getByRole('button', { name: 'Créer la fiche' }).click();
-  await expect(page.locator('.wishlist').getByRole('status')).toContainText('créée dans votre collection, non publiée');
-  await expect(wish).toContainText('Achetée');
+  await expect(page.locator('.wishlist > [role="status"]')).toContainText('créée dans votre collection, non publiée');
+  await expect(wish.getByLabel(`Statut de ${name}`)).toHaveValue('achetee');
   await expect(wish.getByRole('button', { name: 'Ajouter à ma collection' })).toHaveCount(0);
   await wish.getByRole('link', { name }).click();
   await expect(page.getByRole('dialog')).toContainText(name);
@@ -567,9 +612,8 @@ test('Mon sommelier : profils par catégorie, possédé et apprécié distingué
   await page.goto('/gestion/sommelier/gouts');
   const profil = page.getByTestId('profil-aromatique');
   await profil.getByTestId('gouts-details').locator('> summary').click();
-  await expect(profil.getByRole('heading', { name: 'Tous les spiritueux', level: 3 })).toBeVisible();
+  await expect(profil.getByLabel('Type de spiritueux').locator('option:checked')).toHaveText('Tous les spiritueux');
   await profil.getByLabel('Type de spiritueux').selectOption('whisky/');
-  await expect(profil.getByRole('heading', { name: 'Whisky', level: 3 })).toBeVisible();
   await expect(profil.getByTestId('possede-apprecie')).toContainText('Posséder une bouteille ne veut pas dire l’apprécier.');
   await expect(profil.getByTestId('dimensions-categorie')).toContainText('Tourbe');
   await expect(profil).not.toContainText('Port Royal Réserve');
@@ -580,14 +624,12 @@ test('Mon sommelier : profils par catégorie, possédé et apprécié distingué
 test('Mes goûts : synthèse lisible, « juste » et « à corriger » gardés, détail en second plan (mandat du 27.12)', async ({ page }) => {
   await page.goto('/gestion/sommelier/gouts');
   const synthese = page.getByTestId('gouts-synthese');
-  await expect(synthese.getByRole('heading', { name: 'L’analyse de Charles', level: 3 })).toBeVisible();
-  await expect(synthese.getByRole('region', { name: 'À privilégier' })).toBeVisible();
-  await expect(synthese.getByRole('region', { name: 'Points de vigilance' })).toBeVisible();
+  await expect(synthese.getByRole('heading', { name: 'Ce que disent vos avis', level: 3 })).toBeAttached();
   await expect(synthese.getByTestId('gouts-phrase')).toContainText('sans IA');
   await expect(page.getByTestId('gouts-details')).not.toHaveAttribute('open', '');
-  await expect(synthese.getByTestId('gouts-echelles').getByRole('listitem').first()).toBeVisible();
+  await expect(synthese.getByTestId('profil-echelle').first()).toBeVisible();
   await page.screenshot({ path: `storage/e2e-results/gouts-${test.info().project.name}.png`, fullPage: true });
-  const first = synthese.getByTestId('conclusion').first();
+  const first = synthese.getByTestId('conclusion').filter({ has: page.getByRole('button', { name: 'À corriger' }) }).first();
   await first.getByRole('button', { name: 'À corriger' }).click();
   await first.getByLabel('Ce qui serait plus juste (facultatif)').fill('Seulement en finale');
   await first.getByRole('button', { name: 'Enregistrer' }).click();
@@ -595,7 +637,7 @@ test('Mes goûts : synthèse lisible, « juste » et « à corriger » gardés, 
   await expect(first).toContainText('Votre correction : Seulement en finale');
   // Retrouvé au retour (enregistré côté serveur, pour l'hôte connecté), puis retiré.
   await page.reload();
-  const again = page.getByTestId('gouts-synthese').getByTestId('conclusion').first();
+  const again = page.getByTestId('gouts-synthese').getByTestId('conclusion').filter({ has: page.getByRole('button', { name: 'À corriger' }) }).first();
   await expect(again.getByRole('button', { name: 'À corriger' })).toHaveAttribute('aria-pressed', 'true');
   await again.getByRole('button', { name: 'Juste' }).click();
   await expect(again.getByRole('button', { name: 'Juste' })).toHaveAttribute('aria-pressed', 'true');
@@ -605,25 +647,25 @@ test('Mes goûts : synthèse lisible, « juste » et « à corriger » gardés, 
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test('Conseils d’achat : « Demander une suggestion » donne des pistes locales, sans référence inventée', async ({ page }) => {
+test('Conseils d’achat : « Une suggestion » donne des pistes locales, sans référence inventée', async ({ page }) => {
   const outside: string[] = [];
   page.on('request', (r) => {
     if (/^https?:/.test(r.url()) && !r.url().includes('127.0.0.1') && !r.url().includes('localhost')) outside.push(r.url());
   });
   await page.goto('/gestion/sommelier/conseils');
-  await page.getByRole('button', { name: 'Demander une suggestion' }).click();
+  await page.getByRole('button', { name: 'Une suggestion' }).click();
   const panel = page.getByTestId('suggestion');
   await panel.getByLabel('Ce que vous cherchez (facultatif)').fill('Un whisky pour l’hiver');
-  await panel.getByLabel('Type').selectOption({ label: 'Whisky' });
+  await panel.getByLabel('Type de spiritueux').selectOption({ label: 'Whisky' });
   await panel.getByLabel('Budget (CHF, facultatif)').fill('80');
   await panel.getByRole('button', { name: 'Trouver des bouteilles' }).click();
   const result = panel.getByTestId('pistes');
-  await expect(result.getByRole('heading', { name: 'À rechercher' })).toBeVisible();
-  await expect(result).toContainText('ce ne sont pas des bouteilles');
+  await expect(result.getByRole('heading', { name: 'Goûts à rechercher' })).toBeVisible();
+  await expect(result).toContainText('Pistes de votre profil, sans IA');
   await expect(result.getByRole('link', { name: 'Voir ma liste d’envies' })).toBeVisible();
   // Changer d'approche efface la réponse ; rien ne part tout seul.
-  await expect(panel.getByRole('button', { name: 'Selon mes goûts' })).toHaveAttribute('aria-pressed', 'true');
-  await panel.getByRole('button', { name: 'Découvrir autre chose' }).click();
+  await expect(panel.getByRole('radio', { name: /^Selon mes goûts/, includeHidden: true })).toBeChecked();
+  await approach(page, 'Découvrir autre chose');
   await expect(result).toHaveCount(0);
   await panel.getByRole('button', { name: 'Trouver des bouteilles' }).click();
   await expect(result.getByRole('heading', { name: 'À explorer' })).toBeVisible();
@@ -665,10 +707,10 @@ test('L’analyse de Charles : lecture locale repliée, aucune donnée brute, ri
   for (const width of [320, 390, size.width]) {
     await page.setViewportSize({ width, height: size.height });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
-    // « Juste » et « À corriger » gardent leur ligne, le nom entier au-dessus.
-    const item = profil.getByTestId('conclusion').first();
+    // « Juste » et « À corriger » ne recouvrent jamais la conclusion jugée.
+    const item = profil.getByTestId('conclusion').filter({ has: page.locator('.taste-actions') }).first();
     const [name, actions] = [await item.locator('.taste-statement').boundingBox(), await item.locator('.taste-actions').boundingBox()];
-    expect(actions!.y).toBeGreaterThanOrEqual(name!.y + name!.height);
+    expect(actions!.y >= name!.y + name!.height - 1 || actions!.x >= name!.x + name!.width - 1).toBe(true);
     await page.screenshot({ path: `storage/e2e-results/analyse-charles-${width}-${test.info().project.name}.png`, fullPage: true });
   }
   await type.selectOption('whisky/');
@@ -683,26 +725,25 @@ test('L’analyse de Charles : lecture locale repliée, aucune donnée brute, ri
   await expect(panel.getByTestId('gouts-collection')).toContainText('sans IA');
   await panel.getByRole('link', { name: 'Découvrir selon mes goûts' }).click();
   await expect(page.getByRole('heading', { name: 'Les suggestions de Charles' })).toBeVisible();
-  await expect(page.getByTestId('suggestion').getByLabel('Type')).toHaveValue('whisky');
+  await expect(page.getByTestId('suggestion').getByLabel('Type de spiritueux')).toHaveValue('whisky');
   expect(calls).toBe(1);
 });
 
 test('prix suisses relevés, datés et sourcés, recherche simulée sans prix inventé (lot 9E)', async ({ page }) => {
   const name = `Envie prix ${test.info().project.name} ${Date.now()}`;
   await page.goto('/gestion/sommelier/conseils');
-  await page.getByLabel('Nom de la bouteille ou adresse du site marchand').fill(name);
-  await page.getByTestId('offre-avancee').locator('> summary').click();
+  await fillOffer(page, name);
+  await precise(page);
   await page.getByLabel('Catégorie').selectOption({ label: 'Whisky' });
   await page.getByRole('combobox', { name: 'Fruité' }).selectOption('3');
-  await page.getByLabel('Prix proposé (CHF, facultatif)').fill('80');
+  await fillPrice(page, '80');
   await page.getByLabel('Format de ce prix (cl, facultatif)').fill('70');
-  await page.getByRole('button', { name: 'Analyser', exact: true }).click();
+  await analyse(page);
   await expect(page.locator('.advice-result')).toContainText('Diversification');
   await page.getByRole('button', { name: 'Garder dans ma liste d’envies' }).click();
   await page.getByRole('link', { name: 'Voir ma liste d’envies' }).click();
 
-  const wish = page.getByTestId('wish').filter({ hasText: name });
-  await wish.getByText('Prix en Suisse').click();
+  const wish = await openWish(page, name);
   const prices = wish.getByTestId('prix-envie');
   await expect(prices).toContainText('Aucun prix relevé : pas de verdict financier.');
   for (const [merchant, amount] of [
@@ -715,12 +756,11 @@ test('prix suisses relevés, datés et sourcés, recherche simulée sans prix in
     await prices.getByLabel('Prix (CHF)').fill(amount);
     await prices.getByLabel('Vendeur').fill(merchant);
     await prices.getByRole('button', { name: 'Ajouter le prix' }).click();
-    await expect(wish.getByText('Prix en Suisse')).toBeVisible();
-    if (!(await prices.isVisible())) await wish.getByText('Prix en Suisse').click();
+    if (!(await prices.getByRole('list').isVisible())) await prices.getByText(/^Voir les relevés et sources/).click();
+    await expect(prices.getByRole('listitem').filter({ hasText: merchant })).toBeVisible();
   }
   await expect(prices.getByTestId('prix-fourchette')).toContainText('75.00 – 92.50 CHF pour 70 cl (2 sources');
   await expect(prices.getByTestId('prix-fourchette')).toContainText('prix vu 80.00 CHF pour 70 cl : dans la fourchette relevée');
-  await expect(prices).toContainText('ne décide ni ne passe aucun achat');
 
   await prices.getByRole('button', { name: 'Chercher des prix' }).click();
   const research = prices.getByTestId('prix-recherche');
@@ -730,38 +770,34 @@ test('prix suisses relevés, datés et sourcés, recherche simulée sans prix in
   await expect(research.getByRole('button', { name: 'Accepter' })).toHaveCount(0);
 
   await prices.getByRole('button', { name: 'Supprimer le relevé Cave fictive B' }).click();
-  if (!(await prices.isVisible())) await wish.getByText('Prix en Suisse').click();
   await expect(prices).toContainText('Une seule source récente : fourchette non établie.');
   await page.screenshot({ path: `storage/e2e-results/prix-envie-${test.info().project.name}.png`, fullPage: true });
-  page.once('dialog', (d) => void d.accept());
-  await wish.getByRole('button', { name: /^Autres actions/ }).click();
-  await wish.getByRole('button', { name: 'Retirer', exact: true }).click();
-  await expect(wish).toHaveCount(0);
+  await dropWish(page, name);
 });
 
 test('liste d’envies : ajout direct avec un seul nom, doublon dit, sans IA ni fiche (décision 0087)', async ({ page }) => {
   const name = `Envie directe ${test.info().project.name} ${Date.now()}`;
   const posted: string[] = [];
   page.on('request', (r) => r.method() === 'POST' && posted.push(new URL(r.url()).pathname));
-  await page.goto('/gestion/sommelier/envies');
   const add = async () => {
-    await page.getByRole('button', { name: 'Ajouter une bouteille' }).click();
-    await page.getByLabel('Nom de la bouteille').fill(name);
-    await page.getByRole('button', { name: 'Ajouter à la liste' }).click();
+    await page.goto('/gestion/sommelier/envies');
+    await page.getByRole('button', { name: '+ Ajouter une envie' }).click();
+    await page.getByLabel(OFFER).fill(name);
+    await page.getByRole('button', { name: 'Ajouter sans IA' }).click();
   };
   await add();
+  // Retour à la liste, l'ajout dit ; le reste se fait dans son détail.
+  await expect(page.getByText(`« ${name} » ajoutée à votre liste.`)).toBeVisible();
   const wish = page.getByTestId('wish').filter({ hasText: name });
   await expect(wish).toHaveCount(1);
-  await expect(wish.getByRole('button', { name: 'Ajouter à ma collection' })).toBeVisible();
+  await expect((await openWish(page, name)).getByRole('button', { name: 'Ajouter à ma collection' })).toBeVisible();
   await add();
   await expect(page.getByRole('alert')).toContainText('déjà dans votre liste d’envies');
+  await expect(page.getByRole('button', { name: 'Ajouter quand même' })).toBeVisible();
   await page.screenshot({ path: `storage/e2e-results/envie-directe-${test.info().project.name}.png`, fullPage: true });
-  await page.getByRole('button', { name: 'Annuler' }).click();
+  await page.goto('/gestion/sommelier/envies');
   await expect(wish).toHaveCount(1);
   expect(posted.every((u) => u.endsWith('/conseils/envies'))).toBe(true);
-  page.once('dialog', (d) => void d.accept());
-  await wish.getByRole('button', { name: /^Autres actions/ }).click();
-  await wish.getByRole('button', { name: 'Retirer', exact: true }).click();
-  await expect(wish).toHaveCount(0);
+  await dropWish(page, name);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 });

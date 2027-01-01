@@ -18,9 +18,9 @@ test('barre des invités : quatre entrées, recherche et position conservées, r
   await page.screenshot({ path: `storage/e2e-results/invite-accueil-${test.info().project.name}.png` });
 
   // Filtre et position retrouvés après un passage par une autre rubrique.
-  await page.getByLabel('Catégorie').selectOption({ index: 1 });
+  await page.getByLabel('Type d’alcool').selectOption({ index: 1 });
   const shown = await page.locator('article.bottle').count();
-  await page.getByLabel('Catégorie').selectOption('');
+  await page.getByLabel('Type d’alcool').selectOption('');
   await page.getByRole('searchbox', { name: 'Rechercher' }).fill('e');
   await page.evaluate(() => window.scrollTo(0, 300));
   const before = await page.evaluate(() => window.scrollY);
@@ -46,8 +46,8 @@ test('barre des invités : quatre entrées, recherche et position conservées, r
 
   // Page du carnet, puis retour du navigateur : accueil du carnet, sans quitter la carte.
   await bar(page).getByRole('button', { name: 'Mon carnet' }).click();
-  await page.locator('.carnet').getByRole('button', { name: 'Réglages' }).click();
-  await expect(page.getByRole('heading', { name: 'Réglages', level: 1 })).toBeFocused();
+  await page.locator('.carnet').getByRole('button', { name: 'Mes paramètres' }).click();
+  await expect(page.getByRole('heading', { name: 'Mes paramètres', level: 1 })).toBeFocused();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Mon carnet', level: 1 })).toBeVisible();
 });
@@ -56,7 +56,7 @@ test('page du carnet, logo, retour au carnet : la page et l’historique restent
   await page.goto(cardUrl('logo'));
   await expect(page.locator('article.bottle').first()).toBeVisible();
   await bar(page).getByRole('button', { name: 'Mon carnet' }).click();
-  await page.locator('.carnet').getByRole('button', { name: 'Réglages' }).click();
+  await page.locator('.carnet').getByRole('button', { name: 'Mes paramètres' }).click();
   await page.getByRole('button', { name: 'L’Entre-Temps — retour à l’accueil' }).click();
   await expect(bar(page).getByRole('button', { name: 'La carte' })).toHaveAttribute('aria-current', 'page');
   expect(await page.evaluate(() => history.state)).toEqual({ carnet: 'reglages' });
@@ -93,14 +93,16 @@ test('bandeau compte : facultatif, mène au bon formulaire, fermé une fois pour
 test('évaluation commencée puis fiche fermée : la saisie est retrouvée, « Annuler » l’oublie', async ({ page }) => {
   await page.goto(cardUrl('saisie'));
   const open = () => page.locator('article.bottle').filter({ hasText: 'Kumo' }).getByRole('button').click();
-  const zone = page.locator('.notebook-zone');
+  const zone = page.getByRole('dialog', { name: /Kumo/ });
+  const form = page.getByRole('dialog', { name: 'Ma dégustation' });
   await open();
   await zone.getByRole('button', { name: 'J’ai dégusté' }).click();
-  await zone.getByLabel('Commentaire (facultatif)').fill('Fleuri, à finir');
+  await form.getByLabel('Commentaire (facultatif)').fill('Fleuri, à finir');
+  await form.getByRole('button', { name: /^‹/ }).click();
   await page.getByRole('button', { name: 'Fermer la fiche' }).click();
   await open();
-  await expect(zone.getByLabel('Commentaire (facultatif)')).toHaveValue('Fleuri, à finir');
-  await zone.getByRole('button', { name: 'Annuler' }).click();
+  await expect(form.getByLabel('Commentaire (facultatif)')).toHaveValue('Fleuri, à finir');
+  await form.getByRole('button', { name: 'Annuler' }).click();
   await page.getByRole('button', { name: 'Fermer la fiche' }).click();
   await open();
   await expect(zone.getByRole('button', { name: 'J’ai dégusté' })).toBeVisible();
@@ -128,7 +130,7 @@ test('installer la carte : proposition refermable, bouton du navigateur, aucun j
   await expect(banner).toHaveCount(0);
   // Toujours possible plus tard, dans les réglages.
   await bar(page).getByRole('button', { name: 'Mon carnet' }).click();
-  await page.locator('.carnet').getByRole('button', { name: 'Réglages' }).click();
+  await page.locator('.carnet').getByRole('button', { name: 'Mes paramètres' }).click();
   await page.getByText('Ajouter à l’écran d’accueil').click();
   await expect(page.getByRole('button', { name: 'Installer l’application' })).toBeVisible();
 
@@ -143,7 +145,7 @@ test('application installée sans accès : le lien reçu, collé, ouvre la carte
   const page = await context.newPage();
   await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
   await page.goto('/');
-  const field = page.getByLabel('Ou colle ici le lien reçu de ton hôte');
+  const field = page.getByLabel('Lien reçu de ton hôte');
   await field.fill(`https://ailleurs.invalid${url}`);
   await page.getByRole('button', { name: 'Ouvrir la carte' }).click();
   await expect(page.getByText('Ce texte n’est pas un lien de la carte.')).toBeVisible();

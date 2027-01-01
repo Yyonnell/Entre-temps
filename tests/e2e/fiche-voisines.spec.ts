@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { artisan } from './support';
+import { artisan, suggest } from './support';
 
 /** « Bouteilles similaires » des invités : même garde-fou que « Me conseiller » pendant une dégustation (décision 0095). */
 test('fiche déjà ouverte : une dégustation qui démarre fait taire les bouteilles similaires', async ({ page }) => {
@@ -83,6 +83,7 @@ test('« Me conseiller » affiché : une vérification périodique sans réponse
   await page.clock.install();
   await page.goto(artisan('card:link', 'E2E conseil lent').replace(/^https?:\/\/[^/]+/, ''));
   await page.getByRole('button', { name: 'Me conseiller' }).click();
+  await suggest(page);
   const item = page.locator('.advisor-item').first();
   await expect(item).toBeVisible();
   const before = checks;
