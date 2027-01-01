@@ -7,7 +7,7 @@ import { EventsPanel } from './degustations/EventsPanel';
 export function DegustationsPage() {
   return (
     <section aria-labelledby="degustations-titre" className="plus">
-      <h1 id="degustations-titre">Dégustations organisées</h1>
+      <h1 id="degustations-titre" className="card-title">Dégustations <span>organisées</span></h1>
       <EventsPanel />
     </section>
   );

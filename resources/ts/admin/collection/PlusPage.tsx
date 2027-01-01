@@ -75,7 +75,7 @@ export function PlusPage({ logoutUrl, csrf }: { logoutUrl?: string; csrf?: strin
 
   return (
     <section aria-labelledby="plus-titre" className="plus">
-      <h1 id="plus-titre">Paramètres</h1>
+      <h1 id="plus-titre" className="card-title"><span>Paramètres</span></h1>
       {error && (
         <p className="error" role="alert">
           {error}

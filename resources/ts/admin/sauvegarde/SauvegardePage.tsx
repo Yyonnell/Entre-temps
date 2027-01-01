@@ -94,7 +94,7 @@ export function SauvegardePage() {
 
   return (
     <section aria-labelledby="sauvegarde-titre" className="plus sauvegarde">
-      <h1 id="sauvegarde-titre">Sauvegarde</h1>
+      <h1 id="sauvegarde-titre" className="card-title">Mes <span>sauvegardes</span></h1>
       {error && (
         <p className="error" role="alert">
           {error}

@@ -48,7 +48,7 @@ export function AdvicePage() {
 
   return (
     <section className="plus advice" aria-labelledby="conseils-titre">
-      <h1 id="conseils-titre">Conseils d’achat</h1>
+      <h1 id="conseils-titre" className="card-title">Conseils <span>d’achat</span></h1>
       <p className="muted">
         Pour éclairer une décision, pas pour pousser à l’achat. L’analyse part de vos évaluations ; ce qui est lu, estimé ou inconnu est toujours dit, et aucun prix
         n’est inventé.

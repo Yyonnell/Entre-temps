@@ -75,8 +75,21 @@ async function openSessionFromFragment(): Promise<void> {
       notebookLink = e instanceof HttpError && e.code === 'ask_host' ? 'host' : 'invalid';
     }
   }
-  if (token) {
+  cardToken = token;
+  await enterCard();
+}
+
+/** Jeton de la carte tant que le serveur n'a pas répondu : « Réessayer » le renvoie. En mémoire seulement, oublié dès la réponse. */
+let cardToken: string | null = null;
+async function enterCard(): Promise<void> {
+  const token = cardToken;
+  if (!token) return;
+  try {
     await requestJson('POST', '/api/card/session', { token });
+    cardToken = null;
+  } catch (e) {
+    if (e instanceof HttpError && e.status >= 400 && e.status < 500 && e.status !== 429) cardToken = null;
+    throw e;
   }
 }
 
@@ -153,7 +166,7 @@ type LoadResult = { kind: 'ready'; catalog: Catalog } | { kind: 'unauthorized' }
 
 async function fetchCatalog(initial: boolean): Promise<LoadResult> {
   try {
-    if (initial) await openSessionFromFragment();
+    await (initial ? openSessionFromFragment() : enterCard());
     return { kind: 'ready', catalog: await requestJson<Catalog>('GET', '/api/card/bottles') };
   } catch (e) {
     return e instanceof HttpError && e.status === 401 ? { kind: 'unauthorized' } : { kind: 'error' };
@@ -168,7 +181,7 @@ type Tab = 'carte' | 'conseil' | 'carnet';
 const BAR: { key: Tab | 'comparer'; label: string; icon: IconName }[] = [
   { key: 'carte', label: 'La carte', icon: 'bottle' },
   { key: 'comparer', label: 'Comparer', icon: 'compare' },
-  { key: 'conseil', label: 'Me conseiller', icon: 'idea' },
+  { key: 'conseil', label: 'Me conseiller', icon: 'bow' },
   { key: 'carnet', label: 'Mon carnet', icon: 'notebook' },
 ];
 
@@ -359,6 +372,10 @@ function App() {
   }, [apply, setIdentity, setTab, openCarnetView]);
 
   const reopen = () => void fetchCatalog(false).then((r) => apply(r, true));
+  const retry = () => {
+    setState({ kind: 'loading' });
+    reopen();
+  };
 
   // Mon carnet : chargé dès que l'invité est identifié, oublié dès qu'il ne l'est plus (rien sur l'appareil).
   const owner = identity?.identified ? identity.ref : null;
@@ -716,9 +733,11 @@ function App() {
       />
       <main className={selecting ? 'card-wrap with-tray' : 'card-wrap'} aria-hidden={open || comparing || evaluating ? true : undefined}>
         {state.kind === 'loading' && (
-          <p className="muted" role="status">
-            Chargement de la carte…
-          </p>
+          <div className="access-state">
+            <p className="muted" role="status">
+              Chargement de la carte…
+            </p>
+          </div>
         )}
         {eventOnly && (state.kind === 'denied' || state.kind === 'expired') && (
           <section className="carnet" aria-labelledby="degustation-seule" data-testid="degustation-seule">
@@ -750,8 +769,11 @@ function App() {
           </section>
         )}
         {state.kind === 'denied' && !eventOnly && (
-          <div className="notice" role="alert">
-            <h1>Accès à la carte</h1>
+          <div className="access-state" role="alert">
+            <Icon name="scan" className="access-icon" />
+            <h1 className="card-title">
+              Accès à la <span>carte</span>
+            </h1>
             {linkOutcome === 'ok' ? (
               <p>
                 Ton carnet est reconnu sur cet appareil. Ouvre maintenant la carte avec le lien ou le QR code de ton hôte pour le
@@ -766,15 +788,25 @@ function App() {
           </div>
         )}
         {state.kind === 'expired' && !eventOnly && (
-          <div className="notice" role="alert">
-            <h1>Accès expiré</h1>
+          <div className="access-state" role="alert">
+            <Icon name="lock" className="access-icon" />
+            <h1 className="card-title">
+              Accès <span>expiré</span>
+            </h1>
             <p>Ton accès à la carte a expiré ou a été retiré. Demande un nouveau lien ou le QR code à ton hôte.</p>
             <ResumeAccess onOpened={reopen} />
           </div>
         )}
         {state.kind === 'error' && (
-          <div className="notice" role="alert">
+          <div className="access-state" role="alert">
+            <Icon name="alert" className="access-icon" />
+            <h1 className="card-title">
+              Carte <span>indisponible</span>
+            </h1>
             <p>La carte est momentanément indisponible. Réessaie dans un instant.</p>
+            <button type="button" className="btn btn-primary" onClick={retry}>
+              Réessayer
+            </button>
           </div>
         )}
         {state.kind === 'ready' && (
@@ -1015,7 +1047,7 @@ function App() {
           }
           compare={
             ficheFromCompare && comparing
-              ? { label: '← Retour à la comparaison', onClick: closeFiche }
+              ? { label: '‹ Retour à la comparaison', onClick: closeFiche }
               : { label: '⇄ Comparer', onClick: () => compareFromFiche(open.id) }
           }
         />

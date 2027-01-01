@@ -94,7 +94,7 @@ export function SecurityPage() {
 
   return (
     <section aria-labelledby="securite-titre">
-      <h1 id="securite-titre">Sécurité</h1>
+      <h1 id="securite-titre" className="card-title"><span>Sécurité</span></h1>
       {!supported && <p className="error">Ce navigateur ne prend pas en charge les clés d’accès.</p>}
 
       {error && <p className="error" role="alert">{error}</p>}

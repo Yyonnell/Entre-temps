@@ -219,7 +219,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
                 setCurrent(null);
               }}
             >
-              ← Toutes les dégustations
+              ‹ Toutes les dégustations
             </button>
           </p>
           {current.status === 'terminee' && <p className="recap-kicker">Bilan de dégustation</p>}

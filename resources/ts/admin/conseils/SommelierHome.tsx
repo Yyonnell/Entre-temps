@@ -4,12 +4,12 @@ import { CHARLES, CHARLES_TITLE } from '../../shared/charles';
 import { navigate } from '../router';
 
 const ENTRIES: { label: string; hint: string; to: string; icon: IconName }[] = [
-  { label: 'Mes goûts', hint: 'Ce que vous appréciez, et ce qui est juste ou à corriger', to: '/gestion/sommelier/gouts', icon: 'glass' },
-  { label: 'Conseils d’achat', hint: `Analyser une offre avec ${CHARLES}, ou voir ses suggestions`, to: '/gestion/sommelier/conseils', icon: 'idea' },
-  { label: 'Ma liste d’envies', hint: 'Les bouteilles envisagées, avec leur analyse', to: '/gestion/sommelier/envies', icon: 'heart' },
+  { label: 'Mes goûts', hint: 'Comprendre et ajuster votre profil gustatif.', to: '/gestion/sommelier/gouts', icon: 'glass' },
+  { label: 'Conseils d’achat', hint: 'Analyser une offre ou découvrir des suggestions.', to: '/gestion/sommelier/conseils', icon: 'idea' },
+  { label: 'Ma liste d’envies', hint: 'Retrouver les bouteilles que vous envisagez.', to: '/gestion/sommelier/envies', icon: 'heart' },
 ];
 
-/** Mon sommelier en trois entrées visuelles (mandat ergonomie du 27.12), à la place de la longue page. */
+/** Accueil du sommelier (direction artistique du 01.01) : qui est Charles, puis ses trois entrées sur toute la largeur. */
 export function SommelierHome() {
   const go = (to: string) => (e: MouseEvent) => {
     e.preventDefault();
@@ -17,22 +17,35 @@ export function SommelierHome() {
   };
   return (
     <section className="plus advice" aria-labelledby="sommelier-titre">
-      <h1 id="sommelier-titre">Mon sommelier – {CHARLES}</h1>
-      <p className="charles-title">{CHARLES_TITLE}</p>
-      <p className="muted">Vos goûts sont calculés ici, à partir de vos évaluations. {CHARLES}, sommelier virtuel, n’utilise l’IA que lorsque vous le demandez. Un prix ou une source vient toujours d’un site cité.</p>
+      <h1 id="sommelier-titre" className="card-title">
+        Mon <span>sommelier</span>
+      </h1>
+      <div className="charles-card charles-hero">
+        <Icon name="bow" className="charles-bow" />
+        <p className="charles-card-text">
+          <strong>{CHARLES}</strong>
+          <span>{CHARLES_TITLE}</span>
+        </p>
+      </div>
       <nav aria-label="Entrées de Mon sommelier">
-        <ul className="tiles tiles-main">
+        <ul className="entry-list">
           {ENTRIES.map((t) => (
             <li key={t.to}>
-              <a className="tile" href={t.to} onClick={go(t.to)}>
+              <a className="entry" href={t.to} onClick={go(t.to)}>
                 <Icon name={t.icon} />
-                <span className="tile-label">{t.label}</span>
-                <span className="tile-hint">{t.hint}</span>
+                <span className="entry-text">
+                  <strong>{t.label}</strong>
+                  <span className="muted">{t.hint}</span>
+                </span>
+                <span className="chevron" aria-hidden="true">
+                  ›
+                </span>
               </a>
             </li>
           ))}
         </ul>
       </nav>
+      <p className="muted">{CHARLES} utilise l’IA uniquement à votre demande.</p>
     </section>
   );
 }

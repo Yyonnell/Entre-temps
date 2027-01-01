@@ -112,7 +112,7 @@ export function BottleHistory({
             Mes évaluations
           </span>
           <button type="button" className="btn btn-pill" onClick={onClose}>
-            ← Retour
+            ‹ Retour
           </button>
         </div>
         <div className="fiche-scroll carnet history">

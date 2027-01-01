@@ -345,7 +345,7 @@ export function CollectionPage({ consult = false }: { consult?: boolean }) {
     <section aria-labelledby="collection-titre" className="collection">
       {!consult && (
         <div className="collection-head">
-          <h1 id="collection-titre">Gérer mes bouteilles</h1>
+          <h1 id="collection-titre" className="card-title">Gérer mes <span>bouteilles</span></h1>
           <button className="btn btn-primary add-bottle" type="button" disabled={!meta} onClick={() => setEditing('new')}>
             + Ajouter une bouteille
           </button>
@@ -447,7 +447,7 @@ export function CollectionPage({ consult = false }: { consult?: boolean }) {
             }}
           />
         ) : (
-          !error && <h1 id="collection-titre">Ma carte</h1>
+          !error && <h1 id="collection-titre" className="card-title">Ma <span>carte</span></h1>
         )
       ) : visible.length === 0 ? (
         <div className="empty">
@@ -579,7 +579,7 @@ export function CollectionPage({ consult = false }: { consult?: boolean }) {
         <AdminFiche
           id={viewing.id}
           ids={ficheFromCompare && comparing ? comparing.bottles.map((b) => b.id) : ids}
-          compare={ficheFromCompare && comparing ? { label: '← Retour à la comparaison', onClick: closeCompareFiche } : undefined}
+          compare={ficheFromCompare && comparing ? { label: '‹ Retour à la comparaison', onClick: closeCompareFiche } : undefined}
           meta={meta}
           focus={viewing.focus}
           pool={card?.bottles ?? []}

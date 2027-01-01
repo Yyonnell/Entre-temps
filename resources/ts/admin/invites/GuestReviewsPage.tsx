@@ -168,7 +168,7 @@ export function GuestReviewsPage() {
 
   return (
     <section className="reviews-admin">
-      <h1>Avis des invités</h1>
+      <h1 className="card-title">Avis des <span>invités</span></h1>
       <details className="help-fold">
         <summary>
           <span aria-hidden="true">ⓘ&nbsp;</span>Confidentialité de ces avis

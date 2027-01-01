@@ -55,7 +55,7 @@ function Page({ view, onBack, children }: { view: Exclude<CarnetView, 'accueil'>
   return (
     <section className="carnet carnet-page" aria-labelledby="carnet-titre" data-testid={`carnet-page-${view}`}>
       <button type="button" className="link carnet-back" onClick={onBack}>
-        ← Retour
+        ‹ Retour
       </button>
       <h1 id="carnet-titre" className="card-title" ref={title} tabIndex={-1}>
         {before} <span>{gold}</span>

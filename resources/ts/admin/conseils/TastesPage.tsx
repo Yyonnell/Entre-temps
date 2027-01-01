@@ -200,7 +200,7 @@ export function TastesPage() {
 
   return (
     <section className="plus advice" aria-labelledby="gouts-titre">
-      <h1 id="gouts-titre">Mes goûts</h1>
+      <h1 id="gouts-titre" className="card-title">Mes <span>goûts</span></h1>
       <p className="muted">Les chiffres détaillés (notes, catégories, achats) sont dans Statistiques.</p>
       <ProfileView global={state.profile} byCategory={state.by_category} thresholds={state.thresholds} subcategoryMin={state.subcategory_min} summary={summary} />
     </section>

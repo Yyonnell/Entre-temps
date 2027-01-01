@@ -50,10 +50,10 @@ function ImportList() {
     <section className="imports" aria-labelledby="imports-title">
       <p>
         <a href="/gestion/parametres" onClick={(e) => (e.preventDefault(), navigate('/gestion/parametres'))}>
-          ← Paramètres
+          ‹ Paramètres
         </a>
       </p>
-      <h1 id="imports-title">Imports</h1>
+      <h1 id="imports-title" className="card-title">Mes <span>imports</span></h1>
       <p className="muted">
         Dossiers préparés par ChatGPT (format ETIF) : ils <strong>ajoutent</strong> des fiches. Importer d’abord le catalogue, puis les notes
         personnelles. Rien n’est écrit dans la collection avant votre validation. Pour remettre une sauvegarde complète, utilisez{' '}

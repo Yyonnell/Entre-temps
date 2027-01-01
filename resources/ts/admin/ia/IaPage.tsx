@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { requestJson } from '../../shared/http';
+import { CHARLES } from '../../shared/charles';
 import { explain } from '../collection/api';
 import { IaDashboard, type Usage } from './IaDashboard';
 import type { LiveState } from './live';
@@ -165,7 +166,7 @@ export function IaPage() {
 
   return (
     <section className="plus ia" aria-labelledby="ia-titre">
-      <h1 id="ia-titre">Saisie assistée (IA)</h1>
+      <h1 id="ia-titre" className="card-title">{CHARLES} · <span>IA et budget</span></h1>
       <p className="muted">L’IA propose, vous décidez : rien n’est modifié ni publié sans votre validation.</p>
       {error && (
         <p className="error" role="alert">

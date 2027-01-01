@@ -200,7 +200,7 @@ export function QualityPage() {
 
   return (
     <section className="plus quality" aria-labelledby="qualite-titre">
-      <h1 id="qualite-titre">Contrôle qualité</h1>
+      <h1 id="qualite-titre" className="card-title">Contrôle <span>qualité</span></h1>
       <div className="quality-summary" data-testid="quality-summary">
         <dl className="ia-tiles">
           <div>

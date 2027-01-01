@@ -159,7 +159,7 @@ export function StatisticsPage() {
 
   return (
     <section className="plus stats" aria-labelledby="stats-titre">
-      <h1 id="stats-titre">Statistiques</h1>
+      <h1 id="stats-titre" className="card-title"><span>Statistiques</span></h1>
       <p className="muted">Privé : rien de cette page n’apparaît sur la carte des invités. Touchez un chiffre ou une barre pour voir les références.</p>
 
       <div className="stats-tabs" role="tablist" aria-label="Rubriques des statistiques">

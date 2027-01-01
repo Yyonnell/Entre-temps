@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { normalize } from '../../guest/search';
 import { Icon, type IconName } from '../../shared/Icon';
+import { CHARLES } from '../../shared/charles';
 import { api, type Row } from '../collection/api';
 import { navigate } from '../router';
 
@@ -23,7 +24,6 @@ const MAIN: Tile[] = [
   { label: 'Gérer mes bouteilles', hint: 'Ajouter, modifier, archiver', to: '/gestion/collection', icon: 'settings' },
   { label: 'Mes dégustations', hint: 'Évaluer, historique', to: '/gestion/mes-degustations', icon: 'glass' },
   { label: 'Dégustations organisées', hint: 'Préparer, animer, bilan', to: '/gestion/degustations', icon: 'event' },
-  { label: 'Mon sommelier', hint: 'Mes goûts, conseils d’achat', to: '/gestion/sommelier', icon: 'idea' },
 ];
 
 /** … puis des liens compacts, dans l'ordre validé. Les fonctions techniques restent dans Paramètres. */
@@ -62,7 +62,10 @@ function QuickSearch({ go }: { go: (to: string) => (e: MouseEvent) => void }) {
     <section className="home-quick" aria-label="Accès rapide">
       <label className="field home-search">
         <span>Rechercher une bouteille</span>
-        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nom, marque ou catégorie" autoComplete="off" />
+        <span className="search">
+          <Icon name="search" className="search-glyph" />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nom, marque ou catégorie" autoComplete="off" />
+        </span>
       </label>
       {found.length > 0 && (
         <ul className="plain-list home-found" data-testid="recherche-accueil">
@@ -80,6 +83,21 @@ function QuickSearch({ go }: { go: (to: string) => (e: MouseEvent) => void }) {
   );
 }
 
+function CharlesEntry({ hint, to, onClick }: { hint: string; to: string; onClick: (e: MouseEvent) => void }) {
+  return (
+    <a className="charles-card" href={to} onClick={onClick}>
+      <Icon name="bow" className="charles-bow" />
+      <span className="charles-card-text">
+        <strong>{CHARLES}</strong>
+        <span className="muted">{hint}</span>
+      </span>
+      <span className="chevron" aria-hidden="true">
+        ›
+      </span>
+    </a>
+  );
+}
+
 export function HomePage() {
   const go = (to: string) => (e: MouseEvent) => {
     e.preventDefault();
@@ -87,8 +105,8 @@ export function HomePage() {
   };
   return (
     <section className="home" aria-labelledby="accueil-titre">
-      <h1 id="accueil-titre" className="sr-only">
-        Accueil de la gestion
+      <h1 id="accueil-titre" className="card-title">
+        Accueil
       </h1>
       <QuickSearch go={go} />
       <a className="btn btn-primary add-bottle" href={ADD} onClick={go(ADD)}>
@@ -106,6 +124,7 @@ export function HomePage() {
             </li>
           ))}
         </ul>
+        <CharlesEntry hint="Mon sommelier · Mes goûts, conseils d’achat" to="/gestion/sommelier" onClick={go('/gestion/sommelier')} />
       </nav>
       <nav className="home-group home-links" aria-label="Autres rubriques">
         <ul className="home-link-list">
@@ -114,6 +133,9 @@ export function HomePage() {
               <a className="home-link" href={t.to} onClick={go(t.to)}>
                 <Icon name={t.icon} className="home-link-icon" />
                 <span>{t.label}</span>
+                <span className="chevron" aria-hidden="true">
+                  ›
+                </span>
               </a>
             </li>
           ))}

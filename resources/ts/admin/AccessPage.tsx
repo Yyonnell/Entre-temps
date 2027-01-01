@@ -136,7 +136,7 @@ export function AccessPage() {
 
   return (
     <section aria-labelledby="acces-titre" className="access">
-      <h1 id="acces-titre">Accès à la carte invités</h1>
+      <h1 id="acces-titre" className="card-title">Accès à la <span>carte invités</span></h1>
       {shown ? (
         <BarQr
           key={shown.id}

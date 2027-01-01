@@ -211,7 +211,7 @@ export function ImportReview({ id, onBack }: { id: string; onBack: () => void })
             onBack();
           }}
         >
-          ← Imports
+          ‹ Imports
         </a>
       </p>
       <header className="import-head">

@@ -77,7 +77,7 @@ export function MyTastingsPage() {
 
   return (
     <section className="my-tastings" aria-labelledby="mes-degustations-titre">
-      <h1 id="mes-degustations-titre">Mes dégustations</h1>
+      <h1 id="mes-degustations-titre" className="card-title">Mes <span>dégustations</span></h1>
       <p className="muted">Mes évaluations personnelles. Les soirées avec des invités sont dans « Dégustations organisées ».</p>
       {error && (
         <p className="error" role="alert">

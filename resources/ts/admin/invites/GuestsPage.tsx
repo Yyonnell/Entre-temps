@@ -99,7 +99,7 @@ export function GuestsPage() {
 
   return (
     <section className="guests-admin">
-      <h1>Comptes invités</h1>
+      <h1 className="card-title">Comptes <span>invités</span></h1>
       <p className="muted">
         La carte reste accessible sans identification. Une adresse « non vérifiée » a seulement été saisie à l’inscription.
         {enabled ? '' : ' Mon carnet est actuellement masqué pour les invités (réglage GUEST_NOTEBOOK).'}
