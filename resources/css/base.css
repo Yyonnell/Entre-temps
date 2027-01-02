@@ -27,6 +27,7 @@ body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); f
 h1, h2, h3 { font-family: var(--serif); font-weight: 400; letter-spacing: -0.02em; margin: 0; }
 a { color: var(--gold); }
 button, input, select, textarea { font: inherit; color: inherit; }
+input, select, textarea { min-width: 0; max-width: 100%; }
 button { cursor: pointer; -webkit-appearance: none; appearance: none; }
 /* Recette mobile du 27.12 : pas de bouton à fond transparent sur un contenu qui défile (barres collantes, panneaux). */
 select { background-color: var(--surface); }
@@ -1051,6 +1052,8 @@ button.stats-tile:hover { border-color: var(--gold); }
 .notebook-local { font-size: 13px; }
 .carnet-filter-buttons .btn[aria-pressed='true'] { border-color: var(--gold); color: var(--gold); font-weight: 600; }
 .account-access { display: grid; gap: 14px; }
+.carnet .account-access > .carnet-filter-buttons { display: flex; flex-wrap: wrap; }
+.carnet .account-access > .carnet-filter-buttons .btn { flex: 1 0 auto; justify-content: center; }
 .carnet-form > .btn-primary { justify-content: center; text-align: center; }
 
 @media (min-width: 720px) {
@@ -1081,9 +1084,10 @@ button.stats-tile:hover { border-color: var(--gold); }
 .account-banner { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; margin: 0 0 14px; padding: 6px 8px 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .account-banner p { margin: 0; font-family: var(--serif); font-size: 19px; }
 .account-banner p span { color: var(--gold); }
-.account-banner > div { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-right: 6px; }
-.account-banner .btn { justify-content: center; padding-inline: 10px; font-size: 15px; white-space: nowrap; }
+.account-banner > div { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; padding-right: 6px; }
+.account-banner .btn { flex: 1 1 auto; justify-content: center; padding-inline: 10px; font-size: 15px; white-space: nowrap; }
 .account-banner .round, .install-banner .round { border: 0; background: none; color: var(--muted); width: 44px; height: 44px; }
+@media (max-width: 350px) { .account-banner .btn { padding-inline: 6px; font-size: 14px; } }
 @media (min-width: 720px) { .account-banner { grid-template-columns: 1fr auto auto; padding: 8px 8px 8px 14px; } .account-banner > div { grid-column: 2; grid-row: 1; } }
 .install-banner { display: grid; grid-template-columns: 1fr auto; align-items: center; margin: -6px 0 10px; padding-left: 14px; }
 .install-banner .link-button { min-height: 44px; text-align: left; font-size: 14px; }
@@ -1140,8 +1144,8 @@ button.stats-tile:hover { border-color: var(--gold); }
 .wizard, .event-board { margin-top: 14px; }
 .wizard { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .wizard h2:focus { outline: none; }
-.wizard-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0 0 16px; padding: 0; list-style: none; }
-.wizard-steps button { display: grid; gap: 4px; justify-items: center; width: 100%; min-height: 44px; padding: 8px 2px; border: 0; border-top: 3px solid var(--line); background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.wizard-steps { display: grid; grid-template-columns: repeat(4, auto); gap: 4px; margin: 0 0 16px; padding: 0; list-style: none; }
+.wizard-steps button { display: grid; gap: 4px; justify-items: center; width: 100%; min-height: 44px; padding: 8px 2px; border: 0; border-top: 3px solid var(--line); background: none; color: var(--muted); font: inherit; font-size: clamp(11px, 3.4vw, 13px); cursor: pointer; }
 .wizard-steps button:disabled { cursor: default; }
 .wizard-steps .done button { border-top-color: var(--gold); }
 .wizard-steps [aria-current] button { border-top-color: var(--gold); color: var(--gold); font-weight: 600; }
@@ -1923,7 +1927,7 @@ button.bottle-heart { width: 44px; height: 44px; top: 4px; right: 4px; border-co
 .fiche-states { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
 .state { padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 13px; }
 .state.on { border-color: #3f5a46; background: #1e2a22; color: #b9d3bf; }
-.fiche-tabs { position: sticky; top: -18px; z-index: 5; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 16px -18px 0; padding: 0 18px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.fiche-tabs { position: sticky; top: -18px; z-index: 5; display: grid; grid-template-columns: repeat(3, auto); margin: 16px -18px 0; padding: 0 18px; border-bottom: 1px solid var(--line); background: var(--bg); }
 .fiche-tabs button { min-height: 48px; padding: 4px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; }
 .fiche-tabs button[aria-current] { border-color: var(--gold); color: var(--gold); font-weight: 600; }
 .fiche-wide { width: 100%; justify-content: center; min-height: 48px; }
@@ -2268,8 +2272,8 @@ button.offer-photo { padding: 0; cursor: zoom-in; }
 .admin-row-title .bottle-name { flex: 1; min-width: 0; font-weight: 600; }
 .admin-row-heart, .admin-row-state .on { color: var(--gold); }
 .admin-row-state { display: flex; justify-content: space-between; gap: 8px; }
-.admin-row-actions { position: absolute; right: 12px; bottom: 12px; left: 134px; display: flex; gap: 8px; }
-.admin-row-actions > .btn { flex: 1; min-width: 0; justify-content: center; padding-inline: 4px; font-size: 14px; }
+.admin-row-actions { position: absolute; right: 12px; bottom: 12px; left: 134px; display: flex; justify-content: flex-end; gap: 8px; }
+.admin-row-actions > .btn { flex: 1 0 auto; justify-content: center; padding-inline: 4px; font-size: 14px; }
 .admin-row-actions .row-menu summary { width: 44px; border: 1px solid var(--gold-line); border-radius: 10px; color: var(--gold); font-size: 12px; letter-spacing: 1px; }
 @media (max-width: 359px) { .admin-row-open { grid-template-columns: 92px minmax(0, 1fr); } .admin-row .admin-thumb img { max-width: 64px; } .admin-row-actions { left: 104px; gap: 6px; } }
 @media (min-width: 900px) { .collection .admin-list { grid-template-columns: 1fr 1fr; } }

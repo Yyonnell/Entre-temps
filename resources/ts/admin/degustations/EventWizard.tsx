@@ -5,7 +5,7 @@ import { Sortable } from './Sortable';
 import { base, eventDate, fold, infosOf, LEVEL_LABELS, MODE_LABELS, updateEvent, type EventsState, type HostedEvent, type Infos, type Run } from './types';
 
 export const STEPS = ['La dégustation', 'Les invités', 'Les bouteilles', 'Récapitulatif'];
-const SHORT = ['Infos', 'Invités', 'Bouteilles', 'Récapitulatif'];
+const SHORT = ['Infos', 'Invités', 'Bouteilles', 'Résumé'];
 export const [INFOS, GUESTS, BOTTLES, RECAP] = [0, 1, 2, 3];
 
 /**

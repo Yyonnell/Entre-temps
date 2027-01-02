@@ -43,8 +43,22 @@ final class PurchaseSuggestion
 
         $tracks = [];
         foreach ($advices as $a) {
-            // Le profil global n'est repris qu'une fois, même si deux types manquent d'évaluations.
-            $tracks[$a['scope']] ??= self::tracks($a['profile'], $several ? ($a['scope'] === 'global' ? 'Tous types : ' : $a['scope'].' : ') : '');
+            if (! $several || $a['scope'] !== 'global') {
+                $tracks[$a['scope']] ??= self::tracks($a['profile'], $several ? $a['scope'].' : ' : '');
+            }
+        }
+        // Types trop peu évalués : ce que le profil global leur dit à tous n'est écrit qu'une fois ; un réglage propre à l'un
+        // d'eux porte son nom, et ne se perd plus derrière celui du premier.
+        $fallback = $several ? array_filter($advices, fn (array $a) => $a['scope'] === 'global') : [];
+        if ($fallback !== []) {
+            $each = array_map(fn (array $a) => self::tracks($a['profile'], ''), $fallback);
+            $all = self::tracks(TasteProfile::build(), '');
+            $shared = fn (int $side) => array_values(array_intersect($all[$side], ...array_map(fn (array $t) => $t[$side], array_values($each))));
+            foreach ($each as $i => $t) {
+                $tracks[$fallback[$i]['type']] = array_map(fn (int $side) => array_map(fn (string $l) => $fallback[$i]['type'].' : '.$l, array_values(array_diff($t[$side], $shared($side)))), [0, 1]);
+            }
+            $tracks['global'] = array_map(fn (int $side) => array_map(fn (string $l) => 'Tous types : '.$l, $shared($side)), [0, 1]);
+            $tracks = array_filter($tracks, fn (array $t) => $t[0] !== [] || $t[1] !== []) ?: ['global' => [[], []]];
         }
         $merge = fn (int $side) => array_merge(...array_map(fn ($t) => array_slice($t[$side], 0, $several ? 3 : 6), array_values($tracks)));
         [$seek, $avoid] = [$merge(0), $merge(1)];
@@ -75,7 +89,7 @@ final class PurchaseSuggestion
             'approach' => $approach,
             'request' => trim((string) ($data['request'] ?? '')),
             'budget_chf' => $budget,
-            'scope' => implode(', ', array_keys($tracks)),
+            'scope' => implode(', ', array_unique(array_column($advices, 'scope'))),
             'basis_note' => $basis ?? implode(' ', array_unique(array_column($advices, 'note'))),
             'confidence' => collect(['faible', 'moyenne', 'élevée'])->first(fn (string $c) => in_array($c, array_column(array_column($advices, 'profile'), 'confidence'), true)),
             'seek' => array_values(array_slice($seek, 0, $several ? 9 : 6)),

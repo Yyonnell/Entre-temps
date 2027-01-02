@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Advice\PurchaseAnalysis;
+use App\Advice\PurchaseSuggestion;
 use App\Advice\SommelierReading;
 use App\Advice\TasteInsight;
 use App\Advice\TasteProfile;
@@ -38,6 +39,23 @@ class HostTasteLevelsTest extends TestCase
     private function levels(array $levels, string $scope = 'global')
     {
         return $this->actingAs($this->admin)->putJson('/gestion/api/conseils/niveaux', ['scope' => $scope, 'levels' => $levels]);
+    }
+
+    /** Deux types peu évalués dans une même demande : le réglage propre à chacun garde son nom, le reste n'est dit qu'une fois. */
+    public function test_two_rarely_rated_types_keep_their_own_settings_in_the_same_request(): void
+    {
+        OwnerRating::query()->delete();
+        $this->levels(['epices' => 5])->assertOk();
+        $this->levels(['fume' => 5], 'rhum')->assertOk();
+        $this->levels(['fume' => 1], 'gin')->assertOk();
+        $r = PurchaseSuggestion::suggest(['request' => 'un rhum ou un gin']);
+        $about = fn (string $word) => array_values(array_filter([...$r['seek'], ...$r['avoid']], fn (string $l) => str_contains($l, $word)));
+        $this->assertCount(2, $about('Fumé'));
+        $this->assertStringStartsWith('Rhum : Fumé présent', $about('Fumé')[0]);
+        $this->assertStringStartsWith('Gin : Fumé marqué', $about('Fumé')[1]);
+        $this->assertCount(1, $about('pic'));
+        $this->assertStringStartsWith('Tous types : ', $about('pic')[0]);
+        $this->assertSame('global', $r['scope']);
     }
 
     public function test_levels_are_kept_by_host_and_scope_without_touching_means_or_ratings(): void
