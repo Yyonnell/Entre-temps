@@ -117,7 +117,12 @@ final class ProductPhoto
             return isset($m[1]) ? 'Licence CC '.strtoupper($m[1]) : 'Domaine public';
         }
 
-        return in_array($site, (array) config('entretemps.photos.authorised_sites', []), true) ? 'Site autorisé par les hôtes' : null;
+        $sites = (array) config('entretemps.photos.authorised_sites', []);
+        if ($license !== null && preg_match('#creativecommons\.org/licenses/[a-z-]*nd#i', $license) === 1) {
+            return null;
+        }
+
+        return array_intersect(['*', $site], $sites) !== [] ? 'Site autorisé par les hôtes' : null;
     }
 
     /** Copie privée de la photo choisie. Si elle est déjà sur fond transparent, elle devient la photo ; sinon l'écran la détoure. */
@@ -135,7 +140,7 @@ final class ProductPhoto
         // Jugé sur la fiche enregistrée : un repère ajouté depuis, que la page n'écrit pas, rend la décision à l'hôte.
         $sure = $doubts === [] && $from['rights'] !== null;
         if (! $sure && ! $confirmed) {
-            $refuse(($doubts === [] ? '' : 'À comparer : '.implode(', ', $doubts).'. ').'Confirmez que cette photo montre exactement la bouteille et que son usage est permis.');
+            $refuse(($doubts === [] ? '' : 'À comparer : '.implode(', ', $doubts).'. ').'Confirmez que cette photo montre exactement la bouteille'.($from['rights'] === null ? ' et que son usage est permis.' : '.'));
         }
         $file = (string) tempnam(sys_get_temp_dir(), 'source');
         try {

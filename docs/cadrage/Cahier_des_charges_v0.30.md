@@ -57,7 +57,7 @@ Statut : référentiel fonctionnel en cours de développement. Évolution v0.16 
 
 **Évolutions v0.30 (stabilisation après la recette de Lionel des 1er et 2 janvier 2027, issue 26) ; elles prévalent sur les dispositions plus anciennes de ce document :**
 - Ajout par photos : un fait écrit en toutes lettres sur l'étiquette est confirmé par elle, distinct de « vérifié par l'hôte » ; les deux étiquettes sont lues entièrement (décision 0104).
-- Photo du producteur ou d'une source citée, proposée si le détourage échoue, pour cette édition exacte et sous réserve des droits ; originaux gardés, contre-étiquette comprise, en privé (décision 0105).
+- Photo du producteur ou d'une source citée, proposée si le détourage échoue, pour cette édition exacte ; originaux gardés, contre-étiquette comprise, en privé (décision 0105).
 - Dégustation organisée dans une fenêtre du carnet, « Terminer la dégustation » au dernier verre, pages ouvertes en haut, comparateur qui dit quand il ne peut pas conclure (décision 0106).
 
 **Évolutions v0.29 (direction artistique transmise par Lionel le 01.01.2027, décisions dans l'issue 26) ; elles prévalent sur les libellés et les dispositions plus anciens de ce document, sans changer moteurs, droits, plafonds ni protections :**

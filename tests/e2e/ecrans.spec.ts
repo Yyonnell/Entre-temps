@@ -44,6 +44,17 @@ async function check(browser: Browser, baseURL: string | undefined, storageState
 }
 
 test('écrans des hôtes', async ({ browser, baseURL }) => {
+  // Un nom au mot très long, retiré à la fin.
+  const long = 'Rhum fictif 1798853905386';
+  artisan('tinker', `--execute=App\\Models\\Bottle::query()->orderBy("id")->first()->replicate()->fill(["uuid" => (string) Illuminate\\Support\\Str::uuid7(), "name" => "${long}", "published_at" => null])->save();`);
+  try {
+    await hosts(browser, baseURL);
+  } finally {
+    artisan('tinker', `--execute=App\\Models\\Bottle::query()->where("name", "${long}")->get()->each->delete();`);
+  }
+});
+
+async function hosts(browser: Browser, baseURL: string | undefined) {
   const id = artisan('tinker', '--execute=echo App\\Models\\Bottle::query()->orderBy("id")->value("uuid");');
   const fiche = `/gestion/collection?fiche=${id}`;
   const act = (name: string) => (p: Page) => p.getByTestId('fiche-actions').getByText(name).first().click();
@@ -59,7 +70,7 @@ test('écrans des hôtes', async ({ browser, baseURL }) => {
     ['selection', '/gestion/collection', (p) => p.getByRole('button', { name: 'Sélection multiple' }).click()],
     ['preparer', '/gestion/degustations', (p) => p.getByRole('button', { name: /Nouvelle dégustation/ }).click()],
   ], 'hote');
-});
+}
 
 test('écrans des invités', async ({ browser, baseURL, page }) => {
   await page.goto(artisan('card:link', 'E2E écrans').replace(/^https?:\/\/[^/]+/, ''));

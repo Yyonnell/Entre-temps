@@ -75,9 +75,9 @@ return [
         // Photo du marchand dans « Conseils d'achat » (décision 0093) : copie privée de 24 heures, acceptée par Lionel le 31.12.2026.
         'merchant_images' => true,
     ],
-    // Décision 0105 : sites dont les hôtes ont eux-mêmes vérifié que les photos de produits sont réutilisables. Vide : chaque photo
-    // sans licence libre publiée demande une confirmation.
-    'photos' => ['authorised_sites' => []],
+    // Décision 0105 : sites dont les photos de bouteilles sont admises. « * » : tous, marchands compris (choix de Lionel du
+    // 02.01.2027). Une licence publiée qui interdit de modifier l'image demande toujours une confirmation.
+    'photos' => ['authorised_sites' => ['*']],
     'ai' => [
         // Verrou du moteur réel : FIGÉ à false (pas de variable d'environnement). Le lever exige
         // une PR revue et la validation explicite de Lionel (décision 0017).

@@ -101,11 +101,17 @@ class ProductPhotoTest extends TestCase
         $this->assertSame([false, ['contenance']], [($o = $offer($this->page([], 'Rhum à 43,5 %, 50 cl.')))['sure'], array_values(array_diff($o['unsure'], ['âge']))]);
         $this->assertSame([false, ['degré']], [($o = $offer($this->page(), ['volume_ml' => 700]))['sure'], $o['unsure']]);
         // Sans licence, ou avec une licence qui interdit de détourer : jamais d'elle-même.
+        config(['entretemps.photos.authorised_sites' => []]);
         foreach ([null, 'https://creativecommons.org/licenses/by-nd/4.0/', 'https://maison-fictive.ch/conditions'] as $license) {
             $this->assertSame([false, null], [($o = $offer($this->page(['license' => $license])))['sure'], $o['rights']]);
         }
         config(['entretemps.photos.authorised_sites' => ['maison-fictive.ch']]);
         $this->assertTrue($offer($this->page(['license' => null]))['sure']);
+        // Tous les sites admis, marchands compris : l'édition exacte et une licence qui l'interdit comptent toujours.
+        config(['entretemps.photos.authorised_sites' => ['*']]);
+        $this->assertTrue($offer($this->page(['license' => null]))['sure']);
+        $this->assertSame([false, 'Site autorisé par les hôtes'], [($o = $offer($this->page(['license' => null], 'Rhum à 43,5 %, 50 cl.')))['sure'], $o['rights']]);
+        $this->assertFalse($offer($this->page(['license' => 'https://creativecommons.org/licenses/by-nd/4.0/']))['sure']);
         Http::assertNothingSent();
     }
 
@@ -140,6 +146,7 @@ class ProductPhotoTest extends TestCase
 
     public function test_doubt_expiry_or_another_bottle_changes_nothing(): void
     {
+        config(['entretemps.photos.authorised_sites' => []]);
         $this->site(false);
         $doubtful = ProductPhoto::offers(self::NAME, self::KNOWN, [$this->page(['license' => null])])[0]['token'];
         $this->postJson($this->url('/source'), ['token' => $doubtful])->assertUnprocessable();

@@ -481,7 +481,7 @@ test('photo du producteur : montrée à côté de la mienne, confirmée en cas d
   await assist.getByRole('button', { name: 'Identifier et compléter' }).click();
   const offer = assist.getByTestId('photo-source');
   await offer.locator('summary').click();
-  await expect(offer).toContainText('À comparer vous-même : contenance. Le site ne publie pas de droit de réutilisation.');
+  await expect(offer).toContainText('À comparer vous-même : contenance. L’usage de cette photo reste à confirmer.');
   // Rien ne se choisit seul dans le doute.
   const use = offer.getByRole('checkbox', { name: /Utiliser cette photo/ });
   await expect(use).not.toBeChecked();

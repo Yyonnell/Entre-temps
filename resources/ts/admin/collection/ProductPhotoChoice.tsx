@@ -38,13 +38,13 @@ export function ProductPhotoChoice({ offer, mine, failed, chosen, onChoose }: { 
         </figure>
       </div>
       <p className="small">
-        {offer.name}. {offer.unsure.length === 0 ? 'Nom, degré et contenance identiques aux vôtres.' : `À comparer vous-même : ${offer.unsure.join(', ')}.`} {offer.rights ? `${offer.rights}.` : 'Le site ne publie pas de droit de réutilisation.'}
+        {offer.name}. {offer.unsure.length === 0 ? 'Nom, degré et contenance identiques aux vôtres.' : `À comparer vous-même : ${offer.unsure.join(', ')}.`} {offer.rights ? `${offer.rights}.` : 'L’usage de cette photo reste à confirmer.'}
       </p>
       <label className="check">
         <input type="checkbox" checked={chosen} onChange={(e) => onChoose(e.target.checked)} />
         <span>
           <b>Utiliser cette photo</b>
-          <small className="muted">{offer.sure ? 'La vôtre reste gardée, en privé.' : 'Je confirme : c’est exactement ma bouteille, et son usage est permis. La mienne reste gardée, en privé.'}</small>
+          <small className="muted">{offer.sure ? 'La vôtre reste gardée, en privé.' : `Je confirme : c’est exactement ma bouteille${offer.rights ? '' : ', et son usage est permis'}. La mienne reste gardée, en privé.`}</small>
         </span>
       </label>
     </>

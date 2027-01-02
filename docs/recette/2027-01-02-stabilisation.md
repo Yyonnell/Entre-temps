@@ -29,6 +29,6 @@ Une ligne affichée correspond à une fiche enregistrée : l'affichage ne répè
 
 ## Écarts restants
 
-- Droits des photos de producteurs : sans licence publiée, l'hôte doit confirmer (0105).
+- Photos de sites : tous admis par Lionel le 02.01 (0105) ; l'édition exacte reste exigée.
 - Fiches déjà enregistrées : leurs champs « estimés » d'après l'étiquette le restent jusqu'à une vérification ou un nouvel ajout.
 - Téléphones réels (Safari iOS surtout) : à confirmer en recette.
