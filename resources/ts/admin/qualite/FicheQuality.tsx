@@ -29,7 +29,7 @@ interface Quality {
 
 const SEVERITY: Record<Severity, string> = { a_corriger: 'À corriger', a_verifier: 'À vérifier', info: 'Confort' };
 const STATUS: Record<FieldStatus, string> = { verified: 'Vérifié', estimated: 'Estimé', unknown: 'Inconnu' };
-const PROVENANCE: Record<string, string> = { verified_by_owner: 'par vous', sourced: 'd’après une source', estimated: 'estimation', unknown: 'provenance non précisée' };
+const PROVENANCE: Record<string, string> = { verified_by_owner: 'par vous', sourced: 'd’après une source', label: 'par l’étiquette', estimated: 'estimation', unknown: 'provenance non précisée' };
 
 /**
  * Bandeau qualité de la fiche privée (lot 5d) : mêmes règles que Plus › Contrôle qualité (décision 0032),
@@ -102,11 +102,11 @@ export function FicheQuality({
       )}
       {quality.fields && quality.fields.length > 0 && (
         <details className="q-fields" data-testid="fiabilite-identite">
-          <summary>Fiabilité de l’identité : {quality.fields.filter((f) => f.status === 'verified').length} vérifié(s), {quality.fields.filter((f) => f.status === 'estimated').length} estimé(s), {quality.fields.filter((f) => f.status === 'unknown').length} inconnu(s)</summary>
+          <summary>Fiabilité de l’identité : {quality.fields.filter((f) => f.status === 'verified').length} confirmé(s), {quality.fields.filter((f) => f.status === 'estimated').length} estimé(s), {quality.fields.filter((f) => f.status === 'unknown').length} inconnu(s)</summary>
           <ul className="plain-list">
             {quality.fields.map((f) => (
               <li key={f.field} className={`q-field q-field-${f.status}`}>
-                <span className="q-field-label">{f.label}</span> : <strong>{STATUS[f.status]}</strong>
+                <span className="q-field-label">{f.label}</span> : <strong>{f.status !== 'verified' ? STATUS[f.status] : f.provenance === 'verified_by_owner' ? 'Vérifié' : f.provenance === 'label' ? 'Confirmé' : 'Sourcé'}</strong>
                 {f.provenance && f.status !== 'unknown' && <span className="muted"> ({PROVENANCE[f.provenance] ?? f.provenance})</span>}
               </li>
             ))}

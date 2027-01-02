@@ -109,6 +109,9 @@ class AdminBottleResource extends JsonResource
                 'cutout' => ($m->processing['engine'] ?? null) === LocalCutout::ENGINE ? ['source' => $m->source_sha256, 'model' => $m->processing['model'] ?? null] : null,
                 // Cadrage manuel appliqué à la photo publiable (rotation, zone retenue de l'original).
                 'framing' => $m->processing['framing'] ?? null,
+                // Photo d'une source citée (décision 0105), et visuel tiré d'une photo donnée : pour dire d'où vient l'image.
+                'source' => $m->kind === 'reference' ? ['site' => $m->processing['site'] ?? null, 'page' => $m->processing['page'] ?? null, 'license' => $m->rights_license, 'retrievedAt' => $m->processing['retrieved_at'] ?? null] : null,
+                'from' => $m->kind === 'harmonized' ? ($m->processing['original'] ?? null) : null,
                 'width' => $m->width,
                 'height' => $m->height,
                 'url' => route('media.show', $m),

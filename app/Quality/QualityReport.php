@@ -6,6 +6,7 @@ use App\Http\Resources\AdminBottleResource;
 use App\Models\Bottle;
 use App\Models\FieldProvenance;
 use App\Models\Media;
+use App\Support\BottleWriter;
 use App\Support\DuplicateFinder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -56,7 +57,7 @@ final class QualityReport
     public static function build(): array
     {
         $bottles = self::active()->orderBy('name')->get();
-        $provenance = FieldProvenance::query()->whereIn('bottle_id', $bottles->pluck('id'))->get(['bottle_id', 'field', 'certainty'])->groupBy('bottle_id');
+        $provenance = FieldProvenance::query()->whereIn('bottle_id', $bottles->pluck('id'))->get(['bottle_id', 'field', 'certainty', 'note'])->groupBy('bottle_id');
         $keys = $bottles->groupBy(fn (Bottle $b) => DuplicateFinder::key($b->getAttributes()));
 
         $counts = array_fill_keys(array_keys(self::LABELS), 0);
@@ -95,7 +96,7 @@ final class QualityReport
     {
         $b = Bottle::query()->whereKey($bottle->getKey())
             ->with(self::WITH)->withCount(['sources', 'axisValues'])->firstOrFail();
-        $provenance = FieldProvenance::query()->where('bottle_id', $b->id)->get(['bottle_id', 'field', 'certainty']);
+        $provenance = FieldProvenance::query()->where('bottle_id', $b->id)->get(['bottle_id', 'field', 'certainty', 'note']);
         $key = DuplicateFinder::key($b->getAttributes());
         $sameKey = self::active()->get()->filter(fn (Bottle $o) => DuplicateFinder::key($o->getAttributes()) === $key)->values();
 
@@ -120,15 +121,17 @@ final class QualityReport
     private static function issues(Bottle $b, Collection $provenance, Collection $sameKey): array
     {
         $certainty = $provenance->mapWithKeys(fn (FieldProvenance $p) => [str_contains($p->field, '.') ? substr($p->field, strpos($p->field, '.') + 1) : $p->field => $p->certainty]);
+        // Sourcé par l'étiquette de la bouteille elle-même (décision 0104) : dit autrement qu'une page lue.
+        $label = $provenance->filter(fn (FieldProvenance $p) => $p->certainty === 'sourced' && str_starts_with((string) $p->note, BottleWriter::LABEL_NOTE))->map(fn (FieldProvenance $p) => substr($p->field, (int) strpos($p->field, '.') + 1))->all();
         $state = ['verified' => [], 'uncertain' => [], 'missing' => []];
         // Mandat ergonomie du 27.12 : statut vérifié / estimé / inconnu de chaque champ d'identité, avec sa provenance.
         $fields = [];
-        $mark = function (string $field, string $bucket, ?string $provenance) use (&$state, &$fields) {
+        $mark = function (string $field, string $bucket, ?string $provenance) use (&$state, &$fields, $label) {
             $state[$bucket][] = $field;
             $fields[] = [
                 'field' => $field, 'label' => self::FIELD_LABELS[$field] ?? $field,
                 'status' => ['verified' => 'verified', 'uncertain' => 'estimated', 'missing' => 'unknown'][$bucket],
-                'provenance' => $bucket === 'missing' ? null : ($provenance ?? 'unknown'),
+                'provenance' => $bucket === 'missing' ? null : ($provenance === 'sourced' && in_array($field, $label, true) ? 'label' : ($provenance ?? 'unknown')),
             ];
         };
         foreach ([...self::IDENTITY, 'maker'] as $field) {

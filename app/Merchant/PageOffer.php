@@ -127,14 +127,7 @@ final class PageOffer
      */
     public static function told(string $html): array
     {
-        preg_match_all('#<script\b[^>]*application/ld\+json[^>]*>(.*?)</script>#is', $html, $m);
-        $products = [];
-        foreach (array_slice($m[1], 0, 20) as $json) {
-            $data = json_decode(trim($json), true, 32);
-            if (is_array($data)) {
-                self::collect($data, $products);
-            }
-        }
+        $products = self::published($html);
         if (count($products) !== 1) {
             return [];
         }
@@ -152,6 +145,39 @@ final class PageOffer
         }
 
         return $out;
+    }
+
+    /**
+     * Photo du seul produit décrit par la page, avec la licence qu'elle publie pour cette image (décision 0105). Une page de
+     * plusieurs produits, ou sans fiche publiée, n'en donne pas.
+     *
+     * @return ?array{url: string, name: string, license: ?string}
+     */
+    public static function photo(string $html, PageLink $link): ?array
+    {
+        $products = self::published($html);
+        $name = count($products) === 1 ? self::text($products[0]['name'] ?? null, 200) : null;
+        $image = $name === null ? null : ($products[0]['image'] ?? null);
+        $image = is_array($image) && array_is_list($image) ? ($image[0] ?? null) : $image;
+        $url = self::image($image, $link);
+        $license = is_array($image) && is_string($image['license'] ?? null) && strlen($image['license']) <= 120 ? $image['license'] : null;
+
+        return $name === null || $url === null ? null : ['url' => $url, 'name' => $name, 'license' => $license];
+    }
+
+    /** @return list<array<string, mixed>> fiches produit publiées pour les moteurs */
+    private static function published(string $html): array
+    {
+        preg_match_all('#<script\b[^>]*application/ld\+json[^>]*>(.*?)</script>#is', $html, $m);
+        $products = [];
+        foreach (array_slice($m[1], 0, 20) as $json) {
+            $data = json_decode(trim($json), true, 32);
+            if (is_array($data)) {
+                self::collect($data, $products);
+            }
+        }
+
+        return $products;
     }
 
     /** @param  list<array<string, mixed>>  $out */

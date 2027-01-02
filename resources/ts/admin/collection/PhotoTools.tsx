@@ -21,6 +21,9 @@ export function PhotoTools({
   const publishable = thumbs.find((p) => p.primary) ?? thumbs[0];
   const pending = b.photos.filter((p) => p.kind === 'harmonized' && p.variant === 'thumb' && p.needsReview && !p.cutout);
   const cutout = b.photos.find((p) => p.kind === 'harmonized' && p.variant === 'detail' && p.needsReview && p.cutout);
+  const reference = b.photos.find((p) => p.kind === 'reference');
+  const back = b.photos.find((p) => p.kind === 'back_label');
+  const borrowed = reference !== undefined && publishable?.primary === true && publishable.from === reference.id;
   const [cutting, setCutting] = useState<string | null>(null);
   const [framing, setFraming] = useState(false);
   // Seule la photo publiable issue de l'original se recadre ; un visuel détouré ou importé suit la bouteille.
@@ -51,9 +54,30 @@ export function PhotoTools({
             <a href={original.url} target="_blank" rel="noopener">
               Ouvrir l’original privé
             </a>
+            {back && (
+              <a href={back.url} target="_blank" rel="noopener">
+                Ouvrir la contre-étiquette privée
+              </a>
+            )}
           </figure>
         )}
       </div>
+      {borrowed && (
+        <p className="small" data-testid="photo-empruntee">
+          Photo publiée par{' '}
+          {reference.source?.page ? (
+            <a href={reference.source.page} target="_blank" rel="noreferrer noopener">
+              {reference.source.site}
+            </a>
+          ) : (
+            'une source citée'
+          )}
+          . La vôtre est gardée, en privé.{' '}
+          <button className="btn-link" type="button" disabled={busy} onClick={() => void run(() => api.restoreOwnPhoto(b.id))}>
+            Revenir à ma photo
+          </button>
+        </p>
+      )}
       {pending.map((p) => (
         <div className="visual-review" key={p.id}>
           <figure>

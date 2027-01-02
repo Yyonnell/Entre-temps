@@ -5,7 +5,7 @@ import { httpMessage } from '../../shared/http';
 import type { LiveState } from '../ia/live';
 import type { BottleForm } from './api';
 import { FIELDS } from '../ia/IaReview';
-import { gaps, ORIGIN, proofsOf, readLabels, untouchedByHost, type Filled, type Origin, type Reading, type Research, type SearchOptions } from './labels';
+import { confirmed, gaps, ORIGIN, TEXTS, proofsOf, readLabels, untouchedByHost, type Filled, type Origin, type Reading, type Research, type SearchOptions } from './labels';
 
 const LABELS: Record<string, string> = { ...FIELDS, category: 'Type', story_text: 'Histoire', subcategory: 'Sous-catégorie', families: 'Familles aromatiques', axes: 'Intensités', tags: 'Mots-clés', type_details: 'Détails propres au type' };
 const empty = (v: unknown) => v === undefined || v === null || v === '';
@@ -100,6 +100,8 @@ export function LabelAssist({
   searched,
   typed,
   onStale,
+  onBack,
+  productPhoto,
   onName,
   onManual,
 }: {
@@ -129,6 +131,10 @@ export function LabelAssist({
   typed: boolean;
   /** Contre-étiquette changée : les suggestions des anciennes photos sont retirées. */
   onStale: () => void;
+  /** Contre-étiquette choisie, gardée en privé avec la fiche à l'enregistrement. */
+  onBack?: (file: File | null) => void;
+  /** Photo de cette édition publiée par une page lue, à choisir ou non. */
+  productPhoto?: ReactNode;
   onName: (name: string) => void;
   onManual: () => void;
 }) {
@@ -160,7 +166,7 @@ export function LabelAssist({
 
   // Bouteille changée depuis la recherche : ses sites et son anecdote ne valent plus.
   const found = searched ? lastFound : null;
-  const story = found?.story ?? (result?.reading.story && result.reading.page ? { ...result.reading.story, url: result.reading.page.url } : null);
+  const story = found?.story ?? result?.reading.story ?? null;
 
   const searching = web && Boolean(live?.web);
   const pasted = /^https:\/\//i.test(link.trim()) ? link.trim() : undefined;
@@ -168,12 +174,12 @@ export function LabelAssist({
   /** Désaccords encore ouverts, et champs qui restent à chercher. */
   const review = (f: BottleForm, r: Research | null) => {
     const type = has(f.category);
-    const conflicts = (r?.conflicts ?? []).filter((c) => empty(c.detail ? f.type_details[c.detail] : f[c.field]));
+    const conflicts = (r?.conflicts ?? []).filter((c) => c.kept || empty(c.detail ? f.type_details[c.detail] : f[c.field]));
     // Une caractéristique en désaccord se tranche sur la bouteille ; les autres peuvent encore se chercher.
     const disputed = conflicts.flatMap((c) => c.detail ?? []);
     const sought = Object.keys(type.details).filter((d) => !disputed.includes(d));
     const { missing: all, notApplicable } = gaps(f, { ...type, details: sought });
-    return { conflicts, disputed, sought, notApplicable, missing: all.filter((k) => k === 'type_details' || !conflicts.some((c) => c.field === k)) };
+    return { conflicts, disputed, sought, notApplicable, missing: all.filter((k) => k === 'type_details' || !conflicts.some((c) => c.field === k && !c.kept)) };
   };
 
   const search = async (mine: number, only?: (keyof BottleForm)[]) => {
@@ -274,11 +280,13 @@ export function LabelAssist({
   const aside = (found?.sites ?? []).filter((s) => s.state !== 'lu');
   const quoted = shown.flatMap(([k, f]) => {
     const each = proofsOf(form, filled, k);
-    if (each.length > 0) return each.map((p) => ({ id: `${k}-${p.key}-${p.url}`, name: p.label === p.value ? `${names([k])}, ${p.value}` : `${p.label}, ${p.value}`, url: p.url, passage: p.passage }));
-    return f.passage && f.url ? [{ id: k as string, name: names([k]), url: f.url, passage: f.passage }] : [];
+    if (each.length > 0) return each.map((p) => ({ id: `${k}-${p.key}-${p.url}`, name: p.label === p.value ? `${names([k])}, ${p.value}` : `${p.label}, ${p.value}`, url: p.url as string | null, passage: p.passage }));
+    return f.passage ? [{ id: k as string, name: names([k]), url: f.url ?? null, passage: f.passage }] : [];
   });
 
   const refused = (found?.refused ?? []).filter((k) => missing.includes(k as keyof BottleForm));
+  const facts = confirmed(form, filled);
+  const unsure = shown.filter(([k, f]) => f.origin === 'etiquette' && !facts.includes(k) && !TEXTS.includes(k)).map(([k]) => k);
   const deduced = shown.filter(([, f]) => f.origin === 'deduit').map(([k]) => k);
   const lines: [string, Step][] = [
     ['Reconnaissance d’après les photos', steps.photos],
@@ -335,8 +343,8 @@ export function LabelAssist({
                 alt="Aperçu de la contre-étiquette"
                 label={back ? 'Remplacer la contre-étiquette' : 'Ajouter la contre-étiquette'}
                 hint="Facultative"
-                onPick={(file) => (setBack(file), onStale())}
-                onRemove={back ? () => (setBack(null), onStale()) : undefined}
+                onPick={(file) => (setBack(file), onBack?.(file), onStale())}
+                onRemove={back ? () => (setBack(null), onBack?.(null), onStale()) : undefined}
                 removeLabel="Retirer la contre-étiquette"
               />
           )}
@@ -363,7 +371,7 @@ export function LabelAssist({
             <p className="muted small">
               {!face && 'Choisissez d’abord la photo de face. '}
               {live?.web
-                ? `${searching ? 'Trois appels d’IA au plus. ' : 'Un seul appel d’IA. '}Vos photos servent à reconnaître la bouteille ; seuls son nom et ses repères d’édition partent au moteur de recherche. La contre-étiquette n’est ni enregistrée, ni publiée.`
+                ? `${searching ? 'Trois appels d’IA au plus. ' : 'Un seul appel d’IA. '}Vos photos servent à reconnaître la bouteille ; seuls son nom et ses repères d’édition partent au moteur de recherche. La contre-étiquette est gardée en privé avec la fiche, jamais publiée.`
                 : `Un seul appel. L’IA lit vos photos et la page collée ; elle ne cherche pas sur Internet. ${live?.web_message ?? ''}`}
             </p>
             <details className="offer-card advice-more" data-testid="lecture-options">
@@ -456,15 +464,25 @@ export function LabelAssist({
           {lastFound && !found && !lastFound.message && <p className="small">La bouteille a changé depuis la recherche : ce qu’Internet avait apporté est retiré, votre saisie est gardée.</p>}
           {lastFound?.message && <p className="small">{lastFound.message}</p>}
           <div data-testid="bilan-recherche">
-            {(conflicts.length > 0 || (found && missing.length > 0) || deduced.length > 0 || story || (!typed && !existing)) && <h4>À vérifier avant enregistrement</h4>}
+            {facts.length > 0 && (
+              <p className="small">
+                <strong>Confirmé par l’étiquette :</strong> {names(facts)}.
+              </p>
+            )}
+            {(conflicts.length > 0 || (found && missing.length > 0) || deduced.length > 0 || unsure.length > 0 || story || (!typed && !existing)) && <h4>À vérifier avant enregistrement</h4>}
             {conflicts.map((c) => (
               <p key={c.field + (c.detail ?? '')} className="small">
-                <strong>{c.label ?? names([c.field])} : les sites se contredisent.</strong> {c.values.map((v) => `${v.value} (${v.site})`).join(' ; ')}. À trancher sur la bouteille.
+                <strong>{c.label ?? names([c.field])} : {c.kept ? 'un site contredit l’étiquette' : 'les sites se contredisent'}.</strong> {c.values.map((v) => `${v.value} (${v.site})`).join(' ; ')}. {c.kept ? 'La valeur de l’étiquette est gardée.' : 'À trancher sur la bouteille.'}
               </p>
             ))}
             {!typed && !existing && (result || found) && (
               <p className="small">
                 <strong>Type à confirmer</strong> dans « Identité » : ni les photos ni les pages lues ne le disent.
+              </p>
+            )}
+            {unsure.length > 0 && (
+              <p className="small">
+                <strong>Lu sur l’étiquette, à vérifier :</strong> {names(unsure)}.
               </p>
             )}
             {deduced.length > 0 && (
@@ -487,6 +505,7 @@ export function LabelAssist({
               </button>
             )}
           </div>
+          {productPhoto}
           {!existing && live?.web && !found && form.name.trim().length >= 3 && (
             <button type="button" className="btn" onClick={() => void complete()}>
               Compléter avec Internet
@@ -510,8 +529,18 @@ export function LabelAssist({
             <details className="small" data-testid="passages-lus">
               <summary>Origine de chaque valeur</summary>
               <ul className="plain-list small">
+                {facts.length > 0 && (
+                  <li>
+                    {names(facts)} : <em>confirmé par l’étiquette</em>
+                  </li>
+                )}
+                {shown.some(([k, f]) => f.origin === 'etiquette' && TEXTS.includes(k)) && (
+                  <li>
+                    {names(shown.filter(([k, f]) => f.origin === 'etiquette' && TEXTS.includes(k)).map(([k]) => k))} : <em>rédigé d’après l’étiquette</em>
+                  </li>
+                )}
                 {(['etiquette', 'page', 'deduit'] as const).map((o) => {
-                  const keys = shown.filter(([, f]) => f.origin === o).map(([k]) => k);
+                  const keys = o === 'etiquette' ? unsure : shown.filter(([, f]) => f.origin === o).map(([k]) => k);
                   return keys.length === 0 ? null : (
                     <li key={o}>
                       {names(keys)} : <em>{o === 'page' && found?.sources.length ? 'd’après les sites cités' : o === 'page' && result?.reading.page ? `lu sur ${result.reading.page.site}` : ORIGIN[o]}</em>
@@ -521,9 +550,13 @@ export function LabelAssist({
                 {quoted.map((f) => (
                   <li key={f.id}>
                     <strong>{f.name}</strong> : « {f.passage} »{' '}
-                    <a href={f.url} target="_blank" rel="noreferrer noopener">
-                      {new URL(f.url).hostname.replace(/^www\./, '')}
-                    </a>
+                    {f.url ? (
+                      <a href={f.url} target="_blank" rel="noreferrer noopener">
+                        {new URL(f.url).hostname.replace(/^www\./, '')}
+                      </a>
+                    ) : (
+                      <span className="muted">votre étiquette</span>
+                    )}
                   </li>
                 ))}
               </ul>

@@ -257,6 +257,12 @@ html:has(.brand-bar) { scroll-padding-top: calc(env(safe-area-inset-top) + 72px)
 .photo-pair { display: flex; gap: 14px; align-items: flex-end; margin: 8px 0; }
 .photo-pair figure { margin: 0; }
 .photo-pair img { display: block; height: 180px; width: auto; max-width: 180px; object-fit: contain; object-position: center; filter: drop-shadow(0 6px 8px #0008); }
+.photo-offer { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 14px; }
+.photo-offer h4 { margin: 0 0 6px; }
+.photo-offer .photo-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 12px; }
+.photo-offer .photo-pair img { width: 100%; max-width: none; }
+.photo-offer figcaption { text-align: center; overflow-wrap: anywhere; font-size: .85rem; margin-top: 4px; }
+.photo-offer .check span > * { display: block; }
 /* Espace administratif : bouteille entière, centrée, sur fond transparent, hauteur harmonisée (images 4:5). */
 .admin-thumb { display: grid; place-items: center; flex: none; width: 60px; height: 64px; }
 .admin-thumb img { display: block; height: 60px; width: auto; max-width: 60px; object-fit: contain; object-position: center; filter: drop-shadow(0 3px 4px #0009); }
@@ -923,7 +929,7 @@ button.stats-tile:hover { border-color: var(--gold); }
 .bottle-name.fit-name, .fiche-identity h2.fit-name { font-size: max(var(--name-min, 14px), min(var(--name-size), calc((100cqi - var(--name-taken, 0px)) / var(--longest, 1)))); }
 .fiche-title-row:has(.fiche-favorite) { --name-taken: 52px; }
 .card-list .bottle-body { --name-taken: 60px; }
-.compare-name strong.fit-name { --name-size: 16px; --name-min: 10px; width: 100%; }
+.compare-name strong.fit-name { --name-size: 16px; --name-min: 11px; width: 100%; }
 @media (max-width: 560px) {
   /* Favori sous le nom : le titre garde toute la largeur de la colonne. */
   .fiche-title-row { display: block; }

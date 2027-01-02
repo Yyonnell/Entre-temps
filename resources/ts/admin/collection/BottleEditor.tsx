@@ -8,11 +8,12 @@ import { ClassificationPanel } from './ClassificationPanel';
 import { NotionProposal } from './NotionProposal';
 import { CHARLES } from '../../shared/charles';
 import { LabelAssist, ShotCard, type Stage } from './LabelAssist';
-import { asked as askedFor, choices, complete, extras, origins, prefill, type Origin, type Proposal, proofs, sameBottle, searchPages, sources, withdraw, withdrawWeb, type Asked, type Filled, type Reading, type SearchOptions } from './labels';
+import { asked as askedFor, choices, complete, confirmed, extras, origins, prefill, type Origin, type Proposal, proofs, sameBottle, searchPages, sources, withdraw, withdrawWeb, type Asked, type Filled, type Reading, type SearchOptions } from './labels';
 import { ageConflicts, EXPLICIT, type Identity, type Provenance, withAge, withCode, withCountry, withStatement } from './identity';
 import type { Preview } from '../detourage/preview';
-import { api, explain, uploadCutout, uploadPhoto, type AdminBottle, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
+import { api, explain, uploadBackLabel, uploadCutout, uploadPhoto, type AdminBottle, type BottleForm, type CertaintyLevel, type Duplicates, type Meta, type SourceInput } from './api';
 import { PhotoTools } from './PhotoTools';
+import { applyProductPhoto, ProductPhotoChoice, type PhotoOffer } from './ProductPhotoChoice';
 
 const CERTAINTY: Record<CertaintyLevel, string> = {
   unknown: 'Inconnue',
@@ -104,7 +105,7 @@ class PhotoFailed extends Error {
 }
 
 /** Provenance d'une valeur, dite en deux mots dans le résumé d'identité. */
-const READ_FROM: Record<Origin, string> = { etiquette: 'Étiquette', page: 'Source lue', deduit: 'Estimé' };
+const READ_FROM: Record<Origin, string> = { etiquette: 'Étiquette, à vérifier', page: 'Source lue', deduit: 'Estimé' };
 
 /** Saisie manuelle complète, sans IA : photo d'abord, essentiel visible, le reste replié. */
 export function BottleEditor({ id, meta, onMeta, onClose, onSaved, onCutout }: Props) {
@@ -165,6 +166,10 @@ export function BottleEditor({ id, meta, onMeta, onClose, onSaved, onCutout }: P
       if (made) URL.revokeObjectURL(made);
     };
   }, [id, photo, photoUrl, autoCutout]);
+  // Contre-étiquette gardée comme preuve, et photo de la même édition publiée par une page lue (décision 0105).
+  const [back, setBack] = useState<File | null>(null);
+  const [offers, setOffers] = useState<PhotoOffer[]>([]);
+  const [theirs, setTheirs] = useState<boolean | null>(null);
   const preview = cut && cut.for === photoUrl && autoCutout ? cut : null;
   // Lecture des photos par l'IA (décision 0078) : valeurs posées, page lue, champs à valeur initiale déjà choisis par l'hôte.
   const [filled, setFilled] = useState<Filled>({});
@@ -254,6 +259,8 @@ export function BottleEditor({ id, meta, onMeta, onClose, onSaved, onCutout }: P
     setTagText(back.form.tags.join(', '));
     setFilled(back.filled);
     setSearched(null);
+    setOffers([]);
+    setTheirs(null);
   }
 
   const set = <K extends keyof BottleForm>(key: K, value: BottleForm[K]) => setForm((f) => (f ? { ...f, [key]: value } : f));
@@ -279,9 +286,13 @@ export function BottleEditor({ id, meta, onMeta, onClose, onSaved, onCutout }: P
     setTagText(tags);
     setFilled(r.filled);
     setSearched(asked);
+    // Une relance ajoute ses photos ; la plus sûre reste devant.
+    setOffers((o) => [...(options.only ? o : []), ...(found.photos ?? [])].sort((a, b) => Number(b.sure) - Number(a.sure) || a.unsure.length - b.unsure.length));
     return { ...found, conflicts: [...(found.conflicts ?? []), ...r.conflicts], after: r.form, more: extras(r.form, r.filled, now.chosen.volume) };
   };
   const forgetReading = () => {
+    setOffers([]);
+    setTheirs(null);
     if (!form || (Object.keys(filled).length === 0 && priorCategory === null)) return;
     const back = withdraw(withTags(form, tagText), filled);
     setTagText(back.tags.join(', '));
@@ -415,6 +426,13 @@ export function BottleEditor({ id, meta, onMeta, onClose, onSaved, onCutout }: P
     }
   }
 
+  const shownNow = stored?.photos.find((p) => p.kind === 'harmonized' && p.variant === 'thumb' && p.primary);
+  // Détourage manqué : à l'ajout, d'après l'aperçu ; sur une fiche existante, si la photo montrée n'est pas détourée.
+  const cutFailed = photo ? Boolean(preview?.failed) : shownNow?.processing === 'none';
+  const offer = offers[0] ?? null;
+  // D'elle-même seulement si tout concorde, si l'usage est permis et si le détourage a échoué ; sinon, sur confirmation.
+  const borrowing = offer !== null && (theirs ?? (offer.sure && cutFailed));
+
   async function save(next: boolean, confirmDuplicate = false, asDraft = false) {
     if (!form || classif !== 'synced') return;
     setConfirmLeave(false);
@@ -426,7 +444,7 @@ export function BottleEditor({ id, meta, onMeta, onClose, onSaved, onCutout }: P
     try {
       // « Garder en brouillon » : la fiche est enregistrée hors carte, retrouvable dans la Collection.
       const typed = withTags(form, tagText);
-      const payload = { ...typed, published: asDraft ? false : form.published, ...(Object.keys(filled).length === 0 ? {} : { ai_origins: origins(typed, filled), ai_page: page, ai_sources: sources(typed, filled), ai_proofs: proofs(typed, filled), ai_choices: choices(typed, filled) }) };
+      const payload = { ...typed, published: asDraft ? false : form.published, ...(Object.keys(filled).length === 0 ? {} : { ai_origins: origins(typed, filled), ai_page: page, ai_sources: sources(typed, filled), ai_proofs: proofs(typed, filled), ai_choices: choices(typed, filled), ai_certain: confirmed(typed, filled) }) };
       const target = id ?? createdId;
       // Avec une photo, une fiche pas encore publiée le reste tant que la photo n'est pas enregistrée :
       // un échec d'envoi ne publie jamais une fiche incomplète. Une fiche déjà publiée reste publiée,
@@ -462,7 +480,24 @@ export function BottleEditor({ id, meta, onMeta, onClose, onSaved, onCutout }: P
           }
         }
         if (holdPublication) ({ bottle } = await api.save(bottle.id, payload, true));
-        if (autoCutout && !preview && onCutout) onCutout(bottle, !id);
+        if (autoCutout && !preview && !borrowing && onCutout) onCutout(bottle, !id);
+      }
+      if (back) {
+        try {
+          bottle = await uploadBackLabel(bottle.id, back);
+        } catch {
+          note = [note, 'La contre-étiquette n’a pas pu être gardée.'].filter(Boolean).join(' ');
+        }
+      }
+      if (borrowing && offer) {
+        try {
+          bottle = await applyProductPhoto(bottle.id, offer);
+          note = `Photo de ${offer.site} utilisée ; la vôtre est gardée, en privé.`;
+          detoured = true;
+        } catch (e) {
+          const why = e instanceof Error && e.name === 'Doubtful' ? e.message : e instanceof HttpError ? explain(e) : null;
+          note = `La photo de ${offer.site} n’a pas pu être utilisée${why ? ` (${why})` : ''} : la vôtre reste en place.`;
+        }
       }
       setChanged(true);
       onSaved(bottle.card.name, bottle.id, note, detoured);
@@ -481,6 +516,9 @@ export function BottleEditor({ id, meta, onMeta, onClose, onSaved, onCutout }: P
         setPriorCategory(null);
         setChosen({ category: true, volume: false });
         setPhoto(null);
+        setBack(null);
+        setOffers([]);
+        setTheirs(null);
         setTagText('');
         setDuplicates(null);
         setMustConfirm(false);
@@ -760,6 +798,8 @@ export function BottleEditor({ id, meta, onMeta, onClose, onSaved, onCutout }: P
             has={hasFor}
             onReading={applyReading}
             onStale={forgetReading}
+            onBack={setBack}
+            productPhoto={offer && <ProductPhotoChoice offer={offer} mine={shot ?? shownNow?.url ?? null} failed={cutFailed} chosen={borrowing} onChoose={setTheirs} />}
             onSearch={searchWeb}
             searched={searched !== null}
             typed={chosen.category || typeRead || filled.category !== undefined}
@@ -780,17 +820,17 @@ export function BottleEditor({ id, meta, onMeta, onClose, onSaved, onCutout }: P
           <dl className="editor-identity" data-testid="identite-lue">
             {(
               [
-                ['Nom', form.name.trim() || null, filled.name?.origin],
-                ['Type', meta.categories.find((c) => c.key === form.category)?.label ?? null, filled.category?.origin],
-                ['Degré', form.abv === null ? null : `${String(form.abv).replace('.', ',')} %`, filled.abv?.origin],
-                ['Âge', form.age_statement ?? (form.age_years === null ? null : `${form.age_years} ans`), filled.age_statement?.origin ?? filled.age_years?.origin],
-                ['Pays', form.country, filled.country?.origin],
+                ['Nom', form.name.trim() || null, filled.name],
+                ['Type', meta.categories.find((c) => c.key === form.category)?.label ?? null, filled.category],
+                ['Degré', form.abv === null ? null : `${String(form.abv).replace('.', ',')} %`, filled.abv],
+                ['Âge', form.age_statement ?? (form.age_years === null ? null : `${form.age_years} ans`), filled.age_statement ?? filled.age_years],
+                ['Pays', form.country, filled.country],
               ] as const
-            ).map(([label, value, origin]) => (
+            ).map(([label, value, from]) => (
               <div key={label}>
                 <dt>{label}</dt>
                 <dd>{value ?? <span className="muted">à compléter</span>}</dd>
-                <dd className="small">{value && origin ? READ_FROM[origin] : ''}</dd>
+                <dd className="small">{value && from ? (from.certain ? 'Confirmé par l’étiquette' : READ_FROM[from.origin]) : ''}</dd>
               </div>
             ))}
           </dl>

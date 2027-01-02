@@ -196,13 +196,13 @@ class BottleResearchTest extends TestCase
         $bottle = Bottle::query()->where('uuid', $id)->firstOrFail();
         $url = fn (string $field) => FieldProvenance::query()->where('bottle_id', $bottle->id)->where('field', $field)->firstOrFail()->sources()->value('url');
         $this->assertSame(['https://un-fictif.ch/rhum', 'https://deux-fictif.ch/rhum', null], [$url('identity.cask'), $url('tasting.nose'), $url('identity.name')]);
-        // L'anecdote garde aussi son adresse, retrouvée à la réouverture de la fiche ; elle n'est jamais « lue sur l'étiquette ».
+        // L'anecdote garde aussi son adresse, retrouvée à la réouverture de la fiche ; elle n'est jamais une déduction.
         $story = ['name' => 'Avec anecdote', 'story_text' => 'Rouverte en 1987.', 'ai_origins' => ['story_text' => 'page'], 'ai_sources' => ['story_text' => 'https://trois-fictif.ch/rhum']] + $body;
         $id = $this->postJson('/gestion/api/collection/bottles', $story)->assertCreated()->json('bottle.id');
         $kept = collect($this->getJson("/gestion/api/collection/bottles/{$id}")->assertOk()->json('bottle.form.sources'))->firstWhere('url', 'https://trois-fictif.ch/rhum');
         $this->assertSame('Source de l’anecdote', $kept['notes']);
         $this->assertSame('sourced', FieldProvenance::query()->where('field', 'story.text')->whereHas('sources', fn ($q) => $q->where('url', 'https://trois-fictif.ch/rhum'))->sole()->certainty);
-        $this->postJson('/gestion/api/collection/bottles', ['name' => 'Encore', 'ai_origins' => ['story_text' => 'etiquette']] + $story)->assertUnprocessable();
+        $this->postJson('/gestion/api/collection/bottles', ['name' => 'Encore', 'ai_origins' => ['story_text' => 'deduit']] + $story)->assertUnprocessable();
         $this->postJson('/gestion/api/collection/bottles', ['name' => 'Autre', 'ai_sources' => ['cask' => 'http://un-fictif.ch']] + $body)->assertUnprocessable();
     }
 

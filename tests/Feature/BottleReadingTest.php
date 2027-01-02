@@ -219,6 +219,45 @@ class BottleReadingTest extends TestCase
         $this->assertStringNotContainsString('ai_origins', (string) $this->getJson("/gestion/api/collection/bottles/{$id}")->getContent());
     }
 
+    /** Décision 0104 : ce qui est écrit en toutes lettres sur les étiquettes est un fait sourcé ; le reste demeure à vérifier. */
+    public function test_rich_labels_confirm_what_they_write_and_only_that(): void
+    {
+        $f = fn ($field, $value, $passage, $confidence = 0.95, $origin = 'etiquette') => ['field' => $field, 'value' => $value, 'confidence' => $confidence, 'origine' => $origin, 'passage' => $passage];
+        $this->answer = $this->reply(['type' => 'whisky', 'fields' => [
+            $f('name', 'Glen Fictif 16 ans', 'GLEN FICTIF · AGED 16 YEARS'), $f('abv', '43', '43% vol'), $f('volume_ml', '70 cl', '70 cl e'), $f('age_years', '16', 'AGED 16 YEARS'),
+            $f('country', 'Écosse', 'Product of Scotland'), $f('region', 'Islay', 'Islay Single Malt'), $f('cask', 'Fûts de chêne américain', 'matured in American oak casks'),
+            // Lecture hésitante, valeur absente du passage, absence lue comme un fait, et face contredite par le dos.
+            $f('vintage', '2004', 'Distilled 2004', 0.6), $f('distillery', 'Distillerie Imaginaire', 'Glen Fictif Distillery'), $f('age_statement', 'Sans âge', 'Glen Fictif'),
+            $f('batch', 'L12', 'Batch L12'), $f('batch', 'L21', 'Lot L21'),
+            $f('nose', 'Fumée douce et agrumes.', 'Nose: gentle smoke and citrus'), $f('palate', 'Sel et 12 épices.', 'Palate: salt and spice'), $f('finish', 'Longue.', '', 0.9, 'deduit'),
+        ], 'histoire' => ['origine' => 'etiquette', 'passage' => 'Founded in 1816 by two brothers on the shore of the bay', 'texte' => 'Deux frères ont fondé la distillerie en 1816, au bord de la baie.']]);
+        $r = $this->read(['dos' => $this->photo('dos.jpg')]);
+        $this->assertCount(1, $this->calls, 'un seul appel pour les deux étiquettes');
+        $certain = collect($r['fields'])->mapWithKeys(fn ($x) => [$x['field'] => $x['certain']])->all();
+        $this->assertEquals(['name' => true, 'abv' => true, 'volume_ml' => true, 'age_years' => true, 'country' => true, 'region' => true, 'cask' => true,
+            'vintage' => false, 'distillery' => false, 'age_statement' => false, 'batch' => false, 'nose' => false], $certain, 'un nombre inventé dans une note l’écarte');
+        $this->assertSame(['etiquette', 'Deux frères ont fondé la distillerie en 1816, au bord de la baie.'], [$r['story']['origin'], $r['story']['text']]);
+
+        $by = collect($r['fields'])->keyBy('field');
+        $send = ['name', 'abv', 'country', 'cask', 'vintage', 'distillery', 'nose'];
+        $body = ['category' => 'whisky', 'published' => false, 'sources' => [], 'story_text' => $r['story']['text'], 'ai_origins' => array_fill_keys([...$send, 'story_text'], 'etiquette'),
+            'ai_proofs' => $by->only($send)->map(fn ($x) => $x['passage'])->all() + ['story_text' => $r['story']['passage']],
+            // Une confirmation annoncée à tort par l'écran est recontrôlée par le serveur.
+            'ai_certain' => ['name', 'abv', 'country', 'cask', 'distillery']] + $by->only($send)->map(fn ($x) => $x['value'])->all();
+        $id = $this->postJson('/gestion/api/collection/bottles', $body)->assertCreated()->json('bottle.id');
+        $bottle = Bottle::query()->where('uuid', $id)->firstOrFail();
+        $rows = fn () => FieldProvenance::query()->where('bottle_id', $bottle->id)->orderBy('field')->pluck('certainty', 'field')->all();
+        $this->assertSame(['identity.abv' => 'sourced', 'identity.cask' => 'sourced', 'identity.country' => 'sourced', 'identity.distillery' => 'estimated', 'identity.name' => 'sourced', 'identity.vintage' => 'estimated',
+            'story.text' => 'sourced', 'tasting.nose' => 'sourced'], $rows());
+        $quality = collect($this->getJson("/gestion/api/collection/bottles/{$id}/qualite")->assertOk()->json('quality.fields'))->pluck('provenance', 'field');
+        $this->assertSame(['label', 'label'], [$quality['name'], $quality['abv']]);
+        $this->assertNull($bottle->story_validated_at, 'l’histoire attend la relecture de l’hôte');
+        // Une valeur que l'hôte a vérifiée n'est jamais rabaissée.
+        FieldProvenance::query()->where('bottle_id', $bottle->id)->update(['certainty' => 'verified_by_owner']);
+        $this->putJson("/gestion/api/collection/bottles/{$id}", $body)->assertOk();
+        $this->assertSame(['verified_by_owner'], array_values(array_unique($rows())));
+    }
+
     public function test_the_page_text_is_short_and_without_furniture(): void
     {
         $text = PageText::extract('<html><head><style>x</style></head><body><header>Menu</header><main>'.str_repeat('Texte utile. ', 900).'</main><footer>Pied</footer></body></html>');

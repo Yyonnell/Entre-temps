@@ -38,7 +38,7 @@ final class BottlePhoto
     {
         $image = self::decode($file);
 
-        $old = $bottle->media()->whereIn('kind', ['original', 'harmonized'])->get();
+        $old = $bottle->media()->whereIn('kind', ['original', 'harmonized', 'reference'])->get();
         $written = [];
 
         try {
@@ -71,6 +71,24 @@ final class BottlePhoto
         }
 
         return $primary;
+    }
+
+    /** Contre-étiquette gardée en privé comme preuve (décision 0105) : jamais publiée ; une nouvelle remplace la précédente. */
+    public static function storeBack(Bottle $bottle, string $file): Media
+    {
+        $image = self::decode($file);
+        $old = $bottle->media()->where('kind', 'back_label')->get();
+        $written = [];
+        try {
+            $media = self::save($bottle, $image, 'back_label', 'master', guest: false, quality: 88, written: $written);
+        } catch (\Throwable $e) {
+            Storage::disk('local')->delete($written);
+            throw $e;
+        }
+        Media::query()->whereIn('id', $old->pluck('id'))->delete();
+        Storage::disk('local')->delete($old->pluck('path')->all());
+
+        return $media;
     }
 
     /**
@@ -257,7 +275,7 @@ final class BottlePhoto
             'path' => $path, 'mime' => 'image/webp', 'width' => imagesx($img), 'height' => imagesy($img),
             'has_alpha' => self::hasTransparency($img),
             'sha256' => hash('sha256', $bytes), 'guest_visible' => $guest, 'is_primary' => $kind === 'harmonized',
-            'origin' => $kind === 'original' ? 'owner_photo' : 'derived',
+            'origin' => $kind === 'harmonized' ? 'derived' : 'owner_photo',
             'processing_method' => $kind === 'harmonized' ? 'none' : null,
             'derived_from_id' => $derivedFrom?->id, 'rights_holder' => 'Lionel',
         ]);

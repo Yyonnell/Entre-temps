@@ -52,7 +52,8 @@ describe('verres dont l’ordre change', () => {
   it('ne propose aucun ajout au participant dont les verres entrent d’eux-mêmes au carnet', () => {
     render(view(event([glass('a', 1, { revealed: true, can_add: true, name: 'A', in_notebook: true })], { current: 1, account: true, auto_notebook: true })));
     expect(screen.queryByText('Ajouter à mon carnet')).toBeNull();
-    expect(screen.getByText('✓ Dans ton carnet')).toBeTruthy();
+    // Dit une fois la dégustation finie, jamais pendant : rien ne détourne du verre en cours.
+    expect(screen.queryByText('✓ Dans ton carnet')).toBeNull();
   });
 
   it('suit l’étape de l’hôte quand rien n’est commencé, même après avoir regardé un autre verre', () => {

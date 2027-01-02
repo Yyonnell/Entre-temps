@@ -6,8 +6,8 @@ test.use({ storageState: ADMIN_STATE });
 
 const READING = {
   fields: [
-    { field: 'name', value: 'Rhum Fictif Lu', origin: 'etiquette', confidence: 0.9 },
-    { field: 'abv', value: 43.5, origin: 'etiquette', confidence: 0.9 },
+    { field: 'name', value: 'Rhum Fictif Lu', origin: 'etiquette', confidence: 0.9, passage: 'RHUM FICTIF LU', certain: false },
+    { field: 'abv', value: 43.5, origin: 'etiquette', confidence: 0.95, passage: '43,5 % vol', certain: true },
     { field: 'cask', value: 'Fût de tokay', origin: 'page', confidence: 0.9 },
     { field: 'country', value: 'France', origin: 'deduit', confidence: 0.5 },
   ],
@@ -61,7 +61,11 @@ test('deux photos et une page : une analyse préremplit la fiche, sans toucher �
   await expect(editor.getByTestId('fiche-prete')).toContainText(name);
   await expect(editor.getByTestId('fiche-prete')).toContainText('43,5 %');
   await assist.locator('summary', { hasText: 'Origine de chaque valeur' }).click();
-  await expect(result).toContainText('Nom, Degré (% vol.) : lu sur l’étiquette');
+  // Écrit en toutes lettres : confirmé. Lu avec hésitation : à vérifier. Jamais « estimé ».
+  await expect(result).toContainText('Confirmé par l’étiquette : Degré (% vol.).');
+  await expect(result).toContainText('Lu sur l’étiquette, à vérifier : Nom.');
+  await expect(editor.getByTestId('identite-lue')).toContainText('Confirmé par l’étiquette');
+  await expect(result).toContainText('« 43,5 % vol » votre étiquette');
   await expect(result).toContainText('lu sur exemple-fictif.ch');
   expect(posts).toHaveLength(1);
   for (const part of ['name="face"', 'name="dos"', 'name="lien"']) expect(posts[0]).toContain(part);
@@ -80,9 +84,9 @@ test('deux photos et une page : une analyse préremplit la fiche, sans toucher �
   await editor.getByLabel(/Visible sur la carte/).uncheck();
   await editor.getByRole('button', { name: 'Enregistrer la bouteille' }).click();
   await expect(page.locator('.toast')).toContainText(`« ${name} » est enregistrée`);
-  const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([App\\Models\\FieldProvenance::query()->where("bottle_id", $b->id)->orderBy("field")->pluck("certainty", "field"), $b->media()->where("kind", "original")->count(), $b->story_validated_at]); $b->delete();`);
-  // Le degré saisi à la main n'a pas d'origine IA ; la contre-étiquette n'est pas gardée.
-  expect(String(out)).toContain('[{"identity.cask":"sourced","identity.country":"estimated","identity.name":"estimated","story.text":"sourced"},1,null]');
+  const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([App\\Models\\FieldProvenance::query()->where("bottle_id", $b->id)->orderBy("field")->pluck("certainty", "field"), $b->media()->where("kind", "original")->count(), $b->media()->where("kind", "back_label")->where("guest_visible", false)->count(), $b->story_validated_at]); $b->delete();`);
+  // Le degré saisi à la main n'a pas d'origine IA ; la contre-étiquette reste privée.
+  expect(String(out)).toContain('[{"identity.cask":"sourced","identity.country":"estimated","identity.name":"estimated","story.text":"sourced"},1,1,null]');
 });
 
 test('identité ambiguë : l’hôte choisit ; IA absente ou en panne : la saisie manuelle reste entière', async ({ page }) => {
@@ -213,6 +217,8 @@ test('recherche sur plusieurs sites : la bouteille reconnue est complétée, sou
   await assist.getByRole('button', { name: 'Identifier et compléter' }).click();
   await expect(assist.getByTestId('sources-trouvees')).toContainText('Sites lus : un-fictif.ch, deux-fictif.ch.');
   expect(asked).toMatchObject({ name, category: 'rhum', known: { abv: 43.5 } });
+  // L'étiquette l'emporte sur un site qui dit autre chose, et le désaccord est montré.
+  await expect(assist.getByTestId('bilan-recherche')).toContainText('Degré (% vol.) : un site contredit l’étiquette. 43.5 (votre étiquette) ; 40 (un-fictif.ch). La valeur de l’étiquette est gardée.');
   expect(calls).toBe(2); // jamais plus d'une seconde recherche
   await expect(editor.getByLabel('Degré (% vol.)')).toHaveValue('43.5');
   await expect(editor.getByTestId('editeur-histoire').getByLabel('Texte')).toHaveValue('La distillerie fictive a rouvert en 1987.');
@@ -449,4 +455,43 @@ test('réponses plus rapides que l’affichage : la seconde recherche garde ce q
   await expect(editor.getByRole('button', { name: 'Enregistrer la bouteille' })).toBeVisible();
   await expect(editor.getByTestId('editeur-histoire').getByLabel('Titre')).toHaveValue('Un chai en bord de mer');
   await expect(editor.getByLabel('Nez')).toHaveValue('Fruits secs et cacao.');
+});
+
+test('photo du producteur : montrée à côté de la mienne, confirmée en cas de doute, et la mienne reste si elle échoue', async ({ page }, testInfo) => {
+  const name = `Rhum Fictif Producteur ${testInfo.project.name} ${Date.now()}`;
+  const url = 'https://maison-fictive.ch/rhum';
+  await page.route('**/ia-directe/etiquettes', (r) => r.fulfill({ json: { ...READING, fields: [{ ...READING.fields[0], value: name }, READING.fields[1]], story: null, page: null } }));
+  await page.route('**/conseils/offre/image/**', (r) => r.fulfill({ path: 'tests/e2e/fixtures/bouteille-fictive.jpg' }));
+  await page.route('**/ia-directe/recherche', (r) =>
+    r.fulfill({
+      json: {
+        fields: [], story: null, sites: [{ site: 'maison-fictive.ch', state: 'lu' }], sources: [{ url, site: 'maison-fictive.ch' }], message: null, outcome: 'trouve',
+        photos: [{ token: 'a'.repeat(40), preview: '/gestion/api/conseils/offre/image/fictif', site: 'maison-fictive.ch', page: url, name, unsure: ['contenance'], rights: null, sure: false }],
+      },
+    }),
+  );
+  const asked: unknown[] = [];
+  await page.route('**/photo/source', (r) => {
+    asked.push(r.request().postDataJSON());
+    return r.fulfill({ status: 422, json: { errors: { token: ['La photo de ce site n’a pas pu être lue : la vôtre est gardée.'] } } });
+  });
+  const editor = await open(page, true, true);
+  await editor.locator('input[type="file"]').first().setInputFiles('tests/e2e/fixtures/bouteille-fictive.jpg');
+  const assist = editor.getByTestId('lecture-photos');
+  await assist.getByRole('button', { name: 'Identifier et compléter' }).click();
+  const offer = assist.getByTestId('photo-source');
+  await offer.locator('summary').click();
+  await expect(offer).toContainText('À comparer vous-même : contenance. Le site ne publie pas de droit de réutilisation.');
+  // Rien ne se choisit seul dans le doute.
+  const use = offer.getByRole('checkbox', { name: /Utiliser cette photo/ });
+  await expect(use).not.toBeChecked();
+  await use.check();
+  await offer.screenshot({ path: `storage/e2e-results/ajout-photo-source-${testInfo.project.name}.png` });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  await editor.getByLabel(/Visible sur la carte/).uncheck();
+  await editor.getByRole('button', { name: 'Enregistrer la bouteille' }).click();
+  await expect(page.locator('.toast')).toContainText('la vôtre reste en place');
+  expect(asked).toEqual([{ token: 'a'.repeat(40), confirmed: true }]);
+  const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([$b->media()->where("is_primary", true)->count(), $b->media()->where("kind", "reference")->count()]); $b->delete();`);
+  expect(String(out)).toContain('[3,0]');
 });

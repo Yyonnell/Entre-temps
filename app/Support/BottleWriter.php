@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Ai\Label\BottleReading;
+use App\Ai\Label\LabelFact;
 use App\Models\AromaFamily;
 use App\Models\Axis;
 use App\Models\Bottle;
@@ -22,6 +23,8 @@ final class BottleWriter
         'region', 'abv', 'age_years', 'age_statement', 'vintage', 'bottled_year', 'edition', 'batch', 'cask', 'volume_ml',
         'character', 'description', 'nose', 'palate', 'finish', 'story_title', 'story_text',
     ];
+
+    public const LABEL_NOTE = 'Confirmé par l’étiquette : « ';
 
     private const AXIS_NOTE = 'Estimé par IA d’après : « ';
 
@@ -92,7 +95,7 @@ final class BottleWriter
             self::axisProofs($bottle, $data['ai_choices']['axes'] ?? []);
 
             if (! empty($data['ai_origins'])) {
-                self::origins($bottle, $data['ai_origins'], $data['ai_page'] ?? null, $data['ai_sources'] ?? [], $data['ai_proofs'] ?? [], $data['ai_choices'] ?? []);
+                self::origins($bottle, $data['ai_origins'], $data['ai_page'] ?? null, $data['ai_sources'] ?? [], $data['ai_proofs'] ?? [], $data['ai_choices'] ?? [], $data['ai_certain'] ?? []);
             }
 
             return $bottle->refresh();
@@ -107,8 +110,9 @@ final class BottleWriter
      * @param  array<string, string>  $pages  adresse propre à un champ (décision 0079) ; sinon la page collée
      * @param  array<string, string>  $proofs  passage lu qui justifie la valeur (décision 0084)
      * @param  array<string, list<array{key: string, url: string, passage: string}>>  $choices  preuve de chaque valeur classée, avec son site
+     * @param  list<string>  $certain  champs lus sans hésitation sur l'étiquette (décision 0104) ; le passage est recontrôlé ici
      */
-    private static function origins(Bottle $bottle, array $origins, ?string $pasted, array $pages, array $proofs, array $choices): void
+    private static function origins(Bottle $bottle, array $origins, ?string $pasted, array $pages, array $proofs, array $choices, array $certain = []): void
     {
         $sources = [];
         $source = function (?string $url) use ($bottle, &$sources): int {
@@ -134,14 +138,18 @@ final class BottleWriter
                 continue;
             }
             $page = $pages[$field] ?? $pasted;
-            $sourced = $origin === BottleReading::PAGE && $page !== null;
+            // Écrit en toutes lettres sur l'étiquette, ou texte rédigé d'après elle : sourcé, jamais « vérifié » à la place de l'hôte.
+            $written = $origin === BottleReading::LABEL && isset($proofs[$field]) && (in_array($field, [...BottleReading::TEXTS, 'story_text'], true)
+                ? LabelFact::faithful((string) $bottle->getAttribute($field), $proofs[$field])
+                : in_array($field, $certain, true) && LabelFact::legible($field, $bottle->getAttribute($field) ?? '', $proofs[$field]));
+            $sourced = $written || ($origin === BottleReading::PAGE && $page !== null);
             if ($field === 'story_text' && ! $sourced) {
                 continue;
             }
             // Une déduction tirée d'une page citée reste une estimation, mais garde sa page et son passage.
-            $cited = $sourced || isset($pages[$field]);
-            $note = isset($proofs[$field]) ? mb_strimwidth('Rédigé ou classé par IA d’après : « '.$proofs[$field], 0, 296, '…').' »' : ($cited ? 'Lecture de la page par IA' : 'Lecture des photos par IA');
-            $row->fill(['certainty' => $sourced ? 'sourced' : 'estimated', 'confidence' => $origin === BottleReading::DEDUCED ? 'low' : 'medium', 'note' => $note])->save();
+            $cited = ! $written && ($sourced || isset($pages[$field]));
+            $note = $written && in_array($field, $certain, true) ? self::LABEL_NOTE.mb_strimwidth($proofs[$field], 0, 255, '…').' »' : (isset($proofs[$field]) ? mb_strimwidth('Rédigé ou classé par IA d’après : « '.$proofs[$field], 0, 296, '…').' »' : ($cited ? 'Lecture de la page par IA' : 'Lecture des photos par IA'));
+            $row->fill(['certainty' => $sourced ? 'sourced' : 'estimated', 'confidence' => $origin === BottleReading::DEDUCED ? 'low' : ($written && in_array($field, $certain, true) ? 'high' : 'medium'), 'note' => $note])->save();
             $id = $source($cited ? $page : null);
             $each = $choices[$field] ?? [];
             $row->sources()->sync($each === [] ? [$id] : array_values(array_unique(array_map(fn (array $c) => $source($c['url']), $each))));

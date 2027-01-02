@@ -17,6 +17,7 @@ use App\Http\Controllers\Gestion\Collection\BulkController;
 use App\Http\Controllers\Gestion\Collection\ClassificationController;
 use App\Http\Controllers\Gestion\Collection\CutoutController;
 use App\Http\Controllers\Gestion\Collection\OwnerDataController;
+use App\Http\Controllers\Gestion\Collection\ProductPhotoController;
 use App\Http\Controllers\Gestion\Collection\RatingDraftController;
 use App\Http\Controllers\Gestion\Collection\ReferenceController;
 use App\Http\Controllers\Gestion\CutoutModelController;
@@ -191,6 +192,9 @@ Route::prefix('gestion')->middleware(['auth', 'two-factor-confirmed'])->group(fu
             Route::post('bottles/{bottle}/photo/cadrage', [BottleController::class, 'reframePhoto'])->middleware('throttle:30,1,cadrage');
             Route::post('bottles/{bottle}/visuals/{media}/approve', [BottleController::class, 'approveVisual'])->whereUuid('media');
             // Détourage automatique local (décision 0029) : masque calculé sur l'appareil, sans IA externe.
+            Route::post('bottles/{bottle}/photo/source', [ProductPhotoController::class, 'store'])->middleware('throttle:10,1,photo-source');
+            Route::post('bottles/{bottle}/photo/retour', [ProductPhotoController::class, 'restore'])->middleware('throttle:20,1,photo-retour');
+            Route::post('bottles/{bottle}/photo/contre-etiquette', [ProductPhotoController::class, 'backLabel'])->middleware('throttle:20,1,contre-etiquette');
             Route::post('bottles/{bottle}/detourage', [CutoutController::class, 'store'])->middleware('throttle:20,1,detourage');
             Route::post('bottles/{bottle}/detourage/validation', [CutoutController::class, 'approve']);
             Route::post('bottles/{bottle}/detourage/refus', [CutoutController::class, 'refuse']);

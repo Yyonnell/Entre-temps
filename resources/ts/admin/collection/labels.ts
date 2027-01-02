@@ -1,6 +1,7 @@
 import { HttpError, requestJson } from '../../shared/http';
 import type { BottleForm } from './api';
 import { countryCode } from './identity';
+import type { PhotoOffer } from './ProductPhotoChoice';
 
 /** Lecture des photos par l'IA (décision 0078) : ce que le serveur propose, avec l'origine de chaque valeur. */
 export type Origin = 'etiquette' | 'page' | 'deduit';
@@ -11,7 +12,7 @@ export interface Proposal {
   why: string;
 }
 export interface Reading {
-  fields: { field: keyof BottleForm; value: string | number; origin: Origin; confidence: number }[];
+  fields: { field: keyof BottleForm; value: string | number; origin: Origin; confidence: number; /** Mots lus sur l’étiquette. */ passage?: string | null; /** Écrit en toutes lettres et lu sans hésitation. */ certain?: boolean }[];
   category: string | null;
   subcategory: string | null;
   candidates: string[];
@@ -19,14 +20,14 @@ export interface Reading {
   unsure?: boolean;
   /** Type ou sous-catégorie absents du référentiel : Charles les propose, seul l'hôte les crée (décision 0102). */
   proposal?: Proposal | null;
-  story: { title: string | null; text: string; origin: 'page' } | null;
+  story: { title: string | null; text: string; origin: 'page' | 'etiquette'; passage?: string } | null;
   page: { url: string; site: string } | null;
   page_message: string | null;
   message: string | null;
 }
 
 /** Valeurs posées par l'IA dans le formulaire : tant qu'elles n'ont pas changé, leur origine reste connue. */
-export type Filled = Partial<Record<keyof BottleForm, { value: unknown; origin: Origin; url?: string; passage?: string; proofs?: Proof[] }>>;
+export type Filled = Partial<Record<keyof BottleForm, { value: unknown; origin: Origin; url?: string; passage?: string; proofs?: Proof[]; certain?: boolean }>>;
 /** Preuve d'une valeur classée : le passage lu et son site, pour cette valeur seulement. */
 export interface Proof {
   key: string;
@@ -38,7 +39,10 @@ export interface Proof {
   passage: string;
 }
 
-export const ORIGIN: Record<Origin, string> = { etiquette: 'lu sur l’étiquette', page: 'lu sur la page', deduit: 'déduit, à vérifier' };
+export const ORIGIN: Record<Origin, string> = { etiquette: 'lu sur l’étiquette, à vérifier', page: 'lu sur la page', deduit: 'déduit, à vérifier' };
+
+/** Textes rédigés d'après ce qui est lu : un ressenti ou un récit, jamais un fait « confirmé ». */
+export const TEXTS: (keyof BottleForm)[] = ['character', 'description', 'nose', 'palate', 'finish', 'story_text'];
 
 /** Listes et caractéristiques comprises : la valeur posée par l'IA est-elle encore celle de la fiche ? */
 const same = (a: unknown, b: unknown) => a === b || (typeof a === 'object' && typeof b === 'object' && JSON.stringify(a) === JSON.stringify(b));
@@ -90,7 +94,7 @@ export function prefill(form: BottleForm, filled: Filled, reading: Reading, unto
       continue;
     }
     (next as Record<string, unknown>)[f.field] = f.value;
-    now[f.field] = { value: f.value, origin: f.origin };
+    now[f.field] = { value: f.value, origin: f.origin, ...(f.passage ? { passage: f.passage } : {}), ...(f.certain ? { certain: true } : {}) };
   }
   if (next.country !== form.country && (form.country_code === null || form.country_code === countryCode(form.country))) next.country_code = countryCode(next.country);
   if (untouched.category && reading.category) {
@@ -101,7 +105,7 @@ export function prefill(form: BottleForm, filled: Filled, reading: Reading, unto
   if (reading.story && free('story_text')) {
     next.story_title = reading.story.title;
     next.story_text = reading.story.text;
-    now.story_text = { value: reading.story.text, origin: reading.story.origin };
+    now.story_text = { value: reading.story.text, origin: reading.story.origin, ...(reading.story.passage ? { passage: reading.story.passage } : {}) };
     if (reading.story.title) now.story_title = { value: reading.story.title, origin: reading.story.origin };
     // Jamais montrée aux invités sans relecture.
     next.story_validated = false;
@@ -121,6 +125,10 @@ export function origins(form: BottleForm, filled: Filled): Record<string, Origin
     if (key !== 'story_title' && key !== 'axes' && untouchedByHost(form, filled, key)) out[key] = f.origin;
   return out;
 }
+
+/** Champs écrits en toutes lettres sur l'étiquette et laissés tels quels (décision 0104). */
+export const confirmed = (form: BottleForm, filled: Filled): (keyof BottleForm)[] =>
+  (Object.keys(filled) as (keyof BottleForm)[]).filter((k) => filled[k]?.certain === true && filled[k]?.origin === 'etiquette' && untouchedByHost(form, filled, k));
 
 /** Adresse propre à chaque champ trouvé sur Internet et laissé tel quel (décision 0079). */
 export function sources(form: BottleForm, filled: Filled): Record<string, string> {
@@ -154,6 +162,8 @@ export interface Conflict {
   field: keyof BottleForm;
   detail?: string;
   label?: string;
+  /** L'étiquette dit autre chose que les sites : sa valeur reste dans la fiche, le désaccord est montré. */
+  kept?: boolean;
   values: { value: string | number; site: string; url: string }[];
 }
 export interface Research {
@@ -164,6 +174,8 @@ export interface Research {
   offer?: { axes: Record<string, { value: number; label?: string; url: string; site?: string; passage: string }>; category?: { slug: string; name: string } | null } | null;
   /** Type et degré écrits en toutes lettres sur les pages, relevés sans IA. */
   read?: { category: { slug: string; url: string; passage?: string } | null; abv: { value: number; url: string; passage?: string } | null } | null;
+  /** Photos de cette édition publiées par les pages lues, la plus sûre d'abord (décision 0105). */
+  photos?: PhotoOffer[];
   /** Dit si une relance peut servir : `arrete`, le moteur, le budget, un quota ou deux éditions l'empêchent. */
   outcome?: 'trouve' | 'rien' | 'aucune-page' | 'arrete';
   /** Champs proposés sans preuve suffisante, donc écartés. */
@@ -214,6 +226,10 @@ export function withdrawWeb(form: BottleForm, filled: Filled): { form: BottleFor
   return { form: withdraw(form, pick(true)), filled: pick(false) };
 }
 
+/** Deux valeurs vraiment différentes : « Islay » et « Islay, Écosse » disent la même chose. */
+const plain = (v: unknown) => String(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const apart = (a: unknown, b: unknown) => !plain(a).includes(plain(b)) && !plain(b).includes(plain(a));
+
 /**
  * Complète seulement ce qui est vide ou simplement déduit : ni l'étiquette, ni une saisie ne sont remplacées. `disputed` :
  * caractéristiques déjà en désaccord entre des sites ; une relance ne les tranche pas. `conflicts` : désaccords avec ce
@@ -229,7 +245,12 @@ export function complete(form: BottleForm, filled: Filled, found: Research, volu
     (next as Record<string, unknown>)[key] = value;
     now[key] = { value, origin: from.origin, url: from.url, passage: from.passage };
   };
-  for (const f of found.fields) if (free(f.field)) put(f.field, f.value, f);
+  const differ: Conflict[] = [];
+  for (const f of found.fields) {
+    if (free(f.field)) put(f.field, f.value, f);
+    else if (filled[f.field]?.origin === 'etiquette' && f.origin === 'page' && !TEXTS.includes(f.field) && untouchedByHost(form, filled, f.field) && apart(form[f.field], f.value))
+      differ.push({ field: f.field, kept: true, values: [{ value: form[f.field] as string | number, site: 'votre étiquette', url: '' }, { value: f.value, site: new URL(f.url).hostname.replace(/^www\./, ''), url: f.url }] });
+  }
   // Écrits en toutes lettres sur les pages : posés même quand l'IA ne les a pas repris. Un type déjà précisé par l'hôte reste.
   const read = found.read;
   if (read?.abv && blank(next.abv)) put('abv', read.abv.value, { origin: 'page', ...read.abv });
@@ -266,7 +287,7 @@ export function complete(form: BottleForm, filled: Filled, found: Research, volu
     // Chaque intensité garde sa propre preuve : celle de la première ne vaut pas pour les autres.
     now.axes = { ...now.axes!, proofs: [...kept, ...axes.map(([k, a]) => ({ key: k, label: a.label ?? k, value: `${a.value} sur 5`, url: a.url, site: a.site ?? new URL(a.url).hostname.replace(/^www\./, ''), passage: a.passage }))] };
   }
-  const conflicts: Conflict[] = [];
+  const conflicts: Conflict[] = differ;
   if (c.type_details || found.conflicts?.some((x) => x.detail)) {
     // Caractéristique par caractéristique, chacune avec ses preuves : celles déjà choisies restent.
     const details = { ...form.type_details };
