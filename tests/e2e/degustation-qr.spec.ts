@@ -135,7 +135,8 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   const see = evening.getByRole('button', { name: 'Voir la dégustation' });
   const unfolded = await evening.evaluate((d: HTMLDetailsElement) => d.open);
   const window_ = page.getByTestId('fenetre-degustation');
-  await see.scrollIntoViewIfNeeded();
+  // Au milieu : sous la barre du bas, le clic ferait défiler la page après la mesure.
+  await see.evaluate((b) => b.scrollIntoView({ block: 'center' }));
   const place = await page.evaluate(() => window.scrollY);
   await see.click();
   await expect(window_.getByRole('status')).toHaveText('Ouverture de la dégustation…');
