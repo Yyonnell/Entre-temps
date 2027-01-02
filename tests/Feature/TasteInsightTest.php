@@ -364,10 +364,10 @@ class TasteInsightTest extends TestCase
     public function test_a_hosts_analysis_is_kept_for_its_scope_and_used_by_later_advice(): void
     {
         foreach ([0, 1, 2] as $i) {
-            OwnerRating::query()->create(['bottle_id' => $this->bottle('rhum', $i, ['fume' => 4])->id, 'rated_on' => '2026-12-01', 'score_100' => 92]);
+            OwnerRating::query()->create(['bottle_id' => $this->bottle('rhum', $i, ['fume' => 4])->id, 'rated_on' => now()->toDateString(), 'score_100' => 92]);
         }
         foreach ([0, 1, 2] as $i) {
-            OwnerRating::query()->create(['bottle_id' => $this->bottle('whisky', $i, ['fume' => 1])->id, 'rated_on' => '2026-12-01', 'score_100' => 50]);
+            OwnerRating::query()->create(['bottle_id' => $this->bottle('whisky', $i, ['fume' => 1])->id, 'rated_on' => now()->toDateString(), 'score_100' => 50]);
         }
         $this->actingAs($this->admin)->postJson('/gestion/api/ia-directe/lecture', ['categorie' => null])->assertOk()->assertJsonPath('insight.state', TasteInsight::FRESH)->assertJsonPath('message', null);
         $this->assertCount(1, $this->calls);
@@ -389,7 +389,7 @@ class TasteInsightTest extends TestCase
         $this->assertNull(collect($this->getJson('/gestion/api/conseils/profil')->json('profile.axes'))->firstWhere('key', 'fume')['refined']);
         $this->assertCount(1, $this->calls);
         // Une réponse vide ne remplace rien.
-        OwnerRating::query()->create(['bottle_id' => $this->bottle('whisky', 9)->id, 'rated_on' => '2026-12-02', 'score_100' => 95]);
+        OwnerRating::query()->create(['bottle_id' => $this->bottle('whisky', 9)->id, 'rated_on' => now()->toDateString(), 'score_100' => 95]);
         $this->reply = fn () => [];
         $this->postJson('/gestion/api/ia-directe/lecture', [])->assertOk()->assertJsonPath('insight.state', TasteInsight::UNFOUNDED)->assertJsonPath('message', fn ($m) => is_string($m));
         $this->assertNotSame([], $this->getJson('/gestion/api/conseils/profil')->json('profile.insight.tastes'));
