@@ -8,6 +8,7 @@ use App\Ai\Live\LiveEngine;
 use App\Ai\Live\LiveText;
 use App\Merchant\OfferUnreadable;
 use App\Merchant\PageText;
+use App\Merchant\ProductPhoto;
 use App\Merchant\WebSearch;
 use App\Models\AromaFamily;
 use App\Models\Axis;
@@ -84,7 +85,7 @@ final class BottleResearch
      */
     public function complete(string $name, ?Category $type, array $known, ?string $page = null, array $only = [], array $seen = [], string $kind = AiUsage::WEB_READ): array
     {
-        $empty = ['fields' => [], 'story' => null, 'classification' => null, 'offer' => null, 'sources' => [], 'conflicts' => [], 'sites' => [], 'read' => null, 'message' => null, 'outcome' => self::STOPPED, 'refused' => [], 'billed' => false];
+        $empty = ['fields' => [], 'story' => null, 'classification' => null, 'offer' => null, 'sources' => [], 'conflicts' => [], 'sites' => [], 'read' => null, 'message' => null, 'outcome' => self::STOPPED, 'refused' => [], 'billed' => false, 'photos' => []];
         $state = $this->engine->state(AiUsage::forKind($kind));
         if (! $state->available()) {
             return ['message' => $state->message] + $empty;
@@ -112,6 +113,8 @@ final class BottleResearch
         if ($split === null && count(array_unique(array_merge(...array_map(fn ($p) => EditionSection::degrees($p['text']), $pages)), SORT_REGULAR)) > 1) {
             return ['message' => 'Les sites trouvés décrivent plusieurs éditions. Saisissez le degré de la vôtre, puis relancez la recherche.'] + $empty;
         }
+        // Photos de cette édition publiées par les pages lues (décision 0105) ; une offre a déjà la sienne.
+        $empty['photos'] = $kind === AiUsage::OFFER_WEB ? [] : ProductPhoto::offers($name, $known, $pages);
         $empty['read'] = self::plainly($name, $type, $pages);
         $lists = self::references($type) + ['points' => array_intersect(['qualities', 'cautions'], $wanted) !== [], 'axes' => ! in_array(self::AXES, $wanted, true) ? [] : Axis::query()->orderBy('sort_order')->pluck('label', 'key')->all()];
         // Type inconnu : les pages le disent souvent (« single malt »), et l'avis en dépend.
@@ -148,7 +151,7 @@ final class BottleResearch
         $nothing = $fields === [] && $story === null && $classification === null && $offer === null && $conflicts === [];
 
         return ['fields' => $fields, 'story' => $story, 'classification' => $classification, 'offer' => $offer, 'conflicts' => $conflicts, 'sites' => $sites, 'read' => $empty['read'],
-            'outcome' => $nothing ? self::NOTHING : self::FOUND, 'refused' => $refused, 'billed' => $reply->bound > 0,
+            'outcome' => $nothing ? self::NOTHING : self::FOUND, 'refused' => $refused, 'billed' => $reply->bound > 0, 'photos' => $empty['photos'],
             'sources' => array_values(array_map(fn ($p) => ['url' => $p['url'], 'site' => $p['site']], array_filter($pages, fn ($p) => in_array($p['url'], $used, true)))),
             'message' => $nothing ? 'Les sites lus n’ajoutent rien de sûr sur cette bouteille.' : null];
     }
@@ -312,7 +315,7 @@ final class BottleResearch
             $section = EditionSection::of($name, $page['blocks'], is_numeric($known['abv'] ?? null) ? (float) $known['abv'] : null, $known, $page['site'], $offer);
             $sites[] = ['site' => $page['site'], 'state' => $section === null ? 'autre' : 'lu'];
             if ($section !== null) {
-                $pages[] = ['url' => $page['url'], 'site' => $page['site'], 'text' => $section];
+                $pages[] = ['url' => $page['url'], 'site' => $page['site'], 'text' => $section, 'photo' => $page['photo'] ?? null];
             }
         }
 

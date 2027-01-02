@@ -77,6 +77,8 @@ function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
 export function Photo({ bottle, size }: { bottle: PublicBottle; size: 'thumb' | 'list' }) {
   return (
     <span
+      // Nouvelle vignette quand la présentation change : sinon l'image déjà chargée resterait cachée sous l'indicateur d'attente.
+      key={`${size}-${bottle.photo.thumb}-${bottle.photo.transparent}`}
       className={`${size === 'thumb' ? 'bottle-photo' : 'row-photo'}${bottle.photo.thumb ? ' loading-photo' : ''}${bottle.photo.transparent ? ' cutout' : ''}`}
     >
       {bottle.photo.thumb ? (
@@ -168,7 +170,7 @@ export function CardView({ catalog, onOpen, recentVersion, compare, hosts, memor
             </>
           )}
         </h1>}
-        {compare?.selecting && <p className="muted">Choisis-en 2 à 4, puis sélectionne « Comparer ».</p>}
+        {compare?.selecting && <p className="muted">Choisis-en 2 à 4, puis sélectionne «&nbsp;Comparer&nbsp;».</p>}
       </div>
 
       <div className="toolbar" role="search">

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { requestJson } from '../../shared/http';
 import { chf } from '../../shared/money';
 import { explain } from '../collection/api';
-import { calls, fine, measuredText, monthName, type Month, type Usage } from './IaDashboard';
+import { calls, Cost, fine, measuredText, monthName, type Month, type Usage } from './IaDashboard';
 
 const shift = (key: string, by: number) => {
   const [y, m] = key.split('-').map(Number);
@@ -76,7 +76,7 @@ export function IaHistory({ usage }: { usage: Usage }) {
         <h2>Historique des coûts</h2>
         <p className="muted small ia-budget-head">
           <span>{end === last ? 'Six derniers mois' : `Jusqu’à ${monthName(end).toLowerCase()}`}</span>
-          <span>En CHF{peak > 0 && `, maximum ${fine(peak)}`}</span>
+          <span>En CHF{peak > 0 && <>, maximum <Cost text={fine(peak)} /></>}</span>
         </p>
         <ol className="ia-months" data-testid="ia-mois">
           {window6.map((m) => (
@@ -123,8 +123,8 @@ export function IaHistory({ usage }: { usage: Usage }) {
               <span>{calls(current.calls)}</span>
             </p>
             <p className="ia-left">
-              <strong>{measuredText(current)}</strong>
-              <span className="ia-engaged">{fine(current.reserved_chf)} engagés</span>
+              <strong><Cost text={measuredText(current)} /></strong>
+              <span className="ia-engaged"><Cost text={fine(current.reserved_chf)} /> engagés</span>
             </p>
             <p className="muted small">
               {partial ? `${current.calls - current.measured_calls} appel(s) sans mesure : le coût mesuré est partiel. ` : ''}Mesure indicative, pas une facture. Le plafond d’aujourd’hui (
@@ -137,8 +137,8 @@ export function IaHistory({ usage }: { usage: Usage }) {
               <li key={u.key}>
                 <b>{u.label}</b>
                 <span className="muted small">{calls(u.calls)}</span>
-                <span className="ia-measured">{measuredText(u)}{u.measured_calls > 0 && ' mesurés'}</span>
-                <span className="muted small">{u.calls > 0 || u.reserved_chf !== 0 ? `${fine(u.reserved_chf)} engagés` : ''}</span>
+                <span className="ia-measured"><Cost text={measuredText(u)} />{u.measured_calls > 0 && ' mesurés'}</span>
+                <span className="muted small">{u.calls > 0 || u.reserved_chf !== 0 ? <><Cost text={fine(u.reserved_chf)} /> engagés</> : ''}</span>
               </li>
             ))}
           </ul>
@@ -154,9 +154,9 @@ export function IaHistory({ usage }: { usage: Usage }) {
                 <button type="button" onClick={() => go(m.month)}>
                   <span>
                     <b>{monthName(m.month)}</b>
-                    <span className="muted small">{fine(m.reserved_chf)} engagés</span>
+                    <span className="muted small"><Cost text={fine(m.reserved_chf)} /> engagés</span>
                   </span>
-                  <span className="ia-measured">{measuredText(m)} ›</span>
+                  <span className="ia-measured"><Cost text={measuredText(m)} /> ›</span>
                 </button>
               </li>
             ))}

@@ -190,7 +190,7 @@ final class TasteProfile
      * Profil sur lequel fonder un conseil dans une catégorie : celui de la catégorie s'il est assez étayé,
      * sinon le profil global, en le disant.
      *
-     * @return array{profile: array<string, mixed>, scope: string, note: string}
+     * @return array{profile: array<string, mixed>, scope: string, note: string, type?: string} type : celui qui manque d'évaluations
      */
     public static function forAdvice(?string $categorySlug): array
     {
@@ -201,7 +201,7 @@ final class TasteProfile
                 return ['profile' => $own, 'scope' => $cat->name, 'note' => "Fondé sur vos évaluations de la catégorie {$cat->name} ({$own['basis']})."];
             }
 
-            return ['profile' => self::withOwnSettings(self::build(), $own), 'scope' => 'global',
+            return ['profile' => self::withOwnSettings(self::build(), $own), 'scope' => 'global', 'type' => $cat->name,
                 'note' => "Profil global : trop peu d’évaluations en {$cat->name} ({$own['basis']}, il en faut ".self::CATEGORY_BASIS_MIN.').'];
         }
 

@@ -39,6 +39,13 @@ describe('comparateur', () => {
     expect(s.common).toEqual(['Vanille']);
   });
 
+  it('ne conclut pas sans données, et le dit quand elles sont partielles', () => {
+    const empty = bottle('E');
+    expect(summary([a, empty], axisRows([a, empty], AXES)).basis).toBe('none');
+    const some = bottle('F', { axes: { fume: v(0), boise: v(4) } });
+    expect(summary([a, some], axisRows([a, some], AXES)).basis).toBe('partial');
+  });
+
   it('propose des références au profil proche, jamais déjà sélectionnées', () => {
     const near = bottle('C', { axes: { fume: v(1), boise: v(4), douceur: v(3) } });
     const far = bottle('D', { axes: { fume: v(5), boise: v(0), douceur: v(0) } });

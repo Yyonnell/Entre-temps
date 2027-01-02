@@ -7,6 +7,7 @@ import { Tastings } from './CarnetTastings';
 import type { CarnetNavigation, CarnetView } from './carnetView';
 import { draftsAsNotebook, useDrafts } from './drafts';
 import { activeEvents, eventsApi, openEvent, visitKey, type EventSummary } from './events';
+import { EveningWindow } from './EveningWindow';
 import { JoinTasting } from './JoinTasting';
 import { notebookApi, notebookData, type Identity, type NotebookData } from './notebook';
 import { localOps, remoteOps } from './notebookOps';
@@ -21,12 +22,11 @@ import type { PublicBottle, RefItem } from './types';
 const TITLES: Record<Exclude<CarnetView, 'accueil'>, [string, string]> = {
   degustations: ['Mes', 'dégustations'],
   profil: ['Mon profil', 'gustatif'],
-  organisees: ['Dégustations', 'organisées'],
   reglages: ['Mes', 'paramètres'],
 };
 
-/** Pages accessibles sans compte : les souvenirs de l'appareil, les dégustations qu'il a rejointes et l'installation. */
-const LOCAL_VIEWS: CarnetView[] = ['degustations', 'organisees', 'reglages'];
+/** Pages accessibles sans compte : les souvenirs de l'appareil et l'installation. */
+const LOCAL_VIEWS: CarnetView[] = ['degustations', 'reglages'];
 
 function Entry({ icon, label, hint, onClick }: { icon: IconName; label: string; hint?: string; onClick: () => void }) {
   return (
@@ -97,7 +97,10 @@ export function Carnet({
   attachFailed,
   onHistory,
   onFavorites,
+  covered,
 }: {
+  /** Une fiche est ouverte par-dessus le carnet. */
+  covered: boolean;
   /** Fiche d'une bouteille, sur ses évaluations. */
   onHistory: (bottle: string) => void;
   /** La carte, réduite à ses favoris. */
@@ -149,15 +152,19 @@ export function Carnet({
   const hasDrafts = drafts.tastings.length > 0 || drafts.favorites.length > 0;
   const known = identity !== null;
   const ref = identity?.identified ? identity.ref : null;
-  const { view, open } = nav;
+  const { view, open, evening, openEvening: showEvening, closeEvening } = nav;
   const home = () => open('accueil');
   /** « Compléter mes évaluations », depuis un bilan : ses dégustations encore sans avis. */
   const [completing, setCompleting] = useState(false);
-  if (completing && view !== 'degustations' && view !== 'organisees') setCompleting(false);
+  if (completing && view !== 'degustations' && !evening) setCompleting(false);
+  // Fenêtre fermée, par son bouton ou par le retour du téléphone : elle ne se rouvre pas au prochain chargement.
+  useEffect(() => {
+    if (!evening) openEvent.set(null);
+  }, [evening]);
 
   // Participations : à reprendre depuis l'accueil, ou à retrouver parmi les dégustations ; relues à chaque retour.
   const [events, setEvents] = useState<{ owner: string | null; list: EventSummary[] } | null>(null);
-  const wanted = view === 'accueil' || view === 'degustations';
+  const wanted = !evening && (view === 'accueil' || view === 'degustations');
   useEffect(() => {
     if (!known || !wanted) return;
     let alive = true;
@@ -181,30 +188,37 @@ export function Carnet({
     );
   }
 
-  const join = <JoinTasting onScanned={onScanned} />;
-  const organised = (ownerRef: string | null) => (
-    <OrganisedTastings
-      key={ownerRef ?? 'appareil'}
-      ownerRef={ownerRef}
-      joinToken={joinToken}
-      onJoined={onJoined}
-      onOpen={onOpen}
-      onStale={onStale}
-      onNotebookChange={() => ownerRef && void notebookData.load(ownerRef).then(onData, () => undefined)}
-      onIdentity={onIdentity}
-      saving={savingEvent}
-      onSaving={onSavingEvent}
-      join={join}
-      onComplete={() => {
-        setCompleting(true);
-        open('degustations');
-      }}
-    />
+  /** La dégustation organisée, au-dessus de la page où l'on était. */
+  const withEvening = (page: ReactNode) => (
+    <>
+      <div inert={evening}>{page}</div>
+      {evening && (
+        <EveningWindow back={view === 'degustations' ? 'Mes dégustations' : 'Mon carnet'} covered={covered} onClose={closeEvening}>
+          <OrganisedTastings
+            key={ref ?? 'appareil'}
+            ownerRef={ref}
+            joinToken={joinToken}
+            onJoined={onJoined}
+            onOpen={onOpen}
+            onStale={onStale}
+            onNotebookChange={() => ref && void notebookData.load(ref).then(onData, () => undefined)}
+            onIdentity={onIdentity}
+            saving={savingEvent}
+            onSaving={onSavingEvent}
+            onComplete={() => {
+              setCompleting(true);
+              if (view === 'degustations') closeEvening();
+              else open('degustations');
+            }}
+          />
+        </EveningWindow>
+      )}
+    </>
   );
   const shared = { bottles, onStale, onNotice };
   const openEvening = (visit: string) => {
     openEvent.set(visit);
-    open('organisees');
+    showEvening();
   };
   const gear = (
     <button type="button" className="round carnet-gear" aria-label="Mes paramètres" onClick={() => open('reglages')}>
@@ -245,16 +259,15 @@ export function Carnet({
   if (!identity.identified) {
     const local = draftsAsNotebook(drafts, bottles);
     if (LOCAL_VIEWS.includes(view) && view !== 'accueil') {
-      return (
+      return withEvening(
         <Page key={view} view={view} onBack={home}>
           {view === 'reglages' ? (
             <LocalSettings device />
-          ) : view === 'organisees' ? (
-            organised(null)
           ) : (
             <div data-testid="carnet-local">
               <p className="muted">Gardé dans ce navigateur seulement : effacer ses données supprime ces souvenirs.</p>
               <Tastings
+                  key={completing ? 'a-evaluer' : 'toutes'}
                   ops={localOps}
                   data={local}
                   visits={finished}
@@ -273,7 +286,7 @@ export function Carnet({
         </Page>
       );
     }
-    return (
+    return withEvening(
       <section className="carnet" aria-labelledby="carnet-titre">
         {heading}
         {current}
@@ -297,24 +310,23 @@ export function Carnet({
   }
 
   if (view !== 'accueil') {
-    return (
+    return withEvening(
       <Page key={view} view={view} onBack={home}>
         {view === 'reglages' && <CarnetSettings identity={identity} onIdentity={onIdentity} onStale={onStale} onNotice={onNotice} />}
         {view === 'profil' && <ProfileSection ownerRef={identity.ref} types={types} axes={axes} revision={data} onAdvise={onAdvise} onStale={onStale} onChange={onProfileChange} />}
-        {view === 'organisees' && organised(identity.ref)}
         {view === 'degustations' &&
           (data === null ? (
             <p className="muted" role="status">
               Chargement de ton carnet…
             </p>
           ) : (
-            <Tastings ops={remoteOps(identity.ref, onData)} data={data} families={families} axes={axes} pendingFirst={completing} visits={finished} onEvent={openEvening} onHistory={onHistory} onOpen={onOpen} {...shared} />
+            <Tastings key={completing ? 'a-evaluer' : 'toutes'} ops={remoteOps(identity.ref, onData)} data={data} families={families} axes={axes} pendingFirst={completing} visits={finished} onEvent={openEvening} onHistory={onHistory} onOpen={onOpen} {...shared} />
           ))}
       </Page>
     );
   }
 
-  return (
+  return withEvening(
     <section className="carnet" aria-labelledby="carnet-titre">
       {heading}
       <p role="status" className="carnet-who">

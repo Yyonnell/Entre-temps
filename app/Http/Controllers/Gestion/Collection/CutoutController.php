@@ -6,6 +6,7 @@ use App\Ai\VisualProposal;
 use App\Cutout\LocalCutout;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminBottleResource;
+use App\Merchant\ProductPhoto;
 use App\Models\AuditLog;
 use App\Models\Bottle;
 use App\Support\BottlePhoto;
@@ -46,6 +47,7 @@ class CutoutController extends Controller
     {
         $data = $request->validate(['source' => ['required', 'string', 'size:64']]);
         VisualProposal::approveGroup($bottle->id, LocalCutout::pending($bottle), $data['source']);
+        ProductPhoto::settle($bottle);
         AuditLog::record('bottle.cutout_approved', $bottle);
 
         return response()->json(['bottle' => $this->present($bottle)]);

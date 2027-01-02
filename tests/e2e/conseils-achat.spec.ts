@@ -45,8 +45,11 @@ async function fillName(page: Page, value: string) {
 /** Une demande envoyée se replie aussi ; un objectif se choisit dans le formulaire rouvert. */
 async function approach(page: Page, name: string) {
   const edit = page.getByTestId('suggestion-resume').getByRole('button', { name: 'Modifier ma demande' });
-  if (await edit.isVisible()) await edit.click();
-  await page.getByTestId('suggestion').getByRole('radio', { name: new RegExp(`^${name}`) }).check();
+  // Le repli peut survenir juste après la lecture : rouvrir, puis réessayer.
+  await expect(async () => {
+    if (await edit.isVisible()) await edit.click({ timeout: 1000 });
+    await page.getByTestId('suggestion').getByRole('radio', { name: new RegExp(`^${name}`) }).check({ timeout: 1500 });
+  }).toPass({ timeout: 10_000 });
 }
 
 /** Lot 4 : conseils d'achat (socle local, administrateur). */

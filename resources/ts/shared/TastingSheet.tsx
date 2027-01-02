@@ -76,6 +76,13 @@ export function TastingSheet({ sheet: s, label, compact = false, children }: { s
           )}
         </>
       )}
+      {s.story && (
+        <details className="tasting-block" data-testid="histoire-bouteille">
+          <summary>L’histoire de cette bouteille</summary>
+          {s.storyTitle && <h4>{s.storyTitle}</h4>}
+          <p className="story">{s.story}</p>
+        </details>
+      )}
     </div>
   );
 }

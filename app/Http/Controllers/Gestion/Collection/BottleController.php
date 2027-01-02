@@ -18,6 +18,7 @@ use App\Support\BottleWriter;
 use App\Support\DuplicateFinder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
@@ -68,10 +69,11 @@ class BottleController extends Controller
     public function store(BottleRequest $request): JsonResponse
     {
         $data = $request->validated();
-        if ($conflict = $this->duplicates($data, null)) {
-            return $conflict;
+        // Deux envois simultanés de la même fiche (double appui, reprise après coupure) : le second attend, puis voit le premier.
+        $bottle = Cache::lock('bottle-create', 20)->block(10, fn () => $this->duplicates($data, null) ?? BottleWriter::save(null, $data));
+        if ($bottle instanceof JsonResponse) {
+            return $bottle;
         }
-        $bottle = BottleWriter::save(null, $data);
         AuditLog::record('bottle.created', $bottle, ['duplicate_confirmed' => (bool) ($data['confirm_duplicate'] ?? false)]);
 
         return response()->json(['bottle' => new AdminBottleResource($bottle->load(AdminBottleResource::WITH))], 201);

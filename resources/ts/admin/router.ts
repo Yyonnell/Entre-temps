@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 
 const FICHE = '/gestion/collection?fiche=';
 
@@ -13,10 +13,20 @@ export interface Origin {
 let origin: Origin | null = null;
 export const originOf = (path: string): Origin | null => (origin && path === '/gestion/collection' && origin.path !== path ? origin : null);
 
+/**
+ * Vrai quand la page courante vient d'un menu, d'une tuile ou d'un lien : elle s'ouvre en haut, sans position mémorisée. Faux
+ * après un retour du navigateur ou un rechargement, qui retrouvent leur place.
+ */
+let opened = false;
+let popped = false;
+const reloaded = (performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
+export const keepsPlace = (): boolean => !opened && (popped || reloaded === 'reload' || reloaded === 'back_forward');
 /** Navigation de l'administration sans rechargement (History API). */
 export function navigate(path: string): void {
-  if (location.pathname === path) return;
+  // Rubrique déjà ouverte : retour à son début.
+  if (location.pathname === path) return window.scrollTo(0, 0);
   origin = path.startsWith(FICHE) && location.pathname !== '/gestion/collection' ? { path: location.pathname, scrollY: window.scrollY } : null;
+  opened = true;
   history.pushState(null, '', path);
   window.dispatchEvent(new Event('gestion:navigate'));
 }
@@ -41,13 +51,22 @@ export function usePath(): string {
   const [path, setPath] = useState(location.pathname);
   useEffect(() => {
     const update = () => setPath(location.pathname);
-    window.addEventListener('popstate', update);
+    const back = () => {
+      opened = false;
+      popped = true;
+      update();
+    };
+    window.addEventListener('popstate', back);
     window.addEventListener('gestion:navigate', update);
     return () => {
-      window.removeEventListener('popstate', update);
+      window.removeEventListener('popstate', back);
       window.removeEventListener('gestion:navigate', update);
     };
   }, []);
+  // Avant l'affichage : la nouvelle page n'hérite jamais du défilement de la précédente.
+  useLayoutEffect(() => {
+    if (opened) window.scrollTo(0, 0);
+  }, [path]);
   // De retour sur la page d'origine : ses données sont relues, puis sa position est rétablie.
   useEffect(() => {
     if (!origin || path === '/gestion/collection') return;

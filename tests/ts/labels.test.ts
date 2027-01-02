@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyForm } from '../../resources/ts/admin/collection/BottleEditor';
 import { silhouette } from '../../resources/ts/admin/detourage/silhouette';
-import { asked, choices, complete, extras, gaps, known, origins, prefill, proofs, sameBottle, sources, withdraw, withdrawWeb, type Reading, type Research } from '../../resources/ts/admin/collection/labels';
+import { asked, choices, complete, confirmed, extras, gaps, known, origins, prefill, proofs, sameBottle, sources, withdraw, withdrawWeb, type Reading, type Research } from '../../resources/ts/admin/collection/labels';
 
 const reading = (r: Partial<Reading> = {}): Reading => ({
   fields: [
@@ -33,6 +33,16 @@ describe('préremplissage par les photos', () => {
     expect(r.form).toMatchObject({ abv: 46, volume_ml: 700, category: 'whisky', story_text: 'Mon histoire' });
     expect(r.kept).toEqual(['abv', 'volume_ml']);
     expect(origins({ ...r.form, name: 'Corrigé' }, r.filled)).toEqual({ country: 'deduit' });
+  });
+  it('écrit sur l’étiquette : confirmé tant que l’hôte n’y touche pas ; un site qui dit autre chose est montré sans la remplacer', () => {
+    const r = prefill(emptyForm(), {}, reading({ fields: [{ field: 'abv', value: 43.5, origin: 'etiquette', confidence: 0.95, passage: '43,5 % vol', certain: true }, { field: 'region', value: 'Islay', origin: 'etiquette', confidence: 0.9, passage: 'Islay', certain: true }, { field: 'name', value: 'Fictif', origin: 'etiquette', confidence: 0.6, certain: false }] }), fresh);
+    expect(confirmed(r.form, r.filled)).toEqual(['abv', 'region']);
+    expect(confirmed({ ...r.form, abv: 46 }, r.filled)).toEqual(['region']);
+    expect(proofs(r.form, r.filled)).toMatchObject({ abv: '43,5 % vol' });
+    const site = (field: 'abv' | 'region', value: string | number) => ({ field, value, origin: 'page' as const, confidence: 0.9, url: 'https://www.un-fictif.ch/a' });
+    const after = complete(r.form, r.filled, { fields: [site('abv', 40), site('region', 'Islay, Écosse')], story: null, sources: [], message: null }, false);
+    expect(after.form).toMatchObject({ abv: 43.5, region: 'Islay' });
+    expect(after.conflicts).toEqual([{ field: 'abv', kept: true, values: [{ value: 43.5, site: 'votre étiquette', url: '' }, { value: 40, site: 'un-fictif.ch', url: 'https://www.un-fictif.ch/a' }] }]);
   });
   it('photo changée : les suggestions sont retirées, la saisie et les corrections restent', () => {
     const r = prefill({ ...emptyForm(), region: 'Ma région' }, {}, reading(), fresh);

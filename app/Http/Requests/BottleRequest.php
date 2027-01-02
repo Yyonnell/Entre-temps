@@ -72,8 +72,10 @@ class BottleRequest extends FormRequest
             'sources.*.notes' => ['nullable', 'string', 'max:2000'],
             // Champs préremplis par la lecture des photos et laissés tels quels (décision 0078) : leur origine est gardée.
             'ai_origins' => ['sometimes', 'array:'.$byAi],
-            // L'anecdote vient toujours d'une page citée.
-            'ai_origins.story_text' => [Rule::in([BottleReading::PAGE])],
+            // L'anecdote vient toujours d'une page citée ou de l'étiquette, jamais d'une déduction.
+            'ai_origins.story_text' => [Rule::in([BottleReading::PAGE, BottleReading::LABEL])],
+            'ai_certain' => ['sometimes', 'array', 'list', 'max:60'],
+            'ai_certain.*' => ['string', Rule::in(BottleReading::FIELDS)],
             'ai_origins.*' => [Rule::in(BottleReading::ORIGINS)],
             'ai_page' => ['nullable', 'url:https', 'max:500'],
             'ai_sources' => ['sometimes', 'array:'.$byAi],

@@ -82,7 +82,7 @@ test('préparer en quatre étapes, réordonner, dévoiler, terminer puis dupliqu
   // Copie : nouveau brouillon, mêmes bouteilles, rien de la soirée.
   await board.getByRole('button', { name: 'Dupliquer' }).click();
   await expect(wizard.getByLabel('Nom', { exact: true })).toHaveValue(`${title} (copie)`);
-  await wizard.getByRole('button', { name: /Récapitulatif/ }).click();
+  await wizard.getByRole('button', { name: /Résumé/ }).click();
   await expect(wizard.getByTestId('recapitulatif')).toContainText('Kumo Harmony');
   await wizard.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(refs.first()).toHaveAttribute('data-revealed', 'non');

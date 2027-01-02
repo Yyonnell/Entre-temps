@@ -12,7 +12,7 @@ import { RatingPanel } from './RatingPanel';
 import { FicheQuality } from '../qualite/FicheQuality';
 import { api, explain, uploadCutout, type AdminBottle, type HostCard, type Meta, type Row, type Status } from './api';
 import type { HostTastes } from './tastes';
-import { backToOrigin } from '../router';
+import { backToOrigin, keepsPlace } from '../router';
 import { BottleEditor } from './BottleEditor';
 
 interface Toast {
@@ -48,7 +48,8 @@ function readView(consult: boolean): View | null {
   try {
     const v = JSON.parse(sessionStorage.getItem(viewKey(consult)) ?? 'null') as Partial<View> | null;
     if (!v || (v.status !== 'available' && v.status !== 'finished' && !(consult && v.status === 'all'))) return null;
-    return { status: v.status, query: rememberedQuery, scrollY: Number(v.scrollY) || 0 };
+    // La position ne vaut que pour un retour : depuis un menu ou une tuile, la page s'ouvre en haut.
+    return { status: v.status, query: rememberedQuery, scrollY: keepsPlace() ? Number(v.scrollY) || 0 : 0 };
   } catch {
     return null;
   }
@@ -344,7 +345,7 @@ export function CollectionPage({ consult = false }: { consult?: boolean }) {
             setSelected([]);
           }}
         >
-          {SCOPES[s]} <span className="badge">{totals[s]}</span>
+          <span>{SCOPES[s]}</span> <span className="badge">{totals[s]}</span>
         </button>
       ))}
     </div>

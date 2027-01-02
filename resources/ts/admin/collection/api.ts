@@ -159,6 +159,10 @@ export interface AdminBottle {
     processing?: string | null;
     /** Cadrage manuel appliqué (rotation, zone retenue de l'original en fractions). */
     framing?: Framing | null;
+    /** Photo d'une source citée (« reference ») : d'où elle vient. */
+    source?: { site: string | null; page: string | null; license: string | null; retrievedAt: string | null } | null;
+    /** Photo dont ce visuel est tiré, quand il est détouré. */
+    from?: string | null;
   }[];
   private: {
     acquisitions: Acquisition[];
@@ -228,6 +232,8 @@ export const api = {
   destroy: (id: string, confirmName: string) => requestJson('DELETE', `${base}/bottles/${id}`, { confirm_name: confirmName }),
   approveVisual: (id: string, media: string) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/visuals/${media}/approve`, {}),
   reframePhoto: (id: string, framing: Framing) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/photo/cadrage`, framing),
+  useSourcePhoto: (id: string, token: string, confirmed: boolean) => requestJson<{ bottle: AdminBottle; photo: string }>('POST', `${base}/bottles/${id}/photo/source`, { token, confirmed }),
+  restoreOwnPhoto: (id: string) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/photo/retour`),
   removePhoto: (id: string) => requestJson<{ bottle: AdminBottle }>('DELETE', `${base}/bottles/${id}/photo`),
   approveCutout: (id: string, source: string) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/detourage/validation`, { source }),
   refuseCutout: (id: string, source: string) => requestJson<{ bottle: AdminBottle }>('POST', `${base}/bottles/${id}/detourage/refus`, { source }),
@@ -267,10 +273,13 @@ export interface Framing {
   crop: { x: number; y: number; w: number; h: number };
 }
 
-export async function uploadPhoto(id: string, file: File): Promise<AdminBottle> {
+/** Contre-étiquette gardée en privé, comme preuve de ce qui y a été lu. */
+export const uploadBackLabel = (id: string, file: File): Promise<AdminBottle> => uploadPhoto(id, file, 'photo/contre-etiquette');
+
+export async function uploadPhoto(id: string, file: File, path = 'photo'): Promise<AdminBottle> {
   const body = new FormData();
   body.append('photo', file);
-  const response = await fetch(`${base}/bottles/${id}/photo`, {
+  const response = await fetch(`${base}/bottles/${id}/${path}`, {
     method: 'POST',
     credentials: 'same-origin',
     headers: {

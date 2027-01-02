@@ -5,7 +5,7 @@ import { Sortable } from './Sortable';
 import { base, eventDate, fold, infosOf, LEVEL_LABELS, MODE_LABELS, updateEvent, type EventsState, type HostedEvent, type Infos, type Run } from './types';
 
 export const STEPS = ['La dégustation', 'Les invités', 'Les bouteilles', 'Récapitulatif'];
-const SHORT = ['Infos', 'Invités', 'Bouteilles', 'Récapitulatif'];
+const SHORT = ['Infos', 'Invités', 'Bouteilles', 'Résumé'];
 export const [INFOS, GUESTS, BOTTLES, RECAP] = [0, 1, 2, 3];
 
 /**
@@ -51,7 +51,8 @@ export function EventWizard({ event, list, initial, busy, error, run, onDone }: 
   const go = async (to: number) => {
     if (busy || to === step) return;
     if (step === INFOS && !(await saveInfos())) return;
-    if (step === GUESTS && !(await saveGuests())) return;
+    // Le niveau du groupe se choisit avec les invités, même sans personne de présélectionné.
+    if (step === GUESTS && !((await saveInfos()) && (await saveGuests()))) return;
     if (to > RECAP) onDone();
     else setStep(to);
   };
@@ -74,7 +75,20 @@ export function EventWizard({ event, list, initial, busy, error, run, onDone }: 
       <h2 ref={heading} tabIndex={-1}>
         {STEPS[step]}
       </h2>
-      {step === INFOS && <InfosStep infos={infos} levels={list.levels} frozen={event?.status === 'terminee'} onChange={(p) => setInfos((i) => ({ ...i, ...p }))} />}
+      {step === INFOS && <InfosStep infos={infos} frozen={event?.status === 'terminee'} onChange={(p) => setInfos((i) => ({ ...i, ...p }))} />}
+      {step === GUESTS && (
+        <label className="field">
+          <span>Niveau des participants</span>
+          <select value={infos.level ?? ''} onChange={(e) => setInfos((i) => ({ ...i, level: e.target.value || null }))}>
+            <option value="">Non précisé</option>
+            {list.levels.map((l) => (
+              <option key={l} value={l}>
+                {LEVEL_LABELS[l] ?? l}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {step === GUESTS && <GuestsStep list={list} chosen={chosen} frozen={event?.status === 'terminee'} fixed={invited.filter((p) => p.joined).map((p) => p.guest!)} onChange={setChosen} />}
       {step === BOTTLES && event && <BottlesStep event={event} list={list} busy={busy} run={run} />}
       {step === RECAP && event && <Recap event={event} busy={busy} onEdit={(i) => void go(i)} />}
@@ -102,7 +116,7 @@ export function EventWizard({ event, list, initial, busy, error, run, onDone }: 
   );
 }
 
-function InfosStep({ infos, levels, frozen, onChange }: { infos: Infos; levels: string[]; frozen: boolean; onChange: (p: Partial<Infos>) => void }) {
+function InfosStep({ infos, frozen, onChange }: { infos: Infos; frozen: boolean; onChange: (p: Partial<Infos>) => void }) {
   const blind = infos.mode !== 'classique';
   return (
     <>
@@ -140,17 +154,6 @@ function InfosStep({ infos, levels, frozen, onChange }: { infos: Infos; levels: 
             <span>Révéler dans l’ordre du parcours</span>
           </label>
         )}
-        <label className="field">
-          <span>Niveau des participants</span>
-          <select value={infos.level ?? ''} onChange={(e) => onChange({ level: e.target.value || null })}>
-            <option value="">Non précisé</option>
-            {levels.map((l) => (
-              <option key={l} value={l}>
-                {LEVEL_LABELS[l] ?? l}
-              </option>
-            ))}
-          </select>
-        </label>
         <label className="field">
           <span>Notes privées</span>
           <textarea value={infos.notes ?? ''} onChange={(e) => onChange({ notes: e.target.value || null })} rows={3} maxLength={5000} />
@@ -211,6 +214,18 @@ function BottlesStep({ event, list, busy, run }: { event: HostedEvent; list: Eve
   if (frozen) return <p className="muted">Dégustation terminée : sa sélection est conservée telle quelle.</p>;
   return (
     <>
+      <details className="wizard-more wizard-assist">
+        <summary>Composition assistée</summary>
+        <p className="muted small">Préparer un parcours selon le type de spiritueux et les profils disponibles.</p>
+        <RouteProposal
+          url={url}
+          event={event.id}
+          guests={event.people.filter((p) => p.account && p.open).length}
+          categories={list.categories}
+          empty={event.items.length === 0}
+          onApplied={(ev) => void run(async () => ({ event: ev as HostedEvent }))}
+        />
+      </details>
       {event.items.length > 0 && (
         <>
           <p className="muted">
@@ -258,18 +273,6 @@ function BottlesStep({ event, list, busy, run }: { event: HostedEvent; list: Eve
         </ul>
       )}
       {!full && choices.length === 0 && <p className="muted">Aucune bouteille disponible ne correspond.</p>}
-      <details className="wizard-more wizard-assist">
-        <summary>Composition assistée</summary>
-        <p className="muted small">Préparer un parcours selon le type de spiritueux et les profils disponibles.</p>
-        <RouteProposal
-          url={url}
-          event={event.id}
-          guests={event.people.filter((p) => p.account && p.open).length}
-          categories={list.categories}
-          empty={event.items.length === 0}
-          onApplied={(ev) => void run(async () => ({ event: ev as HostedEvent }))}
-        />
-      </details>
     </>
   );
 }
@@ -294,10 +297,16 @@ function Recap({ event, busy, onEdit }: { event: HostedEvent; busy: boolean; onE
         <p>
           <strong>{event.title}</strong>
           <br />
-          <span className="muted">{[eventDate(event.held_on), event.theme, MODE_LABELS[event.mode], event.level && LEVEL_LABELS[event.level]].filter(Boolean).join(' · ')}</span>
+          <span className="muted">{[eventDate(event.held_on), event.theme, MODE_LABELS[event.mode]].filter(Boolean).join(' · ')}</span>
         </p>,
       )}
-      {block(GUESTS, <p className={guests.length === 0 ? 'muted' : undefined}>{guests.length === 0 ? 'Aucun invité choisi : participation par le QR.' : guests.map((p) => p.name).join(', ')}</p>)}
+      {block(
+        GUESTS,
+        <>
+          <p className={guests.length === 0 ? 'muted' : undefined}>{guests.length === 0 ? 'Aucun invité choisi : participation par le QR.' : guests.map((p) => p.name).join(', ')}</p>
+          {event.level && <p className="muted">Niveau : {LEVEL_LABELS[event.level]}</p>}
+        </>,
+      )}
       {block(
         BOTTLES,
         event.items.length === 0 ? (

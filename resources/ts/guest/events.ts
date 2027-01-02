@@ -139,20 +139,30 @@ export const visitKey = (e: Pick<EventSummary, 'id' | 'account'>): string => (e.
 
 /** Dégustation ouverte dans cet onglet, retrouvée après un rechargement ; un simple identifiant, sans aucun accès. */
 const OPEN_KEY = 'et-degustation-ouverte';
+/** Bilan affiché au moment d'un rechargement : gardé avec la page, oublié dès qu'un autre lien est ouvert. */
+const shownIn = (state: unknown): string | null => {
+  const id = (state as { bilan?: unknown } | null)?.bilan;
+  return typeof id === 'string' ? id : null;
+};
+let finishedOne = typeof history === 'undefined' ? null : shownIn(history.state);
+
 export const openEvent = {
   get: (): string | null => {
     try {
-      return sessionStorage.getItem(OPEN_KEY);
+      return sessionStorage.getItem(OPEN_KEY) ?? finishedOne;
     } catch {
-      return null;
+      return finishedOne;
     }
   },
-  set: (id: string | null): void => {
+  /** Une dégustation terminée n'est rouverte que par un rechargement de cette même page. */
+  set: (id: string | null, finished = false): void => {
+    finishedOne = finished ? id : null;
+    if (shownIn(history.state) !== finishedOne) history.replaceState({ ...(history.state as object | null), bilan: finishedOne ?? undefined }, '');
     try {
-      if (id) sessionStorage.setItem(OPEN_KEY, id);
+      if (id && !finished) sessionStorage.setItem(OPEN_KEY, id);
       else sessionStorage.removeItem(OPEN_KEY);
     } catch {
-      // Stockage refusé : la dégustation reste dans la liste.
+      // Stockage refusé : la dégustation reste parmi celles de l'invité.
     }
   },
 };

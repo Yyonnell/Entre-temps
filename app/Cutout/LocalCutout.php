@@ -32,10 +32,11 @@ final class LocalCutout
             ->where('needs_owner_review', true)->where('processing->engine', self::ENGINE);
     }
 
-    /** Photo originale désignée, si c'est bien l'original actuel de la fiche et que l'empreinte correspond. */
+    /** Photo désignée, si c'est bien l'original actuel de la fiche, ou la photo d'une source choisie (décision 0105), et que l'empreinte correspond. */
     public static function original(Bottle $bottle, string $mediaUuid, string $sha256): Media
     {
-        $original = Media::query()->where('bottle_id', $bottle->id)->where('kind', 'original')->latest('id')->first();
+        $of = fn () => Media::query()->where('bottle_id', $bottle->id);
+        $original = ($of()->references()->where('uuid', $mediaUuid)->exists() ? $of()->references() : $of()->where('kind', 'original'))->latest('id')->first();
         if (! $original || $original->uuid !== $mediaUuid || ! Storage::disk('local')->exists($original->path)
             || ! hash_equals(hash_file('sha256', Storage::disk('local')->path($original->path)), $sha256)) {
             throw ValidationException::withMessages(['photo_sha256' => 'La photo de la fiche a changé : rechargez la fiche avant de détourer.']);

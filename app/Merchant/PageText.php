@@ -21,7 +21,7 @@ final class PageText
         return $this->fetch->reads;
     }
 
-    /** @return array{url: string, site: string, text: string, blocks: list<array{level: int, title: string, text: string}>} */
+    /** @return array{url: string, site: string, text: string, blocks: list<array{level: int, title: string, text: string}>, photo: ?array{url: string, name: string, license: ?string}} */
     public function read(string $url): array
     {
         $page = $this->fetch->page(PageLink::parse($url)->url);
@@ -29,7 +29,7 @@ final class PageText
         // Refuse aussi une page de vérification ou sans contenu reconnaissable.
         PageOffer::shape($page['html'], $link);
 
-        return ['url' => $link->url, 'site' => (string) preg_replace('/\Awww\./', '', $link->host), 'text' => self::extract($page['html']), 'blocks' => self::blocks($page['html'])];
+        return ['url' => $link->url, 'site' => (string) preg_replace('/\Awww\./', '', $link->host), 'text' => self::extract($page['html']), 'blocks' => self::blocks($page['html']), 'photo' => PageOffer::photo($page['html'], $link)];
     }
 
     public static function extract(string $html): string

@@ -177,14 +177,16 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
               <div className="compare-row compare-head" ref={setCards}>
                 {bottles.map((b, i) => (
                   <div className="compare-card" key={b.id}>
-                    <button type="button" className="compare-open" onClick={() => onOpenFiche(b.id)} aria-label={`Voir la fiche de ${b.name}`}>
-                      <Thumb bottle={b} />
+                    {/* Le bouton recouvre la carte : photo, nom et mentions restent des rangées communes à toutes les colonnes. */}
+                    <button type="button" className="compare-open" onClick={() => onOpenFiche(b.id)} aria-label={`Voir la fiche de ${b.name}`} />
+                    <Thumb bottle={b} />
+                    <span className="compare-name">
                       <strong className="fit-name" style={longestWord(b.name)}>
                         {b.name}
                       </strong>
-                      <span className="compare-meta">{[b.category, b.country].filter(Boolean).join(' · ')}</span>
-                      {bottles.length === 2 && <span className="compare-see">Voir la fiche ›</span>}
-                    </button>
+                    </span>
+                    <span className="compare-meta">{[b.category, b.country].filter(Boolean).join(' · ')}</span>
+                    <span className="compare-see">{bottles.length === 2 ? 'Voir la fiche ›' : 'Fiche ›'}</span>
                     <div className="compare-actions">
                       <button type="button" onClick={() => setPicking({ mode: 'replace', index: i })} aria-label={`Remplacer ${b.name}`}>
                         {bottles.length === 2 ? 'Remplacer' : <Icon name="replace" />}
@@ -219,7 +221,10 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
                     ))}
                   </ul>
                 ) : (
-                  <p>Pas d’écart marqué sur les profils documentés.</p>
+                  <p>{sum.basis === 'none' ? 'Profils insuffisamment renseignés pour conclure.' : 'Pas d’écart marqué sur les profils documentés.'}</p>
+                )}
+                {(sum.basis === 'partial' || (sum.basis === 'none' && sum.differences.length > 0)) && (
+                  <p className="muted small">Comparaison partielle : des intensités manquent pour {sum.missing.join(', ')}.</p>
                 )}
                 {sum.common.length > 0 && (
                   <p>
@@ -233,7 +238,7 @@ export function Compare({ bottles, pool, axes, backLabel, onAdd, onReplace, onRe
                 )}
               </section>
 
-              {nothingDiffers && (
+              {nothingDiffers && sum.basis !== 'none' && (
                 <p className="muted" role="status">
                   Aucune différence connue sur le goût entre ces références.
                 </p>
