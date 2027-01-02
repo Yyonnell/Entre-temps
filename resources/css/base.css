@@ -2204,8 +2204,8 @@ button.offer-photo { padding: 0; cursor: zoom-in; }
 .ia-charles .ia-switch-row > div, .ia-pilot .ia-switch-row > div { flex: 1; }
 .ia-pilot h2 { margin: 0 0 4px; font-size: 20px; }
 .ia-pilot p { margin: 0 0 6px; }
-.ia-switch { width: 72px; padding: 0 8px 0 38px; font-size: 13px; }
-.ia-switch[aria-checked='true'] { padding: 0 38px 0 8px; }
+.ia-switch { width: 80px; padding: 0 4px 0 38px; font-size: 13px; }
+.ia-switch[aria-checked='true'] { padding: 0 38px 0 4px; }
 .ia-budget-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin: 0; }
 .ia-budget-head h2 { margin: 0; font-size: 20px; font-weight: 400; }
 .ia-budget-head > span + span, .ia-budget-head h2 + span { color: var(--gold); font-weight: 600; font-size: 14px; }
@@ -2482,7 +2482,8 @@ main:has(.quality-act) .back-link { display: none; }
 /* Rubrique 22 : avis des invités. */
 .reviews-admin.settings > * { margin: 0; }
 .reviews-tabs .choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.reviews-tabs .choices .btn { display: flex; min-width: 0; white-space: normal; justify-content: space-between; align-items: center; gap: 6px; min-height: 52px; padding: 8px 12px; border-color: var(--line); background: var(--surface); color: var(--muted); font-size: 15px; text-align: left; }
+.reviews-tabs .choices .btn { display: flex; min-width: 0; white-space: normal; justify-content: space-between; align-items: center; gap: 4px; min-height: 52px; padding: 8px clamp(6px, 2.2vw, 12px); border-color: var(--line); background: var(--surface); color: var(--muted); font-size: clamp(12.5px, 3.8vw, 15px); text-align: left; }
+.reviews-tabs .choices-count { margin-left: 0; }
 .reviews-tabs .choices .btn[aria-pressed='true'], .reviews-by .choices .btn[aria-pressed='true'] { border-color: var(--gold); background: var(--amber); color: var(--gold); font-weight: 600; }
 @media (min-width: 760px) { .reviews-tabs .choices { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .reviews-by p { margin: 0 0 6px; }
