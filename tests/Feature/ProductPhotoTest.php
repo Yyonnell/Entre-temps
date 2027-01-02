@@ -49,7 +49,7 @@ class ProductPhotoTest extends TestCase
                 return '93.184.216.34';
             }
         });
-        $id = $this->actingAs($this->admin)->postJson('/gestion/api/collection/bottles', ['category' => 'rhum', 'name' => self::NAME, 'abv' => 43.5, 'volume_ml' => 700, 'published' => false, 'sources' => []])->assertCreated()->json('bottle.id');
+        $id = $this->actingAs($this->admin)->postJson('/gestion/api/collection/bottles', ['category' => 'rhum', 'name' => self::NAME, 'abv' => 43.5, 'volume_ml' => 700, 'age_years' => 12, 'published' => false, 'sources' => []])->assertCreated()->json('bottle.id');
         $this->bottle = Bottle::query()->where('uuid', $id)->firstOrFail();
     }
 
@@ -123,14 +123,14 @@ class ProductPhotoTest extends TestCase
         $this->assertSame([1, 1], [$photos->where('kind', 'original')->count(), $photos->where('kind', 'back_label')->count()]);
         // Remplacer encore ne cumule rien ; revenir rend exactement ma photo.
         $this->postJson($this->url('/source'), ['token' => $token])->assertOk();
-        $this->assertSame([1, 3], [Media::query()->where('kind', 'reference')->count(), Media::query()->where('bottle_id', $this->bottle->id)->where('is_primary', true)->count()]);
+        $this->assertSame([1, 3], [Media::query()->references()->count(), Media::query()->where('bottle_id', $this->bottle->id)->where('is_primary', true)->count()]);
         $this->postJson($this->url('/retour'))->assertOk();
         $this->assertSame($mine, Media::query()->where('bottle_id', $this->bottle->id)->where('is_primary', true)->pluck('id')->all());
         foreach (Media::query()->where('bottle_id', $this->bottle->id)->pluck('path') as $path) {
             Storage::disk('local')->assertExists($path);
         }
         // Ni la photo brute d'une source ni la contre-étiquette ne sortent de la gestion.
-        $private = Media::query()->whereIn('kind', ['reference', 'back_label', 'original'])->where('bottle_id', $this->bottle->id)->pluck('uuid');
+        $private = Media::query()->whereIn('kind', ['label', 'back_label', 'original'])->where('bottle_id', $this->bottle->id)->pluck('uuid');
         $this->app['auth']->forgetGuards();
         foreach ($private as $uuid) {
             $this->get(route('media.show', $uuid))->assertNotFound();
@@ -155,10 +155,78 @@ class ProductPhotoTest extends TestCase
         $mask = imagecreatetruecolor(300, 450);
         imagefilledrectangle($mask, 100, 30, 200, 430, imagecolorallocate($mask, 255, 255, 255));
         imagepng($mask, $file = (string) tempnam(sys_get_temp_dir(), 'masque'));
-        $media = Media::query()->where('kind', 'reference')->sole();
+        $media = Media::query()->references()->sole();
         $r = $this->post("/gestion/api/collection/bottles/{$this->bottle->uuid}/detourage", ['masque' => new UploadedFile($file, 'm.png', 'image/png', null, true), 'original' => $media->uuid, 'photo_sha256' => $media->sha256, 'model' => 'u2netp'], ['Accept' => 'application/json'])->assertOk();
         $this->postJson("/gestion/api/collection/bottles/{$this->bottle->uuid}/detourage/validation", ['source' => $r->json('source')])->assertOk();
         $this->assertSame([$media->uuid], Media::query()->where('is_primary', true)->where('bottle_id', $this->bottle->id)->get()->map(fn ($m) => $m->processing['original'])->unique()->values()->all());
         $this->postJson($this->url('/retour'))->assertUnprocessable();
+    }
+
+    public function test_a_changed_mark_since_the_offer_cancels_the_automatic_choice(): void
+    {
+        $this->site(true);
+        $token = ProductPhoto::offers(self::NAME, self::KNOWN, [$this->page()])[0]['token'];
+        $use = fn (bool $confirmed = false) => $this->postJson($this->url('/source'), ['token' => $token, 'confirmed' => $confirmed]);
+        // Comparée à 70 cl et 12 ans, devenue 50 cl, sans contenance ou 15 ans : plus la même bouteille, même confirmée.
+        foreach ([['volume_ml' => 500], ['volume_ml' => null], ['age_years' => 15]] as $change) {
+            $this->bottle->forceFill($change)->save();
+            $use()->assertUnprocessable();
+            $use(true)->assertUnprocessable();
+            $this->bottle->forceFill(['volume_ml' => 700, 'age_years' => 12])->save();
+        }
+        // Édition ajoutée depuis, que la page n'écrit pas : l'hôte compare et décide.
+        $this->bottle->forceFill(['edition' => 'Cuvée du phare'])->save();
+        $this->assertStringContainsString('édition', $use()->assertUnprocessable()->json('message'));
+        $this->assertSame(0, Media::query()->where('bottle_id', $this->bottle->id)->count());
+        $use(true)->assertOk();
+        $this->assertTrue(Media::query()->references()->sole()->processing['confirmed_by_host']);
+    }
+
+    public function test_a_failed_replacement_keeps_the_approved_photo(): void
+    {
+        $this->post($this->url(''), ['photo' => $this->photo()], ['Accept' => 'application/json'])->assertOk();
+        $mine = Media::query()->where('bottle_id', $this->bottle->id)->where('is_primary', true)->pluck('id')->all();
+        $body = $this->image(true);
+        Http::fake(['*/robots.txt' => Http::response('', 404), 'maison-fictive.ch/*' => function () use (&$body) {
+            return Http::response($body, 200, ['Content-Type' => 'image/png']);
+        }]);
+        $token = ProductPhoto::offers(self::NAME, self::KNOWN, [$this->page()])[0]['token'];
+        $use = fn () => $this->postJson($this->url('/source'), ['token' => $token]);
+        $first = $use()->assertOk()->json('photo');
+        $shown = fn () => Media::query()->where('bottle_id', $this->bottle->id)->where('is_primary', true)->get();
+        $same = function () use ($first, $shown) {
+            $this->assertSame([3, [$first]], [$shown()->count(), $shown()->map(fn ($m) => $m->processing['original'])->unique()->values()->all()]);
+            foreach (Media::query()->where('bottle_id', $this->bottle->id)->pluck('path') as $path) {
+                Storage::disk('local')->assertExists($path);
+            }
+        };
+        // Visuel transparent refusé au contrôle : rien ne change, et aucune copie ne traîne.
+        $empty = imagecreatetruecolor(600, 900);
+        imagealphablending($empty, false);
+        imagesavealpha($empty, true);
+        imagefill($empty, 0, 0, imagecolorallocatealpha($empty, 0, 0, 0, 127));
+        ob_start();
+        imagepng($empty);
+        $body = (string) ob_get_clean();
+        $use()->assertUnprocessable();
+        $same();
+        $this->assertSame([$first], Media::query()->references()->pluck('uuid')->all());
+        // Fond opaque dont le détourage n'arrive jamais : l'ancienne reste affichée, avec sa source.
+        $body = $this->image(false);
+        $second = $use()->assertOk()->json('photo');
+        $same();
+        $this->assertSame([$first, $second], Media::query()->references()->orderBy('id')->pluck('uuid')->all());
+        // Détourage réussi : bascule, puis l'ancienne s'en va. Ma photo revient toujours.
+        $mask = imagecreatetruecolor(300, 450);
+        imagefilledrectangle($mask, 100, 30, 200, 430, imagecolorallocate($mask, 255, 255, 255));
+        imagepng($mask, $file = (string) tempnam(sys_get_temp_dir(), 'masque'));
+        $media = Media::query()->where('uuid', $second)->sole();
+        $cut = "/gestion/api/collection/bottles/{$this->bottle->uuid}/detourage";
+        $r = $this->post($cut, ['masque' => new UploadedFile($file, 'm.png', 'image/png', null, true), 'original' => $second, 'photo_sha256' => $media->sha256, 'model' => 'u2netp'], ['Accept' => 'application/json'])->assertOk();
+        $same();
+        $this->postJson($cut.'/validation', ['source' => $r->json('source')])->assertOk();
+        $this->assertSame([[$second], [$second]], [Media::query()->references()->pluck('uuid')->all(), $shown()->map(fn ($m) => $m->processing['original'])->unique()->values()->all()]);
+        $this->postJson($this->url('/retour'))->assertOk();
+        $this->assertSame($mine, $shown()->pluck('id')->all());
     }
 }

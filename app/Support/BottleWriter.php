@@ -138,12 +138,13 @@ final class BottleWriter
                 continue;
             }
             $page = $pages[$field] ?? $pasted;
-            // Écrit en toutes lettres sur l'étiquette, ou texte rédigé d'après elle : sourcé, jamais « vérifié » à la place de l'hôte.
+            // Écrit en toutes lettres sur l'étiquette, ou recopié d'elle : sourcé, jamais « vérifié » à la place de l'hôte. Un texte
+            // reformulé ou traduit reste une estimation à relire, avec son passage.
             $written = $origin === BottleReading::LABEL && isset($proofs[$field]) && (in_array($field, [...BottleReading::TEXTS, 'story_text'], true)
-                ? LabelFact::faithful((string) $bottle->getAttribute($field), $proofs[$field])
+                ? LabelFact::quoted((string) $bottle->getAttribute($field), $proofs[$field])
                 : in_array($field, $certain, true) && LabelFact::legible($field, $bottle->getAttribute($field) ?? '', $proofs[$field]));
             $sourced = $written || ($origin === BottleReading::PAGE && $page !== null);
-            if ($field === 'story_text' && ! $sourced) {
+            if ($field === 'story_text' && ! $sourced && ! ($origin === BottleReading::LABEL && isset($proofs[$field]))) {
                 continue;
             }
             // Une déduction tirée d'une page citée reste une estimation, mais garde sa page et son passage.

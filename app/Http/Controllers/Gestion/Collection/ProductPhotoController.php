@@ -21,7 +21,7 @@ class ProductPhotoController extends Controller
         $media = $photos->import($bottle, $data['token'], (bool) ($data['confirmed'] ?? false));
         AuditLog::record('bottle.source_photo_imported', $bottle, ['site' => $media->processing['site'] ?? null]);
 
-        return $this->present($bottle);
+        return $this->present($bottle, ['photo' => $media->uuid]);
     }
 
     public function restore(Bottle $bottle, ProductPhoto $photos): JsonResponse
@@ -45,8 +45,9 @@ class ProductPhotoController extends Controller
         return $this->present($bottle);
     }
 
-    private function present(Bottle $bottle): JsonResponse
+    /** @param  array<string, string>  $more */
+    private function present(Bottle $bottle, array $more = []): JsonResponse
     {
-        return response()->json(['bottle' => new AdminBottleResource($bottle->refresh()->load(AdminBottleResource::WITH))]);
+        return response()->json($more + ['bottle' => new AdminBottleResource($bottle->refresh()->load(AdminBottleResource::WITH))]);
     }
 }

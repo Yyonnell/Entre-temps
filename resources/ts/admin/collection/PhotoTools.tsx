@@ -21,7 +21,9 @@ export function PhotoTools({
   const publishable = thumbs.find((p) => p.primary) ?? thumbs[0];
   const pending = b.photos.filter((p) => p.kind === 'harmonized' && p.variant === 'thumb' && p.needsReview && !p.cutout);
   const cutout = b.photos.find((p) => p.kind === 'harmonized' && p.variant === 'detail' && p.needsReview && p.cutout);
-  const reference = b.photos.find((p) => p.kind === 'reference');
+  // Pendant un remplacement, deux photos de source coexistent : celle qui est affichée compte d'abord.
+  const references = b.photos.filter((p) => p.kind === 'reference');
+  const reference = references.find((p) => p.id === publishable?.from) ?? references.at(-1);
   const back = b.photos.find((p) => p.kind === 'back_label');
   const borrowed = reference !== undefined && publishable?.primary === true && publishable.from === reference.id;
   const [cutting, setCutting] = useState<string | null>(null);

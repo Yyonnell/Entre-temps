@@ -68,7 +68,15 @@ final class LabelFact
         return $notions !== [] && self::all($rest, $hay) && array_filter($notions, fn (string $written) => ! $has($written)) === [];
     }
 
-    /** Une phrase rédigée d'après l'étiquette ne dit aucun nombre qui n'y est pas écrit. */
+    /** Texte recopié de l'étiquette, mot pour mot : sa propre preuve. Une reformulation ou une traduction n'en est pas une. */
+    public static function quoted(string $text, ?string $passage): bool
+    {
+        $text = DuplicateFinder::normalize($text);
+
+        return mb_strlen($text) >= 8 && str_contains(' '.DuplicateFinder::normalize((string) $passage).' ', ' '.$text.' ');
+    }
+
+    /** Garde-fou minimal, pas une preuve : une phrase rédigée d'après l'étiquette ne dit aucun nombre qui n'y est pas écrit. */
     public static function faithful(string $text, ?string $passage): bool
     {
         preg_match_all('/\d+(?:[.,]\d+)?/', $text, $said);

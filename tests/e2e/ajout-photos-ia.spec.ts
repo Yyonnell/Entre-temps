@@ -492,6 +492,6 @@ test('photo du producteur : montrée à côté de la mienne, confirmée en cas d
   await editor.getByRole('button', { name: 'Enregistrer la bouteille' }).click();
   await expect(page.locator('.toast')).toContainText('la vôtre reste en place');
   expect(asked).toEqual([{ token: 'a'.repeat(40), confirmed: true }]);
-  const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([$b->media()->where("is_primary", true)->count(), $b->media()->where("kind", "reference")->count()]); $b->delete();`);
+  const out = artisan('tinker', `--execute=$b = App\\Models\\Bottle::query()->where("name", "${name}")->sole(); echo json_encode([$b->media()->where("is_primary", true)->count(), $b->media()->where("is_reference", true)->count()]); $b->delete();`);
   expect(String(out)).toContain('[3,0]');
 });

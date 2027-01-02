@@ -38,7 +38,7 @@ final class BottlePhoto
     {
         $image = self::decode($file);
 
-        $old = $bottle->media()->whereIn('kind', ['original', 'harmonized', 'reference'])->get();
+        $old = $bottle->media()->where(fn ($q) => $q->whereIn('kind', ['original', 'harmonized'])->orWhere('is_reference', true))->get();
         $written = [];
 
         try {

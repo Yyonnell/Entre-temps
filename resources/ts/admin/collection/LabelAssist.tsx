@@ -287,6 +287,8 @@ export function LabelAssist({
   const refused = (found?.refused ?? []).filter((k) => missing.includes(k as keyof BottleForm));
   const facts = confirmed(form, filled);
   const unsure = shown.filter(([k, f]) => f.origin === 'etiquette' && !facts.includes(k) && !TEXTS.includes(k)).map(([k]) => k);
+  // Une reformulation ne se prouve pas : elle se relit.
+  const written = shown.filter(([k, f]) => f.origin === 'etiquette' && TEXTS.includes(k) && k !== 'story_text').map(([k]) => k);
   const deduced = shown.filter(([, f]) => f.origin === 'deduit').map(([k]) => k);
   const lines: [string, Step][] = [
     ['Reconnaissance d’après les photos', steps.photos],
@@ -469,7 +471,7 @@ export function LabelAssist({
                 <strong>Confirmé par l’étiquette :</strong> {names(facts)}.
               </p>
             )}
-            {(conflicts.length > 0 || (found && missing.length > 0) || deduced.length > 0 || unsure.length > 0 || story || (!typed && !existing)) && <h4>À vérifier avant enregistrement</h4>}
+            {(conflicts.length > 0 || (found && missing.length > 0) || deduced.length > 0 || unsure.length > 0 || written.length > 0 || story || (!typed && !existing)) && <h4>À vérifier avant enregistrement</h4>}
             {conflicts.map((c) => (
               <p key={c.field + (c.detail ?? '')} className="small">
                 <strong>{c.label ?? names([c.field])} : {c.kept ? 'un site contredit l’étiquette' : 'les sites se contredisent'}.</strong> {c.values.map((v) => `${v.value} (${v.site})`).join(' ; ')}. {c.kept ? 'La valeur de l’étiquette est gardée.' : 'À trancher sur la bouteille.'}
@@ -483,6 +485,11 @@ export function LabelAssist({
             {unsure.length > 0 && (
               <p className="small">
                 <strong>Lu sur l’étiquette, à vérifier :</strong> {names(unsure)}.
+              </p>
+            )}
+            {written.length > 0 && (
+              <p className="small">
+                <strong>Rédigé d’après l’étiquette, à relire :</strong> {names(written)}.
               </p>
             )}
             {deduced.length > 0 && (
@@ -536,7 +543,7 @@ export function LabelAssist({
                 )}
                 {shown.some(([k, f]) => f.origin === 'etiquette' && TEXTS.includes(k)) && (
                   <li>
-                    {names(shown.filter(([k, f]) => f.origin === 'etiquette' && TEXTS.includes(k)).map(([k]) => k))} : <em>rédigé d’après l’étiquette</em>
+                    {names(shown.filter(([k, f]) => f.origin === 'etiquette' && TEXTS.includes(k)).map(([k]) => k))} : <em>rédigé d’après l’étiquette, à relire</em>
                   </li>
                 )}
                 {(['etiquette', 'page', 'deduit'] as const).map((o) => {

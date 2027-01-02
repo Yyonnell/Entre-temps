@@ -248,10 +248,14 @@ class BottleReadingTest extends TestCase
         $bottle = Bottle::query()->where('uuid', $id)->firstOrFail();
         $rows = fn () => FieldProvenance::query()->where('bottle_id', $bottle->id)->orderBy('field')->pluck('certainty', 'field')->all();
         $this->assertSame(['identity.abv' => 'sourced', 'identity.cask' => 'sourced', 'identity.country' => 'sourced', 'identity.distillery' => 'estimated', 'identity.name' => 'sourced', 'identity.vintage' => 'estimated',
-            'story.text' => 'sourced', 'tasting.nose' => 'sourced'], $rows());
+            'story.text' => 'estimated', 'tasting.nose' => 'estimated'], $rows(), 'une traduction ne se prouve pas : elle reste à relire');
         $quality = collect($this->getJson("/gestion/api/collection/bottles/{$id}/qualite")->assertOk()->json('quality.fields'))->pluck('provenance', 'field');
         $this->assertSame(['label', 'label'], [$quality['name'], $quality['abv']]);
         $this->assertNull($bottle->story_validated_at, 'l’histoire attend la relecture de l’hôte');
+        // Passage sans rapport et sans nombre : jamais sourcé. Mots recopiés de l'étiquette : sourcés.
+        $this->putJson("/gestion/api/collection/bottles/{$id}", ['nose' => 'Cuir ancien et cacao amer.', 'palate' => 'Sel marin, épices.', 'ai_origins' => ['nose' => 'etiquette', 'palate' => 'etiquette', 'abv' => 'etiquette'],
+            'ai_proofs' => ['nose' => 'Mis en bouteille au château', 'palate' => 'En bouche : SEL MARIN, épices', 'abv' => '43% vol']] + $body)->assertOk();
+        $this->assertSame(['estimated', 'sourced', 'sourced'], [$rows()['tasting.nose'], $rows()['tasting.palate'], $rows()['identity.abv']]);
         // Une valeur que l'hôte a vérifiée n'est jamais rabaissée.
         FieldProvenance::query()->where('bottle_id', $bottle->id)->update(['certainty' => 'verified_by_owner']);
         $this->putJson("/gestion/api/collection/bottles/{$id}", $body)->assertOk();

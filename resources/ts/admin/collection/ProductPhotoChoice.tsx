@@ -64,8 +64,8 @@ export function ProductPhotoChoice({ offer, mine, failed, chosen, onChoose }: { 
 
 /** Après l'enregistrement : copie privée, puis détourage sur cet appareil. Au moindre doute, la photo de l'hôte reste en place. */
 export async function applyProductPhoto(id: string, offer: PhotoOffer): Promise<AdminBottle> {
-  const { bottle } = await api.useSourcePhoto(id, offer.token, !offer.sure);
-  const source = bottle.photos.find((p) => p.kind === 'reference');
+  const { bottle, photo } = await api.useSourcePhoto(id, offer.token, !offer.sure);
+  const source = bottle.photos.find((p) => p.id === photo);
   if (!source?.width || !source.height) throw new Error('photo illisible');
   if (bottle.photos.some((p) => p.primary && p.from === source.id)) return bottle;
   const { computeMask, CUTOUT_MODEL } = await import('../detourage/cutout');

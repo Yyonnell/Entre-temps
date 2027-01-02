@@ -27,6 +27,12 @@ final class ProductPhoto
 
     private const HOURS = 24;
 
+    /** Repères que la page doit écrire pour que la photo soit sûre. */
+    private const MARKS = ['abv' => 'degré', 'volume_ml' => 'contenance', 'age_years' => 'âge', 'vintage' => 'millésime', 'bottled_year' => 'année d’embouteillage', 'edition' => 'édition', 'batch' => 'lot'];
+
+    /** Autres repères envoyés à la recherche : changés depuis, ils désignent une autre bouteille. */
+    private const EXTRA = ['bottler' => '', 'expression' => '', 'age_statement' => '', 'cask' => ''];
+
     public function __construct(private PublicFetch $fetch) {}
 
     /**
@@ -38,22 +44,12 @@ final class ProductPhoto
      */
     public static function offers(string $name, array $known, array $pages): array
     {
-        $abv = is_numeric($known['abv'] ?? null) ? (float) $known['abv'] : null;
         $out = [];
         foreach ($pages as $p) {
             $photo = $p['photo'] ?? null;
-            $degree = EditionSection::degrees($p['text'])[0] ?? null;
-            $both = $abv !== null && $degree !== null;
-            // Le produit photographié doit porter le nom, sans mot étranger : une édition ressemblante n'est pas proposée.
-            if ($photo === null || ! EditionSection::same($name, $photo['name'], $both ? $abv : null, $both ? $degree : null)) {
+            $unsure = $photo === null ? null : self::doubts($name, $known, $photo['name'], $p['text']);
+            if ($unsure === null) {
                 continue;
-            }
-            $told = $photo['name'].' '.$p['text'];
-            $unsure = $both ? [] : ['degré'];
-            foreach (['age_years' => 'âge', 'volume_ml' => 'contenance', 'vintage' => 'millésime'] as $key => $label) {
-                if (isset($known[$key]) ? ! BottleReading::written($key, (string) $known[$key], $told) : $key === 'volume_ml') {
-                    $unsure[] = $label;
-                }
             }
             $preview = MerchantImage::token($photo['url']);
             if ($preview === null) {
@@ -62,12 +58,56 @@ final class ProductPhoto
             $rights = self::allowed($photo['license'], $p['site']);
             $token = Str::random(40);
             $sure = $unsure === [] && $rights !== null;
-            Cache::put('photo-source:'.$token, ['image' => $photo['url'], 'page' => $p['url'], 'site' => $p['site'], 'license' => $photo['license'], 'sure' => $sure, 'name' => $name, 'abv' => $abv], now()->addHours(self::HOURS));
+            // La page et les repères comparés suivent le jeton : la fiche enregistrée est jugée de nouveau avant toute copie.
+            Cache::put('photo-source:'.$token, ['image' => $photo['url'], 'page' => $p['url'], 'site' => $p['site'], 'license' => $photo['license'], 'rights' => $rights, 'name' => $name, 'known' => array_intersect_key($known, self::MARKS + self::EXTRA), 'product' => $photo['name'], 'text' => $p['text']], now()->addHours(self::HOURS));
             $out[] = ['token' => $token, 'preview' => $preview, 'site' => $p['site'], 'page' => $p['url'], 'name' => $photo['name'], 'unsure' => $unsure, 'rights' => $rights, 'sure' => $sure];
         }
         usort($out, fn (array $a, array $b) => [! $a['sure'], count($a['unsure'])] <=> [! $b['sure'], count($b['unsure'])]);
 
         return array_slice($out, 0, 3);
+    }
+
+    /**
+     * Repères d'édition que la page n'écrit pas, ou que la fiche ne connaît pas ; null : une autre bouteille.
+     *
+     * @param  array<string, scalar|null>  $known
+     * @return ?list<string>
+     */
+    private static function doubts(string $name, array $known, string $product, string $text): ?array
+    {
+        $abv = is_numeric($known['abv'] ?? null) ? (float) $known['abv'] : null;
+        $degree = EditionSection::degrees($text)[0] ?? null;
+        $both = $abv !== null && $degree !== null;
+        // Le produit photographié doit porter le nom, sans mot étranger : une édition ressemblante n'est pas proposée.
+        if (! EditionSection::same($name, $product, $both ? $abv : null, $both ? $degree : null)) {
+            return null;
+        }
+        $unsure = $both ? [] : ['degré'];
+        foreach (self::MARKS as $key => $label) {
+            $value = trim((string) ($known[$key] ?? ''));
+            if ($key !== 'abv' && ($value === '' ? $key === 'volume_ml' : ! BottleReading::written($key, $value, $product.' '.$text))) {
+                $unsure[] = $label;
+            }
+        }
+
+        return $unsure;
+    }
+
+    /**
+     * Un repère qui a servi à la comparaison et qui a changé depuis : la photo est celle d'une autre bouteille.
+     *
+     * @param  array<string, scalar>  $before
+     */
+    private static function changed(Bottle $bottle, array $before): bool
+    {
+        foreach ($before as $key => $value) {
+            $now = $bottle->getAttribute($key);
+            if (is_numeric($value) ? ! is_numeric($now) || abs((float) $now - (float) $value) >= 0.05 : DuplicateFinder::normalize((string) $now) !== DuplicateFinder::normalize((string) $value)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** Ce qui permet l'usage sans autre question : une licence libre qui admet le détourage, ou un site autorisé par les hôtes. */
@@ -88,12 +128,14 @@ final class ProductPhoto
         if (! is_array($from)) {
             $refuse('Cette proposition de photo a expiré : relancez la recherche.');
         }
-        $same = DuplicateFinder::normalize($from['name']) === DuplicateFinder::normalize($bottle->name) && ($from['abv'] === null || ($bottle->abv !== null && abs((float) $bottle->abv - $from['abv']) < 0.05));
-        if (! $same) {
+        $doubts = self::doubts($bottle->name, $bottle->only(array_keys(self::MARKS)), $from['product'], $from['text']);
+        if ($doubts === null || DuplicateFinder::normalize($from['name']) !== DuplicateFinder::normalize($bottle->name) || self::changed($bottle, $from['known'])) {
             $refuse('La fiche ne décrit plus la bouteille de cette photo : relancez la recherche.');
         }
-        if (! $from['sure'] && ! $confirmed) {
-            $refuse('Confirmez que cette photo montre exactement la bouteille et que son usage est permis.');
+        // Jugé sur la fiche enregistrée : un repère ajouté depuis, que la page n'écrit pas, rend la décision à l'hôte.
+        $sure = $doubts === [] && $from['rights'] !== null;
+        if (! $sure && ! $confirmed) {
+            $refuse(($doubts === [] ? '' : 'À comparer : '.implode(', ', $doubts).'. ').'Confirmez que cette photo montre exactement la bouteille et que son usage est permis.');
         }
         $file = (string) tempnam(sys_get_temp_dir(), 'source');
         try {
@@ -107,21 +149,28 @@ final class ProductPhoto
         if (imagesx($image) < 200 || imagesy($image) < 400) {
             $refuse('La photo de ce site est trop petite : la vôtre est gardée.');
         }
-        $this->clear($bottle);
         $path = "media/{$bottle->uuid}/".($uuid = (string) Str::uuid7()).'.webp';
         $bytes = BottlePhoto::webp($image, 92);
         BottlePhoto::put($path, $bytes);
         $media = Media::query()->create([
-            'uuid' => $uuid, 'bottle_id' => $bottle->id, 'kind' => 'reference', 'variant' => 'master', 'path' => $path, 'mime' => 'image/webp',
+            'uuid' => $uuid, 'bottle_id' => $bottle->id, 'kind' => 'label', 'is_reference' => true, 'variant' => 'master', 'path' => $path, 'mime' => 'image/webp',
             'width' => imagesx($image), 'height' => imagesy($image), 'has_alpha' => BottlePhoto::hasTransparency($image), 'sha256' => hash('sha256', $bytes),
             'guest_visible' => false, 'is_primary' => false, 'origin' => 'external', 'rights_holder' => mb_substr($from['site'], 0, 120),
             'rights_license' => $from['license'] === null ? null : mb_substr($from['license'], 0, 120),
-            'processing' => ['page' => $from['page'], 'image' => $from['image'], 'site' => $from['site'], 'confirmed_by_host' => $confirmed && ! $from['sure'], 'retrieved_at' => now()->toDateString()],
+            'processing' => ['page' => $from['page'], 'image' => $from['image'], 'site' => $from['site'], 'confirmed_by_host' => $confirmed && ! $sure, 'retrieved_at' => now()->toDateString()],
         ]);
         if ($media->has_alpha) {
             $group = fn () => Media::query()->where('bottle_id', $bottle->id)->where('kind', 'harmonized')->where('needs_owner_review', true)->where('processing->engine', self::ENGINE);
-            VisualProposal::approveGroup($bottle->id, $group(), VisualProposal::storeGroup($bottle, $image, ['engine' => self::ENGINE, 'original' => $uuid], $group()));
+            try {
+                VisualProposal::approveGroup($bottle->id, $group(), VisualProposal::storeGroup($bottle, $image, ['engine' => self::ENGINE, 'original' => $uuid], $group()));
+            } catch (\Throwable $e) {
+                // La photo en place n'a pas été touchée : seule la nouvelle copie s'en va.
+                $media->delete();
+                Storage::disk('local')->delete($path);
+                throw $e;
+            }
         }
+        self::settle($bottle, $uuid);
 
         return $media;
     }
@@ -144,19 +193,27 @@ final class ProductPhoto
         });
     }
 
-    /** Ancienne photo d'une source et ses visuels : remplacés, jamais cumulés. */
-    private function clear(Bottle $bottle): void
+    /**
+     * Anciennes photos d'une source et leurs visuels, effacés seulement quand plus rien ne s'appuie sur eux : la photo affichée
+     * et celle qui attend son détourage ($waiting) restent. Un remplacement qui échoue laisse donc la photo en place.
+     */
+    public static function settle(Bottle $bottle, ?string $waiting = null): void
     {
-        $refs = $bottle->media()->where('kind', 'reference')->get();
-        if ($refs->isEmpty()) {
-            return;
-        }
-        $visuals = $bottle->media()->where('kind', 'harmonized')->whereIn('processing->original', $refs->pluck('uuid')->all())->get();
-        if ($visuals->contains('is_primary', true) && $bottle->media()->where('kind', 'original')->exists()) {
-            $this->restore($bottle);
-        }
-        $old = $refs->concat($visuals);
-        Media::query()->whereIn('id', $old->pluck('id'))->delete();
-        Storage::disk('local')->delete($old->pluck('path')->all());
+        $paths = DB::transaction(function () use ($bottle, $waiting) {
+            Bottle::query()->whereKey($bottle->id)->lockForUpdate()->firstOrFail();
+            $shown = Media::query()->where('bottle_id', $bottle->id)->where('kind', 'harmonized')->where('is_primary', true)->first()?->processing['original'] ?? null;
+            $refs = Media::query()->where('bottle_id', $bottle->id)->references()->get();
+            // L'hôte a repris sa photo et rien n'attend : la photo de la source reste à sa disposition.
+            $keep = array_filter([$waiting, $shown]);
+            $old = $refs->pluck('uuid')->intersect($keep)->isEmpty() ? collect() : $refs->whereNotIn('uuid', $keep);
+            if ($old->isEmpty()) {
+                return [];
+            }
+            $gone = $old->concat(Media::query()->where('bottle_id', $bottle->id)->where('kind', 'harmonized')->whereIn('processing->original', $old->pluck('uuid')->all())->get());
+            Media::query()->whereIn('id', $gone->pluck('id'))->delete();
+
+            return $gone->pluck('path')->all();
+        });
+        VisualProposal::afterCommitDelete($paths);
     }
 }
