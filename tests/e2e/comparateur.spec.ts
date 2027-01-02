@@ -239,7 +239,7 @@ for (const width of [320, 360]) {
       }
       const segments = [...d.querySelectorAll<HTMLElement>('.compare-meter .scale > span')].map((s) => s.getBoundingClientRect().width);
       if (segments.length === 0 || Math.min(...segments) < 6) found.push(`échelles trop fines (${Math.min(...segments)} px)`);
-      const fonts = [...d.querySelectorAll<HTMLElement>('.compare-row > div, .chip-action, .compare-open strong')].map((e) => parseFloat(getComputedStyle(e).fontSize));
+      const fonts = [...d.querySelectorAll<HTMLElement>('.compare-row > div, .chip-action, .compare-name strong')].map((e) => parseFloat(getComputedStyle(e).fontSize));
       if (Math.min(...fonts) < 11) found.push(`texte trop petit (${Math.min(...fonts)} px)`);
       for (const b of d.querySelectorAll<HTMLElement>('.chip-action')) {
         const h = b.getBoundingClientRect().height;
@@ -258,7 +258,7 @@ for (const width of [320, 360]) {
       return found;
     });
     expect(issues).toEqual([]);
-    await expect(dialog.locator('.compare-open strong', { hasText: long })).toBeVisible();
+    await expect(dialog.locator('.compare-name strong', { hasText: long })).toBeVisible();
     await page.screenshot({ path: `storage/e2e-results/comparer-4-${width}px-${test.info().project.name}.png` });
   });
 }

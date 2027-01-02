@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { requestJson } from '../../shared/http';
 import { count } from '../ListTools';
 import { TastingRecap } from '../../shared/TastingRecap';
@@ -16,9 +16,10 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicate, onDelete
   onDeleted: () => void;
 }) {
   const url = `${base}/${event.id}`;
-  const [confirming, setConfirming] = useState<'terminer' | 'supprimer' | null>(null);
+  const [confirming, setConfirming] = useState<'terminer' | 'dernier-verre' | 'supprimer' | null>(null);
   const frozen = event.status === 'terminee';
   const masked = event.mode !== 'classique';
+  const last = event.items.length > 0 && event.items[event.items.length - 1].item === event.current;
   const setStatus = (status: HostedEvent['status']) => void run(() => updateEvent(event, { status })).then(() => setConfirming(null));
 
   const results = event.items.some((i) => frozen || i.results.count + i.results.unrated + i.results.skipped > 0) && (
@@ -42,6 +43,7 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicate, onDelete
         </section>
       );
 
+  const finish = <FinishConfirm event={event} busy={busy} onConfirm={() => setStatus('terminee')} onCancel={() => setConfirming(null)} />;
   const actions = (
     <>
       <div className="board-actions">
@@ -50,7 +52,8 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicate, onDelete
             Démarrer la dégustation
           </button>
         )}
-        {event.status === 'en_cours' && (
+        {/* Au dernier verre, le pilotage la propose déjà. */}
+        {event.status === 'en_cours' && !last && (
           <button type="button" className="btn" disabled={busy} onClick={() => setConfirming('terminer')}>
             Terminer la dégustation
           </button>
@@ -63,17 +66,7 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicate, onDelete
         </button>
       </div>
       {event.status === 'brouillon' && event.items.length === 0 && <p className="muted">Ajoutez une bouteille pour démarrer.</p>}
-      {confirming === 'terminer' && (
-        <p className="board-confirm" role="group" aria-label="Terminer la dégustation">
-          Terminer dévoile toutes les bouteilles et fige la sélection, sans retour possible.{' '}
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setStatus('terminee')}>
-            Oui, terminer
-          </button>{' '}
-          <button type="button" className="link-button" onClick={() => setConfirming(null)}>
-            Annuler
-          </button>
-        </p>
-      )}
+      {confirming === 'terminer' && finish}
     </>
   );
 
@@ -86,7 +79,11 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicate, onDelete
       </header>
 
       {event.status !== 'en_cours' && actions}
-      {event.status === 'en_cours' && event.items.length > 0 && <LiveStep event={event} masked={masked} busy={busy} run={run} />}
+      {event.status === 'en_cours' && event.items.length > 0 && (
+        <LiveStep event={event} masked={masked} busy={busy} run={run} onFinish={() => setConfirming('dernier-verre')}>
+          {confirming === 'dernier-verre' && finish}
+        </LiveStep>
+      )}
       {frozen && results}
       <section aria-labelledby="parcours-titre">
         <div className="recap-head">
@@ -140,8 +137,34 @@ export function EventDashboard({ event, busy, run, onEdit, onDuplicate, onDelete
   );
 }
 
+/** Clôture, toujours confirmée : elle dit ce qui devient définitif et signale les avis manquants, sans les exiger. */
+function FinishConfirm({ event, busy, onConfirm, onCancel }: { event: HostedEvent; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.focus({ preventScroll: true });
+    box.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  const incomplete = event.items.filter((i) => i.answered < event.participants).length;
+  return (
+    <div className="board-confirm" role="group" aria-label="Terminer la dégustation" tabIndex={-1} ref={box}>
+      <p>Terminer dévoile toutes les bouteilles et fige la sélection, sans retour possible.</p>
+      {incomplete > 0 && (
+        <p className="warning-text">
+          Des avis manquent encore pour {count(incomplete, 'verre')} sur {event.items.length}.
+        </p>
+      )}
+      <button type="button" className="btn btn-primary" disabled={busy} aria-busy={busy} onClick={onConfirm}>
+        {busy ? 'Un instant…' : 'Oui, terminer'}
+      </button>{' '}
+      <button type="button" className="link-button" disabled={busy} onClick={onCancel}>
+        Annuler
+      </button>
+    </div>
+  );
+}
+
 /** Pilotage (décision 0069) : l'étape choisie ici s'ouvre chez les invités ; dévoiler reste un geste à part. */
-function LiveStep({ event, masked, busy, run }: { event: HostedEvent; masked: boolean; busy: boolean; run: Run }) {
+function LiveStep({ event, masked, busy, run, onFinish, children }: { event: HostedEvent; masked: boolean; busy: boolean; run: Run; /** Au dernier verre : ouvre la confirmation de clôture. */ onFinish: () => void; children: ReactNode }) {
   const url = `${base}/${event.id}`;
   const index = event.items.findIndex((i) => i.item === event.current);
   const item = event.items[index];
@@ -172,10 +195,16 @@ function LiveStep({ event, masked, busy, run }: { event: HostedEvent; masked: bo
         <button type="button" className="btn" disabled={busy || index <= 0} onClick={() => go(index - 1)}>
           ‹ Précédent
         </button>
-        <button type="button" className={masked && item && !item.revealed ? 'btn' : 'btn btn-primary'} disabled={busy || index >= event.items.length - 1} onClick={() => go(index + 1)}>
-          {item ? 'Verre suivant ›' : 'Premier verre ›'}
+        <button
+          type="button"
+          className={masked && item && !item.revealed ? 'btn' : 'btn btn-primary'}
+          disabled={busy}
+          onClick={() => (index >= event.items.length - 1 ? onFinish() : go(index + 1))}
+        >
+          {index >= event.items.length - 1 ? 'Terminer la dégustation' : item ? 'Verre suivant ›' : 'Premier verre ›'}
         </button>
       </div>
+      {children}
     </section>
   );
 }

@@ -126,9 +126,41 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await page.getByRole('button', { name: 'Toutes' }).click();
   await page.screenshot({ path: `storage/e2e-results/carnet-soiree-${testInfo.project.name}.png`, fullPage: true });
   // Suivie sans compte, son bilan se retrouve depuis cet appareil, sans être relié au carnet.
-  await page.getByRole('button', { name: 'Voir la dégustation' }).click();
+  // Réseau lent : une attente, jamais l'ancienne liste ; puis la fenêtre, au-dessus du carnet resté en place.
+  await page.route('**/degustations-organisees*', async (r) => {
+    await new Promise((ok) => setTimeout(ok, 600));
+    await r.continue();
+  });
+  const evening = page.getByTestId('carnet-soiree');
+  const see = evening.getByRole('button', { name: 'Voir la dégustation' });
+  const unfolded = await evening.evaluate((d: HTMLDetailsElement) => d.open);
+  const window_ = page.getByTestId('fenetre-degustation');
+  await see.scrollIntoViewIfNeeded();
+  const place = await page.evaluate(() => window.scrollY);
+  await see.click();
+  await expect(window_.getByRole('status')).toHaveText('Ouverture de la dégustation…');
   await expect(event.getByRole('heading', { name: title })).toBeVisible();
   await expect(event.getByTestId('sans-compte')).toBeVisible();
+  await page.unroute('**/degustations-organisees*');
+  // Fermeture, puis retour du téléphone : même soirée dépliée, même hauteur, focus rendu au bouton.
+  for (const leave of [() => window_.getByRole('button', { name: '‹ Mes dégustations' }).click(), () => page.goBack()]) {
+    await leave();
+    await expect(window_).toBeHidden();
+    await expect(see).toBeVisible();
+    await expect(see).toBeFocused();
+    expect(await evening.evaluate((d: HTMLDetailsElement) => d.open)).toBe(unfolded);
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - place)).toBeLessThan(3);
+    await see.click();
+    await expect(event.getByRole('heading', { name: title })).toBeVisible();
+  }
+  // Un rechargement la rouvre ; fermée, elle ne revient plus d'elle-même.
+  await page.reload();
+  await expect(event.getByRole('heading', { name: title })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(window_).toBeHidden();
+  await page.reload();
+  await expect(page.locator('article.bottle').first()).toBeVisible();
+  await expect(window_).toHaveCount(0);
 
   // Autre dégustation suivie sans compte, puis carnet ouvert : elle reste celle de l'appareil jusqu'à ce qu'on l'enregistre.
   const second = `Partagée ${testInfo.project.name} ${Date.now() % 100000}`;
@@ -144,7 +176,7 @@ test('un seul scan sur un téléphone neuf : apprécier, recharger, puis enregis
   await shared.goto('about:blank');
   await shared.goto(path(artisan('card:link', `E2E partage ${testInfo.project.name}`)));
   await expect(local.getByRole('heading', { name: second })).toBeVisible();
-  await shared.getByRole('button', { name: '‹ Toutes les dégustations' }).click();
+  await shared.getByRole('button', { name: '‹ Mon carnet' }).click();
   await carnetHome(shared);
   await shared.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
   await shared.getByLabel('Ton adresse e-mail').fill(email);

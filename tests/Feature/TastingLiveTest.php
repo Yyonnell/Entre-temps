@@ -123,7 +123,7 @@ class TastingLiveTest extends TestCase
     private function assertHidden(TestResponse $r): void
     {
         foreach (Bottle::query()->with('media')->whereIn('name', self::NAMES)->get() as $bottle) {
-            foreach ([$bottle->name, $bottle->uuid, $bottle->nose, ...$bottle->media->pluck('uuid')] as $secret) {
+            foreach ([$bottle->name, $bottle->uuid, $bottle->nose, $bottle->story_text, $bottle->story_title, ...$bottle->media->pluck('uuid')] as $secret) {
                 $secret && $this->assertStringNotContainsString(json_encode($secret, JSON_UNESCAPED_UNICODE), json_encode($r->json(), JSON_UNESCAPED_UNICODE));
             }
         }
@@ -146,7 +146,11 @@ class TastingLiveTest extends TestCase
     public function test_a_revealed_bottle_shows_its_public_sheet_and_photo_to_participants_only(): void
     {
         Storage::fake('local');
+        // L'histoire validée suit la même règle que le nom ; non validée, elle n'est jamais transmise (retour du 02.01).
+        Bottle::query()->where('name', self::NAMES[0])->update(['story_title' => 'Le secret du chai', 'story_text' => 'Née une nuit de tempête.', 'story_validated_at' => now()]);
+        Bottle::query()->where('name', self::NAMES[1])->update(['story_title' => 'Brouillon', 'story_text' => 'À relire.', 'story_validated_at' => null]);
         $me = $this->scan($token = $this->start());
+        $this->assertHidden($this->see($me));
         $stranger = $this->scan($this->startOther());
         $bottle = Bottle::query()->where('name', self::NAMES[0])->firstOrFail();
         $photo = Media::query()->where('bottle_id', $bottle->id)->where('kind', 'harmonized')->where('guest_visible', true)->first()
@@ -159,7 +163,8 @@ class TastingLiveTest extends TestCase
         $sheet = $this->see($me)->json('event.glasses.0.sheet');
         $this->assertSame($bottle->name, $sheet['name']);
         // Liste blanche exacte : ni avis des hôtes, ni notes externes, ni sources, ni identifiant.
-        $this->assertEqualsCanonicalizing(['name', 'category', 'subcategory', 'country', 'region', 'abv', 'photo', 'nose', 'palate', 'finish', 'producer', 'distillery', 'bottler', 'age', 'vintage', 'cask', 'edition', 'description', 'signature'], array_keys($sheet));
+        $this->assertEqualsCanonicalizing(['name', 'category', 'subcategory', 'country', 'region', 'abv', 'photo', 'nose', 'palate', 'finish', 'producer', 'distillery', 'bottler', 'age', 'vintage', 'cask', 'edition', 'description', 'story', 'storyTitle', 'signature'], array_keys($sheet));
+        $this->assertSame(['Le secret du chai', 'Née une nuit de tempête.'], [$sheet['storyTitle'], $sheet['story']]);
         $this->assertHiddenGlass(1, $this->see($me));
         $this->device($me)->get($url)->assertOk();
         $this->device($stranger)->get($url)->assertNotFound();

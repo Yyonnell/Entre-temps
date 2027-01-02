@@ -331,7 +331,7 @@ function GlassRow({ draftKey, glass, axes, open, finished, expanded, now, busy, 
           {glass.results.unrated ? `, ${glass.results.unrated} avis sans note` : ''}
         </p>
       )}
-      {glass.in_notebook && mine && <p className="muted small">✓ Dans ton carnet</p>}
+      {finished && glass.in_notebook && mine && <p className="muted small">✓ Dans ton carnet</p>}
       {onAdd && glass.revealed && glass.can_add && !glass.in_notebook && (expanded || finished) && (
         <button type="button" className="link" disabled={busy} onClick={onAdd}>
           Ajouter à mon carnet

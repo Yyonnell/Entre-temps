@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, u
 import { createRoot } from 'react-dom/client';
 import logo from '../../images/marque/logo-horizontal-C.svg';
 import { HttpError, requestJson } from '../shared/http';
+import { BrandBar } from '../shared/BrandBar';
 import { Icon, type IconName } from '../shared/Icon';
 import { captureInstallPrompt } from '../shared/install';
 import { extractAccessToken, extractNotebookToken } from './access';
@@ -105,60 +106,20 @@ function urlWithFiche(id: string | null): string {
 const ASK_HOST =
   'Pour protéger ce carnet, ce lien ne l’ouvre pas sur un nouvel appareil. Demande à tes hôtes de t’envoyer un lien, et tu retrouveras tout. Si ton carnet est encore ouvert dans un autre navigateur, ouvre-y ce lien.';
 
-/** Distance de défilement sur laquelle l'en-tête passe de l'état « repos » à l'état compact. */
-const COMPACT_RANGE = 120;
-
-/**
- * En-tête fixe et opaque, compacté progressivement : logo centré au repos sur smartphone,
- * qui rapetisse et glisse vers la gauche au fil du défilement (aucun saut, aucun recouvrement).
- */
+/** Bandeau de marque ; le logo ramène à la carte (mandat du 26.12, point 1). */
 function Header({ onHome }: { onHome?: () => void }) {
-  const ref = useRef<HTMLElement>(null);
-  const img = useRef<HTMLImageElement>(null);
-  const linked = onHome !== undefined;
-  useEffect(() => {
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const header = ref.current;
-      const logo = img.current;
-      if (!header || !logo) return;
-      const p = Math.min(1, Math.max(0, window.scrollY / COMPACT_RANGE));
-      header.style.setProperty('--p', p.toFixed(3));
-      const centred = getComputedStyle(header).getPropertyValue('--centred').trim() === '1';
-      const pad = parseFloat(getComputedStyle(header).paddingLeft) || 0;
-      const shift = centred ? Math.max(0, (header.clientWidth - 2 * pad - logo.getBoundingClientRect().width) / 2) * (1 - p) : 0;
-      logo.style.transform = `translateX(${shift.toFixed(1)}px)`;
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(update);
-    };
-    update();
-    const logo = img.current;
-    logo?.addEventListener('load', update);
-    window.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule);
-    return () => {
-      cancelAnimationFrame(frame);
-      logo?.removeEventListener('load', update);
-      window.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', schedule);
-    };
-  }, [linked]); // le logo est recréé quand il devient un bouton
   return (
-    <>
-      <header className="card-top" ref={ref}>
-        {onHome ? (
-          // Le logo ramène à la carte (mandat du 26.12, point 1).
+    <BrandBar className="card-top" linked={onHome !== undefined}>
+      {(img) =>
+        onHome ? (
           <button type="button" className="card-home" onClick={onHome} aria-label="L’Entre-Temps — retour à l’accueil">
             <img ref={img} src={logo} alt="" />
           </button>
         ) : (
           <img ref={img} src={logo} alt="L’Entre-Temps — L’harmonie des sens" />
-        )}
-      </header>
-      <div className="card-top-spacer" aria-hidden="true" />
-    </>
+        )
+      }
+    </BrandBar>
   );
 }
 
@@ -194,20 +155,19 @@ function App() {
   const [selection, setSelection] = useState<string[]>(loadSelection);
   const [selecting, setSelecting] = useState(false);
   const [tab, setTabState] = useState<Tab>('carte');
-  // Chaque rubrique retrouve sa position de défilement.
   const tabRef = useRef<Tab>('carte');
-  const scrolls = useRef<Partial<Record<Tab, number>>>({});
   const setTab = useCallback((next: Tab) => {
     if (next === tabRef.current) return;
-    scrolls.current[tabRef.current] = window.scrollY;
     tabRef.current = next;
     setTabState(next);
   }, []);
   useLayoutEffect(() => {
-    window.scrollTo(0, scrolls.current[tab] ?? 0);
+    // Une rubrique ouverte commence toujours en haut ; une fiche fermée, elle, laisse la page où elle était.
+    window.scrollTo(0, 0);
   }, [tab]);
   const carnetNav = useCarnetView();
   const openCarnetView = carnetNav.open;
+  const openEvening = carnetNav.openEvening;
   const [access, setAccess] = useState<{ mode: AccessMode; at: number }>({ mode: 'register', at: 0 });
   const [identity, setIdentityState] = useState<Identity | null>(null);
   // Changement d'invité (sortie, autre carnet ouvert ailleurs) : brouillons et vues du carnet sont recréés.
@@ -346,7 +306,7 @@ function App() {
         setJoinToken(join);
         setCarnetMounted(true);
         setTab('carnet');
-        openCarnetView('organisees');
+        openEvening();
       } else if (join) {
         setJoinToken(join);
         setEventOnly(true);
@@ -354,7 +314,7 @@ function App() {
         // Rechargement pendant une dégustation : on y revient.
         setCarnetMounted(true);
         setTab('carnet');
-        openCarnetView('organisees');
+        openEvening();
       }
       if (link === 'invalid' || link === 'host') setLinkOutcome(link);
       else if (link) {
@@ -369,7 +329,7 @@ function App() {
     return () => {
       alive = false;
     };
-  }, [apply, setIdentity, setTab, openCarnetView]);
+  }, [apply, setIdentity, setTab, openEvening]);
 
   const reopen = () => void fetchCatalog(false).then((r) => apply(r, true));
   const retry = () => {
@@ -454,11 +414,12 @@ function App() {
       return;
     }
     if (key === 'carnet') {
-      // Toujours l'accueil du carnet, jamais une page quittée plus tôt (réglages…), sauf dégustation en cours.
-      if (!openEvent.get()) openCarnetView('accueil');
+      // Toujours l'accueil du carnet, jamais une page quittée plus tôt (réglages…).
+      openCarnetView('accueil');
       return openCarnet();
     }
     setSelecting(key === 'comparer');
+    window.scrollTo(0, 0);
     if (key === 'conseil') {
       setAdvisorMounted(true);
       setTab('conseil');
@@ -739,7 +700,6 @@ function App() {
                 closeFiche();
                 setComparing(null);
                 setPendingAdd(null);
-                scrolls.current.carte = 0;
                 setTab('carte');
                 window.scrollTo({ top: 0 });
               }
@@ -770,7 +730,7 @@ function App() {
               onIdentity={setIdentity}
               saving={savingEvent}
               onSaving={setSavingEvent}
-              join={<JoinTasting onScanned={setJoinToken} />}
+              choice={<JoinTasting onScanned={setJoinToken} />}
             />
             {identity?.identified && (
               <p className="muted small">
@@ -913,6 +873,7 @@ function App() {
               <div hidden={tab !== 'carnet'}>
                 <Carnet
                   nav={carnetNav}
+                  covered={open !== undefined}
                   access={access}
                   onNotice={setNotice}
                   onStale={refreshIdentity}
@@ -935,7 +896,7 @@ function App() {
                   onJoined={clearJoin}
                   onScanned={(token) => {
                     setJoinToken(token);
-                    openCarnetView('organisees');
+                    openEvening();
                   }}
                   savingEvent={savingEvent}
                   onSavingEvent={setSavingEvent}
@@ -946,7 +907,6 @@ function App() {
                   }}
                   onFavorites={() => {
                     setScope({ value: 'favorites', ...selectionOf });
-                    scrolls.current.carte = 0;
                     setSelecting(false);
                     setTab('carte');
                   }}

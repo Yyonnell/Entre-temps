@@ -89,6 +89,13 @@ test('en direct : étape synchronisée, avis en cours préservé, révélation, 
   const before = bodies.join('') + (await page.content()) + (await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage })));
   for (const secret of ['Glen d', 'Kumo', 'Port Royal', '/media/']) expect(before).not.toContain(secret);
   revealed = true;
+  // Dernier verre : la clôture est proposée, jamais faite d'un seul geste.
+  await expect(step.getByRole('button', { name: 'Verre suivant' })).toHaveCount(0);
+  await step.getByRole('button', { name: 'Terminer la dégustation' }).click();
+  const finishing = step.getByRole('group', { name: 'Terminer la dégustation' });
+  await expect(finishing).toContainText('Des avis manquent encore pour 2 verres sur 3.');
+  await finishing.getByRole('button', { name: 'Annuler' }).click();
+  await expect(finishing).toBeHidden();
   await expect(step).toContainText('Masquée pour les invités');
   await step.getByRole('button', { name: 'Dévoiler cette bouteille' }).click();
   await expect(shown.getByTestId('bouteille-en-cours').getByRole('heading', { name: 'Port Royal Réserve' })).toBeVisible({ timeout: 15_000 });

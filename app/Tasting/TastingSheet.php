@@ -15,7 +15,7 @@ final class TastingSheet
 {
     private const FIELDS = [
         'name', 'category', 'subcategory', 'country', 'region', 'abv', 'photo', 'nose', 'palate', 'finish',
-        'producer', 'distillery', 'bottler', 'age', 'vintage', 'cask', 'edition', 'description',
+        'producer', 'distillery', 'bottler', 'age', 'vintage', 'cask', 'edition', 'description', 'story', 'storyTitle',
     ];
 
     /** Relations lues par la projection, à charger d'avance pour une liste. */

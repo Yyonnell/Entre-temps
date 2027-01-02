@@ -10,6 +10,9 @@ import { AccountAccess } from './SaveDrafts';
 /** Écart entre deux lectures pendant la dégustation. */
 const FOLLOW_MS = 6000;
 
+/** Participation introuvable à l'ouverture : accès retiré par l'hôte, ou dégustation supprimée. */
+const GONE = 'Cette dégustation n’est plus accessible.';
+
 const STATUS: Record<EventSummary['status'], string> = { brouillon: 'Bientôt', en_cours: 'En cours', terminee: 'Terminée' };
 
 /** Prénom facultatif d'un participant sans compte, pour que l'hôte le reconnaisse. */
@@ -38,11 +41,11 @@ function NameForm({ event }: { event: EventDetail }) {
 }
 
 /**
- * Dégustations organisées (lot 6e-2, décision 0062), dans Mon carnet ou ouvertes par le seul QR : rejoindre, apprécier
+ * Dégustation organisée (lot 6e-2, décision 0062), en fenêtre au-dessus de Mon carnet ou ouverte par le seul QR : rejoindre, apprécier
  * chaque verre, retrouver les résultats du groupe. À la fin, les verres servis rejoignent d'eux-mêmes le carnet
  * d'un invité identifié (décision 0067) ; sans compte, seulement sur demande.
  */
-export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onStale, onNotebookChange, onIdentity, saving, onSaving, join, onComplete }: {
+export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onStale, onNotebookChange, onIdentity, saving, onSaving, choice, onComplete }: {
   /** Ses verres servis encore sans avis, dans Mon carnet ; absent quand la carte n'est pas ouverte. */
   onComplete?: () => void;
   /** Invité identifié ; null : participations de ce seul appareil. */
@@ -56,10 +59,16 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
   /** Dégustation de cet appareil à enregistrer : l'invité vient de le demander en s'identifiant depuis elle. */
   saving: string | null;
   onSaving: (id: string | null) => void;
-  /** Bouton « Rejoindre une dégustation ». */
-  join: ReactNode;
+  /**
+   * Hors du carnet (QR seul, carte fermée) : les participations de l'appareil se choisissent ici, avec ce bouton pour en
+   * rejoindre une autre. Absent dans la fenêtre du carnet, qui n'ouvre qu'une dégustation désignée.
+   */
+  choice?: ReactNode;
 }) {
-  const [events, setEvents] = useState<EventSummary[] | null>(null);
+  const [events, setEvents] = useState<EventSummary[]>([]);
+  /** Ouverture en cours : rien d'autre qu'une attente n'est montré. */
+  const [opening, setOpening] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [current, setCurrentState] = useState<EventDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -86,7 +95,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
   const noted = useRef<string | null>(null);
   const setCurrent = useCallback((event: EventDetail | null) => {
     if (!alive.current) return;
-    openEvent.set(event && event.status !== 'terminee' ? visitKey(event) : null);
+    openEvent.set(event && visitKey(event), event?.status === 'terminee');
     setCurrentState((was) => (JSON.stringify(was) === JSON.stringify(event) ? was : event));
     // Dégustation finie : ses verres viennent d'entrer dans le carnet, relu une fois.
     if (event?.account && event.status === 'terminee' && noted.current !== event.id) {
@@ -106,7 +115,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
         await action();
       } catch (e) {
         if (!alive.current) return;
-        setMessage(eventError(e));
+        setMessage(e instanceof Error && e.message === GONE ? GONE : eventError(e));
         if (e instanceof HttpError && e.status === 403) setCurrent(null);
         if (isGuestChanged(e)) onStale();
       } finally {
@@ -156,6 +165,12 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
 
   // Reprise au premier affichage : QR lu, dégustation à enregistrer après identification, ou dernière ouverte.
   const start = useRef<string | null>(saving ?? openEvent.get());
+  const retry = () => {
+    joined.current = null;
+    start.current = openEvent.get();
+    setOpening(true);
+    setAttempt((n) => n + 1);
+  };
   const pending = useRef(saving);
   useEffect(() => {
     if (joined.current !== null) {
@@ -190,13 +205,18 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
       // Rouvert sans compte : retour direct à la seule dégustation en cours déjà rejointe.
       const running = account === null && again === null && !joinToken && joined.current === null ? list.filter((e) => e.status === 'en_cours' && !e.invited) : [];
       const found = (toSave ? list.find((e) => e.id === again && !e.account) : (list.find((e) => visitKey(e) === again) ?? list.find((e) => visitKey(e) === `${again}:appareil`))) ?? (running.length === 1 ? running[0] : undefined);
-      if (!found) return;
+      if (!found) {
+        if (again !== null) {
+          openEvent.set(null);
+          throw new Error(GONE);
+        }
+        return;
+      }
       if (toSave) await save(found);
       else setCurrent((await accessTo(found).show(found.id)).event);
-    });
-  }, [api, accessTo, account, joinToken, onJoined, onSaving, run, save, setCurrent]);
+    }).finally(() => alive.current && setOpening(false));
+  }, [api, accessTo, account, joinToken, attempt, onJoined, onSaving, run, save, setCurrent]);
 
-  if (events === null && !message) return null;
   // Carnet ouvert ailleurs, pas encore reconnu par la page : lecture seule le temps de le retrouver.
   const editable = current !== null && (!current.account || account !== null);
   const toKeep = !current?.auto_notebook && current?.glasses.some((g) => g.revealed && g.can_add && !g.in_notebook && !g.skipped);
@@ -209,7 +229,7 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
       )}
       {current ? (
         <div data-testid="evenement">
-          <p>
+          {choice && <p>
             <button
               type="button"
               className="link"
@@ -219,9 +239,9 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
                 setCurrent(null);
               }}
             >
-              ‹ Toutes les dégustations
+              ‹ Mes dégustations
             </button>
-          </p>
+          </p>}
           <p className="card-title event-title">{current.status === 'terminee' ? <>Ton <span>bilan</span></> : <>La <span>dégustation</span></>}</p>
           <h2>{current.title}</h2>
           <p className="muted small">
@@ -287,26 +307,36 @@ export function OrganisedTastings({ ownerRef, joinToken, onJoined, onOpen, onSta
             Actualiser
           </button>
         </div>
-      ) : events && events.length > 0 ? (
-        <ul className="event-list">
-          {events.map((e) => (
-            <li key={`${e.id}-${e.account}`}>
-              <button type="button" className="link" onClick={() => void run(async () => setCurrent((await accessTo(e).show(e.id)).event))}>
-                {e.title}
-              </button>
-              <span className="muted">
-                {' '}
-                · {STATUS[e.status]}
-                {e.invited ? ' · invitation' : ''}
-                {account && !e.account ? ' · sur cet appareil, sans compte' : ''}
-              </span>
-            </li>
-          ))}
-        </ul>
+      ) : opening ? (
+        <p className="muted evening-wait" role="status">
+          Ouverture de la dégustation…
+        </p>
+      ) : message && openEvent.get() !== null ? (
+        <button type="button" className="btn btn-primary" onClick={retry}>
+          Réessayer
+        </button>
       ) : (
-        <p className="muted">Aucune dégustation pour l’instant.</p>
+        choice &&
+        (events.length > 0 ? (
+          <ul className="carnet-now" aria-label="Mes dégustations">
+            {events.map((e) => (
+              <li key={visitKey(e)} className="amber-card">
+                <span className="kicker">
+                  {e.invited ? 'Invitation' : STATUS[e.status]}
+                  {account && !e.account ? ' · sur cet appareil, sans compte' : ''}
+                </span>
+                <strong>{e.title}</strong>
+                <button type="button" className={e.status === 'en_cours' ? 'btn btn-primary' : 'btn'} aria-label={`Ouvrir ${e.title}`} disabled={busy} onClick={() => void run(async () => setCurrent((await accessTo(e).show(e.id)).event))}>
+                  {e.invited ? 'Ouvrir mon invitation' : e.status === 'terminee' ? 'Voir la dégustation' : 'Ouvrir la dégustation'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">Aucune dégustation pour l’instant.</p>
+        ))
       )}
-      {!current && join}
+      {!current && !opening && choice}
     </div>
   );
 }

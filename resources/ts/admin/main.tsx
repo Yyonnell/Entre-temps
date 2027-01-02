@@ -19,6 +19,7 @@ import { SauvegardePage } from './sauvegarde/SauvegardePage';
 import { IaPage } from './ia/IaPage';
 import { DegustationsPage } from './DegustationsPage';
 import { HomePage } from './accueil/HomePage';
+import { BrandBar } from '../shared/BrandBar';
 import { Icon, type IconName } from '../shared/Icon';
 import { MyTastingsPage } from './mes-degustations/MyTastingsPage';
 import { captureInstallPrompt } from '../shared/install';
@@ -110,23 +111,27 @@ function App({ logoutUrl }: { logoutUrl: string }) {
 
   return (
     <>
-      <header className="admin-top">
-        {/* Le logo ramène à l'accueil en tuiles (mandat du 27.12 ; auparavant la collection, mandat du 26.12). */}
-        <a className="admin-home" href="/gestion" onClick={go('/gestion')}>
-          <img src={logo} alt="L’Entre-Temps — Accueil" />
-        </a>
-        <nav className="admin-nav" aria-label="Gestion">
-          {SECTIONS.map((s) => (
-            <a key={s.key} href={s.home} aria-current={!home && section.key === s.key ? 'page' : undefined} onClick={go(s.home)}>
-              {s.label}
+      <BrandBar className="admin-top">
+        {(img) => (
+          <>
+            {/* Le logo ramène à l'accueil en tuiles (mandat du 27.12 ; auparavant la collection, mandat du 26.12). */}
+            <a className="admin-home" href="/gestion" onClick={go('/gestion')}>
+              <img ref={img} src={logo} alt="L’Entre-Temps — Accueil" />
             </a>
-          ))}
-        </nav>
-        <form method="POST" action={logoutUrl}>
-          <input type="hidden" name="_token" value={csrf} />
-          <button className="btn" type="submit">Se déconnecter</button>
-        </form>
-      </header>
+            <nav className="admin-nav" aria-label="Gestion">
+              {SECTIONS.map((s) => (
+                <a key={s.key} href={s.home} aria-current={!home && section.key === s.key ? 'page' : undefined} onClick={go(s.home)}>
+                  {s.label}
+                </a>
+              ))}
+            </nav>
+            <form method="POST" action={logoutUrl}>
+              <input type="hidden" name="_token" value={csrf} />
+              <button className="btn" type="submit">Se déconnecter</button>
+            </form>
+          </>
+        )}
+      </BrandBar>
       <nav className="admin-tabbar" aria-label="Navigation principale">
         {TABS.map((t) => {
           const current = t.key === 'accueil' ? home : !home && section.key === t.key;

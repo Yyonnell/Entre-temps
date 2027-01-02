@@ -51,7 +51,7 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   };
   let tab = await scan();
   await expect(tab.getByTestId('evenement').getByRole('heading', { name: title })).toBeVisible();
-  await tab.getByRole('button', { name: '‹ Toutes les dégustations' }).click();
+  await tab.getByRole('button', { name: '‹ Mon carnet' }).click();
   await carnetHome(tab);
   await expect(tab.getByRole('button', { name: /^Reprendre ma dégustation/ })).toBeVisible();
   await tab.getByRole('button', { name: 'J’ai déjà un carnet' }).click();
@@ -84,9 +84,12 @@ test('dégustation organisée : rejoindre par le lien, apprécier à l’aveugle
   expect(overflow).toBeLessThanOrEqual(1);
 
   // Pendant l'aveugle, « Me conseiller » est suspendu sans rien dévoiler.
+  await tab.getByRole('button', { name: 'Fermer la dégustation' }).click();
   await tab.getByRole('button', { name: 'Me conseiller' }).click();
   await expect(tab.getByTestId('conseil-en-pause')).toBeVisible();
   await tab.getByRole('button', { name: 'Mon carnet' }).click();
+  await tab.getByRole('button', { name: /^Reprendre ma dégustation/ }).first().click();
+  await expect(event.getByRole('heading', { name: title })).toBeVisible();
 
   // Autre invité sur le même appareil, sans sortie préalable : plus rien de l'invité précédent.
   const other = `bis-${testInfo.project.name}@exemple.invalid`;

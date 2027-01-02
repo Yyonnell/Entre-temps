@@ -38,7 +38,17 @@ export interface Call {
 }
 
 /** Un appel mesuré coûte souvent une fraction de centime : ne jamais l'afficher comme nul. */
-export const fine = (n: number) => (n > 0 && n < 0.01 ? 'moins de 0.01\u00a0CHF' : chf(n));
+export const fine = (n: number) => (n > 0 && n < 0.01 ? 'moins de 0,01\u00a0CHF' : chf(n));
+/** Montant affiché : « < 0,01 CHF » à l'écran, lu en toutes lettres. */
+export function Cost({ text }: { text: string }) {
+  if (!text.startsWith('moins de')) return <>{text}</>;
+  return (
+    <>
+      <span aria-hidden="true">{'<\u00a00,01\u00a0CHF'}</span>
+      <span className="sr-only">{text}</span>
+    </>
+  );
+}
 /** Coût mesuré d'une période : sans aucune mesure, il est inconnu, pas nul. */
 export const measuredText = (f: Figures) => (f.measured_calls > 0 ? fine(f.measured_chf) : f.calls > 0 ? 'non mesuré' : '—');
 export const calls = (n: number) => `${n} appel${n > 1 ? 's' : ''}`;
@@ -85,11 +95,11 @@ export function IaDashboard({ usage }: { usage: Usage }) {
         <dl className="ia-tiles">
           <div>
             <dt>Coût mesuré*</dt>
-            <dd data-testid="ia-mesure">{now ? measuredText(now) : fine(usage.month_measured_chf)}</dd>
+            <dd data-testid="ia-mesure"><Cost text={now ? measuredText(now) : fine(usage.month_measured_chf)} /></dd>
           </div>
           <div>
             <dt>Montant engagé</dt>
-            <dd data-testid="ia-reserve">{fine(usage.month_spent_chf)}</dd>
+            <dd data-testid="ia-reserve"><Cost text={fine(usage.month_spent_chf)} /></dd>
           </div>
         </dl>
         <p className="muted small">
@@ -117,8 +127,8 @@ export function IaDashboard({ usage }: { usage: Usage }) {
             <li key={u.key}>
               <b>{u.label}</b>
               <span className="muted small">{calls(u.calls)}</span>
-              <span className="ia-measured">{m ? measuredText(m) : fine(u.measured_chf)}{(!m || m.measured_calls > 0) && ' mesurés'}</span>
-              <span className="muted small">{fine(u.spent_chf)} engagés</span>
+              <span className="ia-measured"><Cost text={m ? measuredText(m) : fine(u.measured_chf)} />{(!m || m.measured_calls > 0) && ' mesurés'}</span>
+              <span className="muted small"><Cost text={fine(u.spent_chf)} /> engagés</span>
               <span className="ia-bar" aria-hidden="true">
                 <span style={{ width: share(u.calls, most) }} />
               </span>

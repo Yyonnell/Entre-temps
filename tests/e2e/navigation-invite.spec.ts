@@ -17,18 +17,18 @@ test('barre des invités : quatre entrées, recherche et position conservées, r
   await noOverflow(page);
   await page.screenshot({ path: `storage/e2e-results/invite-accueil-${test.info().project.name}.png` });
 
-  // Filtre et position retrouvés après un passage par une autre rubrique.
+  // Recherche retrouvée après un passage par une autre rubrique, page ouverte en haut (demande du 02.01).
   await page.getByLabel('Type d’alcool').selectOption({ index: 1 });
   const shown = await page.locator('article.bottle').count();
   await page.getByLabel('Type d’alcool').selectOption('');
   await page.getByRole('searchbox', { name: 'Rechercher' }).fill('e');
   await page.evaluate(() => window.scrollTo(0, 300));
-  const before = await page.evaluate(() => window.scrollY);
+  await expect(page.locator('.card-top')).toBeInViewport();
   await bar(page).getByRole('button', { name: 'Me conseiller' }).click();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await bar(page).getByRole('button', { name: 'La carte' }).click();
   await expect(page.getByRole('searchbox', { name: 'Rechercher' })).toHaveValue('e');
-  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   expect(shown).toBeGreaterThan(0);
 
   // Comparer est un mode de la carte ; la sélection se pose au-dessus de la barre.

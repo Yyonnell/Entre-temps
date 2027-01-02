@@ -57,8 +57,17 @@ export function axisRows(bottles: PublicBottle[], axes: RefItem[]): AxisRow[] {
     .filter((r) => r.values.some((v) => v !== null));
 }
 
-/** Synthèse : les écarts les plus nets (au moins 2 niveaux) et ce qui est commun. */
-export function summary(bottles: PublicBottle[], rows: AxisRow[]): { differences: string[]; common: string[] } {
+/**
+ * Ce que les profils permettent de conclure : `none` tant que moins de deux axes sont connus d'au moins deux
+ * références, `partial` quand une intensité manque quelque part, `full` sinon. Une valeur inconnue n'est jamais un zéro.
+ */
+export type Basis = 'none' | 'partial' | 'full';
+
+/** Synthèse : les écarts les plus nets (au moins 2 niveaux), ce qui est commun et la solidité de la comparaison. */
+export function summary(bottles: PublicBottle[], rows: AxisRow[]): { differences: string[]; common: string[]; basis: Basis; missing: string[] } {
+  const comparable = rows.filter((r) => r.values.filter((v) => v !== null).length >= 2);
+  const missing = bottles.filter((_, i) => rows.some((r) => r.values[i] === null)).map((b) => b.name);
+  const basis: Basis = comparable.length < 2 ? 'none' : missing.length ? 'partial' : 'full';
   const differences = rows
     .filter((r) => r.spread >= 2)
     .sort((a, b) => b.spread - a.spread)
@@ -70,7 +79,7 @@ export function summary(bottles: PublicBottle[], rows: AxisRow[]): { differences
     });
   const [first, ...rest] = bottles;
   const common = (first?.tags ?? []).filter((t) => rest.every((b) => b.tags.some((u) => normalize(u) === normalize(t))));
-  return { differences, common };
+  return { differences, common, basis, missing };
 }
 
 /**

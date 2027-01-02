@@ -137,6 +137,8 @@ export async function carnetPage(page: Page, name: 'Mes dégustations' | 'Mes fa
 
 /** Accueil du carnet, d'où une dégustation se rejoint ou se reprend (décision 0094). */
 export async function carnetHome(page: Page) {
+  const evening = page.getByRole('button', { name: 'Fermer la dégustation' });
+  if (await evening.isVisible()) await evening.click();
   await page.getByRole('navigation', { name: 'Rubriques' }).getByRole('button', { name: 'Mon carnet' }).click();
   const back = page.locator('.carnet-back');
   if (await back.isVisible()) await back.click();

@@ -21,6 +21,9 @@ export interface Sheet {
   cask: string | null;
   edition: string | null;
   description: string | null;
+  /** Histoire validée seulement, comme sur la fiche. */
+  story: string | null;
+  storyTitle: string | null;
 }
 
 /** Résultats d'un verre, sans nom. Une absence d'avis est comptée à part, jamais comme une note. */
